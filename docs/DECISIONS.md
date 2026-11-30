@@ -770,3 +770,15 @@ Záznam rozhodnutí, která zadání nechalo otevřená. Nejnovější nahoře v
 - **CI na PR z workflow:** PR vytvořený `GITHUB_TOKENEM` CI nespouští. Pro plnou CI je potřeba secret
   `DEPENDENCY_PR_TOKEN` (PAT); bez něj je výsledek testů v popisu PR a CI jde spustit ručně.
 - **Nastavení repa:** Settings → Actions → General → „Allow GitHub Actions to create and approve pull requests“.
+
+## Token hostingu bez klíčenky: zdroj `file`
+
+- **Problém:** formulář hostingu uměl token vložit jen do klíčenky. Na serveru bez Secret Service (`NoKeyringError`)
+  nešlo token z TUI zadat vůbec a hosting zůstal „nedostupný“ (sken běžel jen nad lokálními klony).
+- **Rozhodnutí:** nový zdroj `token_source = "file"` – soubor `<config>/tokens/<název>` s právy 600 v adresáři 700,
+  zápis atomicky (dočasný soubor 600 + `replace`). Čtení odmítne soubor s právy širšími než 600. Token dál nikdy
+  nepatří do `config.toml`, reportů ani logů. Selže-li uložení do klíčenky, `store_forge_token` ho uloží do souboru
+  a zdroj přepne (TUI to oznámí), takže uživatel vše zvládne v TUI bez ruční konfigurace.
+- **Proč ne jinak:** proměnná prostředí a `token_cmd` zůstávají, ale vyžadují práci mimo TUI; závislost na `pass`
+  nebo instalaci Secret Service je v rozporu se zásadou „funguje hned po instalaci“.
+
