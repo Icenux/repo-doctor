@@ -4,6 +4,8 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+## [0.4.4] – 2026-11-30
+
 ### Přidáno
 - **Token hostingu v souboru s právy 600** (`token_source = "file"`, `~/.config/repo-doctor/tokens/<název>`): na serveru bez klíčenky (Secret Service) jde token vložit přímo ve formuláři hostingu. Nejde-li uložit do klíčenky, token se automaticky uloží do souboru, zdroj se přepne na `file` a TUI to oznámí. Soubor se smaže spolu s hostingem; čtení odmítne soubor s širšími právy než 600.
 
