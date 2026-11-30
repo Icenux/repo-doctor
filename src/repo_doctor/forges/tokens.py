@@ -1,4 +1,4 @@
-"""Zdroje tokenů: proměnná prostředí, příkaz (token_cmd) nebo systémová klíčenka.
+"""Zdroje tokenů: proměnná prostředí, příkaz (token_cmd), systémová klíčenka nebo soubor s právy 600.
 
 Token se nikdy neukládá do config.toml, neloguje a výstup `token_cmd` nikam nepropaguje
 (ani do chybových hlášek).
@@ -12,12 +12,17 @@ import shlex
 import signal
 import subprocess
 from collections.abc import Callable
-from typing import Protocol
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
 
+from repo_doctor import paths
 from repo_doctor.i18n import _
 from repo_doctor.masking import Token
 
 KEYRING_SERVICE = "repo-doctor"
+
+if TYPE_CHECKING:
+    from repo_doctor.config import ForgeConfig
 
 
 class TokenError(Exception):
@@ -104,6 +109,68 @@ def delete_from_keyring(name: str) -> None:
         keyring.delete_password(KEYRING_SERVICE, name)
 
 
+def token_file_path(name: str) -> Path:
+    """Soubor s tokenem hostingu: <config>/tokens/<název> (název hostingu je jen [A-Za-z0-9_.-])."""
+    return paths.config_dir() / "tokens" / name
+
+
+def _file_get(name: str) -> str | None:
+    path = token_file_path(name)
+    try:
+        mode = path.stat().st_mode
+        if mode & 0o077:
+            raise TokenError(
+                _("soubor s tokenem má příliš široká práva (potřeba 600): {path}").format(path=path)
+            )
+        return path.read_text(encoding="utf-8").strip() or None
+    except FileNotFoundError:
+        return None
+    except OSError as err:
+        raise TokenError(
+            _("soubor s tokenem nejde přečíst: {error}").format(error=type(err).__name__)
+        ) from None
+
+
+def store_in_file(name: str, value: str) -> None:
+    """Uloží token do souboru s právy 600 v adresáři 700 (atomicky, bez okna s širokými právy)."""
+    path = token_file_path(name)
+    tmp = path.with_name(f".{path.name}.tmp")
+    try:
+        paths.ensure_private_dir(path.parent)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(value.strip() + "\n")
+        tmp.replace(path)
+    except OSError as err:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise TokenError(
+            _("token nelze uložit do souboru: {error}").format(error=type(err).__name__)
+        ) from None
+
+
+def delete_token_file(name: str) -> None:
+    with contextlib.suppress(OSError):  # soubor být nemusí
+        token_file_path(name).unlink()
+
+
+def store_forge_token(forge: ForgeConfig, value: str) -> str | None:
+    """Uloží token podle zdroje hostingu. Nejde-li klíčenka (server bez Secret Service),
+    uloží ho do souboru a zdroj přepne na `file`. Vrací upozornění o přepnutí, jinak None."""
+    if forge.token_source == "file":
+        store_in_file(forge.name, value)
+        return None
+    try:
+        store_in_keyring(forge.name, value)
+    except TokenError:
+        store_in_file(forge.name, value)
+        forge.token_source = "file"
+        return _("Klíčenka není dostupná – token uložen do souboru s právy 600 ({path}).").format(
+            path=token_file_path(forge.name)
+        )
+    return None
+
+
 class TokenConfig(Protocol):
     """Cokoli s nastavením tokenu (hosting, ntfy)."""
 
@@ -122,6 +189,7 @@ def resolve_token(
     *,
     cmd_runner: Callable[[str, float], str] = _run_cmd,
     keyring_get: Callable[[str], str | None] = _keyring_get,
+    file_get: Callable[[str], str | None] = _file_get,
     timeout: float = 15.0,
 ) -> Token | None:
     source = forge.token_source or "none"
@@ -135,6 +203,13 @@ def resolve_token(
         return Token(value)
     if source == "cmd":
         return Token(cmd_runner(forge.token_cmd or "", timeout))
+    if source == "file":
+        from_file = file_get(forge.name)
+        if not from_file:
+            raise TokenError(
+                _("soubor s tokenem hostingu {name} neexistuje").format(name=forge.name)
+            )
+        return Token(from_file)
     stored = keyring_get(forge.name)
     if not stored:
         raise TokenError(_("v klíčence není token pro hosting {name}").format(name=forge.name))

@@ -169,12 +169,13 @@ def dialog_hint(screen: ModalScreen[Any]) -> str:
 @dataclass
 class ForgeFormResult:
     config: ForgeConfig
-    token: str | None  # nový token pro klíčenku (jinak None)
+    token: str | None  # nový token pro klíčenku / soubor (jinak None)
     allow_http_host: str | None = None  # host, který uživatel potvrdil pro allow_http_hosts
 
 
 TOKEN_SOURCES = [
     (_("systémová klíčenka (doporučeno)"), "keyring"),
+    (_("soubor s právy 600 (server bez klíčenky)"), "file"),
     (_("proměnná prostředí"), "env"),
     (_("příkaz (např. pass)"), "cmd"),
     (_("bez tokenu (jen veřejná data)"), "none"),
@@ -253,7 +254,7 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
             yield Input(
                 compact=True,
                 password=True,
-                placeholder=_("token – uloží se do klíčenky (prázdné = beze změny)"),
+                placeholder=_("vlož token (prázdné = beze změny)"),
                 id="token",
             )
             yield Input(
@@ -294,7 +295,10 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
                 yield Button(_("Zrušit"), id="cancel")
                 yield Button(_("Uložit"), id="ok", variant="primary")
             yield Static(
-                _("Token se nikdy nezobrazí ani neuloží do config.toml.\n") + dialog_hint(self),
+                _(
+                    "Token se nikdy nezobrazí ani neuloží do config.toml (klíčenka nebo soubor s právy 600).\n"
+                )
+                + dialog_hint(self),
                 classes="hint",
             )
 
@@ -309,7 +313,15 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
 
     def _sync_fields(self) -> None:
         source = self.query_one("#source", Select).value
-        self.query_one("#token").display = source == "keyring"
+        token_input = self.query_one("#token", Input)
+        token_input.display = source in ("keyring", "file")
+        token_input.placeholder = (
+            _("vlož token – uloží se do souboru s právy 600 (prázdné = beze změny)")
+            if source == "file"
+            else _(
+                "vlož token – uloží se do klíčenky; není-li dostupná, do souboru (prázdné = beze změny)"
+            )
+        )
         self.query_one("#token_env").display = source == "env"
         self.query_one("#token_cmd").display = source == "cmd"
         verify = self.query_one("#verify", Checkbox).value
@@ -354,7 +366,9 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
         except ValidationError as err:
             error.update(format_validation_error(err, "hosting"))
             return None
-        token = self.query_one("#token", Input).value.strip() if source == "keyring" else ""
+        token = (
+            self.query_one("#token", Input).value.strip() if source in ("keyring", "file") else ""
+        )
         return ForgeFormResult(config, token or None)
 
     def action_save(self) -> None:
