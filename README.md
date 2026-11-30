@@ -159,6 +159,7 @@ stored in `config.toml`** – the token source is one of:
 | source | configuration |
 |---|---|
 | system keyring (Secret Service, the default in the wizard) | `token_source = "keyring"` |
+| file with 600 permissions in `~/.config/repo-doctor/tokens/<name>` (servers without a keyring; the token is pasted in the TUI form) | `token_source = "file"` |
 | environment variable | `token_env = "FORGEJO_TOKEN"` |
 | command (output is trimmed and never logged) | `token_cmd = "pass show git/forgejo"` |
 
@@ -529,7 +530,7 @@ merge_method = "auto"     # auto | merge | squash | rebase; auto = the first one
 
 [notify]                  # notifications from the scheduled scan (changes only)
 desktop = true            # notify-send, when a graphical session is running
-# ntfy_url = "https://ntfy.sh/my-topic"    # token: token_source = "env"|"cmd"|"keyring"
+# ntfy_url = "https://ntfy.sh/my-topic"    # token: token_source = "env"|"cmd"|"keyring"|"file"
 # email = "me@example.com"                 # via local sendmail
 
 [schedule]

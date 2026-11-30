@@ -19,8 +19,9 @@ from repo_doctor.forges.base import ConnectionReport
 from repo_doctor.forges.tokens import (
     TokenError,
     delete_from_keyring,
+    delete_token_file,
     resolve_token,
-    store_in_keyring,
+    store_forge_token,
 )
 from repo_doctor.i18n import _
 from repo_doctor.masking import redact
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 
 SOURCE_LABELS = {
     "keyring": _("klíčenka"),
+    "file": _("soubor"),
     "env": _("proměnná"),
     "cmd": _("příkaz"),
     "none": _("bez tokenu"),
@@ -198,6 +200,12 @@ class ForgesScreen(BaseScreen):
         return min(table.cursor_row, len(self.rd.config.forges) - 1)
 
     def _saved(self, result: ForgeFormResult, index: int | None) -> None:
+        notice: str | None = None
+        if result.token:
+            try:
+                notice = store_forge_token(result.config, result.token)
+            except TokenError as err:
+                self.notify(str(err), severity="error", timeout=10)
         try:
             if result.allow_http_host:  # potvrzeno v dialogu (#68), stejně jako v průvodci
                 current = list(self.rd.store.config.allow_http_hosts)
@@ -207,15 +215,8 @@ class ForgesScreen(BaseScreen):
         except ConfigError as err:
             self.notify(str(err), severity="error", timeout=10)
             return
-        if result.token:
-            try:
-                store_in_keyring(result.config.name, result.token)
-            except TokenError as err:
-                self.notify(
-                    _("{err}. Použij raději token_env nebo token_cmd.").format(err=err),
-                    severity="error",
-                    timeout=10,
-                )
+        if notice:
+            self.notify(notice, severity="warning", timeout=10)
         self.reports.pop(result.config.name, None)
         self.rd.config_changed(config)
         self.notify(
@@ -261,14 +262,15 @@ class ForgesScreen(BaseScreen):
                 return
             if forge.token_source == "keyring":
                 delete_from_keyring(forge.name)
+            elif forge.token_source == "file":
+                delete_token_file(forge.name)
             self.rd.config_changed(config)
             self.notify(_("Hosting {name} odebrán.").format(name=forge.name))
 
-        extra = (
-            _("\nToken v systémové klíčence se také smaže.")
-            if forge.token_source == "keyring"
-            else ""
-        )
+        extra = {
+            "keyring": _("\nToken v systémové klíčence se také smaže."),
+            "file": _("\nSoubor s tokenem se také smaže."),
+        }.get(forge.token_source or "", "")
         self.app.push_screen(
             ConfirmDialog(
                 _("Odebrat hosting"),
