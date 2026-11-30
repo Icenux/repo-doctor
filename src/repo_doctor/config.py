@@ -18,7 +18,7 @@ from repo_doctor.i18n import N_, _
 from repo_doctor.models import Severity
 
 ForgeType = Literal["github", "gitea", "forgejo", "gitlab"]
-TokenSource = Literal["keyring", "env", "cmd", "none"]
+TokenSource = Literal["keyring", "file", "env", "cmd", "none"]
 LicenseId = Literal["MIT", "ISC", "BSD-2-Clause", "Unlicense"]
 
 DEFAULT_FORGE_URLS: dict[str, str] = {
@@ -76,7 +76,7 @@ class ForgeConfig(_Model):
                 if key in data:
                     raise ValueError(
                         _(
-                            'klíč `{key}` není povolený: token nepatří do config.toml jako prostý text. Použij token_env, token_cmd nebo token_source = "keyring".'
+                            'klíč `{key}` není povolený: token nepatří do config.toml jako prostý text. Použij token_env, token_cmd, token_source = "keyring" nebo "file".'
                         ).format(key=key)
                     )
         return data

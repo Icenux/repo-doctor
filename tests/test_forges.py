@@ -11,7 +11,7 @@ import pytest
 import respx
 
 from repo_doctor.config import Config, ForgeConfig
-from repo_doctor.forges import ForgeManager, build_forge
+from repo_doctor.forges import ForgeManager, build_forge, tokens
 from repo_doctor.forges.base import CIStatus, ForgeRepo, ForgeSnapshot, PullRequest, parse_time
 from repo_doctor.forges.tokens import TokenError, _run_cmd, resolve_token
 from repo_doctor.masking import install_log_redaction
@@ -718,3 +718,38 @@ async def test_gitea_pr_ci_jobs_are_a_flat_list_per_workflow() -> None:
         ("", "externí", "running"),
     ]
     await forge.client.aclose()
+
+
+def test_token_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    forge = ForgeConfig(name="gh", type="github", token_source="file")
+    with pytest.raises(TokenError, match="neexistuje"):
+        resolve_token(forge)
+    assert tokens.store_forge_token(forge, " file-token-123456 ") is None
+    path = tokens.token_file_path("gh")
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    tok = resolve_token(forge)
+    assert tok is not None and tok.reveal() == "file-token-123456"
+    path.chmod(0o644)
+    with pytest.raises(TokenError, match="práva"):
+        resolve_token(forge)
+    tokens.delete_token_file("gh")
+    tokens.delete_token_file("gh")  # neexistující – bez chyby
+    assert not path.exists()
+
+
+def test_store_forge_token_falls_back_to_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+    def broken(name: str, value: str) -> None:
+        raise TokenError("bez klíčenky")
+
+    monkeypatch.setattr(tokens, "store_in_keyring", broken)
+    forge = ForgeConfig(name="gh", type="github", token_source="keyring")
+    notice = tokens.store_forge_token(forge, "fallback-token-1234")
+    assert forge.token_source == "file"
+    assert notice and "souboru" in notice
+    assert tokens.token_file_path("gh").read_text().strip() == "fallback-token-1234"

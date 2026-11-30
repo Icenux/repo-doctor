@@ -15,7 +15,7 @@ from textual.widgets import Button, DataTable, Input, Label, Static
 
 from repo_doctor.config import ConfigError, ForgeConfig, RootConfig
 from repo_doctor.discovery import suggest_depth
-from repo_doctor.forges.tokens import TokenError, store_in_keyring
+from repo_doctor.forges.tokens import TokenError, store_forge_token
 from repo_doctor.i18n import _
 from repo_doctor.paths import expand_path
 from repo_doctor.tui.bindings import bindings
@@ -190,17 +190,19 @@ class WizardScreen(NavMixin, Screen[None]):
                 current = list(store.config.allow_http_hosts)
                 store.set_top("allow_http_hosts", current + [h for h in hosts if h not in current])
             for f in self.forges:
+                if f.token:
+                    try:
+                        notice = store_forge_token(f.config, f.token)
+                    except TokenError as exc:
+                        self.notify(str(exc), severity="error", timeout=10)
+                    else:
+                        if notice:
+                            self.notify(notice, severity="warning", timeout=10)
                 store.upsert_forge(f.config)
             config = store.save()
         except ConfigError as exc:
             err.update(str(exc))
             return
-        for f in self.forges:
-            if f.token:
-                try:
-                    store_in_keyring(f.config.name, f.token)
-                except TokenError as exc:
-                    self.notify(str(exc), severity="error", timeout=10)
         self.rd.config_changed(config)
         self.app.pop_screen()
         self.notify(

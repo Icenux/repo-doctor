@@ -566,7 +566,7 @@ async def test_forges_crud_and_test(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 async def test_forge_dialog_keyring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stored: dict[str, str] = {}
     monkeypatch.setattr(
-        "repo_doctor.tui.screens.forges.store_in_keyring", lambda n, v: stored.__setitem__(n, v)
+        "repo_doctor.forges.tokens.store_in_keyring", lambda n, v: stored.__setitem__(n, v)
     )
     app = make_app(tmp_path, config="")
     secret = "tok-" + "k" * 30
@@ -584,6 +584,37 @@ async def test_forge_dialog_keyring(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert stored == {"forgejo": secret}
         assert secret not in app.store.path.read_text()
         assert app.config.forges[0].token_source == "keyring"
+
+
+async def test_forge_dialog_file_without_keyring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Server bez klíčenky: token vložený v TUI skončí v souboru 600 a zdroj se přepne na file."""
+    from repo_doctor.forges import tokens
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+
+    def broken(name: str, value: str) -> None:
+        raise tokens.TokenError("klíčenka není dostupná")
+
+    monkeypatch.setattr("repo_doctor.forges.tokens.store_in_keyring", broken)
+    app = make_app(tmp_path, config="")
+    secret = "tok-" + "f" * 30
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        await pilot.press("2", "n")
+        await pilot.pause()
+        app.screen.query_one("#type").value = "forgejo"  # type: ignore[attr-defined]
+        app.screen.query_one("#url").value = "https://git.home.ts.net:3000"  # type: ignore[attr-defined]
+        app.screen.query_one("#token").value = secret  # type: ignore[attr-defined]
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert app.config.forges[0].token_source == "file"
+        assert secret not in app.store.path.read_text()
+    path = tokens.token_file_path("forgejo")
+    assert path.read_text().strip() == secret
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert tokens.resolve_token(app.config.forges[0]).reveal() == secret  # type: ignore[union-attr]
 
 
 async def test_wizard_first_run(tmp_path: Path) -> None:
