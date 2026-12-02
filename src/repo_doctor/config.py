@@ -51,7 +51,7 @@ class RootConfig(_Model):
 
     @property
     def expanded(self) -> Path:
-        return paths.expand_path(self.path)
+        return paths.expand_root(self.path)
 
 
 class ForgeConfig(_Model):

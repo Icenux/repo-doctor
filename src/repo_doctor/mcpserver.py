@@ -280,7 +280,7 @@ class RepoDoctorTools:
         """Je cesta ve sledované složce (nebo je to ta složka)? Symlinky se rozbalí."""
         target = Path(path).expanduser().resolve()
         return any(
-            target.is_relative_to(paths.expand_path(root.path).resolve())
+            target.is_relative_to(root.expanded.resolve())
             for root in self.config.roots
             if root.enabled
         )

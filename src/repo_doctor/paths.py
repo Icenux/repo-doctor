@@ -49,6 +49,31 @@ def expand_path(raw: str) -> Path:
     return Path(os.path.expandvars(os.path.expanduser(raw)))
 
 
+def expand_root(raw: str) -> Path:
+    """Cesta sledované složky z konfigurace: jako `expand_path`, relativní je vůči domovu.
+
+    Konfigurace nezávisí na adresáři, odkud se repo-doctor spustí (#144: `path = "projekty"`
+    z jiného adresáře nenašla nic).
+    """
+    path = expand_path(raw)
+    return path if path.is_absolute() else Path.home() / path
+
+
+def absolute_root(raw: str) -> str:
+    """Cesta zadaná uživatelem (formulář, argument) pro uložení do konfigurace: absolutní
+    vůči aktuálnímu adresáři, domov zkrácený na `~`; `~` a proměnné zůstávají, jak byly."""
+    value = raw.strip()
+    if value != "/":
+        value = value.rstrip("/")
+    if expand_path(value).is_absolute():
+        return value
+    absolute = os.path.normpath(Path.cwd() / value)  # bez resolve: symlinky zůstávají
+    home = str(Path.home())
+    if absolute == home or absolute.startswith(home + "/"):
+        return "~" + absolute[len(home) :]
+    return absolute
+
+
 def ensure_private_dir(path: Path) -> Path:
     """Vytvoří adresář s právy 0700 a případně je zpřísní (obsahuje data o privátních repech)."""
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
