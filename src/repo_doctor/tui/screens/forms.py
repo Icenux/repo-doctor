@@ -19,7 +19,7 @@ from repo_doctor.config import ForgeConfig, RootConfig, format_validation_error
 from repo_doctor.discovery import suggest_depth
 from repo_doctor.forges.base import ForgeRepo
 from repo_doctor.i18n import _
-from repo_doctor.paths import expand_path
+from repo_doctor.paths import absolute_root, expand_path
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.widgets.forms import (
@@ -129,7 +129,7 @@ class RootDialog(ModalScreen[RootConfig | None]):
                 return None
         try:
             return RootConfig(
-                path=path_in.value.strip().rstrip("/") or "/",
+                path=absolute_root(path_in.value),
                 depth=int(depth_in.value),
                 exclude=split_list(self.query_one("#exclude", Input).value),
                 follow_symlinks=self.query_one("#symlinks", Checkbox).value,

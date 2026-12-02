@@ -782,3 +782,18 @@ Záznam rozhodnutí, která zadání nechalo otevřená. Nejnovější nahoře v
 - **Proč ne jinak:** proměnná prostředí a `token_cmd` zůstávají, ale vyžadují práci mimo TUI; závislost na `pass`
   nebo instalaci Secret Service je v rozporu se zásadou „funguje hned po instalaci“.
 
+## Relativní složka v konfiguraci je vůči domovu (#144)
+
+- **Problém:** `[[roots]] path = "DEV"` se rozbalovala vůči aktuálnímu adresáři. TUI spuštěné odjinud (spouštěč,
+  jiný terminál, plánovaný sken) nenašlo žádné repo a sken hostingu „nefungoval“.
+- **Rozhodnutí:** relativní cesta kořene z konfigurace je vůči domovu (`paths.expand_root`). Co uživatel zadá ve
+  formuláři, průvodci nebo jako argument, se ukládá absolutně vůči aktuálnímu adresáři (tam to ověřil validátor
+  i našeptávač), domov zkrácený na `~` (`paths.absolute_root`). Existující absolutní a `~` cesty se nemění.
+
+## Důvod 403 od hostingu se ukazuje (#144)
+
+- **Problém:** GitHub v těle 403 vysvětluje, proč token nesmí k repu (např. organizace odmítá fine-grained token
+  s platností > 366 dní). repo-doctor ukázal jen „k repu nemá token přístup“ a uživatel neměl jak zjistit příčinu,
+  zvlášť když `forges test` hlásil úspěch (token platí, jen ne pro tu organizaci).
+- **Rozhodnutí:** `ForbiddenError` nese `detail` (pole `message` z těla, max. 300 znaků, redigované) a důvod se
+  přidá k `missing_reason` snapshotu. Hlavičky ani token se do zprávy nedostanou.

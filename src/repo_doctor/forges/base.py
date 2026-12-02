@@ -275,8 +275,10 @@ class Forge(abc.ABC):
         except NotFoundError:
             snap.missing_reason = _("hosting repo nezná (smazané, přejmenované nebo bez přístupu)")
             return snap
-        except ForbiddenError:
+        except ForbiddenError as err:
             snap.missing_reason = _("k repu nemá token přístup")
+            if err.detail:  # např. organizace odmítá fine-grained token s dlouhou platností
+                snap.missing_reason += _(" (hosting: {detail})").format(detail=err.detail)
             return snap
         repo = snap.repo
         branch = repo.default_branch

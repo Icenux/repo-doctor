@@ -88,3 +88,27 @@ def test_xdg_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert paths.expand_path("~/a") == Path.home() / "a"
     d = paths.ensure_private_dir(tmp_path / "p")
     assert d.is_dir()
+
+
+def test_expand_root_relative_is_under_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#144: relativní složka z konfigurace nezávisí na adresáři, odkud se spouští."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir("/")
+    assert paths.expand_root("DEV") == tmp_path / "DEV"
+    assert paths.expand_root("~/DEV") == tmp_path / "DEV"
+    assert paths.expand_root("/srv/git") == Path("/srv/git")
+
+
+def test_absolute_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    (home / "DEV").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(home)
+    assert paths.absolute_root("DEV/") == "~/DEV"
+    assert paths.absolute_root(".") == "~"
+    assert paths.absolute_root("~/x") == "~/x"
+    assert paths.absolute_root("/") == "/"
+    monkeypatch.chdir(tmp_path)
+    assert paths.absolute_root("other") == str(tmp_path / "other")

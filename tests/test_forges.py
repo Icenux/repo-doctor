@@ -117,6 +117,11 @@ async def test_github_ci_states_and_missing() -> None:
     assert snap.repo is None and "nezná" in (snap.missing_reason or "")
     snap = await forge.snapshot("o/secret")
     assert "přístup" in (snap.missing_reason or "")
+    # #144: důvod odmítnutí od hostingu (politika organizace) se uživateli ukáže
+    policy = "The 'o' organization forbids access via a fine-grained personal access tokens"
+    respx.get(f"{api}/repos/o/policy").respond(403, json={"message": policy})
+    snap = await forge.snapshot("o/policy")
+    assert "přístup" in (snap.missing_reason or "") and policy in (snap.missing_reason or "")
     respx.get(f"{api}/repos/o/r").respond(json={"full_name": "o/r", "default_branch": "main"})
     respx.get(f"{api}/repos/o/r/branches/main").respond(500)
     respx.get(f"{api}/repos/o/r/dependabot/alerts").respond(404)

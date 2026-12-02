@@ -17,7 +17,7 @@ from repo_doctor.config import ConfigError, ForgeConfig, RootConfig
 from repo_doctor.discovery import suggest_depth
 from repo_doctor.forges.tokens import TokenError, store_forge_token
 from repo_doctor.i18n import _
-from repo_doctor.paths import expand_path
+from repo_doctor.paths import absolute_root, expand_path
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import NavMixin
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
@@ -184,7 +184,7 @@ class WizardScreen(NavMixin, Screen[None]):
         store = self.rd.store
         try:
             for path in paths:
-                store.upsert_root(RootConfig(path=path, depth=depth))
+                store.upsert_root(RootConfig(path=absolute_root(path), depth=depth))
             hosts = [f.allow_http_host for f in self.forges if f.allow_http_host]
             if hosts:
                 current = list(store.config.allow_http_hosts)
