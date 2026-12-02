@@ -175,7 +175,11 @@ def scan(
             _("Neplatný práh --fail-on {fail_on!r} (high | medium | low).").format(fail_on=fail_on)
         )
         raise typer.Exit(2) from None
-    roots = [RootConfig(path=str(p), depth=depth) for p in path] if path else config.roots
+    roots = (
+        [RootConfig(path=paths.absolute_root(str(p)), depth=depth) for p in path]
+        if path
+        else config.roots
+    )
     if not roots:
         _err(
             _(
@@ -381,7 +385,7 @@ def _cli_roots(path: list[Path] | None, depth: int, config: Config) -> list[Root
         if missing:
             _err(_("Složka {v} neexistuje.").format(v=missing[0]))
             raise typer.Exit(2)
-        return [RootConfig(path=str(p), depth=depth) for p in path]
+        return [RootConfig(path=paths.absolute_root(str(p)), depth=depth) for p in path]
     if not config.roots:
         _err(_("Nejsou nastavené žádné složky. Zadej cestu."))
         raise typer.Exit(2)
@@ -1093,7 +1097,7 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             _err(_("Složka neexistuje: {join}").format(join=", ".join(missing)))
             return 2
-        return run_tui(args or None)
+        return run_tui([paths.absolute_root(a) for a in args] or None)
     try:
         app(args, prog_name="repo-doctor", standalone_mode=True)
     except SystemExit as exc:

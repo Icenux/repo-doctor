@@ -4,6 +4,10 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **Sken hostingu „k repu nemá token přístup“ bez důvodu (#144):** GitHub vrací v těle 403 vysvětlení (např. organizace odmítá fine-grained token s platností delší než 366 dní), repo-doctor ho ale zahodil. Důvod od hostingu je nově ve zprávě nálezu `forge-unknown-remote` i v přeskočených kontrolách hostingu; dokumentace kontroly popisuje omezení fine-grained tokenů.
+- **Relativní složka v konfiguraci (#144):** `[[roots]] path = "projekty"` se vyhodnocovala vůči adresáři, odkud se repo-doctor spustil – odjinud než z domova se nenašlo žádné repo, a tedy ani nic na hostingu. Relativní cesta je nově vůči domovu; formuláře TUI a argumenty příkazové řádky ukládají absolutní cestu (domov jako `~`).
+
 ## [0.4.4] – 2026-11-30
 
 ### Přidáno

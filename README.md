@@ -479,7 +479,8 @@ Details for each check: `repo-doctor explain <id>` or [`docs/checks/en/`](docs/c
 `$XDG_CONFIG_HOME/repo-doctor/config.toml` (fallback `~/.config`). The cache is in
 `$XDG_CACHE_HOME/repo-doctor/` (last scan, API responses), scan history in
 `$XDG_DATA_HOME/repo-doctor/history/`. Everything you set in the TUI is written here and manual
-edits (including comments) are preserved.
+edits (including comments) are preserved. A relative `path` in `[[roots]]` is relative to the home
+directory, not to the directory repo-doctor is started from.
 
 ```toml
 [[roots]]

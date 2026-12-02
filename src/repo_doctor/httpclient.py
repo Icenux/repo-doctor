@@ -31,9 +31,13 @@ USER_AGENT = f"repo-doctor/{__version__} (+https://github.com/Icenux/repo-doctor
 
 
 class HttpError(Exception):
-    def __init__(self, message: str, *, status: int | None = None, url: str = "") -> None:
+    def __init__(
+        self, message: str, *, status: int | None = None, url: str = "", detail: str = ""
+    ) -> None:
         self.status = status
         self.url = url.split("?", 1)[0]
+        # zpráva hostingu z těla chyby (např. proč organizace token odmítla), redigovaná
+        self.detail = redact(detail)
         super().__init__(redact(message))
 
 
@@ -147,7 +151,7 @@ def _error_detail(resp: httpx.Response) -> str:
     if message is None:
         return ""
     text = message if isinstance(message, str) else json.dumps(message, ensure_ascii=False)
-    return " ".join(text.split())[:200]
+    return " ".join(text.split())[:300]
 
 
 def build_verify(verify_tls: bool, ca_bundle: str | None) -> bool | ssl.SSLContext:
@@ -286,8 +290,13 @@ class HttpClient:
         if status == 401:
             raise AuthError(_("neplatný nebo expirovaný token (401)"), status=status, url=url)
         if status == 403:
+            detail = _error_detail(resp)
             raise ForbiddenError(
-                _("přístup odepřen (403) – {short}").format(short=short), status=status, url=url
+                _("přístup odepřen (403) – {short}").format(short=short)
+                + (f": {detail}" if detail else ""),
+                status=status,
+                url=url,
+                detail=detail,
             )
         if status == 404:
             raise NotFoundError(

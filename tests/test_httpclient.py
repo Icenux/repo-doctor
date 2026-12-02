@@ -101,6 +101,16 @@ async def test_errors(status: int, exc: type[Exception]) -> None:
 
 
 @respx.mock
+async def test_forbidden_carries_host_message() -> None:
+    respx.get("https://api.test/f").respond(403, json={"message": "token lifetime   too long"})
+    async with HttpClient(base_url="https://api.test") as c:
+        with pytest.raises(ForbiddenError) as info:
+            await c.get_json("/f")
+    assert info.value.detail == "token lifetime too long"
+    assert "token lifetime too long" in str(info.value)
+
+
+@respx.mock
 async def test_invalid_json() -> None:
     respx.get("https://api.test/j").respond(200, content=b"<html>")
     async with HttpClient(base_url="https://api.test") as c:
