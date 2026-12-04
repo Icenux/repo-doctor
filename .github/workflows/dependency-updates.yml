@@ -7,7 +7,9 @@ name: Týdenní aktualizace závislostí
 # `pr` jen vezme hotové zámky z artefaktu, pushne a otevře PR a žádný kód ze závislostí nespouští.
 # Aby na PR běžela i CI, přidej secret DEPENDENCY_PR_TOKEN (fine-grained PAT jen pro toto repo, contents +
 # pull requests: write).
-# PR vytvořený výchozím GITHUB_TOKENEM CI nespouští – výsledek testů je pak v popisu PR.
+# PR vytvořený výchozím GITHUB_TOKENEM CI nespouští – výsledek testů je pak v popisu PR. Bez PATu musí být
+# v Settings → Actions → General zapnuté „Allow GitHub Actions to create and approve pull requests“.
+# Commit vzniká přes API (createCommitOnBranch), takže je podepsaný GitHubem.
 # Ruční spuštění: Actions → "Týdenní aktualizace závislostí" → Run workflow.
 on:
   schedule:
@@ -107,15 +109,31 @@ jobs:
         run: |
           set -euo pipefail
           export GH_TOKEN="$TOKEN"
-          cp "$RUNNER_TEMP/locks/requirements-dev.txt" "$RUNNER_TEMP/locks/requirements-build.txt" .
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$BRANCH"
-          git add requirements-dev.txt requirements-build.txt
-          git commit -m "chore(deps): týdenní aktualizace zamčených závislostí"
-          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          git -c http.extraheader="Authorization: Basic $auth" push --force origin "$BRANCH"
+          # Větev = aktuální výchozí větev, pak commit přes API: GitHub ho podepíše (všechny commity
+          # v repu musí být podepsané, git commit v runneru by podpis neměl).
+          base="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" \
+              -f sha="$base" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/heads/$BRANCH" -f sha="$base" >/dev/null
+          fi
+          base64 -w0 "$RUNNER_TEMP/locks/requirements-dev.txt" > "$RUNNER_TEMP/dev.b64"
+          base64 -w0 "$RUNNER_TEMP/locks/requirements-build.txt" > "$RUNNER_TEMP/build.b64"
+          jq -n \
+            --arg repo "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg head "$base" \
+            --rawfile dev "$RUNNER_TEMP/dev.b64" --rawfile build "$RUNNER_TEMP/build.b64" \
+            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                expectedHeadOid: $head,
+                message: {headline: "chore(deps): týdenní aktualizace zamčených závislostí"},
+                fileChanges: {additions: [
+                  {path: "requirements-dev.txt", contents: $dev},
+                  {path: "requirements-build.txt", contents: $build}]}}}}' \
+            > "$RUNNER_TEMP/commit.json"
+          gh api graphql --input "$RUNNER_TEMP/commit.json" --jq .data.createCommitOnBranch.commit.oid
           if [ "$VERIFY" = "success" ]; then
             verdict="✅ Ruff, mypy a pytest na Pythonu 3.12 prošly."
             draft=""
