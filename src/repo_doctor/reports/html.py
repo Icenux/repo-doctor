@@ -134,9 +134,14 @@ def _repo(r: RepoResult) -> str:
             + escape(_("Skryto jako zjevně vymyšlené hodnoty: {n}").format(n=r.hidden_fakes))
             + "</p>"
         )
+    hosting = (
+        " · " + escape(_("jen na hostingu {forge}, kopie v mezipaměti").format(forge=r.forge or ""))
+        if r.hosting_only
+        else ""
+    )
     return (
         f'<details class="panel repo stripe {cls}" data-repo="{escape(r.name)}" {"open" if r.findings else ""}>'
-        f"{head}<p class=muted>{escape(r.path)}</p>{body}{extra}</details>"
+        f"{head}<p class=muted>{escape(r.path)}{hosting}</p>{body}{extra}</details>"
     )
 
 

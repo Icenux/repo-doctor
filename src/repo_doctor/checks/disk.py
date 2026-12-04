@@ -13,6 +13,7 @@ from repo_doctor.models import Category, Finding, Severity
 @register
 class DiskUsage(Check):
     id = "disk-usage"
+    local_only = True
     title = N_("Velké regenerovatelné složky v neaktivním repu")
     severity = Severity.LOW
     category = Category.MAINTENANCE

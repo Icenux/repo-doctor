@@ -63,6 +63,7 @@ def _hook_ok(path: Path) -> bool:
 @register
 class PrepushGuard(Check):
     id = "prepush-guard"
+    local_only = True
     title = N_("Chybí ochrana proti pushnutí tajemství")
     severity = Severity.LOW
     category = Category.SECURITY

@@ -15,3 +15,14 @@ coverage.xml
 .pytest_cache/
 .ruff_cache/
 snapshot_report.html
+
+# lokální hlídač soukromí (nepatří do repa)
+/privacy_guard.py
+/.privacy-guard.txt
+
+# vývojové dokumenty (jen lokálně, do repa nepatří)
+/CLAUDE.md
+/docs/DECISIONS.md
+/docs/REVIEW.md
+/docs/design/
+/docs/pr-screenshots/

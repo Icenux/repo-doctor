@@ -306,7 +306,7 @@ class SubmoduleState(Check):
                     )
                 )
                 continue
-            if not repo.exists(f"{path}/.git") and not repo.git.is_bare():
+            if not repo.exists(f"{path}/.git") and not repo.git.is_bare() and not repo.hosting_only:
                 findings.append(
                     self.finding(
                         _("Submodul není stažený (git submodule update --init)."),

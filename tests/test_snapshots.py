@@ -1,4 +1,4 @@
-"""Snapshot testy obrazovek TUI (odpovídají wireframům v docs/design/tui.md)."""
+"""Snapshot testy obrazovek TUI."""
 
 from __future__ import annotations
 

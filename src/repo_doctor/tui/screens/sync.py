@@ -87,6 +87,8 @@ class SyncScreen(BaseScreen):
     def _paths(self) -> list[Path]:
         out = []
         for repo in self.rd.result.repos:
+            if repo.hosting_only:  # kopie z hostingu se srovnává při skenu
+                continue
             path = Path(repo.path).expanduser()
             if path.is_dir():
                 out.append(path)

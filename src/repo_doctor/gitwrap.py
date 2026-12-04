@@ -49,7 +49,7 @@ _SAFE_CONFIG = (
 
 # Síťové protokoly, které git smí použít (GIT_ALLOW_PROTOCOL má přednost i před lokálním
 # `protocol.*.allow`). `file`, `ext`, `git` (nešifrovaný, spouští `core.gitProxy`) a `http`
-# zakázané – viz DECISIONS.md. Testy mohou přes `_allow_protocols` dočasně přidat `file`.
+# zakázané. Testy mohou přes `_allow_protocols` dočasně přidat `file`.
 ALLOWED_PROTOCOLS = ("https", "ssh")
 _extra_protocols: tuple[str, ...] = ()
 
@@ -1156,6 +1156,7 @@ class Git:
         timeout: float,
         cwd: Path | None = None,
         url: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> None:
         """Příkaz mimo konkrétní repo (clone, ls-remote) se stejným bezpečným prostředím."""
         opts, extra = network_options([url]) if url else ([], {})
@@ -1163,7 +1164,7 @@ class Git:
             proc = run_process(
                 ["git", "--no-pager", *_SAFE_CONFIG, *opts, *args],
                 timeout=timeout,
-                env=git_env(extra),
+                env=git_env({**(env or {}), **extra}),
                 cwd=cwd,
             )
         except subprocess.TimeoutExpired as exc:
@@ -1174,7 +1175,9 @@ class Git:
             raise GitError(label, proc.returncode, proc.stderr.decode("utf-8", "replace"))
 
     @staticmethod
-    def clone(url: str, dest: Path, timeout: float = 600.0) -> None:
+    def clone(
+        url: str, dest: Path, timeout: float = 600.0, env: Mapping[str, str] | None = None
+    ) -> None:
         """`git clone` do neexistující cesty. Existující cíl nikdy nepřepisuje."""
         if dest.exists():
             raise FileExistsError(_("cíl {dest} už existuje, klon by ho přepsal").format(dest=dest))
@@ -1186,6 +1189,7 @@ class Git:
             ["clone", url],
             timeout,
             url=url,
+            env=env,
         )
 
     @staticmethod

@@ -181,6 +181,8 @@ class RepoResult(BaseModel):
     details: RepoDetails = Field(default_factory=RepoDetails)
     score: int | None = 100  # None = repo nešlo zkontrolovat (např. nedůvěryhodný vlastník)
     untrusted_owner: bool = False  # git odmítl repo kvůli safe.directory
+    # repo jen na hostingu: `path` je kopie v mezipaměti, léčba ani jiné zápisy se nenabízejí
+    hosting_only: bool = False
     duration_ms: int = 0
 
     def counts(self) -> dict[Severity, int]:
@@ -212,6 +214,8 @@ class ScanResult(BaseModel):
     roots: list[str] = Field(default_factory=list)
     repos: list[RepoResult] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    # problémy podle hostingu (název → zprávy), ukazuje je obrazovka Hostingy
+    hosting_issues: dict[str, list[str]] = Field(default_factory=dict)
     cancelled: bool = False
 
     def summary(self, no_pulse_days: int = 90, now: datetime | None = None) -> ScanSummary:

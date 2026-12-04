@@ -14,6 +14,7 @@ from textual.widgets import DataTable, Static
 
 from repo_doctor import netpolicy
 from repo_doctor.config import ConfigError, ForgeConfig
+from repo_doctor.czech import plural
 from repo_doctor.forges import HTTP_NOTE, build_forge, insecure_reason
 from repo_doctor.forges.base import ConnectionReport
 from repo_doctor.forges.tokens import (
@@ -143,6 +144,14 @@ class ForgesScreen(BaseScreen):
                 )
             else:
                 status = Text(_("✗ chyba"), style=Style(color=p.high))
+            if issues := self.rd.result.hosting_issues.get(f.name):
+                status.append(
+                    _(" · ⚠ {count} {word} při skenu").format(
+                        count=len(issues),
+                        word=plural(len(issues), _("problém"), _("problémy"), _("problémů")),
+                    ),
+                    style=Style(color=p.high),
+                )
             table.add_row(
                 f.name,
                 status,
@@ -188,6 +197,13 @@ class ForgesScreen(BaseScreen):
                     text.append(f"scopes: {', '.join(rep.scopes)}\n", style=Style(color=p.muted))
                 for w in rep.warnings:
                     text.append(f"! {w}\n", style=Style(color=p.med))
+            issues = self.rd.result.hosting_issues.get(f.name, [])
+            if issues:
+                text.append(
+                    _("Problémy z posledního skenu:\n"), style=Style(color=p.high, bold=True)
+                )
+                for issue in issues:
+                    text.append(f"✗ {issue}\n", style=Style(color=p.high))
         self.query_one("#forge-detail", Static).update(text)
 
     def on_data_table_row_highlighted(self) -> None:

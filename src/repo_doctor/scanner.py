@@ -18,7 +18,7 @@ from typing import Literal
 
 import httpx
 
-from repo_doctor import __version__, paths
+from repo_doctor import __version__, mirrors, paths
 from repo_doctor.checks.base import (
     UNSAFE_OWNERSHIP_ID,
     Check,
@@ -57,7 +57,9 @@ from repo_doctor.sshhelp import explain_ssh_error
 
 log = logging.getLogger(__name__)
 
-EventKind = Literal["discovered", "repo_started", "check", "repo_done", "warning", "finished"]
+EventKind = Literal[
+    "discovered", "mirror", "repo_started", "check", "repo_done", "warning", "finished"
+]
 
 
 @dataclass
@@ -80,6 +82,8 @@ class ScanOptions:
     jobs: int = field(default_factory=lambda: os.cpu_count() or 4)
     fetch: bool = False
     now: datetime | None = None
+    # při skenu všech složek přidat i repa jen z hostingu (`ForgeConfig.scan_remote`)
+    hosting_repos: bool = True
 
 
 @dataclass
@@ -148,6 +152,8 @@ class Scanner:
             self.options.only, self.options.skip, config.checks.disabled
         )
         self._cancelled = False
+        # hosting → důvod → repa; na konci skenu z toho vznikne `ScanResult.hosting_issues`
+        self._issues: dict[str, dict[str, list[str]]] = {}
         self._tasks: list[asyncio.Task[RepoResult | None]] = []
 
     # ------------------------------------------------------------------ API
@@ -180,8 +186,6 @@ class Scanner:
             for w in found.warnings:
                 result.warnings.append(w)
                 self.on_event(ScanEvent("warning", message=w))
-        total = len(repos)
-        self.on_event(ScanEvent("discovered", total=total))
         if self.ssh_config is None:
             self.ssh_config = await asyncio.to_thread(SshConfig.load)
         if not self.options.offline and self._net is None:
@@ -190,11 +194,23 @@ class Scanner:
             self._net = await asyncio.to_thread(
                 NetServices.create, self.config, cache_dir=paths.http_cache_dir()
             )
+        self._issues = {}
         if self._net:
             for name, reason in self._net.forges.unavailable.items():
                 msg = _("Hosting {name} je nedostupný: {reason}").format(name=name, reason=reason)
                 result.warnings.append(msg)
                 self.on_event(ScanEvent("warning", message=msg))
+                self._issue(name, _("nedostupný: {reason}").format(reason=reason), None)
+        if (
+            full
+            and self._net
+            and not self.options.offline
+            and self.options.use_forges
+            and self.options.hosting_repos
+        ):
+            repos = repos + await self._hosting_repos(repos, self._net, result)
+        total = len(repos)
+        self.on_event(ScanEvent("discovered", total=total))
         sem = asyncio.Semaphore(max(1, self.options.jobs))
         done = 0
 
@@ -229,6 +245,7 @@ class Scanner:
                     error=f"{type(outcome).__name__}: {redact(str(outcome))[:200]}",
                 )
                 result.warnings.append(msg)
+        result.hosting_issues = self._hosting_issues()
         result.cancelled = self._cancelled
         result.finished_at = datetime.now(UTC) if self.options.now is None else now
         result.repos.sort(key=lambda r: (r.root, r.name))
@@ -236,6 +253,73 @@ class Scanner:
             self._duplicates(result)
         self.on_event(ScanEvent("finished", total=total, done=done))
         return result
+
+    async def _hosting_repos(
+        self, local: list[DiscoveredRepo], net: NetServices, result: ScanResult
+    ) -> list[DiscoveredRepo]:
+        """Repa jen na hostingu: naklonuje / aktualizuje jejich kopie v mezipaměti."""
+
+        def warn(msg: str) -> None:
+            result.warnings.append(msg)
+            self.on_event(ScanEvent("warning", message=msg))
+
+        keys = await asyncio.to_thread(mirrors.local_keys, local, self.config, self.ssh_config)
+        plan = await mirrors.plan(self.config, net.forges, keys)
+        for w in plan.warnings:
+            warn(w)
+        for forge, message in plan.issues:
+            self._issue(forge, message, None)
+        sem = asyncio.Semaphore(max(1, min(self.options.jobs, 4)))
+        ready: list[DiscoveredRepo] = []
+
+        async def one(item: mirrors.HostingRepo) -> None:
+            async with sem:
+                if self._cancelled:
+                    return
+                self.on_event(ScanEvent("mirror", repo=item.display))
+                try:
+                    await asyncio.to_thread(mirrors.sync, item)
+                except (GitError, OSError, ValueError) as err:
+                    detail = err.stderr if isinstance(err, GitError) else str(err)
+                    hint = (
+                        explain_ssh_error(detail, item.url) if isinstance(err, GitError) else None
+                    )
+                    reason = redact(hint or detail)[:300]
+                    warn(
+                        _("{display}: repo z hostingu nejde stáhnout ({err})").format(
+                            display=item.display, err=reason
+                        )
+                    )
+                    self._issue(
+                        item.forge,
+                        _("repa jen na hostingu nejde stáhnout: {reason}").format(reason=reason),
+                        item.repo.full_name,
+                    )
+                    return
+                ready.append(item.discovered())
+
+        await asyncio.gather(*(one(item) for item in plan.repos))
+        if not self._cancelled:
+            keep = [mirrors.mirror_path(i.forge, i.repo.full_name) for i in plan.repos]
+            await asyncio.to_thread(mirrors.prune, keep, plan.listed)
+        return sorted(ready, key=lambda r: str(r.path).lower())
+
+    def _issue(self, forge: str, reason: str, repo: str | None) -> None:
+        names = self._issues.setdefault(forge, {}).setdefault(reason, [])
+        if repo and repo not in names:
+            names.append(repo)
+
+    def _hosting_issues(self) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for forge, reasons in sorted(self._issues.items()):
+            for reason, names in reasons.items():
+                if names:
+                    shown = ", ".join(sorted(names)[:5]) + ("…" if len(names) > 5 else "")
+                    reason = _("{reason} – {count} rep ({names})").format(
+                        reason=reason, count=len(names), names=shown
+                    )
+                out.setdefault(forge, []).append(reason)
+        return out
 
     def _duplicates(self, result: ScanResult) -> None:
         touched = add_duplicate_findings(result)
@@ -280,7 +364,8 @@ class Scanner:
             res.errors["config"] = str(err)
         git = Git(repo.path, timeout=config.limits.git_timeout_s)
         raw_remotes = git.remotes()
-        if self.options.fetch and not self.options.offline:
+        res.hosting_only = mirrors.identify(repo.path) is not None
+        if self.options.fetch and not self.options.offline and not res.hosting_only:
             try:
                 git.fetch()
             except GitError as err:
@@ -324,6 +409,7 @@ class Scanner:
             offline=self.options.offline,
             remotes=remotes,
             forge_name=forge_name,
+            hosting_only=res.hosting_only,
         )
         ctx.forge_status = None if forge_name else _("remote nepatří k připojenému hostingu")
         res.state = self._state(ctx, now)
@@ -422,6 +508,8 @@ class Scanner:
                                 "open_items": len([i for i in snap.open_items if i.kind == "pr"]),
                             }
                         )
+                    if snap.repo is None and snap.missing_reason:
+                        self._issue(ctx.forge_name, snap.missing_reason, owner_path)
                     for e in snap.errors:
                         res.errors.setdefault("forge", e)
                     if "email-exposure" in ids and ctx.visibility == "public":
@@ -430,6 +518,7 @@ class Scanner:
                     ctx.forge_status = _("hosting {forge_name} nedostupný: {err}").format(
                         forge_name=ctx.forge_name, err=err
                     )
+                    self._issue(ctx.forge_name, str(err), owner_path)
         elif not self.options.use_forges:
             ctx.forge_status = _("hostingy vypnuté (--no-forges)")
         host = res.forge_info.get("host")
@@ -506,7 +595,7 @@ class Scanner:
         for check in self.checks:
             if self._cancelled:
                 break
-            if check.id in disabled:
+            if check.id in disabled or (check.local_only and ctx.hosting_only):
                 continue
             self.on_event(
                 ScanEvent("check", total=total, done=done(), repo=repo.name, check=check.id)

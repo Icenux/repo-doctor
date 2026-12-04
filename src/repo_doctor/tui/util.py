@@ -39,6 +39,8 @@ def relative_time(when: datetime | None, now: datetime) -> str:
 def git_state(repo: RepoResult) -> str:
     if repo.untrusted_owner:
         return "safe.dir ✗"
+    if repo.hosting_only:
+        return _("jen na hostingu")
     parts = []
     if repo.state.uncommitted:
         parts.append(f"~{repo.state.uncommitted}")

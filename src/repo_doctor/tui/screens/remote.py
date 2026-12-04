@@ -90,6 +90,8 @@ class RemoteScreen(BaseScreen):
         self.errors = [f"{name}: {reason}" for name, reason in mgr.unavailable.items()]
         local: set[tuple[str, str]] = set()
         for repo in app.result.repos:
+            if repo.hosting_only:  # kopie v mezipaměti není lokální klon
+                continue
             for remote in repo.remotes:
                 if remote.forge and remote.owner_path:
                     local.add((remote.forge, remote.owner_path.lower()))
@@ -113,6 +115,8 @@ class RemoteScreen(BaseScreen):
     def _orphans(self) -> list[tuple[str, str, str]]:
         out = []
         for repo in sorted(self.rd.result.repos, key=lambda r: r.name):
+            if repo.hosting_only:
+                continue
             if not repo.remotes:
                 out.append((repo.name, home_path(repo.path), _("bez remote")))
                 continue

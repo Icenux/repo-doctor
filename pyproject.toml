@@ -32,7 +32,7 @@ dependencies = [
 repo-doctor = "repo_doctor.cli:main"
 
 [project.optional-dependencies]
-# Vývoj a testy; zamčené verze jsou v requirements-dev.txt (viz CLAUDE.md).
+# Vývoj a testy; zamčené verze jsou v requirements-dev.txt.
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",

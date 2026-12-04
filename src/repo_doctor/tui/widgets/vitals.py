@@ -65,6 +65,7 @@ def vitals_text(
     total: int,
     current: str,
     keys: tuple[str, str] = ("R", "x"),
+    forges_key: str = "2",
     scheduled: RunState | None = None,
     frame: int = 0,
 ) -> Text:
@@ -113,7 +114,15 @@ def vitals_text(
             t.append(_("zatím bez skenu"), style=Style(color=p.muted))
         if result.cancelled:
             t.append(_(" · přerušený"), style=Style(color=p.med))
-        if result.warnings:
+        if result.hosting_issues:
+            t.append(
+                _(" · ⚠ problémy hostingů: {names} (Hostingy, {key})").format(
+                    names=", ".join(sorted(result.hosting_issues)),
+                    key=forges_key,
+                ),
+                style=Style(color=p.high),
+            )
+        elif result.warnings:
             t.append(
                 _(" · ⚠ {len} upozornění").format(len=len(result.warnings)),
                 style=Style(color=p.med),

@@ -203,6 +203,7 @@ async def test_network_enrichment_with_forge(
     respx.get(f"{api}/repos/nekdo/proj/secret-scanning/alerts").respond(404)
     respx.get(f"{api}/repos/nekdo/proj/issues").respond(json=[])
     respx.get(f"{api}/user").respond(json={"id": 7, "login": "nekdo"})  # noreply adresa
+    respx.get(f"{api}/user/repos").respond(json=[])  # žádná repa jen na hostingu
     respx.post("https://api.osv.dev/v1/querybatch").respond(
         json={"results": [{"vulns": [{"id": "GHSA-x"}]}]}
     )
@@ -304,7 +305,7 @@ def test_history(tmp_path: Path) -> None:
 
 @pytest.mark.benchmark
 async def test_benchmark_50_repos(tmp_path: Path) -> None:
-    """Syntetická sada 50 repozitářů musí projít offline do 60 s (viz DECISIONS.md)."""
+    """Syntetická sada 50 repozitářů musí projít offline do 60 s."""
     root = tmp_path / "bench"
     for i in range(50):
         rb = RepoBuilder.create(root / f"g{i % 5}" / f"repo{i:02d}")

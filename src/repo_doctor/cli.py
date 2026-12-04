@@ -125,6 +125,13 @@ def scan(
     no_forges: Annotated[
         bool, typer.Option("--no-forges", help=_("Nepřipojovat se k hostingům."))
     ] = False,
+    local_only: Annotated[
+        bool,
+        typer.Option(
+            "--local-only",
+            help=_("Jen lokální klony, bez rep, která jsou jen na hostingu (scan_remote)."),
+        ),
+    ] = False,
     only: Annotated[
         list[str] | None, typer.Option("--only", help=_("Jen tyto kontroly (čárkami)."))
     ] = None,
@@ -193,6 +200,8 @@ def scan(
         only=_split(only),
         skip=_split(skip),
         fetch=fetch or (scheduled and config.schedule.fetch),
+        # repa z hostingu patří ke skenu složek z konfigurace, ne ke skenu zadané cesty
+        hosting_repos=not local_only and not path,
     )
     if jobs:
         options.jobs = jobs
@@ -201,6 +210,9 @@ def scan(
     def progress(e: ScanEvent) -> None:
         if e.kind == "warning" and e.message:
             _err(_("varování: {message}").format(message=e.message))
+        elif interactive and e.kind == "mirror":
+            line = _("stahuji z hostingu: {repo}").format(repo=e.repo or "")
+            typer.echo(f"\r{line}".ljust(60), err=True, nl=False)
         elif interactive and e.kind == "repo_done":
             typer.echo(f"\r[{e.done}/{e.total}] {e.repo or ''}".ljust(60), err=True, nl=False)
 

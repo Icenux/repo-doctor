@@ -175,6 +175,29 @@ confirmation; if you don't use it, keep the token read-only. Minimum permissions
 
 The push itself goes through your SSH key or credential helper (see below), not through these tokens.
 
+### Repos that exist only on the hosting
+
+A scan covers every repo the token sees, not just your local clones. A repo without a local clone is
+cloned into a cache owned by repo-doctor (`~/.cache/repo-doctor/mirrors/<hosting>/<owner>/<repo>`);
+the next scan only fetches what is new. Such a repo goes through the same checks as a local clone
+(secrets in history, dependencies, CI, quality…) except those about local work (uncommitted changes,
+unpushed commits, branches, stashes, hooks). It is marked *hosting only* in the TUI and in reports.
+Fixes, sync, cleanup and push are not offered for it – clone it first (Remote repos, key `3`).
+
+```toml
+[[forges]]
+name = "github"
+type = "github"
+scan_remote = true    # default; false = only local clones
+scan_forks = false    # forks are skipped by default
+scan_max_mb = 500     # bigger repos are skipped with a warning (size as reported by the hosting)
+```
+
+The copy is cloned with your SSH key or credential helper (per `clone_protocol`), just like a push –
+the hosting token is never handed to git. A copy is removed when the repo disappears from the hosting
+or gets a local clone. `ignore_repos` matches `owner/repo` or `hosting:owner/repo`.
+`repo-doctor scan --local-only`, a scan of explicit paths, `--offline` and `--no-forges` skip these repos.
+
 ### Self-hosted Forgejo behind Tailscale
 
 ```toml
@@ -532,7 +555,7 @@ merge_method = "auto"     # auto | merge | squash | rebase; auto = the first one
 [notify]                  # notifications from the scheduled scan (changes only)
 desktop = true            # notify-send, when a graphical session is running
 # ntfy_url = "https://ntfy.sh/my-topic"    # token: token_source = "env"|"cmd"|"keyring"|"file"
-# email = "me@example.com"                 # via local sendmail
+# email = "user@user.abc"                 # via local sendmail
 
 [schedule]
 fetch = false             # true = the scheduled scan first fetches news (git fetch)
@@ -740,7 +763,7 @@ force-push, never merge and never touch uncommitted work.
 
 ```sh
 repo-doctor scan [PATH…] --report md|json|html [--output FILE] [--offline] [--no-forges] \
-    [--only/--skip CHECKS] [--jobs N] [--fail-on high|medium|low] [--fetch]
+    [--local-only] [--only/--skip CHECKS] [--jobs N] [--fail-on high|medium|low] [--fetch]
 repo-doctor explain CHECK_ID
 repo-doctor clean [PATH…] [--apply] [--all] [--include-dirty] [--duplicates]   # cleanup via the trash
 repo-doctor sync [PATH…] [--fetch] [--apply]   # catch up with the remote by fast-forward only
@@ -770,5 +793,10 @@ schema (`schema_version`, [`docs/report-schema.json`](docs/report-schema.json)).
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) (running, tests, adding a check) and
-[docs/DECISIONS.md](docs/DECISIONS.md). MIT license.
+```sh
+python3 -m venv .venv && . .venv/bin/activate      # Python 3.12+
+pip install --require-hashes -r requirements-dev.txt && pip install --no-deps -e .
+pytest && ruff check src tests && mypy
+```
+
+MIT license.

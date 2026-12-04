@@ -17,6 +17,7 @@ def _age_days(ts: int, now: datetime) -> int:
 @register
 class Uncommitted(Check):
     id = "uncommitted"
+    local_only = True
     title = N_("Necommitnuté změny")
     severity = Severity.LOW
     category = Category.GIT
@@ -50,6 +51,7 @@ NO_REMOTE_KEY = "Repozitář nemá žádný remote – commity existují jen na 
 @register
 class NoRemote(Check):
     id = "no-remote"
+    local_only = True
     title = N_("Repo bez remote (bez zálohy)")
     severity = Severity.MEDIUM
     category = Category.GIT
@@ -70,6 +72,7 @@ class NoRemote(Check):
 @register
 class Unpushed(Check):
     id = "unpushed"
+    local_only = True
     title = N_("Nepushnuté commity")
     severity = Severity.MEDIUM
     category = Category.GIT
@@ -105,6 +108,7 @@ class Unpushed(Check):
 @register
 class StaleBranches(Check):
     id = "stale-branches"
+    local_only = True
     title = N_("Zastaralé lokální branche")
     severity = Severity.LOW
     category = Category.GIT
@@ -156,6 +160,7 @@ class StaleBranches(Check):
 @register
 class Stashes(Check):
     id = "stashes"
+    local_only = True
     title = N_("Zapomenuté stashe")
     severity = Severity.LOW
     category = Category.GIT
@@ -181,6 +186,7 @@ class Stashes(Check):
 @register
 class DetachedHead(Check):
     id = "detached-head"
+    local_only = True
     title = N_("Detached HEAD")
     severity = Severity.LOW
     category = Category.GIT
@@ -200,6 +206,7 @@ class DetachedHead(Check):
 @register
 class DefaultBranchBehind(Check):
     id = "default-branch-behind"
+    local_only = True
     title = N_("Výchozí branche je pozadu za remote")
     severity = Severity.LOW
     category = Category.GIT

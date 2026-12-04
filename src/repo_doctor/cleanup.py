@@ -371,7 +371,7 @@ def duplicate_candidates(result: ScanResult | None) -> list[Candidate]:
         return []
     out: list[Candidate] = []
     for repo in result.repos:
-        if repo.untrusted_owner:
+        if repo.untrusted_owner or repo.hosting_only:
             continue
         for f in repo.findings:
             if f.check_id == "duplicate-clone" and f.data.get("removable") == "yes":

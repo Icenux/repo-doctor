@@ -57,17 +57,15 @@ def _run(path: Path, **kw: Any) -> list[Finding]:
 def test_reports_only_my_personal_emails_masked(repo: RepoBuilder) -> None:
     findings = _run(repo.path, visibility="public")
     emails = sorted(str(f.data["email"]) for f in findings)
-    assert emails == ["l***@gmail.com", "u***@user.abc"]
+    assert emails == ["u***@user.abc", "u***@yahoo.com"]
     for f in findings:
         assert MINE not in f.message and "user.jiny" not in f.message
         assert not f.fixable  # bez připojeného hostingu neznáme noreply adresu
 
 
 def test_my_emails_option(repo: RepoBuilder) -> None:
-    findings = _run(
-        repo.path, visibility="public", config=Config(my_emails=["User@Firma.example"])
-    )
-    assert "l***@firma.example" in {f.data["email"] for f in findings}
+    findings = _run(repo.path, visibility="public", config=Config(my_emails=["User@Firma.example"]))
+    assert "u***@firma.example" in {f.data["email"] for f in findings}
 
 
 def test_private_or_unknown_visibility(repo: RepoBuilder) -> None:
@@ -163,7 +161,7 @@ def test_untrusted_owner_repo_is_never_changed(
         ("123-ja@users.noreply.gitlab.com", True),
         ("noreply@github.com", True),
         ("ja@localhost", True),
-        ("ja@gmail.com", False),
+        ("ja@yahoo.com", False),
     ],
 )
 def test_noreply_detection(email: str, expected: bool) -> None:
@@ -207,7 +205,7 @@ def test_noreply_detection(email: str, expected: bool) -> None:
             "forgejo",
             "https://git.tailnet.ts.net",
             "https://git.tailnet.ts.net/api/v1/user",
-            {"email": "ja@proton.me"},
+            {"email": "ja@yahoo.com"},
             None,
         ),
     ],
