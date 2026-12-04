@@ -214,6 +214,8 @@ class ScanResult(BaseModel):
     roots: list[str] = Field(default_factory=list)
     repos: list[RepoResult] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    # problémy podle hostingu (název → zprávy), ukazuje je obrazovka Hostingy
+    hosting_issues: dict[str, list[str]] = Field(default_factory=dict)
     cancelled: bool = False
 
     def summary(self, no_pulse_days: int = 90, now: datetime | None = None) -> ScanSummary:

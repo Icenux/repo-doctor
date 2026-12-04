@@ -179,6 +179,24 @@ async def test_clone_failure_is_a_warning(tmp_path: Path, monkeypatch: pytest.Mo
     result, _ = await scan(cfg)
     assert [r.name for r in result.repos] == ["local"]
     assert any("githost:nekdo/projekt" in w and "nejde stáhnout" in w for w in result.warnings)
+    # problémy hostingu jsou pohromadě pro obrazovku Hostingy (ne jen počet varování)
+    issues = result.hosting_issues["githost"]
+    assert any("nejde stáhnout" in i and "nekdo/projekt" in i for i in issues)
+    assert any("scan_max_mb" in i and "nekdo/huge" in i for i in issues)
+    assert any("hosting repo nezná" in i and "nekdo/local" in i for i in issues)
+
+
+@respx.mock
+async def test_forbidden_reason_reaches_hosting_issues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allow_file: None
+) -> None:
+    respx.get(f"{API}/repos/nekdo/local").respond(
+        403, json={"message": "The 'nekdo' organization forbids access via a fine-grained token"}
+    )
+    cfg, _, _ = setup(tmp_path, monkeypatch)
+    result, _ = await scan(cfg)
+    (issue,) = [i for i in result.hosting_issues["githost"] if "nekdo/local" in i]
+    assert "token přístup" in issue and "forbids access" in issue and "1 rep" in issue
 
 
 def test_mirror_paths_stay_inside_cache(tmp_path: Path) -> None:
@@ -209,3 +227,19 @@ async def test_tui_refuses_writes_to_hosting_only_repo(tmp_path: Path) -> None:
         await pilot.pause()
         assert len(app.screen_stack) == screens
         assert any("jen na hostingu" in str(n.message) for n in app._notifications)
+
+
+async def test_tui_shows_hosting_issues(tmp_path: Path) -> None:
+    from repo_doctor.tui.screens.forges import ForgesScreen
+    from tests.tui_helpers import screen_text
+
+    app = make_app(tmp_path)
+    app.result.hosting_issues = {"github": ["k repu nemá token přístup (hosting: X) – 3 rep (a/b)"]}
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.pause()
+        assert "problémy hostingů: github" in screen_text(app)
+        app.push_screen(ForgesScreen())
+        await pilot.pause()
+        text = screen_text(app)
+        assert "1 problém při skenu" in text
+        assert "Problémy z posledního skenu" in text and "nemá token přístup" in text

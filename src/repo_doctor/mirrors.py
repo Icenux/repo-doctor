@@ -6,7 +6,7 @@ Kopie patří repo-doctoru: uživatel v ní nepracuje, léčba, synchronizace, �
 nepoužijí a repo-doctor ji smí přepsat i smazat (jen uvnitř složky `mirrors`).
 
 Klonuje se přes SSH klíč nebo credential helper uživatele – token hostingu se do gitu
-nepředává (stejně jako u pushe, viz DECISIONS.md).
+nepředává (stejně jako u pushe).
 """
 
 from __future__ import annotations
@@ -81,6 +81,7 @@ class HostingRepo:
 class HostingPlan:
     repos: list[HostingRepo] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    issues: list[tuple[str, str]] = field(default_factory=list)  # (hosting, zpráva)
     listed: set[str] = field(default_factory=set)  # hostingy, jejichž seznam se načetl celý
 
 
@@ -122,6 +123,7 @@ async def plan(config: Config, forges: ForgeManager, local: set[tuple[str, str]]
                     forge=fc.name, err=err
                 )
             )
+            out.issues.append((fc.name, _("seznam rep nejde načíst ({err})").format(err=err)))
             continue
         out.listed.add(fc.name)
         for repo in sorted(listing, key=lambda r: r.full_name.lower()):
@@ -142,6 +144,14 @@ async def plan(config: Config, forges: ForgeManager, local: set[tuple[str, str]]
                         "{display}: repo má {mb} MB, víc než scan_max_mb = {limit} – přeskočeno "
                         "(naklonuj ho, nebo zvyš limit u hostingu)"
                     ).format(display=display, mb=repo.size_kb // 1024, limit=fc.scan_max_mb)
+                )
+                out.issues.append(
+                    (
+                        fc.name,
+                        _("{name}: {mb} MB je víc než scan_max_mb = {limit}, neskenuje se").format(
+                            name=repo.full_name, mb=repo.size_kb // 1024, limit=fc.scan_max_mb
+                        ),
+                    )
                 )
                 continue
             url = clone_url(fc, repo)

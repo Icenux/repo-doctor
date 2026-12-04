@@ -329,6 +329,14 @@ class RepoDoctorApp(App[int]):
                 ),
                 title="repo-doctor",
             )
+            for forge, issues in sorted(result.hosting_issues.items()):
+                self.notify(
+                    _("Hosting {forge}: {issue}\nVše na obrazovce Hostingy ({key}).").format(
+                        forge=forge, issue=issues[0], key=self.key("screen_forges")
+                    ),
+                    severity="error",
+                    timeout=15,
+                )
             failed = [r.name for r in result.repos if "fetch" in r.errors]
             if fetch and failed:
                 self.notify(
