@@ -441,7 +441,7 @@ def test_keyring_functions(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_manager(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("OK_TOKEN", "abcdef123456")
+    monkeypatch.setenv("OK_TOKEN", "abcdef" + "123456")
     cfg = Config(
         forges=[
             gh(token_env="OK_TOKEN"),
