@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **gitleaks hlásil testovací data jako tajemství:** vymyšlené hodnoty v testech se nově skládají až za běhu a výskyty ve starší historii jsou vyjmenované v `.gitleaksignore`, takže sken repa samotného nehlásí falešná tajemství.
+
 ## [0.4.5] – 2026-12-04
 
 ### Přidáno
@@ -43,7 +46,7 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ### Opraveno
 - **Falešné nálezy tajemství od gitleaksu:** s nainstalovaným `gitleaks` se hlásily i zjevně vymyšlené hodnoty
-  (`sk_live_AbCdEf…`, `glpat-AbCdEf…`, `AIzaSyA-1234…`, `api_key: 9f8e7d6c5b4a`), které vestavěný skener zahazoval.
+  (`sk_live_AbCdEf…`, `glpat-AbCdEf…`, `AIzaSyA-1234…`, `api_key: 9f8e7d…`), které vestavěný skener zahazoval.
   Stejný filtr se teď použije i na nálezy gitleaksu (jen tvar hodnoty: řady, střídavé řady, periody, zkrácené
   příklady; skutečné slabé heslo jako `Company123456` a privátní klíče se hlásí dál). Report ukazuje počet skrytých
   hodnot, vypnout filtr jde volbou `hide_fake_secrets = false` (jen v globální konfiguraci).

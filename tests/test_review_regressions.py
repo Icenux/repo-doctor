@@ -28,8 +28,8 @@ def test_generic_secret_prefixed_and_unquoted() -> None:
 
 
 def test_aws_secret_with_trailing_symbol() -> None:
-    key = "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5hJk/"
-    assert scan_text(f'AWS_SECRET_ACCESS_KEY="{key}"', "x.env")
+    val = "aB3dE5gH7jK9mN1pQ3sT5" + "vW7yZ9bC1dE3fG5hJk/"
+    assert scan_text(f'AWS_SECRET_ACCESS_KEY="{val}"', "x.env")
 
 
 def test_placeholder_only_whole_words() -> None:

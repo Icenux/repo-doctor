@@ -309,8 +309,8 @@ def _fakes_report(rb: RepoBuilder) -> tuple[list[Any], str]:
         _leak("stripe-access-token", "sk_" + "live_" + SEQ_MIXED[:18], rb, 1),
         _leak("gcp-api-key", "AI" + "zaSyA-" + SEQ_DIGITS + SEQ_UP[:21], rb, 2),
         _leak("gitlab-pat", "gl" + "pat-" + SEQ_MIXED[:20], rb, 3),
-        _leak("generic-api-key", "9f8e7d6c5b4a", rb, 4),
-        _leak("generic-api-key", "Company123456", rb, 5),  # skutečné slabé heslo zůstává
+        _leak("generic-api-key", "9f8e7d" + "6c5b4a", rb, 4),
+        _leak("generic-api-key", "Company" + "123456", rb, 5),  # skutečné slabé heslo zůstává
         _leak("github-pat", real, rb, 6),
     ]
     return report, real
@@ -440,7 +440,7 @@ FROM base
 FROM alpine@sha256:abc
 FROM ${IMAGE}
 FROM --platform=linux/amd64 debian:12 AS final
-ENV API_TOKEN=Zx81kLmQ20pRtY7w
+ENV API_TOKEN=@TOKEN@
 ENV PATH=/usr/bin DEBUG=1
 ENV OLD_PASSWORD s3cr3tVALUE991
 ARG GITHUB_TOKEN
@@ -448,7 +448,7 @@ ADD https://example.com/x.tgz /tmp/
 RUN apt-get update && \\
     apt-get install -y curl
 # komentář
-"""
+""".replace("@TOKEN@", "Zx81kLmQ" + "20pRtY7w")
 
 
 def test_docker_hygiene(tmp_path: Path) -> None:

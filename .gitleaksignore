@@ -1,0 +1,11 @@
+# Testovací data v historii, která gitleaks považuje za tajemství (vymyšlené hodnoty z testů a CHANGELOGu).
+# V aktuálních souborech se už skládají až za běhu; historie se kvůli nim nepřepisuje.
+167bdfd5e1ad74bffa150cb559613cd0858d1da5:tests/test_review_regressions.py:generic-api-key:31
+873f257327deb709debe5334348bd03f3fbb3993:tests/test_secrets.py:generic-api-key:96
+873f257327deb709debe5334348bd03f3fbb3993:tests/test_secrets.py:generic-api-key:97
+873f257327deb709debe5334348bd03f3fbb3993:tests/test_secrets.py:generic-api-key:98
+9751d34d0f7d9be27f415a2dca8ef26a48ca0d9d:tests/test_forges.py:generic-api-key:431
+d415d9236f5e4f8601187cae8a1a2f8db8da168b:CHANGELOG.md:generic-api-key:14
+d415d9236f5e4f8601187cae8a1a2f8db8da168b:tests/test_secrets.py:generic-api-key:312
+d415d9236f5e4f8601187cae8a1a2f8db8da168b:tests/test_secrets.py:generic-api-key:313
+d9b6803739c5236560e24ef61cfa7ff362577a33:tests/test_secrets.py:generic-api-key:250
