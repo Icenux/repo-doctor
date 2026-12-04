@@ -555,7 +555,7 @@ merge_method = "auto"     # auto | merge | squash | rebase; auto = the first one
 [notify]                  # notifications from the scheduled scan (changes only)
 desktop = true            # notify-send, when a graphical session is running
 # ntfy_url = "https://ntfy.sh/my-topic"    # token: token_source = "env"|"cmd"|"keyring"|"file"
-# email = "me@example.com"                 # via local sendmail
+# email = "user@user.abc"                 # via local sendmail
 
 [schedule]
 fetch = false             # true = the scheduled scan first fetches news (git fetch)
