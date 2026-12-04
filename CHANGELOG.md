@@ -5,6 +5,7 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 ## [Nevydáno]
 
 ### Opraveno
+- **Sloupec GIT v přehledu byl příliš úzký:** stav jako `jen na hostingu` nebo `~3 ↑2 bez remote` se zkracoval a nešel přečíst. Sloupec je nově dvakrát širší (20 znaků); na úzkém terminálu přehled jako dřív nejdřív schová TEP a HOSTING.
 - **gitleaks hlásil testovací data jako tajemství:** vymyšlené hodnoty v testech se nově skládají až za běhu a výskyty ve starší historii jsou vyjmenované v `.gitleaksignore`, takže sken repa samotného nehlásí falešná tajemství.
 
 ## [0.4.5] – 2026-12-04

@@ -24,7 +24,7 @@ BAND_COLOR = {
 }
 
 PULSE_W = 12
-GIT_W = 10
+GIT_W = 20
 HOST_W = 11
 COUNTS_W = 8  # "12 12 12"
 
