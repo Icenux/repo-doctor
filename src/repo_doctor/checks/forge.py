@@ -46,6 +46,7 @@ class ForgeUnknownRemote(ForgeCheck):
 @register
 class ForgeMirrorDrift(ForgeCheck):
     id = "forge-mirror-drift"
+    local_only = True
     title = N_("Lokální výchozí branche se liší od hostingu")
     severity = Severity.LOW
 
@@ -213,6 +214,7 @@ class ForgeStalePrs(ForgeCheck):
 @register
 class ForgeArchivedActive(ForgeCheck):
     id = "forge-archived-active"
+    local_only = True
     title = N_("Archivované repo s lokální aktivitou")
     severity = Severity.MEDIUM
 

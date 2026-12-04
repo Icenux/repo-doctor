@@ -352,6 +352,8 @@ class RepoDoctorApp(App[int]):
             self.scan_total = event.total
         elif event.kind == "check":
             self.scan_current = f"{event.repo} · {event.check}"
+        elif event.kind == "mirror":
+            self.scan_current = _("stahuji z hostingu: {repo}").format(repo=event.repo)
         elif event.kind == "repo_done" and event.result is not None:
             self.scan_done = event.done
             self._upsert(event.result)
@@ -513,15 +515,34 @@ class RepoDoctorApp(App[int]):
         if self.go_home():
             self.push_screen(DetailScreen(path))
 
+    def refuse_hosting_only(self, path: str) -> bool:
+        """Repo jen z hostingu (kopie v mezipaměti) – zápis odmítne s návodem. True = odmítnuto."""
+        repo = self.repo(path)
+        if repo is None or not repo.hosting_only:
+            return False
+        self.notify(
+            _(
+                "{name} je jen na hostingu – sken běžel nad kopií v mezipaměti. Pro léčbu nebo "
+                "push ho naklonuj (Vzdálená repa, {key})."
+            ).format(name=repo.name, key=self.key("screen_remote")),
+            severity="warning",
+            timeout=8,
+        )
+        return True
+
     def open_publish(self, path: str) -> None:
         from repo_doctor.tui.screens.publish import PublishScreen
 
+        if self.refuse_hosting_only(path):
+            return
         self.selected_path = path
         self.push_screen(PublishScreen(path))
 
     def open_fix(self, path: str, focus_check: str | None = None) -> None:
         from repo_doctor.tui.screens.fix import FixScreen
 
+        if self.refuse_hosting_only(path):
+            return
         self.selected_path = path
         self.push_screen(FixScreen(path, focus_check))
 

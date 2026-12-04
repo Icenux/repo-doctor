@@ -47,6 +47,7 @@ class RepoContext:
     action_shas: dict[str, str] = field(default_factory=dict)  # "owner/repo@ref" → commit SHA
     # otisky vymyšlených hodnot od gitleaksu, které se nehlásí (počítají se v reportu)
     hidden_fakes: set[str] = field(default_factory=set)
+    hosting_only: bool = False  # kopie repa z hostingu v mezipaměti (`repo_doctor.mirrors`)
 
     # -- soubory --------------------------------------------------------
     @cached_property
@@ -118,6 +119,8 @@ class Check:
     fixable: ClassVar[bool] = False
     network: ClassVar[bool] = False  # vyžaduje síť (v offline režimu přeskočeno)
     needs_forge: ClassVar[bool] = False  # vyžaduje data připojeného hostingu
+    # hodnotí lokální práci (změny, větve, stashe, hooky) – u repa jen z hostingu nemá smysl
+    local_only: ClassVar[bool] = False
 
     def run(self, repo: RepoContext) -> list[Finding]:
         raise NotImplementedError

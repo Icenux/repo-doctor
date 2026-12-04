@@ -122,7 +122,7 @@ class CleanupScreen(BaseScreen):
         items: list[Item] = []
         now = self.rd.now() or datetime.now(UTC)
         for repo in self.rd.result.repos:
-            if repo.untrusted_owner:
+            if repo.untrusted_owner or repo.hosting_only:
                 continue
             path = Path(repo.path).expanduser()
             if not path.is_dir():

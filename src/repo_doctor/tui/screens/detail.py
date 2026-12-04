@@ -94,6 +94,14 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
     )
     t.append(f" · {git_state(repo)}", style=Style(color=p.text))
     t.append("\n")
+    if repo.hosting_only:
+        t.append(
+            _(
+                "Repo je jen na hostingu – kontroly běžely nad kopií v mezipaměti. Léčba a push "
+                "potřebují lokální klon (Vzdálená repa, {key}).\n"
+            ).format(key=app.key("screen_remote")),
+            style=Style(color=p.muted),
+        )
     info = repo.forge_info
     if "ci" in info:
         ci = info.get("ci")
@@ -482,6 +490,8 @@ class DetailScreen(BaseScreen):
     def action_open_editor(self) -> None:
         repo, finding = self.repo, self.current
         if repo is None:
+            return
+        if self.rd.refuse_hosting_only(repo.path):
             return
         rel = finding.location.path if finding else None
         target = Path(repo.path) / rel if rel else Path(repo.path)

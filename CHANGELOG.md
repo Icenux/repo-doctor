@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Přidáno
+- **Sken rep, která jsou jen na hostingu (#144):** sken dosud procházel jen lokální klony – repa na GitHubu, Forgeju nebo GitLabu bez lokálního klonu neviděl, i když k nim měl token. Nově je naklonuje do mezipaměti (`~/.cache/repo-doctor/mirrors/`), další sken jen stáhne novinky, a projdou stejnými kontrolami jako lokální klon kromě těch o lokální práci. V TUI i reportech jsou označená „jen na hostingu“, léčba, synchronizace, úklid ani push se u nich nenabízejí. Nastavení u hostingu: `scan_remote` (výchozí zapnuto), `scan_forks` (výchozí vypnuto), `scan_max_mb` (výchozí 500); `repo-doctor scan --local-only` je vynechá. Klonuje se SSH klíčem nebo credential helperem, token hostingu se gitu nepředává.
+
 ### Opraveno
 - **Sken hostingu „k repu nemá token přístup“ bez důvodu (#144):** GitHub vrací v těle 403 vysvětlení (např. organizace odmítá fine-grained token s platností delší než 366 dní), repo-doctor ho ale zahodil. Důvod od hostingu je nově ve zprávě nálezu `forge-unknown-remote` i v přeskočených kontrolách hostingu; dokumentace kontroly popisuje omezení fine-grained tokenů.
 - **Relativní složka v konfiguraci (#144):** `[[roots]] path = "projekty"` se vyhodnocovala vůči adresáři, odkud se repo-doctor spustil – odjinud než z domova se nenašlo žádné repo, a tedy ani nic na hostingu. Relativní cesta je nově vůči domovu; formuláře TUI a argumenty příkazové řádky ukládají absolutní cestu (domov jako `~`).

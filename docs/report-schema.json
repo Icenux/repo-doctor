@@ -226,6 +226,10 @@
           "title": "Untrusted Owner",
           "type": "boolean"
         },
+        "hosting_only": {
+          "title": "Hosting Only",
+          "type": "boolean"
+        },
         "band": {
           "title": "Band",
           "type": "string"
@@ -329,6 +333,7 @@
         "root",
         "score",
         "untrusted_owner",
+        "hosting_only",
         "band",
         "forge",
         "visibility",

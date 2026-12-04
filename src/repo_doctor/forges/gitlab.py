@@ -20,6 +20,7 @@ from repo_doctor.forges.base import (
     opt_int,
     parse_time,
     str_tuple,
+    sub_dict,
 )
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
 from repo_doctor.i18n import _
@@ -43,6 +44,12 @@ def auth_headers(token: str | None) -> dict[str, str]:
     return {"PRIVATE-TOKEN": token} if token else {}
 
 
+def _size_kb(d: dict[str, object]) -> int | None:
+    """`statistics.repository_size` (bajty) vrací GitLab jen se `statistics=true` a právy."""
+    size = opt_int(sub_dict(d, "statistics").get("repository_size"))
+    return size // 1024 if size is not None else None
+
+
 def _repo(d: dict[str, object]) -> ForgeRepo:
     return ForgeRepo(
         full_name=str(d.get("path_with_namespace", "")),
@@ -55,6 +62,7 @@ def _repo(d: dict[str, object]) -> ForgeRepo:
         pushed_at=parse_time(d.get("last_activity_at")),
         fork="forked_from_project" in d,
         description=str(d.get("description") or ""),
+        size_kb=_size_kb(d),
         id=str(d.get("id") or ""),
         stars=opt_int(d.get("star_count")),
         forks=opt_int(d.get("forks_count")),

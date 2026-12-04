@@ -181,6 +181,8 @@ class RepoResult(BaseModel):
     details: RepoDetails = Field(default_factory=RepoDetails)
     score: int | None = 100  # None = repo nešlo zkontrolovat (např. nedůvěryhodný vlastník)
     untrusted_owner: bool = False  # git odmítl repo kvůli safe.directory
+    # repo jen na hostingu: `path` je kopie v mezipaměti, léčba ani jiné zápisy se nenabízejí
+    hosting_only: bool = False
     duration_ms: int = 0
 
     def counts(self) -> dict[Severity, int]:

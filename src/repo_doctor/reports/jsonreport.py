@@ -56,6 +56,7 @@ class JRepo(BaseModel):
     root: str
     score: int | None  # null = repo nešlo zkontrolovat
     untrusted_owner: bool
+    hosting_only: bool  # repo jen na hostingu, `path` je kopie v mezipaměti
     band: str
     forge: str | None
     visibility: str
@@ -125,6 +126,7 @@ def build(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None =
                 root=r.root,
                 score=r.score,
                 untrusted_owner=r.untrusted_owner,
+                hosting_only=r.hosting_only,
                 band=band(r).value,
                 forge=r.forge,
                 visibility=r.visibility,

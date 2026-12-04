@@ -38,6 +38,7 @@ class ForgeRepo:
     topics: tuple[str, ...] = ()
     created_at: datetime | None = None
     merge_methods: tuple[str, ...] = ()  # povolené metody merge (merge, squash, rebase)
+    size_kb: int | None = None  # velikost repa podle hostingu (KB), None = neznámá
 
     @property
     def name(self) -> str:

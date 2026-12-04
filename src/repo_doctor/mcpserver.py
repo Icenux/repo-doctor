@@ -113,6 +113,7 @@ class RepoStatus(BaseModel):
     unpushed: int
     last_commit: str | None
     untrusted_owner: bool
+    hosting_only: bool
     remotes: list[RemoteSummary]
     errors: dict[str, str]
 
@@ -288,7 +289,8 @@ class RepoDoctorTools:
     def _visible(self) -> list[RepoResult]:
         repos = list(self._require().repos)
         if self.config.mcp.restrict_to_roots:
-            repos = [r for r in repos if self._under_roots(r.path)]
+            # repa jen z hostingu jsou kopie v mezipaměti (mimo složky), čtení je v pořádku
+            repos = [r for r in repos if r.hosting_only or self._under_roots(r.path)]
         return repos
 
     def _repo(self, repo: str) -> RepoResult:
@@ -346,6 +348,7 @@ class RepoDoctorTools:
             unpushed=s.unpushed,
             last_commit=s.last_commit.isoformat() if s.last_commit else None,
             untrusted_owner=r.untrusted_owner,
+            hosting_only=r.hosting_only,
             remotes=[
                 RemoteSummary(name=m.name, url=_text(m.url, 300), forge=m.forge) for m in r.remotes
             ],
@@ -496,6 +499,11 @@ class RepoDoctorTools:
                 "repo-doctor Settings (MCP) or in `[mcp] writes`."
             )
         r = self._repo(repo)
+        if r.hosting_only:
+            raise ValueError(
+                f"{repo!r} exists only on the hosting (scanned from a cached copy); "
+                "clone it into a watched folder to change it."
+            )
         if not self._under_roots(r.path):  # zápis nikdy mimo sledované složky
             raise ValueError(f"{repo!r} is outside the watched folders; refusing to change it.")
         return r

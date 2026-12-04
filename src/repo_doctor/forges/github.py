@@ -162,6 +162,7 @@ def _repo(d: dict[str, object]) -> ForgeRepo:
         pushed_at=parse_time(d.get("pushed_at")),
         fork=bool(d.get("fork")),
         description=str(d.get("description") or ""),
+        size_kb=opt_int(d.get("size")),
         id=str(d.get("id") or ""),
         stars=opt_int(d.get("stargazers_count")),
         forks=opt_int(d.get("forks_count")),

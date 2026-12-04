@@ -70,6 +70,7 @@ def is_safe_to_remove(repo: RepoResult) -> bool:
         and repo.state.uncommitted == 0
         and repo.state.unpushed == 0
         and not repo.untrusted_owner
+        and not repo.hosting_only
     )
 
 
@@ -81,7 +82,7 @@ def is_linked_worktree(repo: RepoResult) -> bool:
 def duplicate_groups(result: ScanResult) -> list[list[RepoResult]]:
     groups: dict[str, list[RepoResult]] = defaultdict(list)
     for repo in result.repos:
-        if repo.untrusted_owner or is_linked_worktree(repo):
+        if repo.untrusted_owner or repo.hosting_only or is_linked_worktree(repo):
             continue
         key = group_key(repo)
         if key:

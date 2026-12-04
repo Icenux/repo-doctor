@@ -67,6 +67,10 @@ class ForgeConfig(_Model):
     ca_bundle: str | None = None
     clone_protocol: Literal["ssh", "https"] = "ssh"
     enabled: bool = True
+    # Sken i rep, která jsou jen na hostingu (kopie v mezipaměti, viz `repo_doctor.mirrors`).
+    scan_remote: bool = True
+    scan_forks: bool = False
+    scan_max_mb: int = Field(default=500, ge=1, le=100_000)
 
     @model_validator(mode="before")
     @classmethod

@@ -70,6 +70,13 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
         if r in clean:
             continue
         lines += [f"## {_cell(r.name)} – {score_label(r.score)}/100", "", f"`{_cell(r.path)}`", ""]
+        if r.hosting_only:
+            lines += [
+                _("_Jen na hostingu {forge} – sken běžel nad kopií v mezipaměti._").format(
+                    forge=_cell(r.forge or "")
+                ),
+                "",
+            ]
         if not r.findings:
             lines += [_("Bez nálezů. ✓"), ""]
         else:

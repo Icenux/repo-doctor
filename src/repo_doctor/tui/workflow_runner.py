@@ -58,6 +58,8 @@ class WorkflowRunner:
         )
 
     def _start(self, path: str, job: Callable[[Git, workflow.Context], None]) -> bool:
+        if self.app.refuse_hosting_only(path):
+            return False
         if self.active(path):
             self.app.notify(
                 _("Workflow tohoto repa už běží – průběh je v Notifikacích na přehledu."),
