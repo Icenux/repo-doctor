@@ -4,8 +4,13 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+## [0.4.5] – 2026-12-04
+
 ### Přidáno
 - **Sken rep, která jsou jen na hostingu (#144):** sken dosud procházel jen lokální klony – repa na GitHubu, Forgeju nebo GitLabu bez lokálního klonu neviděl, i když k nim měl token. Nově je naklonuje do mezipaměti (`~/.cache/repo-doctor/mirrors/`), další sken jen stáhne novinky, a projdou stejnými kontrolami jako lokální klon kromě těch o lokální práci. V TUI i reportech jsou označená „jen na hostingu“, léčba, synchronizace, úklid ani push se u nich nenabízejí. Nastavení u hostingu: `scan_remote` (výchozí zapnuto), `scan_forks` (výchozí vypnuto), `scan_max_mb` (výchozí 500); `repo-doctor scan --local-only` je vynechá. Klonuje se SSH klíčem nebo credential helperem, token hostingu se gitu nepředává.
+
+### Změněno
+- **Týdenní aktualizace závislostí** vytváří commit přes API GitHubu (podepsaný) a dokumentuje, že pro založení PR musí mít GitHub Actions povolené zakládat PR.
 
 ### Opraveno
 - **Problémy hostingů byly v aplikaci neviditelné:** obrazovka Hostingy hlásila „✓ vidí N repozitářů“, i když hosting k části rep odmítl přístup (např. organizace nepovolí fine-grained token s dlouhou platností) nebo se repa jen z hostingu nepodařilo stáhnout; TUI ukázalo jen počet upozornění bez textu. Sken nově sbírá problémy podle hostingu (nedostupný hosting, odmítnutý přístup i s důvodem od hostingu, neznámé repo, nestažitelné repo, repo nad limitem velikosti) – obrazovka Hostingy je ukáže u daného hostingu, horní lišta přehledu na ně odkáže a po skenu vyskočí upozornění.
