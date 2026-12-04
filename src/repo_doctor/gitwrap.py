@@ -49,7 +49,7 @@ _SAFE_CONFIG = (
 
 # Síťové protokoly, které git smí použít (GIT_ALLOW_PROTOCOL má přednost i před lokálním
 # `protocol.*.allow`). `file`, `ext`, `git` (nešifrovaný, spouští `core.gitProxy`) a `http`
-# zakázané – viz DECISIONS.md. Testy mohou přes `_allow_protocols` dočasně přidat `file`.
+# zakázané. Testy mohou přes `_allow_protocols` dočasně přidat `file`.
 ALLOWED_PROTOCOLS = ("https", "ssh")
 _extra_protocols: tuple[str, ...] = ()
 

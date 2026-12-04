@@ -1,4 +1,4 @@
-"""Regresní testy pro nálezy z revize detekce (docs/REVIEW.md)."""
+"""Regresní testy pro nálezy z revize detekce."""
 
 from __future__ import annotations
 

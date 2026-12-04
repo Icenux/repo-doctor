@@ -305,7 +305,7 @@ def test_history(tmp_path: Path) -> None:
 
 @pytest.mark.benchmark
 async def test_benchmark_50_repos(tmp_path: Path) -> None:
-    """Syntetická sada 50 repozitářů musí projít offline do 60 s (viz DECISIONS.md)."""
+    """Syntetická sada 50 repozitářů musí projít offline do 60 s."""
     root = tmp_path / "bench"
     for i in range(50):
         rb = RepoBuilder.create(root / f"g{i % 5}" / f"repo{i:02d}")

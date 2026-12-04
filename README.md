@@ -793,5 +793,10 @@ schema (`schema_version`, [`docs/report-schema.json`](docs/report-schema.json)).
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) (running, tests, adding a check) and
-[docs/DECISIONS.md](docs/DECISIONS.md). MIT license.
+```sh
+python3 -m venv .venv && . .venv/bin/activate      # Python 3.12+
+pip install --require-hashes -r requirements-dev.txt && pip install --no-deps -e .
+pytest && ruff check src tests && mypy
+```
+
+MIT license.
