@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Mapping
 from datetime import datetime
 
 from rich.style import Style
 from rich.text import Text
 from textual.widgets import Static
 
+from repo_doctor.czech import plural
 from repo_doctor.i18n import _
 from repo_doctor.models import ScanResult, Severity
 from repo_doctor.notify import RunState
@@ -54,6 +56,45 @@ def scan_bar(width: int, done: int, total: int, frame: int, p: Palette) -> Text:
     return t
 
 
+def line_width(t: Text) -> int:
+    """Šířka posledního řádku textu (v buňkách terminálu)."""
+    return Text(t.plain.rsplit("\n", 1)[-1]).cell_len
+
+
+def hosting_issue_text(
+    result: ScanResult,
+    p: Palette,
+    room: int,
+    forge_labels: Mapping[str, str] | None = None,
+) -> Text:
+    """Konkrétní problém hostingu z posledního skenu, ne jen název hostingu.
+
+    Ukáže první problém celým textem (zkrácený na místo v řádku) a počet dalších; všechny jsou
+    v detailu na obrazovce Hostingy a v upozornění po skenu.
+    """
+    labels = forge_labels or {}
+    issues = [
+        (labels.get(forge, forge), issue)
+        for forge, items in sorted(result.hosting_issues.items())
+        for issue in items
+    ]
+    label, issue = issues[0]
+    rest = len(issues) - 1
+    tail = (
+        _(" (+{n} {word})").format(n=rest, word=plural(rest, _("další"), _("další"), _("dalších")))
+        if rest
+        else ""
+    )
+    head = _(" · ⚠ {label}: ").format(label=label)
+    body = Text(issue)
+    body.truncate(max(8, room - len(head) - len(tail)), overflow="ellipsis")
+    t = Text(head, style=Style(color=p.high, bold=True))
+    t.append_text(body.copy())
+    t.stylize(Style(color=p.high), len(head))
+    t.append(tail, style=Style(color=p.high))
+    return t
+
+
 def vitals_text(
     result: ScanResult,
     p: Palette,
@@ -65,7 +106,7 @@ def vitals_text(
     total: int,
     current: str,
     keys: tuple[str, str] = ("R", "x"),
-    forges_key: str = "2",
+    forge_labels: Mapping[str, str] | None = None,
     scheduled: RunState | None = None,
     frame: int = 0,
 ) -> Text:
@@ -115,13 +156,7 @@ def vitals_text(
         if result.cancelled:
             t.append(_(" · přerušený"), style=Style(color=p.med))
         if result.hosting_issues:
-            t.append(
-                _(" · ⚠ problémy hostingů: {names} (Hostingy, {key})").format(
-                    names=", ".join(sorted(result.hosting_issues)),
-                    key=forges_key,
-                ),
-                style=Style(color=p.high),
-            )
+            t.append_text(hosting_issue_text(result, p, width - line_width(t), forge_labels))
         elif result.warnings:
             t.append(
                 _(" · ⚠ {len} upozornění").format(len=len(result.warnings)),

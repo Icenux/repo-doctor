@@ -237,7 +237,10 @@ async def test_tui_shows_hosting_issues(tmp_path: Path) -> None:
     app.result.hosting_issues = {"github": ["k repu nemá token přístup (hosting: X) – 3 rep (a/b)"]}
     async with app.run_test(size=(140, 40)) as pilot:
         await pilot.pause()
-        assert "problémy hostingů: github" in screen_text(app)
+        header = screen_text(app)
+        # lišta ukáže samotný problém, ne jen název hostingu a klávesu
+        assert "⚠ GitHub:" in header and "k repu nemá token přístup" in header
+        assert "(Hostingy," not in header
         app.push_screen(ForgesScreen())
         await pilot.pause()
         text = screen_text(app)

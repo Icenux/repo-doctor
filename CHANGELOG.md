@@ -4,6 +4,11 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Změněno
+- **Přehled ukazuje, jaký problém hosting má:** horní lišta místo „⚠ problémy hostingů: GH (Hostingy, 2)“ vypíše samotný problém, např. „⚠ GitHub: hosting nezná repo … – 1 repo (nekdo/proj)“, a počet dalších. Nesrozumitelná klávesa v závorce zmizela; upozornění po skenu píše „klávesa 2“.
+- **Sloupec VIDITELNOST v přehledu:** mezi HOSTING a TEP je nový sloupec s textem veřejné / soukromé / neznámá (hosting ji nevrátil) / — (repo bez hostingu). Nahrazuje nevysvětlené ikonky ◉ a ○ před názvem hostingu.
+- **Název platformy místo zkratky:** sloupec HOSTING, levý panel i seskupení podle hostingu ukazují GitHub, Forgejo, Gitea nebo GitLab místo názvu z konfigurace (např. „GH“). Jsou-li připojené dva hostingy stejného typu, zůstane jejich název z konfigurace, aby šly rozlišit.
+
 ### Opraveno
 - **Varování pacmanu „directory permissions differ … filesystem: 755 package: 755“ při instalaci a aktualizaci na Archu:** nfpm 2.47 zapisoval do balíčku `.pkg.tar.zst` u adresářů i příznak adresáře z Go (`os.ModeDir`) a pacman pak u každého adresáře hlásil rozdílná práva, i když se nelišila. Balíčky se nově sestavují nástrojem nfpm 2.49.2, který adresáře zapisuje správně.
 
