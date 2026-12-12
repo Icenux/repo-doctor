@@ -4,6 +4,8 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+## [0.4.6] – 2026-12-12
+
 ### Opraveno
 - **Repa jen na hostingu se na Archu nestáhla:** sestavená aplikace předávala gitu a všem dalším programům `LD_LIBRARY_PATH` se svými přibalenými knihovnami. Shell, který git spouští pro přihlášení (credential helper, SSH), pak dostal starou `libreadline` ze sestavení místo systémové a na systému s novější verzí (bash 5.3 na Archu) spadl (`undefined symbol: rl_trim_arg_from_keyseq`), takže se žádné repo z hostingu nenaklonovalo. Podprocesy nově dostávají původní `LD_LIBRARY_PATH` uživatele.
 - **Sloupec GIT v přehledu byl příliš úzký:** stav jako `jen na hostingu` nebo `~3 ↑2 bez remote` se zkracoval a nešel přečíst. Sloupec je nově dvakrát širší (20 znaků); na úzkém terminálu přehled jako dřív nejdřív schová TEP a HOSTING.
