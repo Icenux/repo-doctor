@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **Varování pacmanu „directory permissions differ … filesystem: 755 package: 755“ při instalaci a aktualizaci na Archu:** nfpm 2.47 zapisoval do balíčku `.pkg.tar.zst` u adresářů i příznak adresáře z Go (`os.ModeDir`) a pacman pak u každého adresáře hlásil rozdílná práva, i když se nelišila. Balíčky se nově sestavují nástrojem nfpm 2.49.2, který adresáře zapisuje správně.
+
 ## [0.4.6] – 2026-12-12
 
 ### Opraveno
