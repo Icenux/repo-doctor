@@ -21,6 +21,14 @@ ForgeType = Literal["github", "gitea", "forgejo", "gitlab"]
 TokenSource = Literal["keyring", "file", "env", "cmd", "none"]
 LicenseId = Literal["MIT", "ISC", "BSD-2-Clause", "Unlicense"]
 
+# Název platformy, jak ho uživatel zná (sloupec HOSTING, levý panel).
+FORGE_TYPE_LABELS: dict[str, str] = {
+    "github": "GitHub",
+    "gitea": "Gitea",
+    "forgejo": "Forgejo",
+    "gitlab": "GitLab",
+}
+
 DEFAULT_FORGE_URLS: dict[str, str] = {
     "github": "https://api.github.com",
     "gitlab": "https://gitlab.com",
@@ -338,6 +346,19 @@ class Config(_Model):
 
     def forge(self, name: str) -> ForgeConfig | None:
         return next((f for f in self.forges if f.name == name), None)
+
+    def forge_labels(self) -> dict[str, str]:
+        """Název hostingu z konfigurace → popisek pro uživatele.
+
+        Popiskem je název platformy (GitHub, Forgejo…), aby uživatel nemusel luštit vlastní
+        zkratky. Je-li připojeno víc hostingů stejného typu, zůstane jejich název z konfigurace,
+        jinak by je nešlo rozlišit.
+        """
+        types = [f.type for f in self.forges]
+        return {
+            f.name: FORGE_TYPE_LABELS[f.type] if types.count(f.type) == 1 else f.name
+            for f in self.forges
+        }
 
 
 class RepoOverrides(_Model):

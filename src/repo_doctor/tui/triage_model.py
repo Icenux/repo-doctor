@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -115,7 +116,11 @@ def sort_key(repo: RepoResult, column: str) -> tuple[object, ...]:
     )
 
 
-def build_groups(result: ScanResult, state: TriageState) -> list[Group]:
+def build_groups(
+    result: ScanResult,
+    state: TriageState,
+    forge_labels: Mapping[str, str] | None = None,
+) -> list[Group]:
     repos = [r for r in result.repos if matches(r, state.filters)]
     repos.sort(key=lambda r: sort_key(r, state.sort), reverse=state.reverse)
     groups: dict[str, Group] = {}
@@ -132,6 +137,8 @@ def build_groups(result: ScanResult, state: TriageState) -> list[Group]:
         else:
             key = r.root if state.group_by == "root" else forge_key(r)
         label = {"-": _("bez remote"), "?": _("neznámý remote")}.get(key, key)
+        if state.group_by == "forge":
+            label = (forge_labels or {}).get(key, label)
         groups.setdefault(
             key, Group(key, label.upper() if state.group_by == "forge" else label, [])
         ).repos.append(r)

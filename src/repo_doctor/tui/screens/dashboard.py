@@ -172,7 +172,7 @@ class DashboardScreen(NavMixin, Screen[Any]):
                 total=app.scan_total,
                 current=app.scan_current,
                 keys=(app.key("scan_all"), app.key("cancel_scan")),
-                forges_key=app.key("screen_forges"),
+                forge_labels=app.config.forge_labels(),
                 scheduled=app.scheduled,
                 frame=self._scan_frame,
             )
@@ -215,7 +215,8 @@ class DashboardScreen(NavMixin, Screen[Any]):
         lst = self.query_one(TriageList)
         previous = app.selected_path
         prev_index = lst.highlighted
-        groups = build_groups(app.result, self.state)
+        labels = app.config.forge_labels()
+        groups = build_groups(app.result, self.state, labels)
         options: list[Option] = []
         self._row_paths, self._row_groups = [], []
         key = app.keymap_ids.get("collapse_band", "z")
@@ -231,7 +232,7 @@ class DashboardScreen(NavMixin, Screen[Any]):
             self._row_groups.append(g.key)
             if not collapsed:
                 for r in g.repos:
-                    options.append(Option(repo_row(r, cols, p), id=f"r:{r.path}"))
+                    options.append(Option(repo_row(r, cols, p, labels), id=f"r:{r.path}"))
                     self._row_paths.append(r.path)
                     self._row_groups.append(g.key)
             options.append(Option("", disabled=True))
@@ -340,10 +341,14 @@ class DashboardScreen(NavMixin, Screen[Any]):
         counts: dict[str, int] = {}
         for r in app.result.repos:
             counts[forge_key(r)] = counts.get(forge_key(r), 0) + 1
-        connected = {fc.name for fc in app.config.forges}
-        for name in sorted(k for k in counts if k != "-"):
-            sym = "◆" if name in connected else "·"
-            item(f"{sym} {name}", str(counts[name]), f"forge:{name}", active=f.forge == name)
+        forge_names = app.config.forge_labels()
+        shown = sorted(
+            ((forge_names.get(k, k), k) for k in counts if k != "-"),
+            key=lambda pair: pair[0].lower(),
+        )
+        for label, forge in shown:
+            sym = "◆" if forge in forge_names else "·"
+            item(f"{sym} {label}", str(counts[forge]), f"forge:{forge}", active=f.forge == forge)
         if "-" in counts:
             item(_("○ bez remote"), str(counts["-"]), "forge:-", active=f.forge == "-")
         opts.append(Option("", disabled=True))

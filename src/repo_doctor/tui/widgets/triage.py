@@ -1,7 +1,8 @@
-"""Řádky triáže: proužek, měřič skóre, počty severit, git stav, hosting a tep."""
+"""Řádky triáže: proužek, měřič skóre, počty severit, git stav, hosting, viditelnost a tep."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from rich.style import Style
@@ -26,6 +27,7 @@ BAND_COLOR = {
 PULSE_W = 12
 GIT_W = 20
 HOST_W = 11
+VIS_W = 11  # „VIDITELNOST“, „soukromé“
 COUNTS_W = 8  # "12 12 12"
 
 
@@ -39,7 +41,7 @@ class Columns:
     def name_w(self) -> int:
         fixed = 1 + 1 + 3 + 1 + 5 + 2 + 1 + COUNTS_W + 3 + GIT_W
         if self.show_host:
-            fixed += 1 + HOST_W
+            fixed += 1 + HOST_W + 1 + VIS_W
         if self.show_pulse:
             fixed += 1 + PULSE_W + 1
         return max(8, self.width - fixed)
@@ -61,6 +63,8 @@ def header_text(cols: Columns, p: Palette) -> Text:
     if cols.show_host:
         t.append(" ")
         t.append(pad("HOSTING", HOST_W, style))
+        t.append(" ")
+        t.append(pad(_("VIDITELNOST"), VIS_W, style))
     if cols.show_pulse:
         t.append(" ")
         t.append(pad(_("TEP · 30 DNÍ"), PULSE_W, style))
@@ -68,7 +72,23 @@ def header_text(cols: Columns, p: Palette) -> Text:
     return t
 
 
-def repo_row(repo: RepoResult, cols: Columns, p: Palette) -> Text:
+def visibility_text(repo: RepoResult, p: Palette) -> Text:
+    """Viditelnost repa na hostingu: veřejné, soukromé, neznámá (hosting ji nevrátil), — bez hostingu."""
+    if repo.visibility == "public":
+        return Text(_("veřejné"), style=Style(color=p.med))
+    if repo.visibility == "private":
+        return Text(_("soukromé"), style=Style(color=p.muted))
+    if repo.forge:
+        return Text(_("neznámá"), style=Style(color=p.dim))
+    return Text("—", style=Style(color=p.dim))
+
+
+def repo_row(
+    repo: RepoResult,
+    cols: Columns,
+    p: Palette,
+    forge_labels: Mapping[str, str] | None = None,
+) -> Text:
     repo_band = band(repo)
     color = getattr(p, BAND_COLOR[repo_band])  # barva skóre = barva skupiny (#73)
     t = Text()
@@ -94,16 +114,13 @@ def repo_row(repo: RepoResult, cols: Columns, p: Palette) -> Text:
     t.append(pad(state, GIT_W, state_style))
     if cols.show_host:
         t.append(" ")
-        if repo.visibility == "public":
-            vis = Text("◉ ", style=Style(color=p.high))
-        elif repo.visibility == "private":
-            vis = Text("○ ", style=Style(color=p.muted))
-        elif repo.forge:
-            vis = Text("· ", style=Style(color=p.dim))
+        if repo.forge:
+            label = (forge_labels or {}).get(repo.forge, repo.forge)
+            t.append(pad(label, HOST_W, Style(color=p.text)))
         else:
-            vis = Text("  ")
-        vis.append(repo.forge or "—", style=Style(color=p.text if repo.forge else p.dim))
-        t.append(pad(vis, HOST_W))
+            t.append(pad("—", HOST_W, Style(color=p.dim)))
+        t.append(" ")
+        t.append(pad(visibility_text(repo, p), VIS_W))
     if cols.show_pulse:
         t.append(" ")
         t.append(

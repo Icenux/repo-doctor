@@ -329,10 +329,15 @@ class RepoDoctorApp(App[int]):
                 ),
                 title="repo-doctor",
             )
+            labels = self.config.forge_labels()
             for forge, issues in sorted(result.hosting_issues.items()):
                 self.notify(
-                    _("Hosting {forge}: {issue}\nVše na obrazovce Hostingy ({key}).").format(
-                        forge=forge, issue=issues[0], key=self.key("screen_forges")
+                    _(
+                        "Hosting {forge}: {issue}\nVše na obrazovce Hostingy (klávesa {key})."
+                    ).format(
+                        forge=labels.get(forge, forge),
+                        issue=issues[0],
+                        key=self.key("screen_forges"),
                     ),
                     severity="error",
                     timeout=15,
