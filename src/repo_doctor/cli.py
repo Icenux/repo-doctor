@@ -16,7 +16,7 @@ from typing import Annotated
 
 import typer
 
-from repo_doctor import __version__, czech, i18n, netpolicy, paths, publish
+from repo_doctor import __version__, czech, frozen, i18n, netpolicy, paths, publish
 from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.checks import all_checks, check_ids
 from repo_doctor.config import Config, ConfigError, ConfigStore, RootConfig
@@ -1099,6 +1099,7 @@ def _take_lang(args: list[str]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    frozen.restore_library_path()
     install_log_redaction()
     args = _take_lang(args)
     if not args or (args[0] not in subcommands() and not args[0].startswith("-")):
