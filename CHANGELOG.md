@@ -4,6 +4,8 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+## [0.4.7] – 2026-12-13
+
 ### Změněno
 - **Přehled ukazuje, jaký problém hosting má:** horní lišta místo „⚠ problémy hostingů: GH (Hostingy, 2)“ vypíše samotný problém, např. „⚠ GitHub: hosting nezná repo … – 1 repo (nekdo/proj)“, a počet dalších. Nesrozumitelná klávesa v závorce zmizela; upozornění po skenu píše „klávesa 2“.
 - **Sloupec VIDITELNOST v přehledu:** mezi HOSTING a AKTIVITA je nový sloupec s textem veřejné / soukromé / neznámá (hosting ji nevrátil) / — (repo bez hostingu). Nahrazuje nevysvětlené ikonky ◉ a ○ před názvem hostingu.
