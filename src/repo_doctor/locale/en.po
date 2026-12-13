@@ -989,10 +989,6 @@ msgstr "3 · Git hosting (optional) – read-only connection"
 msgid "3. Léčba (f) připraví opravy do nové větve; nic se neposílá ven."
 msgstr "3. Healing (f) prepares fixes in a new branch; nothing is sent out."
 
-#: repo_doctor/tui/widgets/triage.py:75
-msgid "30 D"
-msgstr "30 D"
-
 #: repo_doctor/tui/screens/publish.py:503
 msgid "4 merge"
 msgstr "4 merge"
@@ -2422,6 +2418,10 @@ msgstr "P pushes the branch, C creates the PR/MR, M merges it – each step sepa
 #: repo_doctor/tui/helptext.py:170
 msgid "P vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; průběh je v Notifikacích na přehledu."
 msgstr "P heals the selected fixes and carries them through in the background: push, PR, waiting for CI and, after green CI, merge; progress is in Notifications on the overview."
+
+#: repo_doctor/tui/widgets/triage.py:75
+msgid "POSLEDNÍ MĚSÍC"
+msgstr "LAST MONTH"
 
 #: repo_doctor/publish.py:435
 msgid "PR #{number} je zavřený: {url}"
