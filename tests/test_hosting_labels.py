@@ -38,10 +38,10 @@ def _repo(name: str, forge: str | None, visibility: str) -> RepoResult:
     )
 
 
-def test_visibility_column_between_hosting_and_pulse() -> None:
-    cols = Columns(width=140, show_pulse=True, show_host=True)
+def test_visibility_column_between_hosting_and_activity() -> None:
+    cols = Columns(width=140, show_activity=True, show_host=True)
     head = header_text(cols, PALETTE).plain
-    assert head.index("HOSTING") < head.index("VIDITELNOST") < head.index("TEP")
+    assert head.index("HOSTING") < head.index("VIDITELNOST") < head.index("AKTIVITA")
     labels = {"GH": "GitHub"}
     rows = {
         vis: repo_row(_repo("proj", "GH", vis), cols, PALETTE, labels).plain
@@ -60,7 +60,7 @@ def test_visibility_column_between_hosting_and_pulse() -> None:
 
 
 def test_visibility_hidden_with_hosting_on_narrow_screen() -> None:
-    cols = Columns(width=70, show_pulse=False, show_host=False)
+    cols = Columns(width=70, show_activity=False, show_host=False)
     assert "VIDITELNOST" not in header_text(cols, PALETTE).plain
 
 
