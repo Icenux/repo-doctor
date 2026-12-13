@@ -889,7 +889,7 @@ async def test_responsive(tmp_path: Path, size: tuple[int, int]) -> None:
         if size[0] < 80:
             assert "HOSTING" not in text
         if size[0] >= 90:
-            assert "TEP · 30 DNÍ" in text
+            assert "AKTIVITA" in text and "30 D" in text
         for key in ("enter", "f", "1", "2", "4", "5", "question_mark"):
             await pilot.press(key)
             await pilot.pause()
@@ -962,7 +962,7 @@ async def test_columns_follow_panel_width(tmp_path: Path) -> None:
         assert not d.query_one("#sidebar").display
         cols = d._columns()
         assert cols.name_w >= 13
-        assert not cols.show_pulse
+        assert not cols.show_activity
         assert "infra-notes" in screen_text(app)
 
 

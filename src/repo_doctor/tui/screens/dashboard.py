@@ -198,13 +198,13 @@ class DashboardScreen(NavMixin, Screen[Any]):
 
     def _columns(self) -> Columns:
         panel_w = self.width - (SIDEBAR_W if self._sidebar_visible() else 0) - 4
-        cols = Columns(width=panel_w, show_pulse=self.width >= 90, show_host=self.width >= 80)
+        cols = Columns(width=panel_w, show_activity=self.width >= 90, show_host=self.width >= 80)
         # Rozhoduje i skutečné místo v panelu: když je levý panel vedle tabulky,
-        # obětujeme nejdřív TEP, pak HOSTING, aby se nezkracovaly názvy repozitářů.
-        if cols.show_pulse and cols.name_w < MIN_NAME_W:
-            cols = Columns(width=panel_w, show_pulse=False, show_host=cols.show_host)
+        # obětujeme nejdřív AKTIVITU, pak HOSTING, aby se nezkracovaly názvy repozitářů.
+        if cols.show_activity and cols.name_w < MIN_NAME_W:
+            cols = Columns(width=panel_w, show_activity=False, show_host=cols.show_host)
         if cols.show_host and cols.name_w < MIN_NAME_W:
-            cols = Columns(width=panel_w, show_pulse=False, show_host=False)
+            cols = Columns(width=panel_w, show_activity=False, show_host=False)
         return cols
 
     def _render_triage(self) -> None:
@@ -216,6 +216,8 @@ class DashboardScreen(NavMixin, Screen[Any]):
         previous = app.selected_path
         prev_index = lst.highlighted
         labels = app.config.forge_labels()
+        now = app.now()
+        stale_days = app.config.limits.no_pulse_days
         groups = build_groups(app.result, self.state, labels)
         options: list[Option] = []
         self._row_paths, self._row_groups = [], []
@@ -232,7 +234,12 @@ class DashboardScreen(NavMixin, Screen[Any]):
             self._row_groups.append(g.key)
             if not collapsed:
                 for r in g.repos:
-                    options.append(Option(repo_row(r, cols, p, labels), id=f"r:{r.path}"))
+                    options.append(
+                        Option(
+                            repo_row(r, cols, p, labels, now=now, stale_days=stale_days),
+                            id=f"r:{r.path}",
+                        )
+                    )
                     self._row_paths.append(r.path)
                     self._row_groups.append(g.key)
             options.append(Option("", disabled=True))

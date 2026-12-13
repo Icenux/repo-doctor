@@ -1,9 +1,10 @@
-"""Řádky triáže: proužek, měřič skóre, počty severit, git stav, hosting, viditelnost a tep."""
+"""Řádky triáže: proužek, měřič skóre, počty severit, git stav, hosting, viditelnost a aktivita."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from rich.style import Style
 from rich.text import Text
@@ -11,10 +12,10 @@ from rich.text import Text
 from repo_doctor.czech import more
 from repo_doctor.i18n import _
 from repo_doctor.models import RepoResult, Severity
-from repo_doctor.scoring import Band, band, gauge, score_label, sparkline
+from repo_doctor.scoring import Band, band, gauge, score_label
 from repo_doctor.tui.theme import Palette
 from repo_doctor.tui.triage_model import Group
-from repo_doctor.tui.util import git_state, pad
+from repo_doctor.tui.util import git_state, pad, short_age
 
 BAND_COLOR = {
     Band.HIGH: "high",
@@ -24,7 +25,9 @@ BAND_COLOR = {
     Band.UNCHECKED: "muted",
 }
 
-PULSE_W = 12
+AGE_W = 11  # „před 3 týd“, „bez commitu“
+COMMITS_W = 4  # počet commitů za 30 dní, zarovnaný doprava
+ACT_W = AGE_W + 1 + COMMITS_W
 GIT_W = 20
 HOST_W = 11
 VIS_W = 11  # „VIDITELNOST“, „soukromé“
@@ -34,7 +37,7 @@ COUNTS_W = 8  # "12 12 12"
 @dataclass(frozen=True)
 class Columns:
     width: int
-    show_pulse: bool
+    show_activity: bool
     show_host: bool
 
     @property
@@ -42,14 +45,14 @@ class Columns:
         fixed = 1 + 1 + 3 + 1 + 5 + 2 + 1 + COUNTS_W + 3 + GIT_W
         if self.show_host:
             fixed += 1 + HOST_W + 1 + VIS_W
-        if self.show_pulse:
-            fixed += 1 + PULSE_W + 1
+        if self.show_activity:
+            fixed += 1 + ACT_W + 1
         return max(8, self.width - fixed)
 
 
 def header_text(cols: Columns, p: Palette) -> Text:
     style = Style(color=p.muted, bold=True)
-    t = Text(" " * 2, style=style)
+    t = Text(" ", style=style)  # nad proužkem „▌“; SKÓRE začíná nad číslem
     t.append(pad(_("SKÓRE"), 9))
     t.append("  ")
     t.append(pad(_("REPOZITÁŘ"), cols.name_w, style))
@@ -65,10 +68,12 @@ def header_text(cols: Columns, p: Palette) -> Text:
         t.append(pad("HOSTING", HOST_W, style))
         t.append(" ")
         t.append(pad(_("VIDITELNOST"), VIS_W, style))
-    if cols.show_pulse:
+    if cols.show_activity:
         t.append(" ")
-        t.append(pad(_("TEP · 30 DNÍ"), PULSE_W, style))
-    t.stylize(style, 0, 11)
+        t.append(pad(_("AKTIVITA"), AGE_W, style))
+        t.append(" ")
+        t.append(f"{_('30 D'):>{COMMITS_W}}", style=style)
+    t.stylize(style, 0, 10)
     return t
 
 
@@ -83,11 +88,38 @@ def visibility_text(repo: RepoResult, p: Palette) -> Text:
     return Text("—", style=Style(color=p.dim))
 
 
+def activity_text(repo: RepoResult, p: Palette, now: datetime, stale_days: int) -> Text:
+    """Stáří posledního commitu a počet commitů za 30 dní (prázdné, když žádný).
+
+    Barva podle stáří: aktivní (≤ 30 dní) normálně, starší tlumeně,
+    nad limitem „bez tepu“ výstražně.
+    """
+    if repo.hosting_only:  # repo není lokálně, historii neznáme
+        return pad("—", ACT_W, Style(color=p.dim))
+    last = repo.state.last_commit
+    if last is None:
+        color = p.dim
+    elif now - last > timedelta(days=stale_days):
+        color = p.med
+    elif now - last > timedelta(days=30):
+        color = p.muted
+    else:
+        color = p.text
+    t = pad(short_age(last, now), AGE_W, Style(color=color))
+    n = sum(repo.state.pulse)
+    t.append(" ")
+    t.append(f"{n:>{COMMITS_W}}" if n else " " * COMMITS_W, style=Style(color=p.accent))
+    return t
+
+
 def repo_row(
     repo: RepoResult,
     cols: Columns,
     p: Palette,
     forge_labels: Mapping[str, str] | None = None,
+    *,
+    now: datetime | None = None,
+    stale_days: int = 90,
 ) -> Text:
     repo_band = band(repo)
     color = getattr(p, BAND_COLOR[repo_band])  # barva skóre = barva skupiny (#73)
@@ -121,15 +153,9 @@ def repo_row(
             t.append(pad("—", HOST_W, Style(color=p.dim)))
         t.append(" ")
         t.append(pad(visibility_text(repo, p), VIS_W))
-    if cols.show_pulse:
+    if cols.show_activity:
         t.append(" ")
-        t.append(
-            pad(
-                sparkline(repo.state.pulse, PULSE_W) or "▁" * PULSE_W,
-                PULSE_W,
-                Style(color=p.accent if sum(repo.state.pulse) else p.dim),
-            )
-        )
+        t.append_text(activity_text(repo, p, now or datetime.now(UTC), stale_days))
         t.append(" ")
     return t
 

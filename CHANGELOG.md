@@ -6,10 +6,12 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ### Změněno
 - **Přehled ukazuje, jaký problém hosting má:** horní lišta místo „⚠ problémy hostingů: GH (Hostingy, 2)“ vypíše samotný problém, např. „⚠ GitHub: hosting nezná repo … – 1 repo (nekdo/proj)“, a počet dalších. Nesrozumitelná klávesa v závorce zmizela; upozornění po skenu píše „klávesa 2“.
-- **Sloupec VIDITELNOST v přehledu:** mezi HOSTING a TEP je nový sloupec s textem veřejné / soukromé / neznámá (hosting ji nevrátil) / — (repo bez hostingu). Nahrazuje nevysvětlené ikonky ◉ a ○ před názvem hostingu.
+- **Sloupec VIDITELNOST v přehledu:** mezi HOSTING a AKTIVITA je nový sloupec s textem veřejné / soukromé / neznámá (hosting ji nevrátil) / — (repo bez hostingu). Nahrazuje nevysvětlené ikonky ◉ a ○ před názvem hostingu.
 - **Název platformy místo zkratky:** sloupec HOSTING, levý panel i seskupení podle hostingu ukazují GitHub, Forgejo, Gitea nebo GitLab místo názvu z konfigurace (např. „GH“). Jsou-li připojené dva hostingy stejného typu, zůstane jejich název z konfigurace, aby šly rozlišit.
+- **AKTIVITA místo grafu tepu:** sloupec TEP · 30 DNÍ, „tep“ v horní liště i v detailu repa byly grafy s měřítkem relativním k jednomu repu – nedaly se porovnat, nebylo z nich vyčíst žádné číslo a malá aktivita splývala s žádnou. Sloupec AKTIVITA nově ukazuje stáří posledního commitu (dnes, včera, před 6 d, před 3 týd, před 5 měs) a počet commitů za 30 dní; repo nad limitem „bez tepu“ je zvýrazněné. Horní lišta ukazuje „aktivní 8/23 · bez tepu 4“, detail repa poslední commit a počet commitů za 30 dní. Řazení „aktivita“ dává nahoru repa s nejčerstvějším commitem.
 
 ### Opraveno
+- **Hlavička tabulky v přehledu byla posunutá o znak doprava** proti řádkům, takže názvy sloupců nestály nad hodnotami.
 - **Varování pacmanu „directory permissions differ … filesystem: 755 package: 755“ při instalaci a aktualizaci na Archu:** nfpm 2.47 zapisoval do balíčku `.pkg.tar.zst` u adresářů i příznak adresáře z Go (`os.ModeDir`) a pacman pak u každého adresáře hlásil rozdílná práva, i když se nelišila. Balíčky se nově sestavují nástrojem nfpm 2.49.2, který adresáře zapisuje správně.
 
 ## [0.4.6] – 2026-12-12

@@ -36,6 +36,24 @@ def relative_time(when: datetime | None, now: datetime) -> str:
     return _("před {v} lety").format(v=days // 365)
 
 
+def short_age(when: datetime | None, now: datetime) -> str:
+    """Krátké stáří posledního commitu do tabulky: dnes, včera, před 6 d, před 3 týd…"""
+    if when is None:
+        return _("bez commitu")
+    days = int((now - when).total_seconds() // 86400)
+    if days <= 0:
+        return _("dnes")
+    if days == 1:
+        return _("včera")
+    if days < 14:
+        return _("před {n} d").format(n=days)
+    if days < 60:
+        return _("před {n} týd").format(n=days // 7)
+    if days < 730:
+        return _("před {n} měs").format(n=days // 30)
+    return _("před {n} r").format(n=days // 365)
+
+
 def git_state(repo: RepoResult) -> str:
     if repo.untrusted_owner:
         return "safe.dir ✗"

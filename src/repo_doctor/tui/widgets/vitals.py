@@ -1,4 +1,4 @@
-"""Hlavička „vitální funkce“: počty, zdraví, tep a průběh skenu."""
+"""Hlavička „vitální funkce“: počty, zdraví, aktivita a průběh skenu."""
 
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ from repo_doctor.czech import plural
 from repo_doctor.i18n import _
 from repo_doctor.models import ScanResult, Severity
 from repo_doctor.notify import RunState
-from repo_doctor.scanner import aggregate_pulse
-from repo_doctor.scoring import gauge, sparkline
+from repo_doctor.scoring import gauge
 from repo_doctor.tui.theme import Palette
 
 # Braille body: [sloupec][řádek] -> bit; v jedné buňce je tak 2×4 podbuněk pro „tečky“.
@@ -95,6 +94,20 @@ def hosting_issue_text(
     return t
 
 
+def activity_summary(
+    result: ScanResult, no_pulse: int, p: Palette, room: int, *, wide: bool
+) -> Text:
+    """„aktivní 8/23 · bez tepu 4“: repa s commitem za 30 dní a repa nad limitem bez tepu."""
+    active = sum(1 for r in result.repos if sum(r.state.pulse))
+    t = Text("    " if wide else "  ")
+    t.append(_("aktivní "), style=Style(color=p.muted))
+    t.append(f"{active}/{len(result.repos)}", style=Style(color=p.text, bold=True))
+    t.append(" · ", style=Style(color=p.dim))
+    t.append(_("bez tepu "), style=Style(color=p.muted))
+    t.append(str(no_pulse), style=Style(color=p.med, bold=True) if no_pulse else Style(color=p.dim))
+    return t if t.cell_len <= room else Text()
+
+
 def vitals_text(
     result: ScanResult,
     p: Palette,
@@ -126,11 +139,7 @@ def vitals_text(
     blocks = 10 if width >= 90 else 5
     t.append(gauge(s.health, blocks), style=Style(color=p.score(s.health)))
     t.append(f" {s.health}", style=Style(color=p.score(s.health), bold=True))
-    pulse_w = max(0, min(12, width - t.cell_len - 10))
-    if pulse_w >= 6:
-        t.append("    " if wide else "  ")
-        t.append(_("tep "), style=Style(color=p.muted))
-        t.append(sparkline(aggregate_pulse(result), pulse_w), style=Style(color=p.accent))
+    t.append_text(activity_summary(result, s.no_pulse, p, width - t.cell_len, wide=wide))
     t.append("\n")
     if scanning:
         bar_w = 20 if width >= 90 else 10

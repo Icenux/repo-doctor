@@ -23,7 +23,7 @@ from repo_doctor.config import AllowEntry, ConfigError
 from repo_doctor.czech import commits, files
 from repo_doctor.i18n import _
 from repo_doctor.models import Category, Finding, RepoResult
-from repo_doctor.scoring import gauge, score_label, sparkline
+from repo_doctor.scoring import gauge, score_label
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import InputDialog
@@ -80,17 +80,19 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
         t.append(_("○ privátní"), style=muted)
     else:
         t.append(_("· viditelnost neznámá"), style=Style(color=p.dim))
-    t.append(_("\nTEP  "), style=muted)
-    pulse_w = max(10, min(30, width - 50))
+    t.append(_("\nAKTIVITA  "), style=muted)
     t.append(
-        sparkline(repo.state.pulse, pulse_w) or "▁" * pulse_w,
-        style=Style(color=p.accent if sum(repo.state.pulse) else p.dim),
-    )
-    t.append(
-        _("   poslední commit {relative_time}").format(
+        _("poslední commit {relative_time}").format(
             relative_time=relative_time(repo.state.last_commit, app.now())
         ),
-        style=muted,
+        style=Style(color=p.text),
+    )
+    month = sum(repo.state.pulse)
+    t.append(
+        _(" · {commits} za 30 dní").format(commits=commits(month))
+        if month
+        else _(" · za 30 dní nic"),
+        style=Style(color=p.accent) if month else muted,
     )
     t.append(f" · {git_state(repo)}", style=Style(color=p.text))
     t.append("\n")

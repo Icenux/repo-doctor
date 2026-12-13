@@ -21,7 +21,7 @@ SORT_LABELS = {
     "low": "●",
     "git": "git",
     "forge": "hosting",
-    "pulse": _("tep"),
+    "pulse": _("aktivita"),
 }
 GroupBy = Literal["triage", "root", "forge", "remote"]
 GROUP_LABELS = {"triage": _("triáž"), "root": _("složka"), "forge": "hosting", "remote": "remote"}
@@ -103,7 +103,8 @@ def sort_key(repo: RepoResult, column: str) -> tuple[object, ...]:
         "low": -c[Severity.LOW],
         "git": git_state(repo),
         "forge": forge_key(repo),
-        "pulse": -sum(repo.state.pulse),
+        # nejčerstvější commit nahoře, repo bez commitu na konec
+        "pulse": -repo.state.last_commit.timestamp() if repo.state.last_commit else float("inf"),
     }
     # při shodném skóre je výš repo s vážnějšími nálezy
     return (
