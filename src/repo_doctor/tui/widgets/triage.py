@@ -26,7 +26,7 @@ BAND_COLOR = {
 }
 
 AGE_W = 11  # „před 3 týd“, „bez commitu“
-COMMITS_W = 4  # počet commitů za 30 dní, zarovnaný doprava
+COMMITS_W = 14  # „POSLEDNÍ MĚSÍC“: počet commitů za 30 dní, zarovnaný doprava
 ACT_W = AGE_W + 1 + COMMITS_W
 GIT_W = 20
 HOST_W = 11
@@ -72,7 +72,7 @@ def header_text(cols: Columns, p: Palette) -> Text:
         t.append(" ")
         t.append(pad(_("AKTIVITA"), AGE_W, style))
         t.append(" ")
-        t.append(f"{_('30 D'):>{COMMITS_W}}", style=style)
+        t.append(f"{_('POSLEDNÍ MĚSÍC'):>{COMMITS_W}}", style=style)
     t.stylize(style, 0, 10)
     return t
 

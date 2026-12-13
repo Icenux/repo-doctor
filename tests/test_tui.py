@@ -889,7 +889,7 @@ async def test_responsive(tmp_path: Path, size: tuple[int, int]) -> None:
         if size[0] < 80:
             assert "HOSTING" not in text
         if size[0] >= 90:
-            assert "AKTIVITA" in text and "30 D" in text
+            assert "AKTIVITA" in text and "POSLEDNÍ MĚSÍC" in text
         for key in ("enter", "f", "1", "2", "4", "5", "question_mark"):
             await pilot.press(key)
             await pilot.pause()

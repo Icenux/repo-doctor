@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from repo_doctor.tui.app import RepoDoctorApp
 
 SIDEBAR_W = 22
+SCROLLBAR_GAP = 2  # posuvník seznamu triáže + jedna mezera před ním
 SIDEBAR_MIN_WIDTH = 100  # užší terminál levý panel schová (jinak by se nevešla tabulka)
 NOTIFICATIONS_SHOWN = 5  # kolik posledních událostí léčby ukáže levý panel
 MIN_NAME_W = 13  # nejdelší názvy ve wireframu („thesis-2019“, „infra-notes“) se vejdou celé
@@ -197,7 +198,9 @@ class DashboardScreen(NavMixin, Screen[Any]):
         self._render_triage()
 
     def _columns(self) -> Columns:
-        panel_w = self.width - (SIDEBAR_W if self._sidebar_visible() else 0) - 4
+        # Rámeček a odsazení panelu (4) + posuvník seznamu (1) + mezera před ním (1):
+        # tabulka končí před posuvníkem, nepřekrývá ji.
+        panel_w = self.width - (SIDEBAR_W if self._sidebar_visible() else 0) - 4 - SCROLLBAR_GAP
         cols = Columns(width=panel_w, show_activity=self.width >= 90, show_host=self.width >= 80)
         # Rozhoduje i skutečné místo v panelu: když je levý panel vedle tabulky,
         # obětujeme nejdřív AKTIVITU, pak HOSTING, aby se nezkracovaly názvy repozitářů.

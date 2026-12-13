@@ -60,7 +60,7 @@ def test_activity_colour_by_age() -> None:
 def test_activity_column_aligned_and_in_header() -> None:
     cols = Columns(width=140, show_activity=True, show_host=True)
     head = header_text(cols, PALETTE).plain
-    assert "AKTIVITA" in head and "30 D" in head and "TEP" not in head
+    assert "AKTIVITA" in head and "POSLEDNÍ MĚSÍC" in head and "TEP" not in head
     rows = [
         repo_row(r, cols, PALETTE, now=NOW).plain
         for r in (_repo("a", 0.1, 14), _repo("b", 6, 3), _repo("c", 150))

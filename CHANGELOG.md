@@ -4,6 +4,12 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Změněno
+- **Sloupec s počtem commitů za 30 dní se jmenuje POSLEDNÍ MĚSÍC** (anglicky LAST MONTH) místo nesrozumitelného „30 D“.
+
+### Opraveno
+- **Posuvník přehledu překrýval poslední sloupec:** tabulka triáže končí před posuvníkem s mezerou, čísla ani oddělovače skupin pod ním už nejsou.
+
 ## [0.4.7] – 2026-12-13
 
 ### Změněno
