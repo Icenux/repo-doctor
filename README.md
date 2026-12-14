@@ -458,6 +458,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`env-committed`](docs/checks/en/env-committed.md) | Security | HIGH | ✓ |  |
 | [`git-config-risks`](docs/checks/en/git-config-risks.md) | Security | MED |  |  |
 | [`gitmodules-gitattributes`](docs/checks/en/gitmodules-gitattributes.md) | Security | MED |  |  |
+| [`iac-risks`](docs/checks/en/iac-risks.md) | Security | MED |  |  |
 | [`js-risks`](docs/checks/en/js-risks.md) | Security | MED |  |  |
 | [`personal-data`](docs/checks/en/personal-data.md) | Security | LOW |  |  |
 | [`prepush-guard`](docs/checks/en/prepush-guard.md) | Security | LOW | ✓ |  |
