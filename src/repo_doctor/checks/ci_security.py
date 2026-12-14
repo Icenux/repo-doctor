@@ -294,8 +294,11 @@ class CISecurity(Check):
         for wf in workflows:
             findings += self._workflow(repo, wf, trusted)
         findings += self._dependabot(repo, workflows)
-        findings += gitlab_findings(self, repo)
-        findings += pipeline_findings(self, repo)
+        try:
+            findings += gitlab_findings(self, repo)
+            findings += pipeline_findings(self, repo)
+        except (RecursionError, MemoryError):  # patologicky vnořený YAML – raději nic než pád skenu
+            pass
         return findings[:50]
 
     def _dependabot(self, repo: RepoContext, workflows: list[Workflow]) -> list[Finding]:

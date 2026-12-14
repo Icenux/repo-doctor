@@ -42,13 +42,26 @@ GITLAB_UNTRUSTED = (
 )
 UNTRUSTED_VAR = re.compile(r"\$\{?(" + "|".join(GITLAB_UNTRUSTED) + r")\b\}?")
 # Název proměnné, která vypadá jako tajemství (GitLab tajemství od ostatních proměnných nerozliší).
-SECRET_NAME = (
-    r"[A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY)[A-Za-z0-9_]*"
-)
-ECHO_SECRET = re.compile(
-    r"\b(?:echo|printf)\b[^\n|>]*\$\{?" + SECRET_NAME + r"\b[^\n|>]*$",
-    re.IGNORECASE,
-)  # `echo $TOKEN | docker login --password-stdin` ani `> soubor` se nepočítá
+SECRET_WORD = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY", re.I)
+ECHO = re.compile(r"\b(?:echo|printf)\b", re.IGNORECASE)
+SHELL_VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
+MAX_LINE = 2000  # delší řádky skriptu se pravidly nehodnotí (minifikované, vygenerované)
+
+
+def echoes_secret(line: str) -> bool:
+    """`echo`/`printf` proměnné s názvem jako tajemství, bez roury a přesměrování za ním.
+
+    `echo $TOKEN | docker login --password-stdin` ani `> soubor` se nepočítá. Lineárně
+    (bez regexu s překrývajícími se kvantifikátory)."""
+    m = ECHO.search(line[:MAX_LINE])
+    if m is None:
+        return False
+    rest = line[m.end() : MAX_LINE]
+    if "|" in rest or ">" in rest:
+        return False
+    return any(SECRET_WORD.search(v.group(1)) for v in SHELL_VAR.finditer(rest))
+
+
 SHELL_EVAL = re.compile(r"\beval\b|\b(?:ba|z|da)?sh\s+-c\b")
 GITLAB_KEYWORDS = frozenset(
     {
@@ -67,6 +80,9 @@ GITLAB_KEYWORDS = frozenset(
 )
 SCRIPT_KEYS = ("before_script", "script", "after_script")
 MAX_INCLUDES = 20
+MAX_QUEUE = 200  # kandidátů na include (i neúspěšných) – strop práce, ne jen úspěšných načtení
+MAX_NODES = 10_000  # uzlů YAML při procházení (aliasy sdílí podstromy – „billion laughs“)
+MAX_DEPTH = 32
 
 
 @dataclass
@@ -88,18 +104,36 @@ def _load(repo: RepoContext, path: str) -> CiFile | None:
         return None
     try:
         docs = [d for d in yaml.safe_load_all(text) if d is not None]
-    except yaml.YAMLError:
+    except (yaml.YAMLError, RecursionError, MemoryError, ValueError):
         return None
     return CiFile(path, text, docs)
 
 
+def _strings(value: object, *, lists_only: bool = False) -> Iterator[str]:
+    """Řetězce v (vnořené) hodnotě YAML s omezením hloubky a počtu uzlů.
+
+    YAML aliasy sdílí podstromy, takže naivní procházení (nebo `str()`) může růst exponenciálně."""
+    budget = MAX_NODES
+    stack: list[tuple[object, int]] = [(value, 0)]
+    while stack and budget > 0:
+        node, depth = stack.pop()
+        budget -= 1
+        if isinstance(node, str):
+            yield node
+        elif depth >= MAX_DEPTH:
+            continue
+        elif isinstance(node, list):
+            stack.extend((item, depth + 1) for item in reversed(node))
+        elif isinstance(node, dict) and not lists_only:
+            for key, item in reversed(list(node.items())):
+                stack.append((item, depth + 1))
+                stack.append((key, depth + 1))
+
+
 def _lines(value: object) -> Iterator[str]:
     """Skript jako řádky: řetězec i (vnořený) seznam řetězců."""
-    if isinstance(value, str):
-        yield from value.splitlines()
-    elif isinstance(value, list):
-        for item in value:
-            yield from _lines(item)
+    for text in _strings(value, lists_only=True):
+        yield from text.splitlines()
 
 
 def _image_name(value: object) -> str:
@@ -162,12 +196,12 @@ def _gitlab_files(repo: RepoContext) -> list[CiFile]:
     if ".gitlab-ci.yml" not in repo.tracked_files:
         return []
     out: list[CiFile] = []
-    queue, seen = [".gitlab-ci.yml"], set()
-    while queue and len(out) < MAX_INCLUDES:
+    queue, seen = [".gitlab-ci.yml"], {".gitlab-ci.yml"}
+    tracked = set(repo.tracked_files)
+    attempts = 0
+    while queue and len(out) < MAX_INCLUDES and attempts < MAX_QUEUE:
         path = queue.pop(0)
-        if path in seen:
-            continue
-        seen.add(path)
+        attempts += 1
         ci = _load(repo, path)
         if ci is None:
             continue
@@ -181,9 +215,15 @@ def _gitlab_files(repo: RepoContext) -> list[CiFile]:
                     continue
                 pattern = local.lstrip("/")
                 if any(c in pattern for c in "*?["):
-                    queue += sorted(f for f in repo.tracked_files if fnmatch.fnmatch(f, pattern))
-                elif pattern in repo.tracked_files:
-                    queue.append(pattern)
+                    matches = sorted(f for f in tracked if fnmatch.fnmatch(f, pattern))
+                elif pattern in tracked:
+                    matches = [pattern]
+                else:
+                    matches = []
+                for match in matches:
+                    if match not in seen and len(seen) < MAX_QUEUE:
+                        seen.add(match)
+                        queue.append(match)
     return out
 
 
@@ -288,12 +328,12 @@ def _script_rules(check: Check, ci: CiFile, job: str, scripts: list[object]) -> 
     seen: set[str] = set()
     for line in (ln for s in scripts for ln in _lines(s)):
         stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+        if not stripped or stripped.startswith("#") or len(stripped) > MAX_LINE:
             continue
         if (m := PIPE_TO_SHELL.search(stripped)) and "pipe" not in seen:
             seen.add("pipe")
             out.append(_pipe(check, ci, job, m.group(0), stripped))
-        if ECHO_SECRET.search(stripped) and "log" not in seen:
+        if echoes_secret(stripped) and "log" not in seen:
             seen.add("log")
             out.append(
                 check.finding(
@@ -379,8 +419,8 @@ def _named(value: object) -> list[tuple[str, dict[Any, Any]]]:
 
 def _has_secrets(step: dict[Any, Any]) -> bool:
     return (
-        "from_secret" in str(step.get("settings", ""))
-        or "from_secret" in str(step.get("environment", ""))
+        any("from_secret" in s for s in _strings(step.get("settings")))
+        or any("from_secret" in s for s in _strings(step.get("environment")))
         or bool(step.get("secrets"))
     )
 
@@ -443,6 +483,8 @@ def _pipeline_step(
             )
         )
     for line in _lines(step.get("commands")):
+        if len(line) > MAX_LINE:
+            continue
         if m := PIPE_TO_SHELL.search(line):
             out.append(_pipe(check, ci, name, m.group(0), line.strip()))
             break

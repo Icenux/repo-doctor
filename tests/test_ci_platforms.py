@@ -188,3 +188,33 @@ def test_unquoted_vars(line: str, expected: list[str]) -> None:
 )
 def test_image_risk(image: str, expected: Severity | None) -> None:
     assert image_risk(image) is expected
+
+
+def test_yaml_alias_bomb_and_include_flood_stay_bounded(tmp_path: Path) -> None:
+    import time
+
+    lines = ['a0: &a0 ["echo x"]']
+    for i in range(1, 25):
+        prev = f"*a{i - 1}"
+        lines.append(f"a{i}: &a{i} [{', '.join([prev] * 9)}]")
+    lines.append("job:\n  script: *a24")
+    lines.append("include:\n  - local: 'ci/*.yml'")
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write(".gitlab-ci.yml", "\n".join(lines) + "\n")
+    for i in range(300):
+        rb.write(f"ci/x{i}.yml", "include:\n  - local: 'ci/*.yml'\n")
+    rb.commit()
+    start = time.monotonic()
+    check = get_check("ci-security")
+    assert check is not None
+    check.run(ctx(rb.path))
+    assert time.monotonic() - start < 20
+
+
+def test_echo_secret_is_linear() -> None:
+    from repo_doctor.checks.ci_platforms import echoes_secret
+
+    assert echoes_secret('echo "$DEPLOY_TOKEN"')
+    assert not echoes_secret("echo $DEPLOY_TOKEN | docker login --password-stdin")
+    assert not echoes_secret("echo $NAME")
+    assert not echoes_secret("echo " + "$A" * 5000)
