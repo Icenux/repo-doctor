@@ -435,6 +435,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 
 | ID | Category | Severity | Automatic fix | Network / host |
 |---|---|---|---|---|
+| [`autorun-files`](docs/checks/en/autorun-files.md) | Security | MED |  |  |
 | [`ci-security`](docs/checks/en/ci-security.md) | Security | MED | ✓ |  |
 | [`compose-risks`](docs/checks/en/compose-risks.md) | Security | MED |  |  |
 | [`deps-install-scripts`](docs/checks/en/deps-install-scripts.md) | Security | LOW |  |  |
