@@ -134,3 +134,12 @@ def test_nothing_is_executed(tmp_path: Path) -> None:
     assert len(run("git-config-risks", rb.path)) == 6
     assert not marker.exists()
     assert os.access(script, os.X_OK)
+
+
+def test_credentials_in_config_key_are_redacted(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("README.md", "x\n").commit()
+    secret = "s3cr" + "etpw"
+    rb.git("config", f"credential.https://nekdo:{secret}@git.example.invalid.helper", "store")
+    findings = run("git-config-risks", rb.path)
+    assert findings and all(secret not in f.message and secret not in f.key for f in findings)

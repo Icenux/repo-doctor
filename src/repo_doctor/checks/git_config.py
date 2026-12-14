@@ -123,6 +123,8 @@ class GitConfigRisks(Check):
             if not re.fullmatch(pattern, low):
                 continue
             stripped = value.strip()
+            # podsekce může být URL (`credential.https://user:token@host.helper`)
+            key, low = redact_url_credentials(key), redact_url_credentials(low)
             if low == "core.fsmonitor" and stripped.lower() in FALSE | TRUE:
                 return []  # vestavěný fsmonitor gitu, žádný cizí program
             if low.startswith("filter.lfs.") and LFS_FILTER.match(stripped):
