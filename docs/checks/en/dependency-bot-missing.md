@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Applies to repositories that have at least one remote and a dependency manifest (`pyproject.toml`, `requirements*.txt`, `Pipfile`, `package.json`, `Cargo.toml`, `go.mod`, `Dockerfile`) but neither `.github/dependabot.yml` nor a Renovate configuration (`renovate.json`, `.renovaterc`, `.github/renovate.json`, a `renovate` key in `package.json`).
+Applies to repositories that have at least one remote and a dependency manifest (`pyproject.toml`, `requirements*.txt`, `Pipfile`, `package.json`, `Cargo.toml`, `go.mod`, `composer.json`, `Gemfile`, `pom.xml`, `build.gradle(.kts)`, `libs.versions.toml`, `*.csproj`, `packages.lock.json`, `pubspec.yaml`, `Dockerfile`) but neither `.github/dependabot.yml` nor a Renovate configuration (`renovate.json`, `.renovaterc`, `.github/renovate.json`, a `renovate` key in `package.json`).
 
 ## Why it matters
 

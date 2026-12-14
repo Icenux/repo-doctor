@@ -21,7 +21,17 @@ from repo_doctor.licenses import cached_license, normalize, project_license
 
 FORMATS = ("cyclonedx-json",)
 
-_PURL_TYPE = {"PyPI": "pypi", "npm": "npm", "crates.io": "cargo", "Go": "golang"}
+_PURL_TYPE = {
+    "PyPI": "pypi",
+    "npm": "npm",
+    "crates.io": "cargo",
+    "Go": "golang",
+    "Packagist": "composer",
+    "Maven": "maven",
+    "RubyGems": "gem",
+    "NuGet": "nuget",
+    "Pub": "pub",
+}
 
 
 def purl(dep: Dependency) -> str:
@@ -32,6 +42,12 @@ def purl(dep: Dependency) -> str:
         return f"pkg:npm/{quote(scope)}/{quote(pkg)}@{quote(dep.version)}"
     if dep.ecosystem == "Go":
         return f"pkg:golang/{quote(name, safe='/')}@{quote(dep.version)}"
+    if dep.ecosystem == "Packagist" and "/" in name:
+        vendor, _, pkg = name.partition("/")
+        return f"pkg:composer/{quote(vendor)}/{quote(pkg)}@{quote(dep.version)}"
+    if dep.ecosystem == "Maven" and ":" in name:
+        group, _, artifact = name.partition(":")
+        return f"pkg:maven/{quote(group)}/{quote(artifact)}@{quote(dep.version)}"
     if dep.ecosystem == "PyPI":
         name = name.lower().replace("_", "-")
     return f"pkg:{kind}/{quote(name)}@{quote(dep.version)}"

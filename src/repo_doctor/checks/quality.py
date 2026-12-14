@@ -318,7 +318,8 @@ _BOT_FILES = frozenset(
 )
 _MANIFESTS = re.compile(
     r"(^|/)(pyproject\.toml|requirements[^/]*\.txt|Pipfile|package\.json|Cargo\.toml|go\.mod|"
-    r"Dockerfile)$"
+    r"Dockerfile|composer\.json|Gemfile|pom\.xml|build\.gradle(\.kts)?|libs\.versions\.toml|"
+    r"[^/]+\.csproj|packages\.lock\.json|pubspec\.yaml)$"
 )
 
 

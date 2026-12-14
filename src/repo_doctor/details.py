@@ -50,6 +50,11 @@ ECOSYSTEM_NAMES: dict[OsvEcosystem, str] = {
     "npm": "node",
     "crates.io": "rust",
     "Go": "go",
+    "Packagist": "php",
+    "Maven": "java",
+    "RubyGems": "ruby",
+    "NuGet": "dotnet",
+    "Pub": "dart",
 }
 # podle souboru v repu: (ekosystém, správce balíčků)
 MANAGERS: dict[str, tuple[str, str]] = {
@@ -67,6 +72,18 @@ MANAGERS: dict[str, tuple[str, str]] = {
     "bun.lockb": ("node", "bun"),
     "Cargo.toml": ("rust", "cargo"),
     "go.mod": ("go", "go"),
+    "composer.json": ("php", "composer"),
+    "composer.lock": ("php", "composer"),
+    "Gemfile": ("ruby", "bundler"),
+    "Gemfile.lock": ("ruby", "bundler"),
+    "pom.xml": ("java", "maven"),
+    "build.gradle": ("java", "gradle"),
+    "build.gradle.kts": ("java", "gradle"),
+    "gradle.lockfile": ("java", "gradle"),
+    "libs.versions.toml": ("java", "gradle"),
+    "packages.lock.json": ("dotnet", "nuget"),
+    "pubspec.yaml": ("dart", "pub"),
+    "pubspec.lock": ("dart", "pub"),
 }
 TOP_AUTHORS = 3
 TOP_LANGUAGES = 6
