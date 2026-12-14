@@ -6,6 +6,8 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ### Přidáno
 - **Kontrola `autorun-files` – soubory, které spustí kód při otevření repa (#160):** hlásí úlohy VS Code s `runOn: folderOpen`, rizikové volby v `.vscode/settings.json` (cesty k programům, prostředí terminálu, vypnutá ochrana), příkazy dev containeru (`initializeCommand` běží na hostiteli), `.envrc` pro direnv, hooky a `statusLine` v `.claude/settings.json` a příkazy MCP serverů v `.mcp.json` (MED). Instrukce pro AI asistenty (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`…) ukáže informativně (LOW). Soubory se jen čtou, nic se nespouští; zpráva ukazuje zkrácený příkaz bez přihlašovacích údajů a tajemství.
+- **ci-security hlídá další vzory zneužití GitHub Actions (#168):** `curl … | sh` v krocích `run:`, zápis nedůvěryhodných proměnných do `GITHUB_ENV`, `GITHUB_PATH` a `GITHUB_OUTPUT`, `secrets: inherit` u volaného workflow z cizího repa, nepřipnuté volané (reusable) workflow, `actions/checkout` bez `persist-credentials: false` u workflow nad cizím kódem nebo s nahráváním artefaktů, image bez digestu v `container:`, `services:` a `docker://`, stahování artefaktů ve `workflow_run` bez ověření původu, checkout kódu z PR u `issue_comment` a `dependabot.yml` bez ekosystému `github-actions`.
+- **Zranitelné a kompromitované verze akcí:** `deps-vulnerable` se v tomtéž dotazu na OSV.dev ptá i na akce z workflow (ekosystém GitHub Actions) a hlásí třeba `tj-actions/changed-files@v45`. Tag řady (`@v45`) se hlásí jen tehdy, když oprava v téže řadě nevyšla.
 
 ### Změněno
 - **Sloupec s počtem commitů za 30 dní se jmenuje POSLEDNÍ MĚSÍC** (anglicky LAST MONTH) místo nesrozumitelného „30 D“.

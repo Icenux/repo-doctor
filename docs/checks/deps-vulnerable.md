@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Parsuje lockfily (`uv.lock`, `poetry.lock`, `requirements*.txt` s `==`, `pyproject.toml` s pinem, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `go.sum`) a dávkově se ptá **OSV.dev** (`/v1/querybatch`, bez klíče). Závažnost bere z databáze (GHSA: CRITICAL/HIGH → HIGH, MODERATE → MED, LOW → LOW). V offline režimu je přeskočena. Výsledky se cachují.
+Parsuje lockfily (`uv.lock`, `poetry.lock`, `requirements*.txt` s `==`, `pyproject.toml` s pinem, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `go.sum`) a akce GitHub Actions z workflow (`.github/workflows/`, `.forgejo/workflows/`, `.gitea/workflows/` – verze podle tagu `@v4.1.0`, nebo komentáře `@<sha> # v4.1.0`) a dávkově se ptá **OSV.dev** (`/v1/querybatch`, bez klíče). Závažnost bere z databáze (GHSA: CRITICAL/HIGH → HIGH, MODERATE → MED, LOW → LOW). U akcí OSV verze neporovnává, takže repo-doctor rozsahy zasažených verzí vyhodnotí sám: tag řady (`@v45`) ukazuje na její poslední verzi a hlásí se jen tehdy, když oprava v téže řadě nevyšla (případ `tj-actions/changed-files`). V offline režimu je přeskočena. Výsledky se cachují.
 
 ## Automatická oprava
 
@@ -20,4 +20,5 @@ Známé zranitelnosti mají veřejné exploity; aktualizace bývá nejlevnějš�
 
 1. Podívej se na ID zranitelnosti (GHSA/CVE/PYSEC) a zjisti opravenou verzi.
 2. Aktualizuj závislost. U `uv.lock` a `package-lock.json` to udělá léčba (`f`), u ostatních a tam, kde léčba nepomůže, ručně (`uv lock --upgrade-package X`, `npm update X`, `cargo update -p X`, `go get X@latest`).
-3. Pokud aktualizace nejde, zvaž dopad a přidej nález do allowlistu s důvodem.
+3. U akce ve workflow přejdi na opravenou verzi a připni ji na commit SHA (viz `ci-security`); kompromitovanou akci odeber a zkontroluj logy běhů, jestli neprozradily tajemství – pak je vyměň.
+4. Pokud aktualizace nejde, zvaž dopad a přidej nález do allowlistu s důvodem.

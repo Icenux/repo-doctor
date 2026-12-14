@@ -252,3 +252,77 @@ def test_dep_checks(tmp_path: Path) -> None:
     assert out["major"].severity is Severity.MEDIUM
     assert "a 1 další" in out["patch"].message
     assert run("deps-lockfile-missing", rb.path, deps=D.DepsData()) == []
+
+
+def _action(version: str) -> D.Dependency:
+    return D.Dependency(
+        "GitHub Actions", "tj-actions/changed-files", version, ".github/workflows/ci.yml"
+    )
+
+
+def _gha_vuln(events: list[dict[str, str]]) -> D.Vuln:
+    body = {
+        "affected": [
+            {
+                "package": {"ecosystem": "GitHub Actions", "name": "tj-actions/changed-files"},
+                "ranges": [{"type": "ECOSYSTEM", "events": events}],
+            }
+        ]
+    }
+    ranges, versions = D._affected(body)
+    return D.Vuln("GHSA-x", Severity.HIGH, ranges=ranges, versions=versions)
+
+
+@pytest.mark.parametrize(
+    ("version", "events", "expected"),
+    [
+        ("45", [{"introduced": "0"}, {"fixed": "46.0.1"}], True),  # celá řada 45 zasažená
+        ("46", [{"introduced": "0"}, {"fixed": "46.0.1"}], False),  # v46 už ukazuje na opravu
+        ("45.0.7", [{"introduced": "0"}, {"fixed": "46.0.1"}], True),
+        ("46.0.1", [{"introduced": "0"}, {"fixed": "46.0.1"}], False),
+        ("4.1", [{"introduced": "4.0.0"}, {"last_affected": "4.1.2"}], True),
+        ("4.2.0", [{"introduced": "4.0.0"}, {"last_affected": "4.1.2"}], False),
+        ("3", [{"introduced": "4.0.0"}], False),
+    ],
+)
+def test_action_affected(version: str, events: list[dict[str, str]], expected: bool) -> None:
+    assert D.action_affected(_action(version), _gha_vuln(events)) is expected
+
+
+@respx.mock
+async def test_enrich_actions_query_without_version_and_filters_ranges() -> None:
+    route = respx.post(D.OSV_BATCH_URL).respond(
+        json={"results": [{"vulns": [{"id": "GHSA-x"}]}, {"vulns": [{"id": "GHSA-x"}]}]}
+    )
+    respx.get("https://api.osv.dev/v1/vulns/GHSA-x").respond(
+        json={
+            "database_specific": {"severity": "HIGH"},
+            "affected": [
+                {
+                    "package": {"ecosystem": "GitHub Actions", "name": "tj-actions/changed-files"},
+                    "ranges": [
+                        {"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "46.0.1"}]}
+                    ],
+                }
+            ],
+        }
+    )
+    data = D.DepsData(actions=[_action("45"), _action("46")])
+    async with HttpClient() as c:
+        await D.enrich(c, data, ttl=0, want_outdated=False)
+    queries = json.loads(route.calls[0].request.content)["queries"]
+    assert all("version" not in q for q in queries)  # OSV u akcí verze neporovnává
+    assert [d.version for d in data.vulns] == ["45"]
+    assert data.vulns[_action("45")][0].severity is Severity.HIGH
+
+
+def test_collect_reads_workflow_actions() -> None:
+    files = {
+        ".github/workflows/ci.yml": "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n",
+        "src/x.yml": "      - uses: actions/checkout@v3\n",
+    }
+    data = D.collect(list(files), files.get)
+    assert [(d.ecosystem, d.name, d.version) for d in data.actions] == [
+        ("GitHub Actions", "actions/checkout", "4")
+    ]
+    assert data.dependencies == []  # akce nejdou do SBOM ani lockfilových kontrol

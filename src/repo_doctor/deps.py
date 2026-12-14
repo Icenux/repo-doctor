@@ -19,7 +19,9 @@ from packaging.version import InvalidVersion, Version
 from repo_doctor.httpclient import HttpClient, HttpError
 from repo_doctor.models import Severity
 
-OsvEcosystem = Literal["PyPI", "npm", "crates.io", "Go"]
+OsvEcosystem = Literal["PyPI", "npm", "crates.io", "Go", "GitHub Actions"]
+# Akce z workflow: OSV u nich neporovnává verze (vrací vše k balíčku), rozsahy se ověří tady.
+ACTIONS_ECOSYSTEM: OsvEcosystem = "GitHub Actions"
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 OSV_VULN_URL = "https://api.osv.dev/v1/vulns/{id}"
@@ -44,6 +46,11 @@ class Vuln:
     summary: str = ""
     # opravené verze podle OSV: (ekosystém, normalizovaný název balíčku) → verze s opravou
     fixed: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    # zasažené verze: (ekosystém, název) → rozsahy (introduced, fixed, last_affected) a výčet verzí
+    ranges: dict[tuple[str, str], list[tuple[str, str | None, str | None]]] = field(
+        default_factory=dict
+    )
+    versions: dict[tuple[str, str], list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -65,6 +72,8 @@ class RegistryInfo:
 @dataclass
 class DepsData:
     dependencies: list[Dependency] = field(default_factory=list)
+    # akce GitHub Actions z workflow (verze podle tagu) – jen pro dotaz na OSV, ne do SBOM/lockfilů
+    actions: list[Dependency] = field(default_factory=list)
     manifests: list[str] = field(default_factory=list)
     missing_locks: list[tuple[str, str]] = field(
         default_factory=list
@@ -463,9 +472,25 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
             Dependency(d.ecosystem, d.name, d.version, d.source, direct or d.direct),
         )
     data.dependencies = list(unique.values())
+    data.actions = _workflow_actions(files, read_text)
     runtime = _runtime_names(files, read_text, present)
     data.dev_only = dev - runtime
     return data
+
+
+def _workflow_actions(files: list[str], read_text: ReadText) -> list[Dependency]:
+    from repo_doctor.checks.ci_security import WORKFLOW_DIRS, action_versions
+
+    found: dict[tuple[str, str], Dependency] = {}
+    for f in sorted(files):
+        if not f.startswith(WORKFLOW_DIRS) or not f.endswith((".yml", ".yaml")):
+            continue
+        text = read_text(f)
+        if text is None:
+            continue
+        for name, version in action_versions(text):
+            found.setdefault((name, version), Dependency(ACTIONS_ECOSYSTEM, name, version, f))
+    return list(found.values())
 
 
 def _runtime_names(
@@ -527,7 +552,8 @@ async def osv_vulns(
         chunk = deps[start : start + OSV_BATCH_SIZE]
         payload = {
             "queries": [
-                {"package": {"name": d.name, "ecosystem": d.ecosystem}, "version": d.version}
+                {"package": {"name": d.name, "ecosystem": d.ecosystem}}
+                | ({} if d.ecosystem == ACTIONS_ECOSYSTEM else {"version": d.version})
                 for d in chunk
             ]
         }
@@ -547,7 +573,88 @@ async def osv_details(client: HttpClient, vuln_id: str, *, ttl: float) -> Vuln:
         return Vuln(vuln_id, Severity.MEDIUM)
     sev_raw = str((body.get("database_specific") or {}).get("severity", "")).upper()
     severity = SEVERITY_MAP.get(sev_raw, Severity.MEDIUM)
-    return Vuln(vuln_id, severity, str(body.get("summary", ""))[:200], _fixed_versions(body))
+    ranges, versions = _affected(body)
+    return Vuln(
+        vuln_id,
+        severity,
+        str(body.get("summary", ""))[:200],
+        _fixed_versions(body),
+        ranges,
+        versions,
+    )
+
+
+def _affected(
+    body: dict[str, Any],
+) -> tuple[
+    dict[tuple[str, str], list[tuple[str, str | None, str | None]]],
+    dict[tuple[str, str], list[str]],
+]:
+    """Rozsahy zasažených verzí z `affected` (pro ekosystémy, kde OSV verze neporovnává)."""
+    ranges: dict[tuple[str, str], list[tuple[str, str | None, str | None]]] = {}
+    versions: dict[tuple[str, str], list[str]] = {}
+    for affected in body.get("affected") or []:
+        pkg = affected.get("package") or {}
+        eco, name = str(pkg.get("ecosystem") or ""), str(pkg.get("name") or "")
+        if eco != ACTIONS_ECOSYSTEM or not name:
+            continue
+        key = (eco, name.lower())
+        versions.setdefault(key, []).extend(str(v) for v in affected.get("versions") or [])
+        for rng in affected.get("ranges") or []:
+            if rng.get("type") not in ("ECOSYSTEM", "SEMVER"):
+                continue
+            start: str | None = None
+            for event in rng.get("events") or []:
+                if "introduced" in event:
+                    start = str(event["introduced"])
+                elif start is not None and ("fixed" in event or "last_affected" in event):
+                    ranges.setdefault(key, []).append(
+                        (start, event.get("fixed"), event.get("last_affected"))
+                    )
+                    start = None
+            if start is not None:
+                ranges.setdefault(key, []).append((start, None, None))
+    return ranges, versions
+
+
+def _series(version: str) -> tuple[Version, Version] | None:
+    """`45` → [45, 46), `4.1` → [4.1, 4.2), `4.1.0` → [4.1.0, 4.1.0] (tag řady ukazuje na poslední)."""
+    parts = version.split(".")
+    try:
+        low = Version(version)
+    except InvalidVersion:
+        return None
+    if len(parts) >= 3:
+        return low, low
+    bumped = [*parts[:-1], str(int(parts[-1]) + 1)] if parts[-1].isdigit() else None
+    return (low, Version(".".join(bumped))) if bumped else None
+
+
+def action_affected(dep: Dependency, vuln: Vuln) -> bool:
+    """Je verze akce (tag `v45` / `v4.1.0`) v rozsahu zranitelnosti? Tag řady (`v45`) ukazuje
+    na její poslední verzi, takže je zasažený jen tehdy, když oprava v téže řadě nevyšla."""
+    key = (dep.ecosystem, dep.name.lower())
+    listed = vuln.versions.get(key, [])
+    if dep.version in listed or f"v{dep.version}" in listed:
+        return True
+    series = _series(dep.version)
+    if series is None:
+        return False
+    low, high = series
+    exact = low == high
+    for intro, fixed, last in vuln.ranges.get(key, []):
+        try:
+            start = Version("0" if intro in ("", "0") else intro.removeprefix("v"))
+            end = Version(fixed.removeprefix("v")) if fixed else None
+            last_v = Version(last.removeprefix("v")) if last else None
+        except InvalidVersion:
+            continue
+        if exact:
+            if start <= low and (end is None or low < end) and (last_v is None or low <= last_v):
+                return True
+        elif start < high and (end is None or end >= high) and (last_v is None or last_v >= low):
+            return True
+    return False
 
 
 def _fixed_versions(body: dict[str, Any]) -> dict[tuple[str, str], list[str]]:
@@ -665,9 +772,9 @@ async def enrich(
     max_details: int = 50,
 ) -> None:
     """Doplní zranitelnosti (OSV batch) a zastaralé přímé závislosti. Chyby jen zaznamená."""
-    if want_vulns and data.dependencies:
+    if want_vulns and (data.dependencies or data.actions):
         try:
-            found = await osv_vulns(client, data.dependencies, ttl=ttl)
+            found = await osv_vulns(client, data.dependencies + data.actions, ttl=ttl)
             ids = sorted({i for v in found.values() for i in v})[:max_details]
             details = dict(
                 zip(
@@ -677,7 +784,11 @@ async def enrich(
                 )
             )
             for dep, vids in found.items():
-                data.vulns[dep] = [details.get(i) or Vuln(i, Severity.MEDIUM) for i in vids]
+                vulns = [details.get(i) or Vuln(i, Severity.MEDIUM) for i in vids]
+                if dep.ecosystem == ACTIONS_ECOSYSTEM:
+                    vulns = [v for v in vulns if action_affected(dep, v)]
+                if vulns:
+                    data.vulns[dep] = vulns
         except HttpError as err:
             data.errors.append(f"OSV: {err}")
     if want_outdated or want_registry:
