@@ -914,6 +914,9 @@ msgstr "(unknown version)"
 #: repo_doctor/checks/autorun.py:138
 msgid "(příkaz obsahuje tajemství – viz secrets-tree)"
 msgstr "(the command contains a secret – see secrets-tree)"
+#: repo_doctor/checks/git_config.py:193
+msgid "(obsahuje tajemství)"
+msgstr "(contains a secret)"
 
 #: repo_doctor/fixes.py:40
 msgid ""
@@ -3058,6 +3061,10 @@ msgstr "Risky CI workflow settings"
 msgid "Rizikové nastavení Docker Compose"
 msgstr "Risky Docker Compose settings"
 
+#: repo_doctor/checks/git_config.py:73
+msgid "Rizikové nastavení lokálního gitu"
+msgstr "Risky local git settings"
+
 #: repo_doctor/checks/static_code.py:258
 msgid "Rizikové vzory v JavaScriptu a TypeScriptu"
 msgstr "Risky patterns in JavaScript and TypeScript"
@@ -4098,6 +4105,10 @@ msgstr "active"
 msgid "aktivní "
 msgstr "active "
 
+#: repo_doctor/checks/git_config.py:171
+msgid "aktivní hook {name} – git ho spustí automaticky; nenainstaloval ho repo-doctor, pre-commit ani git-lfs, zkontroluj jeho obsah"
+msgstr "active hook {name} – git runs it automatically; it was not installed by repo-doctor, pre-commit or git-lfs, check what it contains"
+
 #: repo_doctor/keymap.py:174
 msgid "aktualizovat stažené"
 msgstr "update downloaded"
@@ -4346,6 +4357,10 @@ msgstr "commits"
 msgid "commitů"
 msgstr "commits"
 
+#: repo_doctor/checks/git_config.py:108
+msgid "core.hooksPath = {value} – git spouští hooky z této složky (commit, checkout, push); zkontroluj, co v ní je"
+msgstr "core.hooksPath = {value} – git runs hooks from this folder (commit, checkout, push); check what is in it"
+
 #: repo_doctor/tui/helptext.py:204
 msgid "ctrl+r načte seznam znovu."
 msgstr "ctrl+r reloads the list."
@@ -4510,9 +4525,53 @@ msgstr "filter ● LOW"
 msgid "forky {forge_forks}"
 msgstr "forks {forge_forks}"
 
+#: repo_doctor/checks/git_config.py:23
+msgid "git ho spustí místo ssh při každém fetch a push"
+msgstr "git runs it instead of ssh on every fetch and push"
+
+#: repo_doctor/checks/git_config.py:24
+msgid "git ho spustí pro výstup logu a diffu"
+msgstr "git runs it for log and diff output"
+
+#: repo_doctor/checks/git_config.py:29
+msgid "git ho spustí při checkoutu a přidání souborů"
+msgstr "git runs it on checkout and when adding files"
+
+#: repo_doctor/checks/git_config.py:30
+msgid "git ho spustí při diffu"
+msgstr "git runs it on diff"
+
+#: repo_doctor/checks/git_config.py:27 repo_doctor/checks/git_config.py:33
+msgid "git ho spustí při fetch a push"
+msgstr "git runs it on fetch and push"
+
+#: repo_doctor/checks/git_config.py:28
+msgid "git ho spustí při každém diffu"
+msgstr "git runs it on every diff"
+
+#: repo_doctor/checks/git_config.py:31
+msgid "git ho spustí při merge"
+msgstr "git runs it on merge"
+
+#: repo_doctor/checks/git_config.py:25
+msgid "git ho spustí při psaní zprávy commitu"
+msgstr "git runs it when writing a commit message"
+
+#: repo_doctor/checks/git_config.py:26
+msgid "git ho spustí, když potřebuje heslo"
+msgstr "git runs it when it needs a password"
+
+#: repo_doctor/checks/git_config.py:32
+msgid "git ho spustí, když potřebuje přihlášení"
+msgstr "git runs it when it needs to sign in"
+
 #: repo_doctor/tui/workflow_runner.py:117 repo_doctor/workflow.py:158
 msgid "git selhal: {err}"
 msgstr "git failed: {err}"
+
+#: repo_doctor/checks/git_config.py:22
+msgid "git spustí program při každém `status` a dalších příkazech"
+msgstr "git runs the program on every `status` and other commands"
 
 #: repo_doctor/checks/secrets.py:66
 msgid "gitleaks nestihl proběhnout v časovém limitu"
@@ -6889,6 +6948,21 @@ msgstr "{key} runs a command {where} when opened in a dev container: {cmd}"
 #: repo_doctor/checks/autorun.py:248
 msgid "{key} určuje program nebo prostředí, které VS Code či rozšíření spustí po otevření repa"
 msgstr "{key} sets a program or environment that VS Code or an extension runs after the repository is opened"
+#: repo_doctor/checks/git_config.py:98
+msgid "{key} = false – git neověřuje certifikát serveru, přenos jde podvrhnout"
+msgstr "{key} = false – git does not verify the server certificate, the transfer can be tampered with"
+
+#: repo_doctor/checks/git_config.py:135
+msgid "{key} = store – git ukládá hesla a tokeny v čistém textu do ~/.git-credentials"
+msgstr "{key} = store – git stores passwords and tokens in plain text in ~/.git-credentials"
+
+#: repo_doctor/checks/git_config.py:144
+msgid "{key} v lokální konfiguraci spouští příkaz „{value}“ – {why}"
+msgstr "{key} in the local configuration runs the command “{value}” – {why}"
+
+#: repo_doctor/checks/git_config.py:87
+msgid "{key}: v URL je uložené heslo nebo token ({url}) – leží v čistém textu v .git/config a git ho ukáže v chybových hláškách"
+msgstr "{key}: a password or token is stored in the URL ({url}) – it lies in plain text in .git/config and git shows it in error messages"
 
 #: repo_doctor/checks/secrets.py:26
 msgid "{kind} v commitu {commit} · {path}"

@@ -717,6 +717,19 @@ class Git:
             result.setdefault(name, url.strip())
         return result
 
+    def local_config(self) -> list[tuple[str, str]]:
+        """Všechny volby z lokální konfigurace repa (`.git/config` včetně `include`).
+
+        Jen čte; hodnoty se nevykonávají. Názvy klíčů jsou v podobě od gitu (sekce malými)."""
+        out = self.run("config", "--local", "--includes", "--list", "-z", check=False)
+        pairs: list[tuple[str, str]] = []
+        for entry in out.split("\0"):
+            if not entry:
+                continue
+            key, _sep, value = entry.partition("\n")
+            pairs.append((key, value))
+        return pairs
+
     def config_get(self, key: str) -> str | None:
         out = self.run("config", "--get", "--end-of-options", key, check=False).strip()
         return out or None
