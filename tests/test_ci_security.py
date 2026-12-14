@@ -255,3 +255,159 @@ def test_pr_checkout_variants_and_script_injection(tmp_path: Path) -> None:
     assert {f.key.rsplit(":", 1)[-1] for f in prt} == {"a", "b"}
     inj = [f for f in findings if f.kind == "injection"]
     assert len(inj) == 2 and any("github-script" in f.message for f in inj)
+
+
+MORE = f"""\
+on:
+  pull_request_target:
+  issue_comment:
+permissions:
+  contents: read
+jobs:
+  call:
+    uses: nekdo/proj/.github/workflows/release.yml@v1
+    secrets: inherit
+  local:
+    uses: ./.github/workflows/local.yml
+    secrets: inherit
+  build:
+    runs-on: ubuntu-latest
+    container: node:20
+    services:
+      db:
+        image: postgres
+      cache:
+        image: redis@sha256:{"a" * 64}
+    steps:
+      - uses: actions/checkout@{SHA} # v4
+      - uses: actions/checkout@{SHA} # v4
+        with:
+          ref: ${{{{ steps.pr.outputs.head_sha }}}}
+          persist-credentials: false
+      - uses: docker://alpine:3.20
+      - run: curl -fsSL https://example.com/install.sh | sudo bash
+      - env:
+          BRANCH: ${{{{ github.event.pull_request.head.ref }}}}
+          SAFE: ${{{{ github.sha }}}}
+        run: |
+          echo "SAFE=$SAFE" >> $GITHUB_ENV
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+"""
+
+WORKFLOW_RUN = f"""\
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@{SHA} # v4
+        with:
+          run-id: ${{{{ github.event.workflow_run.id }}}}
+"""
+
+UPLOAD = f"""\
+on: push
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@{SHA} # v4
+      - uses: actions/upload-artifact@{SHA} # v4
+        with:
+          path: .
+"""
+
+
+def test_more_rules(tmp_path: Path) -> None:
+    rb = _repo(tmp_path, {".github/workflows/more.yml": MORE})
+    findings = _run(rb.path)
+    by_kind: dict[str, list[Finding]] = {}
+    for f in findings:
+        by_kind.setdefault(f.kind or "", []).append(f)
+    # volaný workflow z cizího repa: nepřipnutý (high – dostává všechna tajemství) a inherit
+    (reusable,) = [f for f in by_kind["unpinned"] if "volaný workflow" in f.message]
+    assert reusable.severity.value == "high"
+    assert [f.key for f in by_kind["secrets-inherit"]] == [
+        "inherit:.github/workflows/more.yml:call"
+    ]
+    images = {f.message.split()[1]: f.severity.value for f in by_kind["image-unpinned"]}
+    assert images == {"node:20": "low", "postgres": "medium", "alpine:3.20": "low"}
+    (pipe,) = by_kind["pipe-to-shell"]
+    assert "curl" in pipe.message
+    (env,) = by_kind["env-injection"]
+    assert "$BRANCH" in env.message and env.severity.value == "high"
+    # issue_comment: checkout s ref z výstupu kroku = kód z PR
+    assert {f.title for f in by_kind["pull_request_target"]} == {"pull_request_target s kódem z PR"}
+    # první checkout bez persist-credentials: false (cizí kód), druhý ho má
+    (persist,) = by_kind["persist-credentials"]
+    assert persist.severity.value == "medium" and persist.location.line == 22
+
+
+def test_issue_comment_checkout_title(tmp_path: Path) -> None:
+    text = MORE.replace("  pull_request_target:\n", "")
+    rb = _repo(tmp_path, {".github/workflows/c.yml": text})
+    prt = [f for f in _run(rb.path) if f.kind == "pull_request_target"]
+    assert [f.title for f in prt] == ["issue_comment s kódem z PR"]
+
+
+def test_workflow_run_artifact_origin(tmp_path: Path) -> None:
+    rb = _repo(tmp_path, {".github/workflows/r.yml": WORKFLOW_RUN})
+    kinds = {f.kind for f in _run(rb.path)}
+    assert "workflow-run-artifact" in kinds
+    checked = WORKFLOW_RUN.replace(
+        "    runs-on: ubuntu-latest\n",
+        "    runs-on: ubuntu-latest\n"
+        "    if: github.event.workflow_run.head_repository.full_name == github.repository\n",
+    )
+    rb2 = _repo(tmp_path / "b", {".github/workflows/r.yml": checked})
+    assert "workflow-run-artifact" not in {f.kind for f in _run(rb2.path)}
+
+
+def test_upload_artifact_persist_credentials(tmp_path: Path) -> None:
+    rb = _repo(tmp_path, {".github/workflows/u.yml": UPLOAD})
+    (f,) = _run(rb.path)
+    assert f.kind == "persist-credentials" and f.severity.value == "low"
+    fixed = UPLOAD.replace(
+        f"      - uses: actions/checkout@{SHA} # v4\n",
+        f"      - uses: actions/checkout@{SHA} # v4\n        with:\n          persist-credentials: false\n",
+    )
+    rb2 = _repo(tmp_path / "b", {".github/workflows/u.yml": fixed})
+    assert _run(rb2.path) == []
+
+
+def test_dependabot_without_github_actions(tmp_path: Path) -> None:
+    pip_only = "version: 2\nupdates:\n  - package-ecosystem: pip\n    directory: /\n"
+    rb = _repo(tmp_path, {".github/workflows/ci.yml": SAFE, ".github/dependabot.yml": pip_only})
+    (f,) = _run(rb.path)
+    assert f.kind == "dependabot-actions" and f.severity.value == "low"
+    both = pip_only + "  - package-ecosystem: github-actions\n    directory: /\n"
+    rb2 = _repo(tmp_path / "b", {".github/workflows/ci.yml": SAFE, ".github/dependabot.yml": both})
+    assert _run(rb2.path) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("      - uses: actions/checkout@v4\n", [("actions/checkout", "4")]),
+        (
+            "  - uses: 'Tj-Actions/changed-files@v45.0.7'\n",
+            [("tj-actions/changed-files", "45.0.7")],
+        ),
+        (f"    - uses: actions/checkout@{SHA} # v4.1.0\n", [("actions/checkout", "4.1.0")]),
+        (f"    - uses: actions/checkout@{SHA}\n", []),
+        ("    - uses: ja/akce@main\n", []),
+        ("    - uses: ./.github/actions/local\n", []),
+        ("    uses: nekdo/proj/.github/workflows/x.yml@v2\n", [("nekdo/proj", "2")]),
+    ],
+)
+def test_action_versions(text: str, expected: list[tuple[str, str]]) -> None:
+    from repo_doctor.checks.ci_security import action_versions
+
+    assert action_versions(text) == expected

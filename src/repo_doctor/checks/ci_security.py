@@ -1,8 +1,11 @@
 """Bezpečnost CI workflow (GitHub Actions, Forgejo/Gitea Actions) – `ci-security`.
 
 Workflow se jen čtou (`yaml.safe_load`), nic z nich se nespouští. Nálezy:
-nepřipnuté akce, `pull_request_target` s checkoutem kódu z PR, injekce výrazů do `run:`,
-široká oprávnění tokenu, tajemství vypisovaná do logu a self-hosted runner ve veřejném repu.
+nepřipnuté akce a volané workflow, `pull_request_target` / `issue_comment` s checkoutem kódu z PR,
+injekce výrazů do `run:` a do `GITHUB_ENV`, široká oprávnění tokenu, tajemství vypisovaná do logu,
+`secrets: inherit`, `curl | sh`, token v `.git/config` po checkoutu, image bez digestu, artefakty
+z `workflow_run` bez ověření původu, Dependabot bez `github-actions` a self-hosted runner ve
+veřejném repu. Zranitelné verze akcí (OSV) hlásí `deps-vulnerable`.
 """
 
 from __future__ import annotations
@@ -53,6 +56,25 @@ XTRACE = re.compile(r"(?m)^\s*set\s+-[a-zA-Z]*x|set\s+-o\s+xtrace|\bbash\s+-[a-z
 FOREIGN_PR_EVENTS = frozenset(
     {"pull_request_target", "workflow_run", "issue_comment", "issues", "discussion"}
 )
+# Události s právy repa a tajemstvími, které spouští cizí obsah (PR, komentář).
+PRIVILEGED_EVENTS = frozenset({"pull_request_target", "workflow_run", "issue_comment"})
+PIPE_TO_SHELL = re.compile(
+    r"\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b"
+)
+# Zápis do souborů, které řídí další kroky jobu (proměnné prostředí, PATH, výstupy).
+GITHUB_FILE_WRITE = re.compile(r">>?\s*[\"']?\$\{?(GITHUB_ENV|GITHUB_PATH|GITHUB_OUTPUT)\b")
+ENV_REF = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
+ARTIFACT_DOWNLOAD = re.compile(
+    r"actions/download-artifact|dawidd6/action-download-artifact|\bgh\s+run\s+download\b"
+)
+# Ověření, odkud artefakt `workflow_run` pochází (repo / fork, ze kterého běh vzešel).
+ORIGIN_CHECK = re.compile(r"workflow_run\.head_repository|workflow_run\.repository\.fork")
+VERSION_TAG = re.compile(r"^v?(\d+(?:\.\d+){0,2})$")
+USES_LINE = re.compile(
+    r"^[ \t]*-?[ \t]*uses:[ \t]*['\"]?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[^@'\"\s]*)?@"
+    r"([^'\"\s#]+)['\"]?[ \t]*(?:#[ \t]*(\S+))?",
+    re.MULTILINE,
+)
 
 
 def normalize_expr(text: str) -> str:
@@ -70,6 +92,7 @@ class ActionRef:
     uses: str  # celý text za `uses:` (bez uvozovek)
     repo: str  # owner/repo (bez cesty uvnitř repa)
     ref: str
+    reusable: bool = False  # `jobs.<id>.uses` – volaný (reusable) workflow
 
     @property
     def owner(self) -> str:
@@ -177,7 +200,9 @@ def action_refs(wf: Workflow) -> list[ActionRef]:
     for _name, job in wf.jobs():
         uses = job.get("uses")
         if isinstance(uses, str) and (parsed := parse_uses(uses)):
-            refs.append(ActionRef(wf.path, wf.line_of(uses.strip()), uses.strip(), *parsed))
+            refs.append(
+                ActionRef(wf.path, wf.line_of(uses.strip()), uses.strip(), *parsed, reusable=True)
+            )
     return refs
 
 
@@ -188,6 +213,63 @@ def unpinned_refs(workflows: list[Workflow], trusted: set[str]) -> list[ActionRe
         for r in action_refs(wf)
         if not SHA_RE.match(r.ref) and r.owner not in trusted
     ]
+
+
+def action_versions(text: str) -> list[tuple[str, str]]:
+    """Akce z textu workflow s verzí podle tagu (`@v4.1.0`, nebo `@<sha> # v4.1.0`) pro OSV.
+
+    Vrací (owner/repo malými písmeny, verze bez `v`). Větve (`@main`) a SHA bez tagu se vynechají.
+    """
+    out: list[tuple[str, str]] = []
+    for m in USES_LINE.finditer(text):
+        repo, ref, comment = m.group(1), m.group(2), m.group(3) or ""
+        tag = VERSION_TAG.match(ref) or (VERSION_TAG.match(comment) if SHA_RE.match(ref) else None)
+        if tag and not repo.startswith("."):
+            out.append((repo.lower(), tag.group(1)))
+    return out
+
+
+def _image(value: object) -> str:
+    if isinstance(value, dict):
+        value = value.get("image")
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _image_risk(image: str) -> Severity | None:
+    """Image bez digestu: bez tagu / `latest` medium, s tagem low; výraz `${{ }}` se nehodnotí."""
+    if not image or "${{" in image or "@sha256:" in image:
+        return None
+    last = image.rsplit("/", 1)[-1]
+    tag = last.split(":", 1)[1] if ":" in last else ""
+    return Severity.MEDIUM if tag in ("", "latest") else Severity.LOW
+
+
+def _job_images(job: dict[str, Any]) -> list[tuple[str, str]]:
+    """(kde, image) z `container:`, `services:` a kroků `uses: docker://…`."""
+    out: list[tuple[str, str]] = []
+    if image := _image(job.get("container")):
+        out.append(("container", image))
+    services = job.get("services")
+    if isinstance(services, dict):
+        for name, svc in services.items():
+            if image := _image(svc):
+                out.append((f"services.{name}", image))
+    for step in job.get("steps") or []:
+        uses = step.get("uses") if isinstance(step, dict) else None
+        if isinstance(uses, str) and uses.strip().startswith("docker://"):
+            out.append(("uses", uses.strip().removeprefix("docker://")))
+    return out
+
+
+def _inherits(wf: Workflow, ref: ActionRef) -> bool:
+    return any(
+        str(job.get("uses", "")).strip() == ref.uses and job.get("secrets") == "inherit"
+        for _name, job in wf.jobs()
+    )
+
+
+def _false(value: object) -> bool:
+    return value is False or str(value).strip().lower() == "false"
 
 
 def trusted_owners(repo: RepoContext) -> set[str]:
@@ -208,7 +290,49 @@ class CISecurity(Check):
         trusted = trusted_owners(repo)
         for wf in workflows:
             findings += self._workflow(repo, wf, trusted)
+        findings += self._dependabot(repo, workflows)
         return findings[:50]
+
+    def _dependabot(self, repo: RepoContext, workflows: list[Workflow]) -> list[Finding]:
+        """Dependabot je nastavený, ale akce ve workflow neaktualizuje (chybí `github-actions`)."""
+        if not any(wf.github and action_refs(wf) for wf in workflows):
+            return []
+        path = next(
+            (
+                p
+                for p in (".github/dependabot.yml", ".github/dependabot.yaml")
+                if p in repo.tracked_files
+            ),
+            None,
+        )
+        text = repo.read_text(path, limit_kb=256) if path else None
+        if not path or text is None:
+            return []  # bez Dependabotu hlásí dependency-bot-missing
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError:
+            return []
+        updates = data.get("updates") if isinstance(data, dict) else None
+        if not isinstance(updates, list):
+            return []
+        if any(
+            isinstance(u, dict) and u.get("package-ecosystem") == "github-actions" for u in updates
+        ):
+            return []
+        return [
+            self.finding(
+                _(
+                    "dependabot.yml neaktualizuje akce ve workflow (chybí package-ecosystem: github-actions)"
+                ),
+                title=_("Dependabot bez github-actions"),
+                severity=Severity.LOW,
+                path=path,
+                line=1,
+                key=f"dependabot:{path}",
+                kind="dependabot-actions",
+                fixable=False,
+            )
+        ]
 
     def _workflow(self, repo: RepoContext, wf: Workflow, trusted: set[str]) -> list[Finding]:
         out: list[Finding] = []
@@ -216,13 +340,19 @@ class CISecurity(Check):
         # 1) nepřipnuté akce
         for ref in unpinned_refs([wf], trusted):
             third_party = ref.owner not in FIRST_PARTY_OWNERS
-            high = third_party and uses_secrets
+            high = third_party and (uses_secrets or (ref.reusable and _inherits(wf, ref)))
             sha = repo.action_shas.get(ref.key, "")
             out.append(
                 self.finding(
-                    _("akce {uses} není připnutá na commit SHA").format(uses=ref.uses)
+                    (
+                        _("volaný workflow {uses} není připnutý na commit SHA")
+                        if ref.reusable
+                        else _("akce {uses} není připnutá na commit SHA")
+                    ).format(uses=ref.uses)
                     + (_(" (workflow pracuje s tajemstvími)") if high else ""),
-                    title=_("Akce nepřipnutá na commit"),
+                    title=_("Volaný workflow nepřipnutý na commit")
+                    if ref.reusable
+                    else _("Akce nepřipnutá na commit"),
                     severity=Severity.HIGH if high else Severity.MEDIUM,
                     path=wf.path,
                     line=ref.line,
@@ -234,16 +364,23 @@ class CISecurity(Check):
                 )
             )
         # 2) pull_request_target / workflow_run + checkout kódu z PR
-        privileged = wf.events & {"pull_request_target", "workflow_run"}
+        privileged = wf.events & PRIVILEGED_EVENTS
         if privileged:
             event = sorted(privileged)[0]
+            comment_only = privileged == {"issue_comment"}
             for job, step in wf.steps():
                 with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
                 ref_value = str((with_ or {}).get("ref", ""))
                 uses = str(step.get("uses", ""))
                 run_text = str(step.get("run", ""))
+                # issue_comment nemá hlavu PR v kontextu – ref se zjišťuje v jiném kroku
+                # (`steps.<id>.outputs…`), takže u něj stačí jakýkoli výraz v `ref:`
                 pr_code = (
-                    "checkout" in uses and PR_HEAD_REF.search(normalize_expr(ref_value))
+                    "checkout" in uses
+                    and (
+                        PR_HEAD_REF.search(normalize_expr(ref_value))
+                        or ("issue_comment" in privileged and "${{" in ref_value)
+                    )
                 ) or PR_CHECKOUT_RUN.search(run_text)
                 if pr_code:
                     what = ref_value.strip() or PR_CHECKOUT_RUN.search(run_text).group(0)  # type: ignore[union-attr]
@@ -252,11 +389,13 @@ class CISecurity(Check):
                             _(
                                 "{event} spouští kód z PR (checkout {what}) s právy repa · job {job}"
                             ).format(event=event, what=what, job=job),
-                            title=_("pull_request_target s kódem z PR"),
+                            title=_("issue_comment s kódem z PR")
+                            if comment_only
+                            else _("pull_request_target s kódem z PR"),
                             severity=Severity.HIGH,
                             path=wf.path,
                             line=wf.line_of("ref:", wf.line_of(uses) - 1 if uses else 0)
-                            or wf.line_of("pull_request_target"),
+                            or wf.line_of(event),
                             key=f"prt:{wf.path}:{job}",
                             kind="pull_request_target",
                             fixable=False,
@@ -294,6 +433,8 @@ class CISecurity(Check):
                     )
                 )
             env = step.get("env") if isinstance(step.get("env"), dict) else {}
+            if where.startswith("run"):
+                out += self._run_rules(wf, job, run, env or {}, line)
             step_secrets = bool(SECRET_EXPR.search(run)) or any(
                 SECRET_EXPR.search(str(v)) for v in (env or {}).values()
             )
@@ -342,6 +483,7 @@ class CISecurity(Check):
                     fixable=False,
                 )
             )
+        out += self._job_rules(repo, wf)
         # 6) self-hosted runner ve veřejném repu
         if wf.github and repo.visibility == "public":
             for job, data in wf.jobs():
@@ -370,6 +512,149 @@ class CISecurity(Check):
                             fixable=False,
                         )
                     )
+        return out
+
+    def _run_rules(
+        self, wf: Workflow, job: str, run: str, env: dict[Any, Any], line: int
+    ) -> list[Finding]:
+        """`curl | sh` a zápis nedůvěryhodných proměnných do GITHUB_ENV / GITHUB_PATH / GITHUB_OUTPUT."""
+        out: list[Finding] = []
+        if m := PIPE_TO_SHELL.search(run):
+            out.append(
+                self.finding(
+                    _("krok stahuje skript a rovnou ho spouští ({cmd}) · job {job}").format(
+                        cmd=m.group(0)[:80], job=job
+                    ),
+                    title=_("curl | sh v CI"),
+                    severity=Severity.MEDIUM,
+                    path=wf.path,
+                    line=line,
+                    key=f"pipe:{wf.path}:{job}:{m.group(0)[:80]}",
+                    kind="pipe-to-shell",
+                    fixable=False,
+                )
+            )
+        tainted = {str(k) for k, v in env.items() if UNTRUSTED_EXPR.search(normalize_expr(str(v)))}
+        for text_line in run.splitlines():
+            target = GITHUB_FILE_WRITE.search(text_line)
+            if not target:
+                continue
+            # výraz `${{ … }}` přímo v řádku už hlásí injekce do run:, tady jde o proměnné
+            via_env = {n for n in ENV_REF.findall(text_line) if n in tainted}
+            if not via_env:
+                continue
+            name = target.group(1)
+            risky = name != "GITHUB_OUTPUT" and bool(wf.events & FOREIGN_PR_EVENTS)
+            out.append(
+                self.finding(
+                    _("krok zapisuje nedůvěryhodný vstup ({value}) do {file} · job {job}").format(
+                        value="$" + sorted(via_env)[0],
+                        file=name,
+                        job=job,
+                    ),
+                    title=_("Nedůvěryhodný vstup v {file}").format(file=name),
+                    severity=Severity.HIGH if risky else Severity.MEDIUM,
+                    path=wf.path,
+                    line=wf.line_of(text_line.strip()) or line,
+                    key=f"envfile:{wf.path}:{job}:{name}",
+                    kind="env-injection",
+                    fixable=False,
+                )
+            )
+            break
+        return out
+
+    def _job_rules(self, repo: RepoContext, wf: Workflow) -> list[Finding]:
+        out: list[Finding] = []
+        foreign = sorted(wf.events & PRIVILEGED_EVENTS)
+        for job, data in wf.jobs():
+            uses = data.get("uses")
+            # secrets: inherit u volaného workflow z cizího repa
+            if (
+                isinstance(uses, str)
+                and data.get("secrets") == "inherit"
+                and not uses.strip().startswith("./")
+            ):
+                out.append(
+                    self.finding(
+                        _(
+                            "job {job} předává volanému workflow {uses} všechna tajemství repa (secrets: inherit)"
+                        ).format(job=job, uses=uses.strip()),
+                        title=_("secrets: inherit u cizího workflow"),
+                        severity=Severity.MEDIUM,
+                        path=wf.path,
+                        line=wf.line_of("inherit"),
+                        key=f"inherit:{wf.path}:{job}",
+                        kind="secrets-inherit",
+                        fixable=False,
+                    )
+                )
+            # image v container:, services: a docker:// bez digestu
+            for where, image in _job_images(data):
+                sev = _image_risk(image)
+                if sev is None:
+                    continue
+                out.append(
+                    self.finding(
+                        _("image {image} ({where}) není připnutý na digest · job {job}").format(
+                            image=image, where=where, job=job
+                        ),
+                        title=_("Image bez digestu v CI"),
+                        severity=sev,
+                        path=wf.path,
+                        line=wf.line_of(image),
+                        key=f"image:{wf.path}:{job}:{image}",
+                        kind="image-unpinned",
+                        fixable=False,
+                    )
+                )
+            # checkout nechá token v .git/config – vadí u nahrávání artefaktů a cizího kódu
+            steps = [s for s in data.get("steps") or [] if isinstance(s, dict)]
+            uploads = any("upload-artifact" in str(s.get("uses", "")) for s in steps)
+            if uploads or foreign:
+                for step in steps:
+                    step_uses = str(step.get("uses", ""))
+                    if "actions/checkout" not in step_uses:
+                        continue
+                    with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+                    if _false((with_ or {}).get("persist-credentials")):
+                        continue
+                    why = foreign[0] if foreign else _("nahrává artefakty")
+                    out.append(
+                        self.finding(
+                            _(
+                                "checkout bez persist-credentials: false nechá token v .git/config ({why}) · job {job}"
+                            ).format(why=why, job=job),
+                            title=_("Token po checkoutu zůstává v .git/config"),
+                            severity=Severity.MEDIUM if foreign else Severity.LOW,
+                            path=wf.path,
+                            line=wf.line_of(step_uses.strip()),
+                            key=f"persist:{wf.path}:{job}",
+                            kind="persist-credentials",
+                            fixable=False,
+                        )
+                    )
+                    break
+        # workflow_run: artefakt z cizího běhu bez ověření původu
+        if (
+            "workflow_run" in wf.events
+            and ARTIFACT_DOWNLOAD.search(wf.text)
+            and not ORIGIN_CHECK.search(normalize_expr(wf.text))
+        ):
+            out.append(
+                self.finding(
+                    _(
+                        "workflow_run stahuje artefakty z běhu, který mohl spustit cizí PR, a neověřuje jejich původ"
+                    ),
+                    title=_("Artefakty z workflow_run bez ověření"),
+                    severity=Severity.MEDIUM,
+                    path=wf.path,
+                    line=wf.line_of("download") or wf.line_of("workflow_run"),
+                    key=f"artifact:{wf.path}",
+                    kind="workflow-run-artifact",
+                    fixable=False,
+                )
+            )
         return out
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:

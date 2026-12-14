@@ -7,11 +7,21 @@
 Reads `.github/workflows/*.yml`, `.forgejo/workflows/*.yml` and `.gitea/workflows/*.yml` (read only, nothing is executed):
 
 - **Action not pinned to a commit SHA** – `uses: owner/action@v4` instead of `@<40 hex>`. Medium; **high** for a third-party action (outside `actions/` and `github/`) in a workflow that uses secrets. Local actions (`./…`) and owners listed in `[ci] trusted_action_owners` are not reported.
-- **`pull_request_target` checking out PR code** (`ref: ${{ github.event.pull_request.head.sha }}`) – high.
+- **Called (reusable) workflow not pinned to a SHA** – `jobs.<id>.uses: owner/repo/.github/workflows/x.yml@v1`. Same rules as actions; **high** when the job passes secrets to it (`secrets: inherit`).
+- **`pull_request_target` checking out PR code** (`ref: ${{ github.event.pull_request.head.sha }}`) – high. The same for `issue_comment`: there the PR head is looked up in another step, so a checkout with any expression in `ref:` (`${{ steps.pr.outputs.head_sha }}`), `refs/pull/…` or `gh pr checkout` is enough.
 - **Expression injection into `run:`** from fields controlled by the PR or issue author (`github.event.issue.title`, `…pull_request.title`, `github.head_ref`, `…comment.body` …) – high.
 - **Broad token permissions** – `permissions: write-all`, or missing `permissions` in a workflow triggered by foreign PRs (`pull_request_target`, `workflow_run`, `issue_comment`) – medium.
 - **Secrets printed to the log** – `echo ${{ secrets.X }}`, or `set -x` in a step that uses a secret – medium.
+- **`secrets: inherit` for a called workflow from another repo** – the called workflow gets every secret of the repo – medium. Local `./.github/workflows/…` is not reported.
+- **`curl … | sh` in a `run:` step** – the downloaded script runs unchecked – medium.
+- **Untrusted input in `GITHUB_ENV`, `GITHUB_PATH` or `GITHUB_OUTPUT`** – the step writes a variable whose value is controlled by the PR or issue author (`env: BRANCH: ${{ github.head_ref }}` → `echo "B=$BRANCH" >> $GITHUB_ENV`). High for `GITHUB_ENV`/`GITHUB_PATH` in a workflow triggered by foreign content (`pull_request_target`, `workflow_run`, `issue_comment` …), medium otherwise.
+- **Checkout without `persist-credentials: false`** in a workflow that runs on foreign code (`pull_request_target`, `workflow_run`, `issue_comment` – medium) or in a job that uploads artifacts (`upload-artifact` – low). The token stays in `.git/config` and can leave with the artifact.
+- **Image without a digest** in `container:`, `services:` and `uses: docker://…` – low with a tag, medium without a tag or with `:latest`. An image given by a `${{ }}` expression is not assessed.
+- **`workflow_run` downloads artifacts without checking their origin** (`actions/download-artifact`, `gh run download` …) and never checks `github.event.workflow_run.head_repository` – medium.
+- **`dependabot.yml` without the `github-actions` ecosystem** – Dependabot is set up but does not update the actions in workflows – low. Without Dependabot, `dependency-bot-missing` reports it.
 - **`self-hosted` runner in a public repo** (GitHub) – high.
+
+**Known vulnerable or compromised action versions** (e.g. `tj-actions/changed-files@v45`) are reported by `deps-vulnerable` from OSV.dev (GitHub Actions ecosystem) – this needs the network.
 
 ## Why it matters
 
@@ -31,4 +41,11 @@ An action tag (`@v4`) can be moved to different code at any time by the action's
 
 4. **Permissions:** put `permissions: contents: read` at the top of the workflow and grant jobs only what they need.
 5. **Secrets in the log:** do not print them (`echo`); turn `set -x` off before working with secrets (`set +x`).
-6. **Self-hosted runner:** do not use it in a public repo, or require approval for runs from forks (Settings → Actions → *Require approval for all outside collaborators*).
+6. **Called workflows:** pin them to a SHA like actions, and instead of `secrets: inherit` pass only the secrets the called workflow needs (`secrets: { TOKEN: ${{ secrets.TOKEN }} }`).
+7. **`curl | sh`:** download the script to a file, verify its checksum (`sha256sum -c`) and only then run it – or use a pinned action.
+8. **`GITHUB_ENV` / `GITHUB_PATH`:** do not write values from the PR author into them. If you need them, validate them (`[[ "$BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]]`) and write only validated values to `GITHUB_OUTPUT`.
+9. **Add `persist-credentials: false`** to `with:` of `actions/checkout` whenever the job uploads artifacts or runs on foreign code.
+10. **Images:** pin them to a digest, e.g. `image: postgres:16@sha256:…` (get the digest with `docker buildx imagetools inspect postgres:16`).
+11. **`workflow_run`:** only process artifacts from your own repo (`if: github.event.workflow_run.head_repository.full_name == github.repository`) and treat their content as untrusted input.
+12. **Dependabot:** add `- package-ecosystem: github-actions` with `directory: /` to `.github/dependabot.yml`.
+13. **Self-hosted runner:** do not use it in a public repo, or require approval for runs from forks (Settings → Actions → *Require approval for all outside collaborators*).
