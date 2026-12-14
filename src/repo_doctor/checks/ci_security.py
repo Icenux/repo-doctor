@@ -1,5 +1,7 @@
 """Bezpečnost CI workflow (GitHub Actions, Forgejo/Gitea Actions) – `ci-security`.
 
+GitLab CI, Woodpecker a Drone kontroluje `ci_platforms`.
+
 Workflow se jen čtou (`yaml.safe_load`), nic z nich se nespouští. Nálezy:
 nepřipnuté akce a volané workflow, `pull_request_target` / `issue_comment` s checkoutem kódu z PR,
 injekce výrazů do `run:` a do `GITHUB_ENV`, široká oprávnění tokenu, tajemství vypisovaná do logu,
@@ -19,6 +21,7 @@ import yaml
 
 from repo_doctor import czech
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.ci_platforms import gitlab_findings, pipeline_findings
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
@@ -291,6 +294,11 @@ class CISecurity(Check):
         for wf in workflows:
             findings += self._workflow(repo, wf, trusted)
         findings += self._dependabot(repo, workflows)
+        try:
+            findings += gitlab_findings(self, repo)
+            findings += pipeline_findings(self, repo)
+        except (RecursionError, MemoryError):  # patologicky vnořený YAML – raději nic než pád skenu
+            pass
         return findings[:50]
 
     def _dependabot(self, repo: RepoContext, workflows: list[Workflow]) -> list[Finding]:

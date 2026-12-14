@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Reads `.github/workflows/*.yml`, `.forgejo/workflows/*.yml` and `.gitea/workflows/*.yml` (read only, nothing is executed):
+Reads `.github/workflows/*.yml`, `.forgejo/workflows/*.yml`, `.gitea/workflows/*.yml`, `.gitlab-ci.yml`, `.woodpecker.yml` / `.woodpecker/` and `.drone.yml` (read only via `yaml.safe_load`, nothing is executed or downloaded). GitHub Actions, Forgejo and Gitea:
 
 - **Action not pinned to a commit SHA** – `uses: owner/action@v4` instead of `@<40 hex>`. Medium; **high** for a third-party action (outside `actions/` and `github/`) in a workflow that uses secrets. Local actions (`./…`) and owners listed in `[ci] trusted_action_owners` are not reported.
 - **Called (reusable) workflow not pinned to a SHA** – `jobs.<id>.uses: owner/repo/.github/workflows/x.yml@v1`. Same rules as actions; **high** when the job passes secrets to it (`secrets: inherit`).
@@ -20,6 +20,20 @@ Reads `.github/workflows/*.yml`, `.forgejo/workflows/*.yml` and `.gitea/workflow
 - **`workflow_run` downloads artifacts without checking their origin** (`actions/download-artifact`, `gh run download` …) and never checks `github.event.workflow_run.head_repository` – medium.
 - **`dependabot.yml` without the `github-actions` ecosystem** – Dependabot is set up but does not update the actions in workflows – low. Without Dependabot, `dependency-bot-missing` reports it.
 - **`self-hosted` runner in a public repo** (GitHub) – high.
+
+**GitLab CI** (`.gitlab-ci.yml` and files from local `include:`, wildcards included):
+
+- **Image without a fixed tag** (`image:`, `services:` globally, in `default:` and in jobs) – medium without a tag or with `:latest`, low with a tag but no digest. Images with a variable (`$IMAGE`) are not assessed.
+- **Unpinned `include:`** – `project:` without `ref:` (medium) or with `ref:` pointing to a branch or tag (low), `remote:` / URL (medium), `component:` without a version or with `@~latest` (medium). `local:` and `template:` (GitLab templates) are not reported.
+- **Secrets printed to the log** – `echo $DEPLOY_TOKEN` for a variable whose name looks like a secret (`TOKEN`, `SECRET`, `PASSWORD`, `API_KEY` …); `| docker login --password-stdin` and `> file` do not count – medium.
+- **`curl … | sh`** in `script:`, `before_script:` and `after_script:` – medium.
+- **Variables controlled by the MR or commit author** (`CI_MERGE_REQUEST_TITLE`, `CI_MERGE_REQUEST_DESCRIPTION`, `CI_COMMIT_MESSAGE`, `CI_COMMIT_TITLE`, `CI_COMMIT_REF_NAME` …) inserted into a script without quotes – medium; in `eval` or `sh -c` even when quoted – high.
+
+**Woodpecker** (`.woodpecker.yml`, `.woodpecker/*.yml`) and **Drone** (`.drone.yml`, also several pipelines in one file):
+
+- **Unpinned images and plugins** in steps and services – medium without a tag or with `:latest`, low with a tag; a plugin that receives secrets (`from_secret`) is medium even with a tag.
+- **`privileged: true`** – the container has full access to the runner – high.
+- **`curl … | sh`** in `commands:` – medium.
 
 **Known vulnerable or compromised action versions** (e.g. `tj-actions/changed-files@v45`) are reported by `deps-vulnerable` from OSV.dev (GitHub Actions ecosystem) – this needs the network.
 
@@ -48,4 +62,6 @@ An action tag (`@v4`) can be moved to different code at any time by the action's
 10. **Images:** pin them to a digest, e.g. `image: postgres:16@sha256:…` (get the digest with `docker buildx imagetools inspect postgres:16`).
 11. **`workflow_run`:** only process artifacts from your own repo (`if: github.event.workflow_run.head_repository.full_name == github.repository`) and treat their content as untrusted input.
 12. **Dependabot:** add `- package-ecosystem: github-actions` with `directory: /` to `.github/dependabot.yml`.
-13. **Self-hosted runner:** do not use it in a public repo, or require approval for runs from forks (Settings → Actions → *Require approval for all outside collaborators*).
+13. **GitLab:** pin images to a digest (`image: python:3.12@sha256:…`), `include: project:` to a commit (`ref: <sha>`), components to a version (`@1.2.3`), and replace `remote:` with your own copy in the repo (`local:`). Put variables from the MR author in double quotes (`git commit -m "$CI_COMMIT_TITLE"`) and never into `eval`. Mark secrets as *Masked* in the CI/CD settings and do not print them.
+14. **Woodpecker / Drone:** pin images and plugins to a digest, keep `privileged: true` only for trusted pipelines (in Woodpecker only for plugins listed in `WOODPECKER_PLUGINS_PRIVILEGED`) and do not run them for foreign PRs.
+15. **Self-hosted runner:** do not use it in a public repo, or require approval for runs from forks (Settings → Actions → *Require approval for all outside collaborators*).
