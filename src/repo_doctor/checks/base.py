@@ -164,15 +164,18 @@ class Check:
             data=data,
         )
 
-    def incomplete(self, what: str) -> Finding:
-        """Nález „nekompletní sken“ – kontrola narazila na časový limit (obří repo)."""
+    def incomplete(self, what: str, *, part: str = "") -> Finding:
+        """Nález „nekompletní sken“ – kontrola narazila na časový limit nebo část nemohla projít.
+
+        `part` odliší víc takových nálezů jedné kontroly (stabilní klíč pro allowlist).
+        """
         return Finding(
             check_id=INCOMPLETE_ID,
             severity=Severity.LOW,
             category=Category.MAINTENANCE,
             title=_("Nekompletní sken"),
             message=f"{self.id}: {what}",
-            key=self.id,
+            key=f"{self.id}:{part}" if part else self.id,
         )
 
 

@@ -2,35 +2,75 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import subprocess
+import time
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
+from typing import Any
 
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.czech import plural
 from repo_doctor.gitwrap import GitError, GitTimeout
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 from repo_doctor.secrets_scan import (
     SecretMatch,
     gitleaks_available,
+    is_skipped_path,
     parse_log_patch,
     run_gitleaks,
+    scan_har,
+    scan_line,
+    scan_notebook,
     scan_text,
 )
+
+# společné volby `git log -p` pro sken historie (žádné filtry ani externí diff z konfigurace repa)
+LOG_PATCH_ARGS = (
+    "-p",
+    "-U0",
+    "--no-color",
+    "--no-textconv",
+    "--no-ext-diff",
+    "--no-renames",
+    "--format=%x00commit %H %ct",
+)
+# Archivy a balíčky: obsah skener nerozbaluje, jen upozorní, že je neprošel.
+ARCHIVE_EXT = (
+    ".zip", ".tar", ".tgz", ".gz", ".bz2", ".xz", ".zst", ".7z", ".rar",
+    ".jar", ".war", ".ear", ".apk", ".aab", ".ipa", ".whl", ".egg", ".nupkg", ".deb", ".rpm",
+)  # fmt: skip
+# Notebook a HAR bývají větší kvůli obrázkům a odpovědím; čtou se do násobku `max_file_kb`.
+STRUCTURED_LIMIT_FACTOR = 16
+UNSCANNED_SHOWN = 5
 
 
 def _to_finding(check: Check, m: SecretMatch, *, history: bool) -> Finding:
     when = datetime.fromtimestamp(m.commit_ts, UTC) if m.commit_ts else None
-    if history and m.commit:
+    if m.source == "message" and m.commit:
+        msg = _("{kind} ve zprávě commitu {commit}").format(kind=m.kind, commit=m.commit[:7])
+    elif m.source == "tag":
+        msg = _("{kind} v anotaci tagu {tag}").format(kind=m.kind, tag=m.ref or "?")
+    elif m.source == "stash":
+        msg = _("{kind} ve stashi {stash} · {path}").format(
+            kind=m.kind, stash=m.ref or "stash", path=m.path
+        )
+    elif m.source == "unreachable" and m.commit:
+        msg = _("{kind} v commitu mimo větve {commit} · {path}").format(
+            kind=m.kind, commit=m.commit[:7], path=m.path
+        )
+    elif history and m.commit:
         msg = _("{kind} v commitu {commit} · {path}").format(
             kind=m.kind, commit=m.commit[:7], path=m.path
         )
     else:
         msg = _("{kind} v souboru {path}").format(kind=m.kind, path=m.path)
-    return check.finding(
+    finding = check.finding(
         msg,
-        path=m.path,
+        path=m.path or None,
         line=m.line or None,
         commit=m.commit if history else None,
         commit_date=when,
@@ -39,6 +79,9 @@ def _to_finding(check: Check, m: SecretMatch, *, history: bool) -> Finding:
         key=f"{m.rule}:{m.fingerprint}",
         rule=m.rule,
     )
+    if m.source:
+        finding.data["source"] = m.source
+    return finding
 
 
 def _drop_fakes(repo: RepoContext, matches: list[SecretMatch]) -> list[SecretMatch]:
@@ -57,6 +100,7 @@ class SecretsTree(Check):
     category = Category.SECURITY
 
     def run(self, repo: RepoContext) -> list[Finding]:
+        too_large: list[str] = []
         if gitleaks_available():
             try:
                 matches = run_gitleaks(
@@ -66,12 +110,23 @@ class SecretsTree(Check):
                 return [self.incomplete(_("gitleaks nestihl proběhnout v časovém limitu"))]
             allowed = set(repo.all_files)
             matches = _drop_fakes(repo, [m for m in matches if m.path in allowed])
+            # gitleaks čte notebooky a HAR jako surový JSON – buňky a hlavičky projdeme sami
+            for rel in repo.all_files:
+                if rel.lower().endswith((".ipynb", ".har")):
+                    text = self._read(repo, rel)
+                    if text is not None:
+                        scan = scan_notebook if rel.lower().endswith(".ipynb") else scan_har
+                        matches.extend(scan(text, rel))
         else:
             matches = []
             for rel in repo.all_files:
-                text = repo.read_text(rel)
+                if is_skipped_path(rel):
+                    continue
+                text = self._read(repo, rel)
                 if text:
                     matches.extend(scan_text(text, rel))
+                elif text is None and _binary(repo, rel) is False:
+                    too_large.append(rel)  # textový soubor vynechaný kvůli velikosti
         seen: set[tuple[str, str]] = set()
         findings = []
         for m in matches:
@@ -79,7 +134,62 @@ class SecretsTree(Check):
                 continue
             seen.add((m.fingerprint, m.path))
             findings.append(_to_finding(self, m, history=False))
+        # podle přípony a obsahu: textový soubor `x.deb` je obyčejný text, ne balíček
+        archives = [
+            rel
+            for rel in repo.all_files
+            if rel.lower().endswith(ARCHIVE_EXT) and _binary(repo, rel) is True
+        ]
+        if archives:
+            findings.append(
+                self.incomplete(
+                    _("archivy a balíčky se neprohledávají ({count}): {files}").format(
+                        count=len(archives), files=_shown(archives)
+                    ),
+                    part="archives",
+                )
+            )
+        if too_large:
+            findings.append(
+                self.incomplete(
+                    _("soubory nad limit {limit} kB se neprohledaly ({count}): {files}").format(
+                        limit=repo.config.limits.max_file_kb,
+                        count=len(too_large),
+                        files=_shown(too_large),
+                    ),
+                    part="too-large",
+                )
+            )
         return findings
+
+    @staticmethod
+    def _read(repo: RepoContext, rel: str) -> str | None:
+        limit = None
+        if rel.lower().endswith((".ipynb", ".har")):
+            limit = repo.config.limits.max_file_kb * STRUCTURED_LIMIT_FACTOR
+        return repo.read_text(rel, limit)
+
+
+def _binary(repo: RepoContext, rel: str) -> bool | None:
+    """Binární obsah (NUL v prvních 8 KiB); None pro chybějící soubor nebo symlink."""
+    target = repo.path / rel
+    try:
+        if not target.is_file() or target.is_symlink():
+            return None
+        with target.open("rb") as fh:
+            return b"\0" in fh.read(8192)
+    except OSError:
+        return None
+
+
+def _shown(paths: list[str]) -> str:
+    shown = ", ".join(paths[:UNSCANNED_SHOWN])
+    rest = len(paths) - UNSCANNED_SHOWN
+    if rest > 0:
+        shown += " " + plural(rest, _("a {n} další"), _("a {n} další"), _("a {n} dalších")).format(
+            n=rest
+        )
+    return shown
 
 
 @register
@@ -93,37 +203,46 @@ class SecretsHistory(Check):
         if repo.head is None and not repo.git.branches():
             return []
         timeout = repo.config.limits.history_timeout_s
+        deadline = time.monotonic() + timeout
         complete = True
+        matches: list[SecretMatch] = []
         if gitleaks_available():
             try:
                 matches = run_gitleaks(repo.path, history=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 return [self.incomplete(_("gitleaks nestihl projít historii v časovém limitu"))]
             matches = _drop_fakes(repo, matches)
-        else:
-            matches = []
-            try:
-                lines = repo.git.stream_lines(
-                    "log",
-                    "--all",
-                    "-p",
-                    "-U0",
-                    "--no-color",
-                    "--no-textconv",
-                    "--no-ext-diff",
-                    "--no-renames",
-                    "--format=%x00commit %H %ct",
-                    timeout=timeout,
+        steps: list[Callable[[], Iterator[SecretMatch]]] = []
+        if not gitleaks_available():
+            # stash projde zvlášť (i starší položky a změny v pracovním stromu)
+            steps.append(lambda: self._log_patch(repo, ("--exclude=refs/stash", "--all"), deadline))
+        if not repo.hosting_only:
+            steps.append(lambda: self._stashes(repo, deadline))
+            # commity jen v reflogu (amend, reset, zahozená větev) a úplně nedosažitelné;
+            # gitleaks je nevidí, projde je vestavěný skener
+            steps.append(
+                lambda: self._log_patch(
+                    repo, ("--reflog", "--not", "--all"), deadline, source="unreachable"
                 )
-                matches.extend(parse_log_patch(lines))
+            )
+            steps.append(lambda: self._unreachable(repo, deadline))
+        steps.append(lambda: self._messages(repo, deadline))
+        steps.append(lambda: self._tags(repo, deadline))
+        for step in steps:
+            try:
+                matches.extend(step())  # při vypršení limitu zůstanou dosud nalezené
             except GitTimeout:
                 complete = False
+                break
             except GitError:
-                return []
-        # log jde od nejnovějšího: poslední výskyt = commit, který tajemství přidal
+                continue
+        # Historie větví jde první a od nejnovějšího: poslední výskyt = commit, který tajemství
+        # přidal. Nález z větví má přednost před stashem, reflogem, zprávou či tagem.
         by_fp: dict[str, SecretMatch] = {}
         for m in matches:
-            by_fp[m.fingerprint] = m
+            first = by_fp.get(m.fingerprint)
+            if first is None or (not m.source and not first.source):
+                by_fp[m.fingerprint] = m
         findings = [_to_finding(self, m, history=True) for m in by_fp.values()]
         if not complete:
             findings.append(
@@ -132,6 +251,105 @@ class SecretsHistory(Check):
                 )
             )
         return findings
+
+    @staticmethod
+    def _remaining(deadline: float) -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise GitTimeout(("log",), 0)
+        return left
+
+    def _log_patch(
+        self, repo: RepoContext, revs: Iterable[str], deadline: float, *, source: str = ""
+    ) -> Iterator[SecretMatch]:
+        lines = repo.git.stream_lines(
+            "log", *LOG_PATCH_ARGS, *revs, timeout=self._remaining(deadline)
+        )
+        for m in parse_log_patch(lines):
+            yield _with(m, source=source) if source else m
+
+    def _unreachable(self, repo: RepoContext, deadline: float) -> Iterator[SecretMatch]:
+        """Commity, na které neukazuje větev, tag ani reflog (git fsck, jen čtení)."""
+        out = repo.git.run(
+            "fsck", "--unreachable", "--connectivity-only", "--no-progress",
+            timeout=self._remaining(deadline), check=False,
+        )  # fmt: skip
+        shas = [
+            parts[2]
+            for line in out.splitlines()
+            if len(parts := line.split()) == 3 and parts[:2] == ["unreachable", "commit"]
+        ]
+        for start in range(0, len(shas), 200):
+            batch = shas[start : start + 200]
+            yield from self._log_patch(
+                repo, ("--no-walk=unsorted", *batch), deadline, source="unreachable"
+            )
+
+    def _stashes(self, repo: RepoContext, deadline: float) -> Iterator[SecretMatch]:
+        """Všechny stashe: změny v pracovním stromu, index i nesledované soubory (`-u`)."""
+        out = repo.git.run(
+            "log", "-g", "--format=%H %P%x00%gd", "refs/stash", "--",
+            timeout=self._remaining(deadline), check=False,
+        )  # fmt: skip
+        for line in out.splitlines():
+            shas, _sep, ref = line.partition("\0")
+            stash, *parents = shas.split()
+            # stash je merge: proti 1. rodiči = pracovní strom; 2. rodič = index, 3. = nesledované
+            revs = [stash, *parents[1:3]]
+            lines = repo.git.stream_lines(
+                "log", *LOG_PATCH_ARGS, "-m", "--first-parent", "--no-walk=unsorted", *revs,
+                timeout=self._remaining(deadline),
+            )  # fmt: skip
+            for m in parse_log_patch(lines):
+                yield _with(m, source="stash", ref=ref or None, commit=None)
+
+    def _messages(self, repo: RepoContext, deadline: float) -> Iterator[SecretMatch]:
+        args = ["log", "--all", "--format=%x00commit %H %ct%n%B"]
+        if not repo.hosting_only:
+            args.insert(2, "--reflog")
+        lines = repo.git.stream_lines(*args, timeout=self._remaining(deadline))
+        yield from _scan_messages(lines)
+
+    def _tags(self, repo: RepoContext, deadline: float) -> Iterator[SecretMatch]:
+        """Texty anotovaných tagů (u lehkých tagů je jen zpráva commitu, ta už prošla)."""
+        out = repo.git.run(
+            "for-each-ref", "refs/tags",
+            "--format=%00tag %(objecttype) %(objectname) %(creatordate:unix) %(refname:short)%0a%(contents)",
+            timeout=self._remaining(deadline), check=False,
+        )  # fmt: skip
+        tag: str | None = None
+        ts: int | None = None
+        for line in out.splitlines():
+            if line.startswith("\0tag "):
+                parts = line[5:].split(" ", 3)
+                annotated = len(parts) == 4 and parts[0] == "tag"
+                tag = parts[3] if annotated else None
+                ts = int(parts[2]) if annotated and parts[2].isdigit() else None
+                continue
+            if tag is None:
+                continue
+            for m in scan_line(line, "", 0):
+                yield _with(m, source="tag", ref=tag, commit_ts=ts)
+
+
+def _with(m: SecretMatch, **changes: Any) -> SecretMatch:
+    return dataclasses.replace(m, **changes)
+
+
+def _scan_messages(lines: Iterable[str]) -> Iterator[SecretMatch]:
+    """Zprávy commitů z `git log --format=%x00commit %H %ct%n%B`."""
+    commit: str | None = None
+    ts: int | None = None
+    for line in lines:
+        if line.startswith("\0commit "):
+            parts = line[8:].split()
+            commit = parts[0] if parts else None
+            ts = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+            continue
+        if commit is None or len(line) > 4000:
+            continue
+        for m in scan_line(line, "", 0):
+            yield _with(m, source="message", commit=commit, commit_ts=ts)
 
 
 SENSITIVE_NAMES = frozenset(

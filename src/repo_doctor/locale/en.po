@@ -2891,6 +2891,10 @@ msgstr "Add at least one folder (or skip the wizard with esc)."
 msgid "Přihlašovací údaj v .npmrc"
 msgstr "Credential in .npmrc"
 
+#: repo_doctor/secrets_scan.py:780 repo_doctor/secrets_scan.py:747
+msgid "Přihlašovací údaj v záznamu HAR ({header})"
+msgstr "Credential in a HAR recording ({header})"
+
 #: repo_doctor/secrets_scan.py:266
 msgid "Přihlašovací údaje k Docker registru"
 msgstr "Docker registry credentials"
@@ -4085,6 +4089,14 @@ msgstr "a hides the finding in the allowlist, o opens the file in an editor, w o
 msgid "a umí bezpečně připravit opravy. Jen čte; cokoli změní nebo odešle, až po tvém potvrzení."
 msgstr "and can safely prepare fixes. It only reads; anything it changes or sends happens only after you confirm."
 
+#: repo_doctor/checks/secrets.py:185 repo_doctor/checks/secrets.py:185
+msgid "a {n} další"
+msgstr "and {n} more"
+
+#: repo_doctor/checks/secrets.py:185
+msgid "a {n} dalších"
+msgstr "and {n} more"
+
 #: repo_doctor/checks/public_sensitive.py:53
 msgid "adresy 100.x (Tailscale)"
 msgstr "100.x addresses (Tailscale)"
@@ -4148,6 +4160,10 @@ msgstr "yes"
 #: repo_doctor/tui/screens/remote.py:160 repo_doctor/tui/util.py:72 repo_doctor/tui/widgets/triage.py:143
 msgid "archiv"
 msgstr "archive"
+
+#: repo_doctor/checks/secrets.py:141
+msgid "archivy a balíčky se neprohledávají ({count}): {files}"
+msgstr "archives and packages are not scanned ({count}): {files}"
 
 #: repo_doctor/tui/screens/publish.py:323
 msgid "automaticky"
@@ -6219,6 +6235,10 @@ msgstr "the token file cannot be read: {error}"
 msgid "soubory"
 msgstr "files"
 
+#: repo_doctor/checks/secrets.py:150
+msgid "soubory nad limit {limit} kB se neprohledaly ({count}): {files}"
+msgstr "files over the {limit} kB limit were not scanned ({count}): {files}"
+
 #: repo_doctor/lockfiles/pypi.py:172
 msgid "soubory verze {version} neodpovídají lockfilu – formát nelze ověřit"
 msgstr "the files of version {version} do not match the lockfile – the format cannot be verified"
@@ -7027,6 +7047,13 @@ msgstr "{key} in the local configuration runs the command “{value}” – {why
 #: repo_doctor/checks/git_config.py:87
 msgid "{key}: v URL je uložené heslo nebo token ({url}) – leží v čistém textu v .git/config a git ho ukáže v chybových hláškách"
 msgstr "{key}: a password or token is stored in the URL ({url}) – it lies in plain text in .git/config and git shows it in error messages"
+#: repo_doctor/checks/secrets.py:56
+msgid "{kind} v anotaci tagu {tag}"
+msgstr "{kind} in the annotation of tag {tag}"
+
+#: repo_doctor/checks/secrets.py:62
+msgid "{kind} v commitu mimo větve {commit} · {path}"
+msgstr "{kind} in commit {commit} outside branches · {path}"
 
 #: repo_doctor/checks/secrets.py:26
 msgid "{kind} v commitu {commit} · {path}"
@@ -7035,6 +7062,14 @@ msgstr "{kind} in commit {commit} · {path}"
 #: repo_doctor/checks/secrets.py:30
 msgid "{kind} v souboru {path}"
 msgstr "{kind} in file {path}"
+
+#: repo_doctor/checks/secrets.py:58
+msgid "{kind} ve stashi {stash} · {path}"
+msgstr "{kind} in stash {stash} · {path}"
+
+#: repo_doctor/checks/secrets.py:54
+msgid "{kind} ve zprávě commitu {commit}"
+msgstr "{kind} in the message of commit {commit}"
 
 #: repo_doctor/checks/hygiene.py:330
 msgid "{kind} {human} v aktuálním stromu"
