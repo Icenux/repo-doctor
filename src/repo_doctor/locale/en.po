@@ -1744,6 +1744,10 @@ msgstr "Only these checks (comma-separated)."
 msgid "Jen zjistí, zda je venku nová verze."
 msgstr "Only checks whether a new version is out."
 
+#: repo_doctor/tui/screens/settings.py:222
+msgid "Jméno, login, názvy strojů a serverů. Hledají se v souborech i historii rep, ve výstupu jsou vždy maskované. Ukládají se jen do tvé konfigurace."
+msgstr "Name, login, machine and server names. They are searched for in the files and history of repos and always masked in the output. They are stored only in your configuration."
+
 #: repo_doctor/keymap.py:19
 msgid "Karta repa"
 msgstr "Repo card"
@@ -2449,6 +2453,10 @@ msgstr "Abandoned or deprecated packages"
 #: repo_doctor/checks/privacy.py:82
 msgid "Osobní e-mail v historii veřejného repa"
 msgstr "Personal e-mail in a public repo's history"
+
+#: repo_doctor/checks/personal.py:156
+msgid "Osobní údaje v souborech a historii"
+msgstr "Personal data in files and history"
 
 #: repo_doctor/checks/ci_security.py:690
 msgid "Ostatní nálezy ci-security je potřeba opravit ručně – viz explain ci-security."
@@ -3560,6 +3568,9 @@ msgstr "Permanently deleted"
 #: repo_doctor/secrets_scan.py:209 repo_doctor/secrets_scan.py:217
 msgid "Twilio API klíč"
 msgstr "Twilio API key"
+#: repo_doctor/tui/screens/settings.py:220
+msgid "Tvoje výrazy pro kontrolu osobních údajů (my_terms, čárkami)"
+msgstr "Your terms for the personal data check (my_terms, comma-separated)"
 
 #: repo_doctor/tui/screens/forms.py:215
 msgid "Typ"
@@ -4435,6 +4446,9 @@ msgstr "commit"
 #: repo_doctor/checks/forge_security.py:314
 msgid "commitu"
 msgstr "commit"
+#: repo_doctor/checks/personal.py:292
+msgid "commit {commit} přidal tvůj výraz {term} · {path}"
+msgstr "commit {commit} added your term {term} · {path}"
 
 #: repo_doctor/czech.py:39 repo_doctor/tui/screens/fix.py:57 repo_doctor/workflow.py:220
 msgid "commity"
@@ -5183,6 +5197,10 @@ msgstr "merged"
 msgid "metadata balíčku nejdou přečíst"
 msgstr "the package metadata cannot be read"
 
+#: repo_doctor/checks/personal.py:236
+msgid "metadata souboru {path} obsahují autora {author}"
+msgstr "the metadata of {path} contain the author {author}"
+
 #: repo_doctor/cleanup.py:348
 msgid "mimo repozitář"
 msgstr "outside the repository"
@@ -5580,6 +5598,10 @@ msgstr "refresh"
 #: repo_doctor/keymap.py:105
 msgid "obrátit řazení"
 msgstr "reverse sorting"
+
+#: repo_doctor/checks/personal.py:232
+msgid "obrázek {path} obsahuje GPS souřadnice místa pořízení"
+msgstr "image {path} contains the GPS coordinates of where it was taken"
 
 #: repo_doctor/cleanup.py:358
 msgid "obsahuje sledované soubory"
@@ -7357,6 +7379,13 @@ msgstr "{platform}: plugin {image} is not pinned to a digest · step {name}"
 #: repo_doctor/checks/ci_platforms.py:433
 msgid "{platform}: {kind} {name} běží s privileged: true – kontejner má plný přístup k runneru"
 msgstr "{platform}: {kind} {name} runs with privileged: true – the container has full access to the runner"
+#: repo_doctor/checks/personal.py:202
+msgid "{path}:{line} obsahuje cestu do domovské složky {home}"
+msgstr "{path}:{line} contains a path into a home folder {home}"
+
+#: repo_doctor/checks/personal.py:188
+msgid "{path}:{line} obsahuje tvůj výraz {term}"
+msgstr "{path}:{line} contains your term {term}"
 
 #: repo_doctor/scanner.py:318
 msgid "{reason} – {count} rep ({names})"

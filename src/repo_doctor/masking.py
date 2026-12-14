@@ -37,6 +37,12 @@ def mask_email(email: str) -> str:
     return f"{local[:1]}***@{domain.lower()}"
 
 
+def mask_term(value: str) -> str:
+    """Osobní výraz (jméno, login, hostname) → první znak + `***`, nikdy víc."""
+    value = value.strip()
+    return f"{value[:1]}***" if value else "***"
+
+
 class _Registry:
     """Globální registr hodnot, které se nesmí nikde objevit (tokeny, nalezená tajemství)."""
 
