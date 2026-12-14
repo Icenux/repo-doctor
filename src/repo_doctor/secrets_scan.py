@@ -348,7 +348,11 @@ LOCKFILES = frozenset(
 FIXTURE_DIRS = frozenset(
     {"fixtures", "__fixtures__", "testdata", "__snapshots__", "snapshots", "cassettes"}
 )
-SKIP_EXT = (".min.js", ".map", ".snap", ".svg", ".lock")
+SKIP_EXT = (".min.js", ".map", ".svg", ".lock")
+FIXTURE_EXT = (".snap",)  # snímky testů (Jest) se berou jako fixtury
+# Ve fixturách se hlásí jen pravidla s jednoznačným formátem (privátní klíč, tokeny s prefixem
+# poskytovatele). Obecná pravidla podle entropie či klíčového slova by tam dávala falešné poplachy.
+FIXTURE_SKIP_RULES = frozenset({"generic-secret", "connection-string", "aws-secret-key", "jwt"})
 PLACEHOLDER = re.compile(
     r"(?i)((?<![a-z])(example|sample|dummy|placeholder|changeme|change_me|redacted|fake|test[_-]?key|todo|"
     r"replace[_-]?me)(?![a-z])|your[_-]|xxxx|\*\*\*\*|<[^>]*>|\$\{|\{\{)"
@@ -367,6 +371,10 @@ class SecretMatch:
     commit: str | None = None
     commit_ts: int | None = None
     fake: bool = False  # gitleaks: hodnota je zjevně vymyšlená (řada, perioda, zkrácený příklad)
+    # kde se našlo: "" = soubor (strom/historie), "message" = zpráva commitu, "tag" = anotace
+    # tagu, "stash" = uložený stash, "unreachable" = commit mimo větve (reflog, zahozené)
+    source: str = ""
+    ref: str | None = None  # název tagu nebo stashe (stash@{0})
 
 
 def entropy(value: str) -> float:
@@ -377,11 +385,21 @@ def entropy(value: str) -> float:
     return -sum(c / n * math.log2(c / n) for c in counts.values())
 
 
-def is_excluded_path(path: str) -> bool:
+def is_skipped_path(path: str) -> bool:
+    """Soubory, které skener tajemství neprochází vůbec (lockfily, minifikace, mapy)."""
+    name = PurePosixPath(path).name
+    return name in LOCKFILES or name.endswith(SKIP_EXT)
+
+
+def is_fixture_path(path: str) -> bool:
+    """Testovací fixtury a snímky: hlásí se jen jednoznačné formáty (viz FIXTURE_SKIP_RULES)."""
     p = PurePosixPath(path)
-    if p.name in LOCKFILES or p.name.endswith(SKIP_EXT):
-        return True
-    return any(part in FIXTURE_DIRS for part in p.parts[:-1])
+    return p.name.endswith(FIXTURE_EXT) or any(part in FIXTURE_DIRS for part in p.parts[:-1])
+
+
+def is_excluded_path(path: str) -> bool:
+    """Lockfily a fixtury – pro ostatní moduly (závislosti), které fixtury přeskakují celé."""
+    return is_skipped_path(path) or is_fixture_path(path)
 
 
 SEQUENCE_RUN = 6  # tolik po sobě jdoucích znaků (123456, abcdef, zyxwvu) už není náhoda
@@ -547,8 +565,11 @@ def _first_match(rule: Rule, line: str) -> str | None:
     return None
 
 
-def scan_line(line: str, path: str, lineno: int) -> Iterator[SecretMatch]:
-    """Nejvýš jeden nález na řádek; specifická pravidla mají přednost před obecným."""
+def scan_line(line: str, path: str, lineno: int, *, fixture: bool = False) -> Iterator[SecretMatch]:
+    """Nejvýš jeden nález na řádek; specifická pravidla mají přednost před obecným.
+
+    `fixture=True` (testovací data): obecná pravidla se vynechají, jednoznačné formáty platí dál.
+    """
     if any(marker in line for marker in ALLOW_MARKERS):
         return
     lowered = line.lower()
@@ -559,6 +580,8 @@ def scan_line(line: str, path: str, lineno: int) -> Iterator[SecretMatch]:
         if rule.config_only and not is_config:
             continue
         if rule.paths is not None and not rule.paths.search(path):
+            continue
+        if fixture and rule.id in FIXTURE_SKIP_RULES:
             continue
         if keywords and not any(k in lowered for k in keywords):
             continue
@@ -576,14 +599,216 @@ def scan_line(line: str, path: str, lineno: int) -> Iterator[SecretMatch]:
 
 
 def scan_text(text: str, path: str) -> list[SecretMatch]:
-    if is_excluded_path(path):
+    if is_skipped_path(path):
         return []
+    lowered = path.lower()
     found: list[SecretMatch] = []
+    if lowered.endswith(".ipynb"):
+        found.extend(scan_notebook(text, path))
+    elif lowered.endswith(".har"):
+        found.extend(scan_har(text, path))
+    fixture = is_fixture_path(path)
+    # surové řádky vždy – i notebook, kdyby se JSON četl jinak než v Jupyteru (nebo vůbec)
+    seen = {m.fingerprint for m in found}
     for i, line in enumerate(text.splitlines(), start=1):
         if len(line) > 4000:  # minifikované řádky
             continue
-        found.extend(scan_line(line, path, i))
+        for m in scan_line(line, path, i, fixture=fixture):
+            if m.fingerprint not in seen:
+                seen.add(m.fingerprint)
+                found.append(m)
     return found
+
+
+def _strings(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, str):
+                yield item
+
+
+def notebook_text(text: str) -> Iterator[str]:
+    """Řádky zdrojů a textových výstupů buněk Jupyter notebooku (bez obrázků v base64).
+
+    V surovém JSON jsou uvozovky escapované (`\\"`) a výstupy rozsekané do polí, takže
+    řádková pravidla by tajemství v buňce nenašla.
+    """
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return
+    cells = data.get("cells") if isinstance(data, dict) else None
+    for cell in cells if isinstance(cells, list) else []:
+        if not isinstance(cell, dict):
+            continue
+        chunks = list(_strings(cell.get("source")))
+        outputs = cell.get("outputs")
+        for out in outputs if isinstance(outputs, list) else []:
+            if not isinstance(out, dict):
+                continue
+            chunks.extend(_strings(out.get("text")))
+            chunks.extend(_strings(out.get("traceback")))
+            bundle = out.get("data")
+            for mime, value in bundle.items() if isinstance(bundle, dict) else []:
+                if mime.startswith("text/") or mime == "application/json":
+                    if isinstance(value, dict):
+                        try:
+                            value = json.dumps(value)
+                        except (ValueError, RecursionError):
+                            continue
+                    chunks.extend(_strings(value))
+        yield from "".join(chunks).splitlines()
+
+
+def scan_notebook(text: str, path: str) -> list[SecretMatch]:
+    """Notebook se skenuje po buňkách; číslo řádku v JSON nedává smysl, proto 0."""
+    fixture = is_fixture_path(path)
+    found: list[SecretMatch] = []
+    for line in notebook_text(text):
+        if len(line) <= 4000:
+            found.extend(scan_line(line, path, 0, fixture=fixture))
+    return found
+
+
+HAR_HEADERS = frozenset(
+    {
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "set-cookie",
+        "x-api-key",
+        "x-auth-token",
+        "x-access-token",
+        "x-csrf-token",
+        "private-token",
+    }
+)
+HAR_MIN_LEN = 12
+HAR_MIN_ENTROPY = 3.0
+
+
+def _har_values(name: str, value: str) -> Iterator[str]:
+    """Hodnoty k posouzení z hlavičky: bez schématu (`Bearer`), cookies po jednotlivých párech."""
+    lowered = name.lower()
+    if lowered in ("cookie", "set-cookie"):
+        pairs = value.split(";") if lowered == "cookie" else value.split(";")[:1]
+        for pair in pairs:
+            _, sep, val = pair.strip().partition("=")
+            if sep:
+                yield val.strip().strip('"')
+        return
+    scheme, sep, rest = value.strip().partition(" ")
+    if sep and scheme.lower() in ("bearer", "basic", "token", "digest", "negotiate"):
+        yield rest.strip()
+    else:
+        yield value.strip()
+
+
+def _har_entries(data: object) -> Iterator[tuple[str, str]]:
+    log = data.get("log") if isinstance(data, dict) else None
+    entries = log.get("entries") if isinstance(log, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        for part in ("request", "response"):
+            msg = entry.get(part)
+            if not isinstance(msg, dict):
+                continue
+            headers, cookies = msg.get("headers"), msg.get("cookies")
+            for item in headers if isinstance(headers, list) else []:
+                if isinstance(item, dict) and str(item.get("name", "")).lower() in HAR_HEADERS:
+                    for v in _har_values(str(item["name"]), str(item.get("value") or "")):
+                        yield str(item["name"]), v
+            for item in cookies if isinstance(cookies, list) else []:
+                if isinstance(item, dict) and item.get("value"):
+                    yield "cookie", str(item["value"])
+
+
+def _har_credential(value: str) -> bool:
+    return (
+        len(value) >= HAR_MIN_LEN
+        and entropy(value) >= HAR_MIN_ENTROPY
+        and not _looks_placeholder(value)
+        and not is_obvious_fake(value)
+    )
+
+
+def scan_har(text: str, path: str) -> list[SecretMatch]:
+    """Záznam síťového provozu z prohlížeče (.har): hlavičky Authorization, cookies, API klíče."""
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return []
+    found: list[SecretMatch] = []
+    seen: set[str] = set()
+    for name, value in _har_entries(data):
+        if not _har_credential(value):
+            continue
+        fp = fingerprint(value)
+        if fp in seen:
+            continue
+        seen.add(fp)
+        found.append(
+            SecretMatch(
+                rule="har-credential",
+                kind=_("Přihlašovací údaj v záznamu HAR ({header})").format(header=name),
+                masked=mask(value),
+                fingerprint=fp,
+                path=path,
+                line=0,
+            )
+        )
+    return found
+
+
+# V diffu historie je HAR rozsekaný po řádcích: `"name": "Authorization",` a pod ním `"value": …`.
+HAR_NAME = re.compile(r'"name"\s*:\s*"([A-Za-z-]+)"')
+HAR_VALUE = re.compile(r'"value"\s*:\s*"((?:[^"\\]|\\.){1,4000})"')
+
+
+def _har_line(
+    line: str, path: str, lineno: int, pending: str | None
+) -> tuple[str | None, list[SecretMatch]]:
+    """Jeden řádek HAR z diffu; vrací hlavičku čekající na hodnotu a nálezy."""
+    name_m = HAR_NAME.search(line)
+    name = name_m.group(1) if name_m else pending
+    if name is None or name.lower() not in HAR_HEADERS:
+        return (None, [])
+    value_m = HAR_VALUE.search(line)
+    if value_m is None:
+        return (name if name_m else None, [])
+    try:
+        raw = json.loads('"' + value_m.group(1) + '"')
+    except ValueError:
+        return (None, [])
+    found = [
+        SecretMatch(
+            rule="har-credential",
+            kind=_("Přihlašovací údaj v záznamu HAR ({header})").format(header=name),
+            masked=mask(v),
+            fingerprint=fingerprint(v),
+            path=path,
+            line=lineno,
+        )
+        for v in _har_values(name, raw)
+        if _har_credential(v)
+    ]
+    return (None, found)
+
+
+def _notebook_line(line: str) -> str:
+    """Řádek notebooku v diffu je JSON řetězec (`"api_key = \\"…\\"\\n",`) – rozbalí ho."""
+    stripped = line.strip().rstrip(",")
+    if len(stripped) >= 2 and stripped[0] == '"' and stripped[-1] == '"':
+        try:
+            value = json.loads(stripped)
+        except ValueError:
+            return line
+        if isinstance(value, str):
+            return value
+    return line
 
 
 @dataclass
@@ -610,6 +835,8 @@ def parse_log_patch(lines: Iterable[str]) -> Iterator[SecretMatch]:
     commit: str | None = None
     commit_ts: int | None = None
     path: str | None = None
+    fixture = notebook = har = False
+    har_pending: str | None = None
     lineno = 0
     in_header = False
     for raw in lines:
@@ -625,8 +852,13 @@ def parse_log_patch(lines: Iterable[str]) -> Iterator[SecretMatch]:
         if in_header:
             if raw.startswith("+++ "):
                 path = _header_path(raw[4:])
-                if path and is_excluded_path(path):
+                if path and is_skipped_path(path):
                     path = None
+                if path is not None:
+                    lowered = path.lower()
+                    fixture = is_fixture_path(path)
+                    notebook, har = lowered.endswith(".ipynb"), lowered.endswith(".har")
+                    har_pending = None
             elif raw.startswith("@@"):
                 in_header = False
             if in_header:
@@ -636,7 +868,15 @@ def parse_log_patch(lines: Iterable[str]) -> Iterator[SecretMatch]:
             lineno = int(m.group(1)) if m else 0
             continue
         if raw.startswith("+") and path is not None:
-            for match in scan_line(raw[1:], path, lineno):
+            line = raw[1:]
+            found: list[SecretMatch] = []
+            if har:
+                har_pending, found = _har_line(line, path, lineno, har_pending)
+            if notebook:
+                line = _notebook_line(line)
+            if len(line) <= 4000:
+                found.extend(scan_line(line, path, lineno, fixture=fixture))
+            for match in found:
                 yield SecretMatch(**{**match.__dict__, "commit": commit, "commit_ts": commit_ts})
             lineno += 1
 
