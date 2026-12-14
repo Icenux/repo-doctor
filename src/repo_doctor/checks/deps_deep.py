@@ -21,8 +21,15 @@ from repo_doctor.czech import count
 from repo_doctor.deps import (
     _norm_py,
     cargo_direct,
+    composer_direct,
+    gemfile_direct,
+    gemfile_lock_direct,
+    parse_bun_lock,
+    parse_gemfile_lock,
     parse_pnpm_lock,
     parse_yarn_lock,
+    pipfile_direct,
+    pubspec_info,
     pyproject_direct,
 )
 from repo_doctor.i18n import N_, _
@@ -33,7 +40,13 @@ MAX_NAMES = 8  # kolik jmen se vypíše ve zprávě (celý seznam je v `data`)
 MAX_DEPTH = 3
 _SKIP_DIRS = frozenset({"fixtures", "testdata", "__fixtures__", "node_modules", "vendor"})
 
-_NPM_LOCKS = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml")
+_NPM_LOCKS = (
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+)
 _PY_LOCKS = ("uv.lock", "poetry.lock", "pdm.lock")
 
 
@@ -90,7 +103,7 @@ def _npm_lock_names(name: str, text: str) -> set[str] | None:
             return {k.rsplit("node_modules/", 1)[1] for k in packages if "node_modules/" in k}
         legacy = _section(data, "dependencies")
         return set(legacy) if legacy else None
-    parser = parse_yarn_lock if name == "yarn.lock" else parse_pnpm_lock
+    parser = {"yarn.lock": parse_yarn_lock, "bun.lock": parse_bun_lock}.get(name, parse_pnpm_lock)
     found = {d.name for d in parser(text, name)}
     return found or None
 
@@ -106,6 +119,60 @@ def _declared_npm(data: dict[str, Any]) -> set[str]:
     return names
 
 
+_DRIFT_MANIFESTS = (
+    "package.json",
+    "pyproject.toml",
+    "Cargo.toml",
+    "Pipfile",
+    "composer.json",
+    "Gemfile",
+    "pubspec.yaml",
+)
+
+
+def _other_drift(
+    repo: RepoContext, name: str, folder: str, text: str
+) -> tuple[str, set[str]] | None:
+    """Pipfile, composer.json, Gemfile a pubspec.yaml proti jejich lockfilu."""
+    lock = {
+        "Pipfile": "Pipfile.lock",
+        "composer.json": "composer.lock",
+        "Gemfile": "Gemfile.lock",
+        "pubspec.yaml": "pubspec.lock",
+    }[name]
+    path = f"{folder}{lock}"
+    if path not in repo.tracked_set:
+        return None
+    lock_text = repo.read_text(path) or ""
+    if name == "Pipfile":
+        data = _json(lock_text)
+        if "default" not in data:
+            return None
+        locked = {_norm_py(str(n)) for key in ("default", "develop") for n in _section(data, key)}
+        return path, pipfile_direct(text)[0] - locked  # i git/editable balíčky bez verze
+    if name == "composer.json":
+        packages = [
+            p
+            for key in ("packages", "packages-dev")
+            for p in _json(lock_text).get(key) or []
+            if isinstance(p, dict)
+        ]
+        locked = {str(p.get("name", "")).lower() for p in packages}  # i dev-* a balíčky z path
+        return path, composer_direct(text)[0] - locked
+    if name == "Gemfile":
+        locked = {d.name for d in parse_gemfile_lock(lock_text, path)}
+        locked |= gemfile_lock_direct(lock_text)  # gemy z GIT/PATH jsou jen v DEPENDENCIES
+        return path, gemfile_direct(text) - locked
+    if "packages:" not in lock_text:
+        return None
+    locked = {
+        line.strip().split(":", 1)[0]
+        for line in lock_text.splitlines()
+        if line.startswith("  ") and not line.startswith("   ")
+    }  # všechny zdroje (hosted, git, path, sdk)
+    return path, pubspec_info(text)[0] - locked
+
+
 @register
 class DepsLockDrift(Check):
     id = "deps-lock-drift"
@@ -115,7 +182,7 @@ class DepsLockDrift(Check):
 
     def run(self, repo: RepoContext) -> list[Finding]:
         findings: list[Finding] = []
-        for manifest in _files(repo, "package.json", "pyproject.toml", "Cargo.toml"):
+        for manifest in _files(repo, *_DRIFT_MANIFESTS):
             missing = self._missing(repo, manifest)
             if missing is None or not missing[1]:
                 continue
@@ -154,6 +221,8 @@ class DepsLockDrift(Check):
                     locked = _npm_lock_names(lock, repo.read_text(f"{folder}{lock}") or "")
                     return (f"{folder}{lock}", declared - locked) if locked is not None else None
             return None
+        if name in ("Pipfile", "composer.json", "Gemfile", "pubspec.yaml"):
+            return _other_drift(repo, name, folder, text)
         if name == "pyproject.toml":
             data = _toml(text)
             if _section(_section(_section(data, "tool"), "uv"), "workspace"):

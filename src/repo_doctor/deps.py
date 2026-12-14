@@ -1,4 +1,9 @@
-"""Závislosti: parsery manifestů a lockfilů, dotazy na OSV.dev a registry (PyPI, npm)."""
+"""Závislosti: parsery manifestů a lockfilů, dotazy na OSV.dev a registry (PyPI, npm).
+
+Ekosystémy pro OSV: PyPI, npm (i bun), crates.io, Go, Packagist (Composer), Maven (Gradle, Maven),
+RubyGems, NuGet a Pub. Registry (zastaralé verze, licence, opuštěné balíčky) zná jen PyPI, npm
+a crates.io – ostatní ekosystémy se v těch kontrolách tiše vynechají.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +24,18 @@ from packaging.version import InvalidVersion, Version
 from repo_doctor.httpclient import HttpClient, HttpError
 from repo_doctor.models import Severity
 
-OsvEcosystem = Literal["PyPI", "npm", "crates.io", "Go", "GitHub Actions"]
+OsvEcosystem = Literal[
+    "PyPI",
+    "npm",
+    "crates.io",
+    "Go",
+    "Packagist",
+    "Maven",
+    "RubyGems",
+    "NuGet",
+    "Pub",
+    "GitHub Actions",
+]
 # Akce z workflow: OSV u nich neporovnává verze (vrací vše k balíčku), rozsahy se ověří tady.
 ACTIONS_ECOSYSTEM: OsvEcosystem = "GitHub Actions"
 
@@ -105,6 +121,30 @@ LOCK_NAMES = {
     "bun.lock",
     "Cargo.lock",
     "go.sum",
+    "composer.lock",
+    "gradle.lockfile",
+    "Gemfile.lock",
+    "packages.lock.json",
+    "pubspec.lock",
+}
+# soubory, které se čtou i ve složce `vendor/` (dřívější chování pro Python, npm, Rust a Go)
+_ORIGINAL_NAMES = {
+    "uv.lock", "poetry.lock", "pdm.lock", "package-lock.json", "npm-shrinkwrap.json",
+    "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "go.sum", "pyproject.toml", "package.json",
+    "Cargo.toml", "go.mod",
+}  # fmt: skip
+# manifesty (deklarované závislosti), ze kterých se bere, co je přímá závislost
+MANIFEST_NAMES = {
+    "pyproject.toml",
+    "package.json",
+    "Cargo.toml",
+    "go.mod",
+    "Pipfile",
+    "composer.json",
+    "Gemfile",
+    "pubspec.yaml",
+    "pom.xml",
+    "libs.versions.toml",
 }
 
 
@@ -298,6 +338,342 @@ def parse_go_sum(text: str, source: str) -> list[Dependency]:
     return list(deps.values())
 
 
+# ------------------------------------------------------------- další ekosystémy (#166)
+def jsonc_loads(text: str) -> Any:
+    """JSON s komentáři a čárkami na konci (bun.lock). Řetězce zůstávají beze změny."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i : j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = n if nl < 0 else nl
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        elif ch == "," and _closes_after(text, i + 1):
+            i += 1  # čárka před `}` / `]` (i přes komentáře)
+        else:
+            out.append(ch)
+            i += 1
+    return json.loads("".join(out))
+
+
+def _closes_after(text: str, i: int) -> bool:
+    """Následuje po pozici `i` (přes mezery a komentáře) `}` nebo `]`? Lineárně, bez regexu."""
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+        elif text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = n if nl < 0 else nl + 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        else:
+            return ch in "}]"
+    return False
+
+
+def _scalar(value: object) -> str | None:
+    """Hodnota z YAML jen jako jednoduchý skalár (str, int, float) – nikdy `str()` na kolekci
+    (aliasy YAML by z ní udělaly obří řetězec)."""
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        return None
+    return str(value)
+
+
+def _yaml_load(text: str) -> object:
+    import yaml
+
+    try:
+        return yaml.safe_load(text)
+    except (yaml.YAMLError, RecursionError):
+        return None
+
+
+def parse_bun_lock(text: str, source: str) -> list[Dependency]:
+    """bun.lock (textový, JSONC): `packages` → `"klíč": ["název@verze", …]`."""
+    try:
+        data = jsonc_loads(text)
+    except (ValueError, RecursionError):
+        return []
+    packages = data.get("packages") if isinstance(data, dict) else None
+    deps: dict[tuple[str, str], Dependency] = {}
+    for info in (packages or {}).values() if isinstance(packages, dict) else []:
+        if not isinstance(info, list) or not info or not isinstance(info[0], str):
+            continue
+        spec = info[0]
+        at = spec.rfind("@")
+        if at <= 0:
+            continue
+        entry = _npm_entry(spec[:at], spec[at + 1 :])
+        if entry:
+            deps[entry] = Dependency("npm", entry[0], entry[1], source)
+    return list(deps.values())
+
+
+def parse_pipfile_lock(text: str, source: str) -> list[Dependency]:
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return []
+    deps: list[Dependency] = []
+    for section in ("default", "develop"):
+        table = data.get(section) if isinstance(data, dict) else None
+        for name, info in (table or {}).items() if isinstance(table, dict) else []:
+            version = str(info.get("version") or "") if isinstance(info, dict) else ""
+            if version.startswith("==") and "*" not in version:
+                deps.append(Dependency("PyPI", _norm_py(name), version[2:], source))
+    return deps
+
+
+def pipfile_direct(text: str) -> tuple[set[str], set[str]]:
+    """(všechny přímé závislosti, jen vývojové) z Pipfile."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return set(), set()
+    names: dict[str, set[str]] = {}
+    for key in ("packages", "dev-packages"):
+        table = data.get(key)
+        names[key] = {_norm_py(n) for n in table} if isinstance(table, dict) else set()
+    return names["packages"] | names["dev-packages"], names["dev-packages"]
+
+
+def _composer_version(version: str) -> str | None:
+    version = version.strip().removeprefix("v")
+    return version if version[:1].isdigit() else None  # dev-master, větve
+
+
+def parse_composer_lock(text: str, source: str) -> list[Dependency]:
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return []
+    deps: list[Dependency] = []
+    for section in ("packages", "packages-dev"):
+        items = data.get(section) if isinstance(data, dict) else None
+        for pkg in items if isinstance(items, list) else []:
+            if not isinstance(pkg, dict) or not isinstance(pkg.get("name"), str):
+                continue
+            version = _composer_version(str(pkg.get("version") or ""))
+            if version:
+                deps.append(Dependency("Packagist", pkg["name"].lower(), version, source))
+    return deps
+
+
+def _composer_platform(name: str) -> bool:
+    return name in ("php", "composer", "composer-plugin-api") or name.startswith(
+        ("ext-", "lib-", "php-")
+    )
+
+
+def composer_direct(text: str) -> tuple[set[str], set[str], bool]:
+    """(přímé závislosti, jen vývojové, je to projekt/aplikace) z composer.json."""
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return set(), set(), False
+    if not isinstance(data, dict):
+        return set(), set(), False
+    out: dict[str, set[str]] = {}
+    for key in ("require", "require-dev"):
+        table = data.get(key)
+        out[key] = (
+            {str(n).lower() for n in table if not _composer_platform(str(n).lower())}
+            if isinstance(table, dict)
+            else set()
+        )
+    return out["require"] | out["require-dev"], out["require-dev"], data.get("type") == "project"
+
+
+_GEM_SPEC = re.compile(r"^    ([A-Za-z0-9_.-]+) \(([0-9][^)\s]*)\)\s*$")
+_GEM_DIRECT = re.compile(r"^  ([A-Za-z0-9_.-]+)(?:!|\s|$)")
+
+
+def _gem_version(version: str) -> str:
+    """`1.15.4-x86_64-linux` → `1.15.4` (platformu OSV nezná)."""
+    return version.split("-", 1)[0]
+
+
+def parse_gemfile_lock(text: str, source: str) -> list[Dependency]:
+    deps: dict[tuple[str, str], Dependency] = {}
+    section, specs = "", False
+    for line in text.splitlines():
+        if line and not line.startswith(" "):
+            section, specs = line.strip(), False
+            continue
+        if section != "GEM":
+            continue
+        if line.strip() == "specs:":
+            specs = True
+            continue
+        m = _GEM_SPEC.match(line) if specs else None
+        if m:
+            version = _gem_version(m.group(2))
+            deps[(m.group(1), version)] = Dependency("RubyGems", m.group(1), version, source)
+    return list(deps.values())
+
+
+def gemfile_lock_direct(text: str) -> set[str]:
+    """Přímé závislosti ze sekce DEPENDENCIES v Gemfile.lock."""
+    names: set[str] = set()
+    section = ""
+    for line in text.splitlines():
+        if line and not line.startswith(" "):
+            section = line.strip()
+        elif section == "DEPENDENCIES" and (m := _GEM_DIRECT.match(line)):
+            names.add(m.group(1))
+    return names
+
+
+_GEMFILE_GEM = re.compile(r"""^\s*gem\s+['"]([A-Za-z0-9_.-]+)['"]""", re.M)
+
+
+def gemfile_direct(text: str) -> set[str]:
+    return set(_GEMFILE_GEM.findall(text))
+
+
+def parse_nuget_lock(text: str, source: str) -> list[Dependency]:
+    """packages.lock.json (NuGet): `dependencies.<framework>.<balíček>.resolved`."""
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return []
+    frameworks = data.get("dependencies") if isinstance(data, dict) else None
+    deps: dict[tuple[str, str], Dependency] = {}
+    for packages in frameworks.values() if isinstance(frameworks, dict) else []:
+        for name, info in packages.items() if isinstance(packages, dict) else []:
+            if not isinstance(info, dict) or info.get("type") == "Project":
+                continue
+            version = str(info.get("resolved") or "")
+            if version[:1].isdigit():
+                key = (str(name), version)
+                direct = info.get("type") == "Direct" or (key in deps and deps[key].direct)
+                deps[key] = Dependency("NuGet", str(name), version, source, direct=direct)
+    return list(deps.values())
+
+
+def parse_pubspec_lock(text: str, source: str) -> tuple[list[Dependency], set[str]]:
+    """pubspec.lock (YAML) → (balíčky z pub.dev, přímé jen vývojové). Git/path/sdk se vynechají."""
+    data = _yaml_load(text)
+    packages = data.get("packages") if isinstance(data, dict) else None
+    deps: list[Dependency] = []
+    dev: set[str] = set()
+    for key, info in packages.items() if isinstance(packages, dict) else []:
+        name = _scalar(key)
+        if not name or not isinstance(info, dict) or info.get("source") != "hosted":
+            continue
+        version = _scalar(info.get("version")) or ""
+        kind = _scalar(info.get("dependency")) or ""
+        if not version[:1].isdigit():
+            continue
+        deps.append(Dependency("Pub", name, version, source, direct=kind.startswith("direct")))
+        if kind == "direct dev":
+            dev.add(name)
+    return deps, dev
+
+
+def pubspec_info(text: str) -> tuple[set[str], bool]:
+    """(přímé závislosti, je to aplikace = `publish_to: none`) z pubspec.yaml."""
+    data = _yaml_load(text)
+    if not isinstance(data, dict):
+        return set(), False
+    names: set[str] = set()
+    for key in ("dependencies", "dev_dependencies"):
+        table = data.get(key)
+        if isinstance(table, dict):
+            for raw in table:
+                name = _scalar(raw)
+                if name and name not in ("flutter", "flutter_test"):
+                    names.add(name)
+    publish_to = _scalar(data.get("publish_to")) or ""
+    return names, publish_to.strip().lower() == "none"
+
+
+_GRADLE_LOCK = re.compile(r"^([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([0-9][A-Za-z0-9_.+-]*)=")
+_MAVEN_FIXED = re.compile(r"^[0-9][A-Za-z0-9_.+-]*$")  # bez rozsahů `[1,2)` a `+`
+
+
+def parse_gradle_lockfile(text: str, source: str) -> list[Dependency]:
+    deps: dict[tuple[str, str], Dependency] = {}
+    for line in text.splitlines():
+        m = _GRADLE_LOCK.match(line.strip())
+        if m:
+            name = f"{m.group(1)}:{m.group(2)}"
+            deps[(name, m.group(3))] = Dependency("Maven", name, m.group(3), source)
+    return list(deps.values())
+
+
+def parse_version_catalog(text: str, source: str) -> list[Dependency]:
+    """gradle/libs.versions.toml: `[libraries]` s pevnou verzí (přímo nebo přes `version.ref`)."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return []
+    raw_versions = data.get("versions")
+    versions: dict[str, Any] = raw_versions if isinstance(raw_versions, dict) else {}
+    libraries = data.get("libraries")
+    deps: list[Dependency] = []
+    for spec in libraries.values() if isinstance(libraries, dict) else []:
+        module, version = "", ""
+        if isinstance(spec, str) and spec.count(":") == 2:
+            group, artifact, version = spec.split(":")
+            module = f"{group}:{artifact}"
+        elif isinstance(spec, dict):
+            module = str(spec.get("module") or "")
+            if not module and spec.get("group") and spec.get("name"):
+                module = f"{spec['group']}:{spec['name']}"
+            raw = spec.get("version")
+            if isinstance(raw, dict):
+                raw = versions.get(str(raw["ref"])) if raw.get("ref") else raw.get("strictly")
+            version = str(raw) if isinstance(raw, str) else ""
+        if module.count(":") == 1 and _MAVEN_FIXED.match(version):
+            deps.append(Dependency("Maven", module, version, source, direct=True))
+    return deps
+
+
+_POM_DEP = re.compile(r"<dependency>(.{0,2000}?)</dependency>", re.S)
+_POM_PROPS = re.compile(r"<properties>(.{0,20000}?)</properties>", re.S)
+_POM_PROP = re.compile(r"<([A-Za-z0-9_.-]{1,200})>\s*([^<\s]{1,200})\s*</\1>")
+
+
+def _pom_tag(block: str, tag: str) -> str:
+    m = re.search(rf"<{tag}>\s*([^<\s]{{1,300}})\s*</{tag}>", block)
+    return m.group(1) if m else ""
+
+
+def parse_pom(text: str, source: str) -> list[Dependency]:
+    """pom.xml: `<dependency>` s pevnou verzí (i přes `${vlastnost}` z `<properties>`).
+
+    Čte se regulárními výrazy s omezenou délkou, ne parserem XML (cizí vstup, entity)."""
+    text = re.sub(r"<!--.{0,5000}?-->", "", text[:1_000_000], flags=re.S)
+    props: dict[str, str] = {}
+    if m := _POM_PROPS.search(text):
+        props = dict(_POM_PROP.findall(m.group(1)))
+    deps: dict[tuple[str, str], Dependency] = {}
+    for m in _POM_DEP.finditer(text):
+        block = m.group(1)
+        group, artifact, version = (
+            _pom_tag(block, t) for t in ("groupId", "artifactId", "version")
+        )
+        if version.startswith("${") and version.endswith("}"):
+            version = props.get(version[2:-1], "")
+        if group and artifact and "$" not in group + artifact and _MAVEN_FIXED.match(version):
+            name = f"{group}:{artifact}"
+            deps[(name, version)] = Dependency("Maven", name, version, source, direct=True)
+    return list(deps.values())
+
+
 def dev_names(name: str, text: str) -> set[str]:
     """Názvy závislostí ze sekcí jen pro vývoj a build (bez normalizace ekosystému)."""
     out: set[str] = set()
@@ -383,13 +759,13 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
         by_dir.setdefault(_dir(f), set()).add(PurePosixPath(f).name)
     direct_py: set[str] = set()
     direct_npm: set[str] = set()
-    direct_other: set[tuple[str, str]] = set()  # (ekosystém, název) – Cargo a Go
+    direct_other: set[tuple[str, str]] = set()  # (ekosystém, název) – mimo PyPI a npm
     dev: set[tuple[str, str]] = set()
     for f in sorted(present):
         name = PurePosixPath(f).name
         if (
             name not in LOCK_NAMES
-            and name not in {"pyproject.toml", "package.json", "Cargo.toml", "go.mod"}
+            and name not in MANIFEST_NAMES
             and not (name.startswith("requirements") and name.endswith(".txt"))
         ):
             continue
@@ -397,6 +773,8 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
             continue
         if any(part in {"fixtures", "testdata", "__fixtures__"} for part in PurePosixPath(f).parts):
             continue
+        if "vendor" in PurePosixPath(f).parts[:-1] and name not in _ORIGINAL_NAMES:
+            continue  # composer/bundler: stažené závislosti, ne manifest projektu
         text = read_text(f)
         if text is None:
             continue
@@ -420,6 +798,54 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
             data.dependencies.extend(parse_yarn_lock(text, f))
         elif name == "go.sum":
             data.dependencies.extend(parse_go_sum(text, f))
+        elif name == "bun.lock":
+            data.dependencies.extend(parse_bun_lock(text, f))
+        elif name == "Pipfile.lock":
+            data.dependencies.extend(parse_pipfile_lock(text, f))
+        elif name == "Pipfile":
+            names_pipenv, dev_pipenv = pipfile_direct(text)
+            direct_py.update(names_pipenv)
+            dev.update(("PyPI", n) for n in dev_pipenv)
+            if names_pipenv and "Pipfile.lock" not in siblings:
+                data.missing_locks.append((f, "Pipfile.lock"))
+        elif name == "composer.lock":
+            data.dependencies.extend(parse_composer_lock(text, f))
+        elif name == "composer.json":
+            names_php, dev_php, project = composer_direct(text)
+            direct_other.update(("Packagist", n) for n in names_php)
+            dev.update(("Packagist", n) for n in dev_php)
+            if project and names_php and "composer.lock" not in siblings:
+                data.missing_locks.append((f, "composer.lock"))
+        elif name == "Gemfile.lock":
+            data.dependencies.extend(parse_gemfile_lock(text, f))
+            direct_other.update(("RubyGems", n) for n in gemfile_lock_direct(text))
+        elif name == "Gemfile":
+            gems = gemfile_direct(text)
+            direct_other.update(("RubyGems", n) for n in gems)
+            library = any(s.endswith(".gemspec") for s in siblings)
+            if gems and not library and "Gemfile.lock" not in siblings:
+                data.missing_locks.append((f, "Gemfile.lock"))
+        elif name == "packages.lock.json":
+            data.dependencies.extend(parse_nuget_lock(text, f))
+        elif name == "pubspec.lock":
+            pub, dev_pub = parse_pubspec_lock(text, f)
+            data.dependencies.extend(pub)
+            dev.update(("Pub", n) for n in dev_pub)
+        elif name == "pubspec.yaml":
+            names_pub, app = pubspec_info(text)
+            direct_other.update(("Pub", n) for n in names_pub)
+            if app and names_pub and "pubspec.lock" not in siblings:
+                data.missing_locks.append((f, "pubspec.lock"))
+        elif name == "gradle.lockfile":
+            data.dependencies.extend(parse_gradle_lockfile(text, f))
+        elif name == "libs.versions.toml":
+            catalog = parse_version_catalog(text, f)
+            data.dependencies.extend(catalog)
+            direct_other.update(("Maven", d.name) for d in catalog)
+        elif name == "pom.xml":
+            pom = parse_pom(text, f)
+            data.dependencies.extend(pom)
+            direct_other.update(("Maven", d.name) for d in pom)
         elif name.startswith("requirements") and name.endswith(".txt"):
             reqs = parse_requirements(text, f)
             data.dependencies.extend(reqs)

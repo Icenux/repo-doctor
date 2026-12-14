@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Parses lockfiles (`uv.lock`, `poetry.lock`, `requirements*.txt` with `==`, `pyproject.toml` with a pin, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `go.sum`) and GitHub Actions used in workflows (`.github/workflows/`, `.forgejo/workflows/`, `.gitea/workflows/` – version from the tag `@v4.1.0`, or from the comment `@<sha> # v4.1.0`) and queries **OSV.dev** in batches (`/v1/querybatch`, no key). Severity comes from the database (GHSA: CRITICAL/HIGH → HIGH, MODERATE → MED, LOW → LOW). OSV does not compare versions for actions, so repo-doctor evaluates the affected ranges itself: a series tag (`@v45`) points to the latest release of that series and is reported only when no fix was released within the series (the `tj-actions/changed-files` case). Skipped in offline mode. Results are cached.
+Parses lockfiles (`uv.lock`, `poetry.lock`, `requirements*.txt` with `==`, `pyproject.toml` with a pin, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `Pipfile.lock`, `pdm.lock`, `Cargo.lock`, `go.sum`, `composer.lock`, `Gemfile.lock`, `packages.lock.json` (NuGet), `pubspec.lock`, `gradle.lockfile`, `gradle/libs.versions.toml` and `pom.xml` with a fixed version – also through `${property}` from `<properties>`) and GitHub Actions used in workflows (`.github/workflows/`, `.forgejo/workflows/`, `.gitea/workflows/` – version from the tag `@v4.1.0`, or from the comment `@<sha> # v4.1.0`) and queries **OSV.dev** in batches (`/v1/querybatch`, no key). OSV ecosystems: PyPI, npm, crates.io, Go, Packagist, Maven, RubyGems, NuGet and Pub. Packages from git, local paths and branches (`dev-main`) are not checked. Severity comes from the database (GHSA: CRITICAL/HIGH → HIGH, MODERATE → MED, LOW → LOW). OSV does not compare versions for actions, so repo-doctor evaluates the affected ranges itself: a series tag (`@v45`) points to the latest release of that series and is reported only when no fix was released within the series (the `tj-actions/changed-files` case). Skipped in offline mode. Results are cached.
 
 ## Automatic fix
 
@@ -19,6 +19,6 @@ Known vulnerabilities have public exploits; updating is usually the cheapest def
 ## Steps
 
 1. Look up the vulnerability ID (GHSA/CVE/PYSEC) and find the fixed version.
-2. Update the dependency. For `uv.lock` and `package-lock.json` the fix screen (`f`) does it; for the others, and where the fix does not help, do it manually (`uv lock --upgrade-package X`, `npm update X`, `cargo update -p X`, `go get X@latest`).
+2. Update the dependency. For `uv.lock` and `package-lock.json` the fix screen (`f`) does it; for the others, and where the fix does not help, do it manually (`uv lock --upgrade-package X`, `npm update X`, `cargo update -p X`, `go get X@latest`, `composer update X`, `bundle update X`, `dotnet add package X`, `dart pub upgrade X`, in Gradle/Maven a new version in `libs.versions.toml` / `pom.xml` and `./gradlew dependencies --write-locks`).
 3. For an action in a workflow, move to a fixed version and pin it to a commit SHA (see `ci-security`); remove a compromised action and check the run logs for leaked secrets – then rotate them.
 4. If you cannot update, assess the impact and add the finding to the allowlist with a reason.
