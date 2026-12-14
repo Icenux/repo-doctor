@@ -5931,6 +5931,10 @@ msgstr "repo folders"
 msgid "soubor"
 msgstr "file"
 
+#: repo_doctor/checks/autorun.py:214
+msgid "soubor nejde přečíst (symlink, binární, příliš velký nebo neplatný JSON) – nástroj ho přesto může použít, zkontroluj ho ručně"
+msgstr "the file cannot be read (symlink, binary, too large or invalid JSON) – the tool may still use it, review it manually"
+
 #: repo_doctor/tui/screens/forms.py:178
 msgid "soubor s právy 600 (server bez klíčenky)"
 msgstr "file with 600 permissions (server without a keyring)"

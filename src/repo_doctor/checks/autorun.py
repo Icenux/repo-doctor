@@ -14,10 +14,13 @@ from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.i18n import N_, _
 from repo_doctor.masking import redact_url_credentials
 from repo_doctor.models import Category, Finding, Severity
-from repo_doctor.secrets_scan import scan_text
+from repo_doctor.secrets_scan import scan_line
 
 MAX_FINDINGS = 50
 PREVIEW = 80
+NAME_PREVIEW = 40
+# hodnoty z repa se prověřují jako konfigurace, aby platila i pravidla jen pro konfigurační soubory
+SCAN_AS = "autorun.env"
 
 # devcontainer: příkazy životního cyklu; initializeCommand běží na hostiteli, ostatní v kontejneru
 DEVCONTAINER_HOST = ("initializeCommand",)
@@ -116,7 +119,7 @@ def strip_jsonc(text: str) -> str:
 
 def load_jsonc(text: str) -> Any:
     try:
-        return json.loads(strip_jsonc(text))
+        return json.loads(strip_jsonc(text.removeprefix("\ufeff")))
     except (ValueError, RecursionError):
         return None
 
@@ -131,13 +134,23 @@ def _command_text(value: Any) -> str:
     return str(value)
 
 
-def preview(command: str, path: str) -> str:
-    """Zkrácený příkaz pro zprávu – bez přihlašovacích údajů a bez tajemství."""
-    one_line = " ".join(command.split())
-    if scan_text(one_line, path):
+def _has_secret(text: str) -> bool:
+    # přímo scan_line: výjimky podle cesty ani přeskakování dlouhých řádků tu neplatí
+    return any(True for _m in scan_line(text, SCAN_AS, 1))
+
+
+def preview(command: str, path: str, limit: int = PREVIEW) -> str:
+    """Zkrácený text z repa pro zprávu – bez přihlašovacích údajů a bez tajemství."""
+    one_line = " ".join(str(command).split())
+    if _has_secret(one_line):
         return _("(příkaz obsahuje tajemství – viz secrets-tree)")
     one_line = redact_url_credentials(one_line)
-    return one_line if len(one_line) <= PREVIEW else one_line[: PREVIEW - 1] + "…"
+    return one_line if len(one_line) <= limit else one_line[: limit - 1] + "…"
+
+
+def name(value: Any, path: str) -> str:
+    """Název z repa (úloha, server, událost) – stejně ošetřený jako příkaz, kratší."""
+    return preview(str(value), path, NAME_PREVIEW)
 
 
 @register
@@ -186,6 +199,8 @@ class AutorunFiles(Check):
                         key=f"ai-instructions:{path}",
                     )
                 )
+        # při překročení limitu mají přednost závažnější nálezy
+        findings.sort(key=lambda f: -f.severity.rank)
         return findings[:MAX_FINDINGS]
 
     # -- jednotlivé soubory --------------------------------------------
@@ -193,42 +208,53 @@ class AutorunFiles(Check):
         text = repo.read_text(path)
         return text, (load_jsonc(text) if text is not None else None)
 
+    def _unreadable(self, path: str) -> Finding:
+        """Soubor, který se spouští sám, ale nejde přečíst – raději nahlásit než mlčet."""
+        return self.finding(
+            _(
+                "soubor nejde přečíst (symlink, binární, příliš velký nebo neplatný JSON) – "
+                "nástroj ho přesto může použít, zkontroluj ho ručně"
+            ),
+            path=path,
+            key=f"unreadable:{path}",
+        )
+
     def _tasks(self, repo: RepoContext, path: str) -> list[Finding]:
         text, doc = self._load(repo, path)
         if text is None:
-            return []
+            return [self._unreadable(path)]
         tasks = doc.get("tasks") if isinstance(doc, dict) else None
         if not isinstance(tasks, list):
             # nečitelný JSON: aspoň řádkové hledání
             if re.search(r'"runOn"\s*:\s*"folderOpen"', text):
-                return [self._folder_open(path, "?", "")]
-            return []
+                return [self._folder_open(path, "?", "", 0)]
+            return [self._unreadable(path)] if doc is None else []
         out: list[Finding] = []
         for i, task in enumerate(tasks):
             if not isinstance(task, dict):
                 continue
             run_opts = task.get("runOptions")
             if isinstance(run_opts, dict) and run_opts.get("runOn") == "folderOpen":
-                label = str(task.get("label") or task.get("script") or i)
+                label = name(task.get("label") or task.get("script") or i, path)
                 command = _command_text(task.get("command", ""))
                 args = task.get("args")
                 if isinstance(args, list):
                     command = " ".join([command, *(str(a) for a in args)])
-                out.append(self._folder_open(path, label, command))
+                out.append(self._folder_open(path, label, command, i))
         return out
 
-    def _folder_open(self, path: str, label: str, command: str) -> Finding:
+    def _folder_open(self, path: str, label: str, command: str, index: int) -> Finding:
         message = _(
             "úloha „{label}“ se spustí sama při otevření složky (runOn: folderOpen)"
         ).format(label=label)
         if command.strip():
             message += ": " + preview(command, path)
-        return self.finding(message, path=path, key=f"vscode-task:{path}:{label}")
+        return self.finding(message, path=path, key=f"vscode-task:{path}:{index}")
 
     def _vscode_settings(self, repo: RepoContext, path: str) -> list[Finding]:
-        _text, doc = self._load(repo, path)
+        text, doc = self._load(repo, path)
         if not isinstance(doc, dict):
-            return []
+            return [self._unreadable(path)] if text is None or doc is None else []
         out: list[Finding] = []
         for key, value in doc.items():
             if key in VSCODE_VALUE:
@@ -248,7 +274,7 @@ class AutorunFiles(Check):
                         _(
                             "{key} určuje program nebo prostředí, které VS Code či rozšíření "
                             "spustí po otevření repa"
-                        ).format(key=key),
+                        ).format(key=name(key, path)),
                         path=path,
                         key=f"vscode-setting:{path}:{key}",
                     )
@@ -256,9 +282,9 @@ class AutorunFiles(Check):
         return out
 
     def _devcontainer(self, repo: RepoContext, path: str) -> list[Finding]:
-        _text, doc = self._load(repo, path)
+        text, doc = self._load(repo, path)
         if not isinstance(doc, dict):
-            return []
+            return [self._unreadable(path)] if text is None or doc is None else []
         out: list[Finding] = []
         for key in (*DEVCONTAINER_HOST, *DEVCONTAINER_CONTAINER):
             value = doc.get(key)
@@ -277,9 +303,9 @@ class AutorunFiles(Check):
         return out
 
     def _claude_settings(self, repo: RepoContext, path: str) -> list[Finding]:
-        _text, doc = self._load(repo, path)
+        text, doc = self._load(repo, path)
         if not isinstance(doc, dict):
-            return []
+            return [self._unreadable(path)] if text is None or doc is None else []
         out: list[Finding] = []
         hooks = doc.get("hooks")
         if isinstance(hooks, dict) and hooks:
@@ -287,7 +313,7 @@ class AutorunFiles(Check):
             out.append(
                 self.finding(
                     _("hooky Claude Code ({events}) spouštějí příkazy: {cmd}").format(
-                        events=", ".join(sorted(str(k) for k in hooks)),
+                        events=name(", ".join(sorted(str(k) for k in hooks)), path),
                         cmd=preview("; ".join(commands), path) if commands else "?",
                     ),
                     path=path,
@@ -308,14 +334,14 @@ class AutorunFiles(Check):
         return out
 
     def _mcp(self, repo: RepoContext, path: str) -> list[Finding]:
-        _text, doc = self._load(repo, path)
+        text, doc = self._load(repo, path)
         if not isinstance(doc, dict):
-            return []
+            return [self._unreadable(path)] if text is None or doc is None else []
         servers = doc.get("mcpServers", doc.get("servers"))
         if not isinstance(servers, dict):
             return []
         out: list[Finding] = []
-        for name, server in servers.items():
+        for index, (server_name, server) in enumerate(servers.items()):
             if not isinstance(server, dict) or not server.get("command"):
                 continue
             command = _command_text(server["command"])
@@ -325,10 +351,10 @@ class AutorunFiles(Check):
             out.append(
                 self.finding(
                     _("MCP server „{name}“ spustí příkaz: {cmd}").format(
-                        name=name, cmd=preview(command, path)
+                        name=name(server_name, path), cmd=preview(command, path)
                     ),
                     path=path,
-                    key=f"mcp:{path}:{name}",
+                    key=f"mcp:{path}:{index}",
                 )
             )
         return out

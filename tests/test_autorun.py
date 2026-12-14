@@ -93,7 +93,7 @@ def test_broken_tasks_json_falls_back_to_text(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write(".vscode/tasks.json", '{"tasks": [ {"runOn": "folderOpen" ').commit()
     findings = run("autorun-files", rb.path)
-    assert [f.key for f in findings] == ["vscode-task:.vscode/tasks.json:?"]
+    assert [f.key for f in findings] == ["vscode-task:.vscode/tasks.json:0"]
 
 
 def test_devcontainer_commands_and_masking(tmp_path: Path) -> None:
@@ -173,3 +173,30 @@ def test_jsonc_helpers() -> None:
     assert load_jsonc('{"a": "uvozovka \\" // uvnitř"}') == {"a": 'uvozovka " // uvnitř'}
     assert load_jsonc("{nesmysl") is None
     assert preview("x" * 200, "f.json").endswith("…")
+
+
+def test_bom_and_unreadable_files_are_not_silently_skipped(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write(".devcontainer/devcontainer.json", '﻿{"postCreateCommand": "make"}')
+    rb.write(".mcp.json", "{nesmysl")
+    rb.write("target.json", '{"hooks": {}}')
+    (rb.path / ".claude").mkdir()
+    (rb.path / ".claude/settings.json").symlink_to("../target.json")
+    rb.commit()
+    findings = run("autorun-files", rb.path)
+    keys = {f.key for f in findings}
+    assert "devcontainer:.devcontainer/devcontainer.json:postCreateCommand" in keys
+    assert {"unreadable:.mcp.json", "unreadable:.claude/settings.json"} <= keys
+
+
+def test_secret_in_name_is_not_shown_and_cap_keeps_severe(tmp_path: Path) -> None:
+    token = fake_github_token()
+    rb = RepoBuilder.create(tmp_path / "r")
+    for i in range(60):
+        rb.write(f".cursor/rules/r{i}.mdc", "x\n")
+    rb.write(".mcp.json", json.dumps({"mcpServers": {token: {"command": "./srv"}}}))
+    rb.commit()
+    findings = run("autorun-files", rb.path)
+    assert len(findings) == 50
+    mcp = [f for f in findings if f.key.startswith("mcp")]
+    assert len(mcp) == 1 and token not in mcp[0].message and token not in mcp[0].key
