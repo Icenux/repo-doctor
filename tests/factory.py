@@ -78,6 +78,114 @@ def fake_db_url(seed: int = 10) -> str:
     )
 
 
+ALNUM = string.ascii_letters + string.digits
+HEX = "0123456789abcdef"
+URLSAFE = ALNUM + "-_"
+
+
+def fake_stripe_key(seed: int = 11) -> str:
+    return "s" + "k_live_" + _rand(ALNUM, 24, seed)
+
+
+def fake_google_api_key(seed: int = 12) -> str:
+    return "AI" + "za" + _rand(URLSAFE, 35, seed)
+
+
+def fake_gcp_service_account(seed: int = 13) -> str:
+    """Jeden řádek JSON klíče servisního účtu (tak, jak ho vypíše `json.dumps`)."""
+    header = "-----BEGIN " + "PRIVATE KEY-----"
+    body = _rand(ALNUM + "+/", 64, seed)
+    return '{"type": "service_account", "private_' + 'key": "' + header + "\\n" + body + '"}'
+
+
+def fake_azure_storage_key(seed: int = 14) -> str:
+    key = _rand(ALNUM + "+/", 86, seed) + "=="
+    return "DefaultEndpointsProtocol=https;AccountName=demo;Account" + "Key=" + key
+
+
+def fake_digitalocean_token(seed: int = 15) -> str:
+    return "do" + "p_v1_" + _rand(HEX, 64, seed)
+
+
+def fake_npm_token(seed: int = 16) -> str:
+    return "np" + "m_" + _rand(ALNUM, 36, seed)
+
+
+def fake_pypi_token(seed: int = 17) -> str:
+    return "py" + "pi-AgE" + _rand(URLSAFE, 80, seed)
+
+
+def fake_slack_app_token(seed: int = 18) -> str:
+    return (
+        "xa"
+        + "pp-1-"
+        + _rand(string.ascii_uppercase + string.digits, 11, seed)
+        + "-"
+        + _rand(HEX, 40, seed)
+    )
+
+
+def fake_discord_token(seed: int = 19) -> str:
+    return (
+        "M"
+        + _rand(ALNUM, 25, seed)
+        + "."
+        + _rand(URLSAFE, 6, seed)
+        + "."
+        + _rand(URLSAFE, 38, seed)
+    )
+
+
+def fake_discord_webhook(seed: int = 20) -> str:
+    return (
+        "https://discord.com/api/web"
+        + "hooks/"
+        + _rand(string.digits, 18, seed)
+        + "/"
+        + _rand(URLSAFE, 68, seed)
+    )
+
+
+def fake_telegram_token(seed: int = 21) -> str:
+    return _rand("123456789", 10, seed) + ":A" + "A" + _rand(URLSAFE, 33, seed)
+
+
+def fake_sendgrid_key(seed: int = 22) -> str:
+    return "S" + "G." + _rand(URLSAFE, 22, seed) + "." + _rand(URLSAFE, 43, seed)
+
+
+def fake_twilio_key(seed: int = 23) -> str:
+    return "S" + "K" + _rand(HEX, 32, seed)
+
+
+def fake_mailgun_key(seed: int = 24) -> str:
+    return "ke" + "y-" + _rand(HEX, 32, seed)
+
+
+def fake_tailscale_key(seed: int = 25) -> str:
+    return "ts" + "key-auth-" + _rand(ALNUM, 12, seed) + "-" + _rand(ALNUM, 32, seed)
+
+
+def fake_hf_token(seed: int = 26) -> str:
+    return "h" + "f_" + _rand(string.ascii_letters, 34, seed)
+
+
+def fake_age_key(seed: int = 27) -> str:
+    return "AGE-" + "SECRET-KEY-1" + _rand("QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L", 58, seed)
+
+
+def fake_docker_auth(seed: int = 28) -> str:
+    import base64
+
+    pair = "user:" + _rand(ALNUM, 20, seed)
+    return (
+        '{"auths": {"registry.example.invalid": {"au'
+        + 'th": "'
+        + base64.b64encode(pair.encode()).decode()
+        + '"}}}'
+    )
+
+
 def git(cwd: Path, *args: str, env: dict[str, str] | None = None, check: bool = True) -> str:
     full_env = dict(os.environ) | GIT_ENV | (env or {})
     proc = subprocess.run(

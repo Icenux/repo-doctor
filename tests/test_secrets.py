@@ -33,6 +33,30 @@ ALL_FAKES = {
     "jwt": lambda: f"auth: {fx.fake_jwt()}",
     "connection-string": lambda: f"DATABASE_URL={fx.fake_db_url()}",
     "generic-secret": lambda: f'api_key = "{fx.fake_generic_secret()}"',
+    "stripe-key": lambda: f"STRIPE={fx.fake_stripe_key()}",
+    "google-api-key": lambda: f"maps: {fx.fake_google_api_key()}",
+    "gcp-service-account": fx.fake_gcp_service_account,
+    "azure-storage-key": lambda: f"AZURE={fx.fake_azure_storage_key()}",
+    "digitalocean-token": lambda: f"DO={fx.fake_digitalocean_token()}",
+    "npm-token": lambda: f"NPM={fx.fake_npm_token()}",
+    "pypi-token": lambda: f"password = {fx.fake_pypi_token()}",
+    "discord-webhook": lambda: f"hook: {fx.fake_discord_webhook()}",
+    "discord-token": lambda: f"DISCORD_BOT={fx.fake_discord_token()}",
+    "telegram-bot-token": lambda: f"BOT={fx.fake_telegram_token()}",
+    "sendgrid-key": lambda: f"MAIL={fx.fake_sendgrid_key()}",
+    "twilio-key": lambda: f"TW={fx.fake_twilio_key()}",
+    "mailgun-key": lambda: f"MG={fx.fake_mailgun_key()}",
+    "tailscale-key": lambda: f"TS={fx.fake_tailscale_key()}",
+    "huggingface-token": lambda: f"HF={fx.fake_hf_token()}",
+    "age-secret-key": fx.fake_age_key,
+}
+# Pravidla omezená na konkrétní soubory: (řádek, cesta)
+PATH_FAKES = {
+    "npmrc-auth": (
+        lambda: "//registry.npmjs.org/:_auth" + "Token=" + fx.fake_generic_secret(),
+        ".npmrc",
+    ),
+    "docker-auth": (fx.fake_docker_auth, ".docker/config.json"),
 }
 
 
@@ -44,6 +68,52 @@ def test_rules_detect_and_mask(rule: str) -> None:
     assert "…(" in m.masked
     # žádná část delší než 4 znaky z tajemství se neobjeví v maskované podobě
     assert len(m.masked.split("…")[0]) <= 4
+
+
+def test_slack_app_token_is_slack_rule() -> None:
+    (m,) = scan_text(f"SLACK_APP={fx.fake_slack_app_token()}", "app.env")
+    assert m.rule == "slack-token"
+
+
+@pytest.mark.parametrize("rule", sorted(PATH_FAKES))
+def test_path_rules_only_in_their_files(rule: str) -> None:
+    make, path = PATH_FAKES[rule]
+    line = make()
+    (m,) = scan_text(line, path)
+    assert m.rule == rule
+    assert len(m.masked.split("…")[0]) <= 4
+    assert [x.rule for x in scan_text(line, "src/app.py")] != [rule]
+
+
+def test_public_dev_keys_are_not_findings(monkeypatch: pytest.MonkeyPatch) -> None:
+    import hashlib
+
+    line = f"AZURE={fx.fake_azure_storage_key()}"
+    key = line.split("Key=", 1)[1]
+    assert scan_text(line, "app.env")
+    digest = hashlib.sha256(key.encode()).hexdigest()
+    monkeypatch.setattr(secrets_scan, "PUBLIC_DEV_KEYS", frozenset({digest}))
+    assert scan_text(line, "app.env") == []
+
+
+@pytest.mark.parametrize(
+    "line,path",
+    [
+        # context-only pravidla bez slova v řádku nic nehlásí
+        ("token = " + "M" + "a" * 0 + fx.fake_discord_token()[1:], "app.py"),
+        # npmrc s proměnnou prostředí
+        ("//registry.npmjs.org/:_auth" + "Token=${NPM_TOKEN}", ".npmrc"),
+        # auth v JSON, které není base64 z uživatel:heslo
+        ('{"au' + 'th": "' + fx.fake_generic_secret() + '"}', "config.json"),
+        # Azure vývojový emulátor má placeholder hodnotu
+        ("Account" + "Key=" + "x" * 86 + "==", "app.env"),
+        # zjevně vymyšlená hodnota s novým prefixem
+        ("HF=" + "h" + "f_" + "abcdefghijklmnopqrstuvwxyzABCDEFGH", "app.env"),
+        ("DO=" + "do" + "p_v1_" + "0123456789abcdef" * 4, "app.env"),
+    ],
+)
+def test_new_rules_negatives(line: str, path: str) -> None:
+    assert scan_text(line, path) == []
 
 
 @pytest.mark.parametrize(
