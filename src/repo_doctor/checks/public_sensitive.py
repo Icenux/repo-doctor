@@ -93,9 +93,7 @@ class PublicSensitive(Check):
             if not infra_name and p.suffix.lower() not in CONFIG_EXT:
                 continue
             text = repo.read_text(path) or ""
-            kinds = scan_infra(text)
-            if p.name.endswith((".tfstate", ".tfstate.backup")):
-                kinds.add(_("stav Terraformu"))
+            kinds = scan_infra(text)  # stav Terraformu hlásí env-committed i v privátním repu
             if not kinds:
                 continue
             findings.append(

@@ -13,6 +13,7 @@ from repo_doctor.checks.secrets import is_sensitive_file
 from repo_doctor.config import Config, ConfigError, LimitsConfig, RootConfig, load_repo_overrides
 from repo_doctor.forges.urls import SshConfig
 from repo_doctor.gitwrap import Git, GitTimeout
+from repo_doctor.models import Severity
 from repo_doctor.reports import html, jsonreport, markdown
 from repo_doctor.scanner import Scanner, ScanOptions
 from repo_doctor.secrets_scan import entropy, is_excluded_path, parse_log_patch, scan_text
@@ -401,6 +402,23 @@ def test_gitleaks_bad_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         ("config/prod.env", True),
         ("README.md", False),
         ("docs/.env.sample", False),
+        (".pypirc", True),
+        (".git-credentials", True),
+        (".aws/credentials", True),
+        ("deploy/keystore.jks", True),
+        ("android/app/release.keystore", True),
+        ("certs/client.pfx", True),
+        ("vault.kdbx", True),
+        (".bash_history", True),
+        (".zsh_history", True),
+        ("infra/terraform.tfstate", True),
+        ("infra/terraform.tfstate.backup", True),
+        ("kubeconfig", True),
+        ("clusters/prod.kubeconfig", True),
+        (".kube/config", True),
+        ("config", False),
+        (".npmrc", False),  # jen s tokenem, posuzuje se obsah
+        ("infra/terraform.tfstate.example", False),
     ],
 )
 def test_sensitive_files(path: str, expected: bool) -> None:
@@ -416,6 +434,70 @@ def test_env_committed(tmp_path: Path) -> None:
     assert run("env-committed", fx.healthy_python_repo(tmp_path / "ok").path) == []
 
 
+def test_env_committed_by_content(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    token = fx.fake_generic_secret(41)
+    rb.write(".npmrc", f"//registry.npmjs.org/:_authToken={token}\n")
+    rb.write("web/.npmrc", "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\nsave-exact=true\n")
+    rb.write(".docker/config.json", '{"auths": {"registry.example": {"auth": "' + token + '"}}}')
+    rb.write("ci/.docker/config.json", '{"credsStore": "desktop"}')
+    rb.write("vpn/wg0.conf", f"[Interface]\nPrivateKey = {token}\nAddress = 10.0.0.2/32\n")
+    rb.write("nginx/site.conf", "server {\n  listen 80;\n}\n")
+    rb.write("vpn/wg-template.conf.example", f"[Interface]\nPrivateKey = {token}\n")
+    rb.commit()
+    found = sorted(f.location.path or "" for f in run("env-committed", rb.path))
+    assert found == [".docker/config.json", ".npmrc", "vpn/wg0.conf"]
+
+
+def test_env_committed_private_repo_and_severity(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("infra/terraform.tfstate", "{}").write(".bash_history", "ls\n")
+    rb.write("data/app.sqlite", b"SQLite format 3\0" + b"\0" * (70 * 1024))
+    rb.write("data/small.db", b"\0" * 1024)
+    rb.write("backup/prod.sql", "INSERT INTO users VALUES (1);\n" * 40_000)
+    rb.write("migrations/0001_init.sql", "CREATE TABLE t (id int);\n" * 50_000)
+    rb.write("schema.sql", "CREATE TABLE t (id int);\n")
+    rb.write("Thumbs.db", b"\0" * (70 * 1024)).commit()
+    findings = {f.location.path: f for f in run("env-committed", rb.path, visibility="private")}
+    assert set(findings) == {
+        "infra/terraform.tfstate",
+        ".bash_history",
+        "data/app.sqlite",
+        "backup/prod.sql",
+    }
+    assert findings["infra/terraform.tfstate"].severity is Severity.HIGH
+    assert findings[".bash_history"].severity is Severity.MEDIUM
+    assert findings["data/app.sqlite"].severity is Severity.MEDIUM
+    assert findings["backup/prod.sql"].severity is Severity.LOW
+    assert "databáze" in findings["backup/prod.sql"].message
+
+
+def test_env_committed_fix_ignore_patterns(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write(".gitignore", "node_modules/\n")
+    rb.write("infra/terraform.tfstate", "{}").write("infra/terraform.tfstate.backup", "{}")
+    rb.write(".env", "A=1").write("secrets/.pypirc", "[pypi]\n").commit()
+    c = ctx(rb.path)
+    check = get_check("env-committed")
+    assert check is not None
+    patch = check.fix(c, check.run(c))
+    assert patch is not None
+    gitignore = next(ch for ch in patch.changes if ch.path == ".gitignore")
+    assert gitignore.content.splitlines() == [
+        "/.env",
+        "*.tfstate",
+        "*.tfstate.backup",
+        ".pypirc",
+    ]
+    untracked = {ch.path for ch in patch.changes if ch.action == "untrack"}
+    assert untracked == {
+        ".env",
+        "infra/terraform.tfstate",
+        "infra/terraform.tfstate.backup",
+        "secrets/.pypirc",
+    }
+
+
 def test_public_sensitive(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("hosts.yml", "web:\n  ansible_host: 100.101.102.103\n")
@@ -428,7 +510,7 @@ def test_public_sensitive(tmp_path: Path) -> None:
         run("public-sensitive", rb.path)
     assert run("public-sensitive", rb.path, visibility="private") == []
     findings = {f.location.path: f for f in run("public-sensitive", rb.path, visibility="public")}
-    assert set(findings) == {"hosts.yml", "config.yaml", "app.toml", "infra/terraform.tfstate"}
+    assert set(findings) == {"hosts.yml", "config.yaml", "app.toml"}
     assert "Tailscale" in findings["hosts.yml"].message
     assert "ts.net" in findings["app.toml"].message
 

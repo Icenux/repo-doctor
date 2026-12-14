@@ -551,7 +551,7 @@ msgstr " (hosting: {detail})"
 msgid " (offline)"
 msgstr " (offline)"
 
-#: repo_doctor/checks/secrets.py:216
+#: repo_doctor/checks/secrets.py:325
 msgid " (soubory na disku zůstanou)"
 msgstr " (the files stay on disk)"
 
@@ -853,7 +853,7 @@ msgstr ""
 "# Documentation: README.md, Configuration section. Tokens do not belong here (use token_env,\n"
 "# token_cmd or token_source = \"keyring\").\n"
 
-#: repo_doctor/checks/secrets.py:208
+#: repo_doctor/checks/secrets.py:317
 msgid "# repo-doctor: citlivé soubory ({now:%Y-%m-%d})"
 msgstr "# repo-doctor: sensitive files ({now:%Y-%m-%d})"
 
@@ -1317,7 +1317,7 @@ msgstr "What the check looks for"
 msgid "Commitnuté build artefakty a cache"
 msgstr "Committed build artifacts and caches"
 
-#: repo_doctor/checks/secrets.py:183
+#: repo_doctor/checks/secrets.py:285
 msgid "Commitnutý citlivý soubor"
 msgstr "Committed sensitive file"
 
@@ -2815,7 +2815,7 @@ msgstr "Skip the wizard"
 msgid "Přeskočí všechny síťové kontroly."
 msgstr "Skips all network checks."
 
-#: repo_doctor/checks/secrets.py:215
+#: repo_doctor/checks/secrets.py:324
 msgid "Přestat verzovat citlivé soubory"
 msgstr "Stop versioning sensitive files"
 
@@ -3383,7 +3383,7 @@ msgstr "Secrets in commit history"
 msgid "Tajemství v logu CI"
 msgstr "Secret in the CI log"
 
-#: repo_doctor/checks/secrets.py:219
+#: repo_doctor/checks/secrets.py:328
 msgid "Tajemství z těchto souborů zůstávají v historii – považuj je za prozrazená a rotuj je."
 msgstr "The secrets in these files stay in history – treat them as leaked and rotate them."
 
@@ -6075,10 +6075,6 @@ msgstr "status"
 msgid "stav CI se nepodařilo zjistit"
 msgstr "the CI status could not be determined"
 
-#: repo_doctor/checks/public_sensitive.py:98
-msgid "stav Terraformu"
-msgstr "Terraform state"
-
 #: repo_doctor/tui/screens/publish.py:468
 msgid "stav hostingu není znám"
 msgstr "hosting state is unknown"
@@ -6347,7 +6343,7 @@ msgstr "the public history contains your e-mail {masked} ({commits})"
 msgid "veřejné"
 msgstr "public"
 
-#: repo_doctor/checks/public_sensitive.py:103
+#: repo_doctor/checks/public_sensitive.py:101
 msgid "veřejné repo obsahuje {join} · {path}"
 msgstr "public repo contains {join} · {path}"
 
@@ -6905,7 +6901,11 @@ msgstr "{path}  {human}  (whole duplicate clone)"
 msgid "{path} je symlink – nemažu"
 msgstr "{path} is a symlink – not deleting"
 
-#: repo_doctor/checks/secrets.py:191
+#: repo_doctor/checks/secrets.py:299
+msgid "{path} je v gitu – databáze nebo dump často obsahuje osobní údaje a hesla"
+msgstr "{path} is in git – a database or dump often contains personal data and passwords"
+
+#: repo_doctor/checks/secrets.py:296
 msgid "{path} je v gitu – soubor s tajemstvími nemá být verzovaný"
 msgstr "{path} is in git – a file with secrets should not be versioned"
 
