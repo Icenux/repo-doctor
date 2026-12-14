@@ -295,6 +295,7 @@ def test_docker_hygiene_new_rules(tmp_path: Path) -> None:
     rules = sorted((f.key.split(":")[1], f.location.line) for f in findings)
     assert rules == [
         ("chmod-777", 2),
+        ("digest", 1),  # FROM s tagem bez digestu (supply chain, #169)
         ("expose-22", 6),
         ("insecure-download", 3),
         ("insecure-download", 4),

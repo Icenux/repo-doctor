@@ -97,7 +97,7 @@ def test_docker_env_non_secrets(tmp_path: Path) -> None:
         "FROM python:3.12\nENV POSTGRES_PASSWORD_FILE=/run/secrets/db_password\nARG API_KEY=changeme\n"
         "ENV TOKEN_URL=https://auth.example.com/token\nUSER root:root\n",
     ).write(".dockerignore", ".git\n").commit()
-    msgs = [f.message for f in run("docker-hygiene", rb.path)]
+    msgs = [f.message for f in run("docker-hygiene", rb.path) if ":digest:" not in f.key]
     assert msgs == ["kontejner běží pod rootem (ve finální fázi chybí USER)"]
 
 

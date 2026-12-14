@@ -11,6 +11,7 @@ from urllib.parse import unquote
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.czech import count
 from repo_doctor.ecosystem import Ecosystem
+from repo_doctor.eol import runtime_eol
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
 
@@ -246,7 +247,80 @@ class RuntimeUnpinned(Check):
                     key="node",
                 )
             )
+        findings += self._eol(repo)
         return findings
+
+    def _eol(self, repo: RepoContext) -> list[Finding]:
+        """Připnutá verze jazyka, která už nemá podporu (přibalená tabulka, bez sítě)."""
+        out: list[Finding] = []
+        today = repo.now.date()
+        for kind, label in (("python", "Python"), ("node", "Node.js")):
+            for path, version in _runtime_pins(repo, kind):
+                hit = runtime_eol(kind, version, today)
+                if hit is None:
+                    continue
+                out.append(
+                    self.finding(
+                        _(
+                            "{path} připíná {lang} {series}, který od {date} nedostává bezpečnostní opravy."
+                        ).format(path=path, lang=label, series=hit[0], date=hit[1].isoformat()),
+                        title=_("Verze jazyka bez podpory"),
+                        severity=Severity.MEDIUM,
+                        path=path,
+                        key=f"{kind}-eol:{path}",
+                        series=hit[0],
+                    )
+                )
+                break  # jedna připnutá verze na jazyk stačí
+        return out
+
+
+_PIN_LINE = {
+    "python": re.compile(r"^\s*python\s+([0-9][^\s]*)", re.M),
+    "node": re.compile(r"^\s*(?:nodejs|node)\s+v?([0-9][^\s]*)", re.M),
+}
+_MISE = {
+    "python": re.compile(r"""^\s*python\s*=\s*["']([0-9][^"']*)["']""", re.M),
+    "node": re.compile(r"""^\s*node\s*=\s*["']v?([0-9][^"']*)["']""", re.M),
+}
+# engines.node jen s jednou řadou (`16`, `16.x`, `^16.2`, `~16`), rozsahy `>=` se nehodnotí
+_ENGINES_NODE = re.compile(r"^[\^~]?v?(\d+)(?:\.(?:x|\d+))*(?:\.x)?$")
+
+
+def _runtime_pins(repo: RepoContext, kind: str) -> Iterator[tuple[str, str]]:
+    """(soubor, verze) připnutých verzí jazyka v kořeni repa."""
+
+    def first(path: str) -> str:
+        lines = (repo.read_text(path) or "").strip().splitlines()
+        return lines[0].strip() if lines else ""
+
+    if kind == "python":
+        for path in (".python-version",):
+            if path in repo.tracked_set and (v := first(path)):
+                yield path, v
+        if "runtime.txt" in repo.tracked_set:
+            m = re.match(r"python-(\d[\d.]*)", first("runtime.txt"))
+            if m:
+                yield "runtime.txt", m.group(1)
+        if "Pipfile" in repo.tracked_set:
+            m = re.search(r"""python_version\s*=\s*["'](\d[\d.]*)["']""", _text(repo, "Pipfile"))
+            if m:
+                yield "Pipfile", m.group(1)
+    else:
+        for path in (".nvmrc", ".node-version"):
+            if path in repo.tracked_set and (v := first(path)):
+                yield path, v
+        engines = re.search(
+            r'"engines"\s*:\s*\{[^}]*"node"\s*:\s*"([^"]+)"', _text(repo, "package.json")
+        )
+        if engines and _ENGINES_NODE.match(engines.group(1).strip()):
+            yield "package.json", engines.group(1).strip().lstrip("^~")
+    if ".tool-versions" in repo.tracked_set and (
+        m := _PIN_LINE[kind].search(_text(repo, ".tool-versions"))
+    ):
+        yield ".tool-versions", m.group(1)
+    if "mise.toml" in repo.tracked_set and (m := _MISE[kind].search(_text(repo, "mise.toml"))):
+        yield "mise.toml", m.group(1)
 
 
 def _has_file(repo: RepoContext, prefixes: tuple[str, ...], dirs: tuple[str, ...]) -> bool:

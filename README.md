@@ -469,6 +469,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`shell-risks`](docs/checks/en/shell-risks.md) | Security | MED |  |  |
 | [`unsigned-commits`](docs/checks/en/unsigned-commits.md) | Security | LOW |  |  |
 | [`trojan-source`](docs/checks/en/trojan-source.md) | Security | MED |  |  |
+| [`supply-chain`](docs/checks/en/supply-chain.md) | Security | MED |  |  |
 | [`broken-symlinks`](docs/checks/en/broken-symlinks.md) | Maintenance | LOW |  |  |
 | [`case-collisions`](docs/checks/en/case-collisions.md) | Maintenance | MED |  |  |
 | [`ci-missing`](docs/checks/en/ci-missing.md) | Maintenance | LOW | ✓ |  |

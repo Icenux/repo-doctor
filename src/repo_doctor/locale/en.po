@@ -948,6 +948,10 @@ msgstr ""
 "+++ /dev/null\n"
 "@@ removed from git (the file stays on disk) @@\n"
 
+#: repo_doctor/checks/supply_chain.py:168
+msgid "--extra-index-url {host}: pip vybírá z obou indexů vyšší verzi – stejnojmenný balíček z veřejného PyPI přebije privátní"
+msgstr "--extra-index-url {host}: pip picks the higher version from both indexes – a package with the same name on the public PyPI wins over the private one"
+
 #: repo_doctor/cli.py:978
 msgid "--interval musí být daily nebo weekly."
 msgstr "--interval must be daily or weekly."
@@ -1340,6 +1344,10 @@ msgstr "What repo-doctor is"
 msgid "Co kontrola hledá"
 msgstr "What the check looks for"
 
+#: repo_doctor/checks/supply_chain.py:397
+msgid "Commitnutá binárka"
+msgstr "Committed binary"
+
 #: repo_doctor/checks/tree.py:93
 msgid "Commitnuté build artefakty a cache"
 msgstr "Committed build artifacts and caches"
@@ -1379,6 +1387,10 @@ msgstr "Dependabot alerts are disabled – you will not learn about vulnerable d
 #: repo_doctor/checks/ci_security.py:327
 msgid "Dependabot bez github-actions"
 msgstr "Dependabot without github-actions"
+
+#: repo_doctor/checks/supply_chain.py:171 repo_doctor/checks/supply_chain.py:156 repo_doctor/checks/supply_chain.py:315
+msgid "Dependency confusion"
+msgstr "Dependency confusion"
 
 #: repo_doctor/schedule.py:106 repo_doctor/schedule.py:116
 msgid ""
@@ -1475,6 +1487,14 @@ msgstr "Export"
 #: repo_doctor/tui/screens/dashboard.py:365
 msgid "FILTR"
 msgstr "FILTER"
+
+#: repo_doctor/checks/docker.py:142
+msgid "FROM {image} není připnutý na digest – tag může autor image kdykoli přesunout"
+msgstr "FROM {image} is not pinned to a digest – the image author can move the tag at any time"
+
+#: repo_doctor/checks/docker.py:128
+msgid "FROM {image} – {series} nemá od {date} bezpečnostní aktualizace"
+msgstr "FROM {image} – {series} has had no security updates since {date}"
 
 #: repo_doctor/checks/docker.py:127
 msgid "FROM {image} – {tag}, build není reprodukovatelný"
@@ -1916,6 +1936,14 @@ msgstr "Dependency license may not be compatible"
 #: repo_doctor/tui/screens/settings.py:183
 msgid "Limity"
 msgstr "Limits"
+
+#: repo_doctor/checks/supply_chain.py:302
+msgid "Lockfile bez integrity"
+msgstr "Lockfile without integrity"
+
+#: repo_doctor/checks/supply_chain.py:345 repo_doctor/checks/supply_chain.py:275
+msgid "Lockfile mimo registr"
+msgstr "Lockfile outside the registry"
 
 #: repo_doctor/checks/deps_deep.py:112
 msgid "Lockfile nesedí s manifestem"
@@ -3030,6 +3058,14 @@ msgstr "README.md for {name}"
 msgid "REPOZITÁŘ"
 msgstr "REPOSITORY"
 
+#: repo_doctor/checks/docker.py:190
+msgid "RUN stahuje skript a rovnou ho spouští ({cmd})"
+msgstr "RUN downloads a script and runs it right away ({cmd})"
+
+#: repo_doctor/checks/supply_chain.py:333 repo_doctor/checks/supply_chain.py:288
+msgid "Registr přes http://"
+msgstr "Registry over http://"
+
 #: repo_doctor/sshhelp.py:59
 msgid "Remote používá nepovolený protokol {protocol}, repo-doctor ho z bezpečnostních důvodů nefetchuje (povolené jsou https a ssh)."
 msgstr "The remote uses the disallowed protocol {protocol}; for security reasons repo-doctor does not fetch over it (https and ssh are allowed)."
@@ -3167,6 +3203,9 @@ msgstr "Repositories on the hosting service that you do not have locally, and th
 #: repo_doctor/checks/forge_security.py:164
 msgid "Riziková nastavení GitHub Actions"
 msgstr "Risky GitHub Actions settings"
+#: repo_doctor/checks/supply_chain.py:83
+msgid "Rizika dodavatelského řetězce"
+msgstr "Supply chain risks"
 
 #: repo_doctor/checks/ci_security.py:282
 msgid "Rizikové nastavení CI workflow"
@@ -3798,6 +3837,10 @@ msgstr "Large regenerable folders in an inactive repo"
 msgid "Velké soubory mimo Git LFS"
 msgstr "Large files outside Git LFS"
 
+#: repo_doctor/checks/quality.py:267
+msgid "Verze jazyka bez podpory"
+msgstr "Unsupported language version"
+
 #: repo_doctor/update.py:272
 msgid "Verze {version} není novější než {current}."
 msgstr "Version {version} is not newer than {current}."
@@ -4210,6 +4253,14 @@ msgstr "Cancel"
 msgid "ZÁVISLOSTI"
 msgstr "DEPENDENCIES"
 
+#: repo_doctor/checks/docker.py:145
+msgid "Základní image bez digestu"
+msgstr "Base image without a digest"
+
+#: repo_doctor/checks/docker.py:131
+msgid "Základní image bez podpory"
+msgstr "Unsupported base image"
+
 #: repo_doctor/checks/hygiene.py:178
 msgid "Základní pre-commit"
 msgstr "Basic pre-commit"
@@ -4349,6 +4400,10 @@ msgstr "automatic (system language)"
 msgid "autoři {authors}"
 msgstr "authors {authors}"
 
+#: repo_doctor/checks/supply_chain.py:412
+msgid "balíček"
+msgstr "package"
+
 #: repo_doctor/lockfiles/npm.py:90
 msgid "balíček je alias nebo odkaz (workspace)"
 msgstr "the package is an alias or a link (workspace)"
@@ -4368,6 +4423,14 @@ msgstr "the package is not from the npmjs.org registry (git, private registry, f
 #: repo_doctor/lockfiles/pypi.py:119
 msgid "balíček v lockfilu nelze najít"
 msgstr "the package cannot be found in the lockfile"
+
+#: repo_doctor/checks/supply_chain.py:412
+msgid "balíčky"
+msgstr "packages"
+
+#: repo_doctor/checks/supply_chain.py:412
+msgid "balíčků"
+msgstr "packages"
 
 #: repo_doctor/tui/screens/publish.py:483
 msgid "bez PR/MR není co sledovat"
@@ -4602,9 +4665,17 @@ msgstr "ctrl+s saves the form, Esc closes it without saving."
 msgid "ctrl+s uloží a spustí sken, ctrl+n přidá hosting, Esc průvodce přeskočí."
 msgstr "ctrl+s saves and starts a scan, ctrl+n adds a hosting service, Esc skips the wizard."
 
+#: repo_doctor/checks/supply_chain.py:377
+msgid "curl | sh při sestavení"
+msgstr "curl | sh during the build"
+
 #: repo_doctor/checks/ci_security.py:528
 msgid "curl | sh v CI"
 msgstr "curl | sh in CI"
+
+#: repo_doctor/checks/docker.py:193
+msgid "curl | sh v Dockerfile"
+msgstr "curl | sh in a Dockerfile"
 
 #: repo_doctor/gitwrap.py:1183
 msgid "cíl {dest} už existuje, klon by ho přepsal"
@@ -6235,6 +6306,10 @@ msgstr "half page up"
 msgid "původ"
 msgstr "source"
 
+#: repo_doctor/checks/supply_chain.py:372
+msgid "recept"
+msgstr "recipe"
+
 #: repo_doctor/lockfiles/__init__.py:132
 msgid "registr neodpověděl: {err}"
 msgstr "the registry did not respond: {err}"
@@ -6242,6 +6317,10 @@ msgstr "the registry did not respond: {err}"
 #: repo_doctor/lockfiles/npm.py:74
 msgid "registr neposkytl ověřitelný odkaz a kontrolní součet"
 msgstr "the registry did not provide a verifiable link and checksum"
+
+#: repo_doctor/checks/supply_chain.py:330
+msgid "registr přes http:// ({host}) – balíčky může cestou kdokoli podvrhnout"
+msgstr "registry over http:// ({host}) – anyone on the way can swap the packages"
 
 #: repo_doctor/lockfiles/npm.py:70
 msgid "registr vrátil jinou verzi, než je opravená"
@@ -6330,6 +6409,10 @@ msgstr "repositories"
 #: repo_doctor/czech.py:35 repo_doctor/tui/screens/folders.py:89 repo_doctor/tui/screens/wizard.py:104
 msgid "repozitářů"
 msgstr "repositories"
+
+#: repo_doctor/checks/supply_chain.py:132
+msgid "requirements bez hashů"
+msgstr "requirements without hashes"
 
 #: repo_doctor/checks/static_code.py:279
 msgid "rm -rf s cestou začínající proměnnou: když je prázdná, maže se od kořene."
@@ -6450,6 +6533,9 @@ msgstr "script inserts ${var} (content chosen by the MR author) {how} · job {jo
 #: repo_doctor/checks/ci_platforms.py:300
 msgid "skript vypisuje proměnnou s tajemstvím do logu ({cmd}) · job {job}"
 msgstr "script prints a secret variable to the log ({cmd}) · job {job}"
+#: repo_doctor/checks/supply_chain.py:372
+msgid "skript {name}"
+msgstr "script {name}"
 
 #: repo_doctor/keymap.py:119
 msgid "skrýt nález (allowlist)"
@@ -6772,6 +6858,10 @@ msgstr "edit folder"
 msgid "user.email v tomto repu → {noreply} (jen .git/config, historie se nemění)"
 msgstr "user.email in this repo → {noreply} (.git/config only, history does not change)"
 
+#: repo_doctor/checks/supply_chain.py:153
+msgid "uv: index-strategy = {value} – balíček se stejným názvem se může vzít z veřejného indexu místo privátního"
+msgstr "uv: index-strategy = {value} – a package with the same name can be taken from the public index instead of the private one"
+
 #: repo_doctor/sync.py:67
 msgid "už je aktuální"
 msgstr "already up to date"
@@ -6819,6 +6909,10 @@ msgstr "v switches the table of checks to the CI progress: a job graph like GitH
 #: repo_doctor/tui/helptext.py:200
 msgid "v přepíná pohled „chybí lokálně“ ↔ „jen lokálně“."
 msgstr "v switches the view “missing locally” ↔ “local only”."
+
+#: repo_doctor/checks/supply_chain.py:394
+msgid "v repu je spustitelná binárka {name} – nejde zkontrolovat, co dělá, ani odkud je"
+msgstr "the repo contains the executable binary {name} – there is no way to check what it does or where it came from"
 
 #: repo_doctor/cli.py:212
 msgid "varování: {message}"
@@ -7548,6 +7642,18 @@ msgstr "{path} is not a folder"
 msgid "{path} není složka – přeskočena."
 msgstr "{path} is not a folder – skipped."
 
+#: repo_doctor/checks/supply_chain.py:129
+msgid "{path} připíná verze, ale bez hashů – podvržený balíček se stejnou verzí se nainstaluje bez varování"
+msgstr "{path} pins versions but has no hashes – a tampered package with the same version installs without a warning"
+
+#: repo_doctor/checks/quality.py:264
+msgid "{path} připíná {lang} {series}, který od {date} nedostává bezpečnostní opravy."
+msgstr "{path} pins {lang} {series}, which has not received security fixes since {date}."
+
+#: repo_doctor/checks/supply_chain.py:272
+msgid "{path} stahuje {packages} z {host}, který není v .npmrc – podvržený lockfile? ({names})"
+msgstr "{path} downloads {packages} from {host}, which is not in .npmrc – tampered lockfile? ({names})"
+
 #: repo_doctor/checks/duplicates.py:55
 msgid "{path} · větev {branch} · poslední commit {last} · necommitnuté {uncommitted} · nepushnuté {unpushed}"
 msgstr "{path} · branch {branch} · last commit {last} · uncommitted {uncommitted} · unpushed {unpushed}"
@@ -7570,6 +7676,21 @@ msgstr "{path}:{line} contains a path into a home folder {home}"
 #: repo_doctor/checks/personal.py:188
 msgid "{path}:{line} obsahuje tvůj výraz {term}"
 msgstr "{path}:{line} contains your term {term}"
+#: repo_doctor/checks/supply_chain.py:285
+msgid "{path}: balíčky se stahují přes http:// ({names})"
+msgstr "{path}: packages are downloaded over http:// ({names})"
+
+#: repo_doctor/checks/supply_chain.py:342
+msgid "{path}: balíčky z indexu {host}, který pyproject.toml neuvádí – podvržený lockfile?"
+msgstr "{path}: packages from the index {host}, which pyproject.toml does not list – tampered lockfile?"
+
+#: repo_doctor/checks/supply_chain.py:297
+msgid "{path}: chybí integrity ({packages}) – obsah se při instalaci neověří ({names})"
+msgstr "{path}: integrity is missing ({packages}) – the content is not verified on install ({names})"
+
+#: repo_doctor/checks/supply_chain.py:312
+msgid "{path}: neskopované balíčky z privátního registru ({names}) – stejný název na veřejném npm může instalaci přebrat"
+msgstr "{path}: unscoped packages from a private registry ({names}) – the same name on the public npm can take over the installation"
 
 #: repo_doctor/scanner.py:318
 msgid "{reason} – {count} rep ({names})"
@@ -7654,6 +7775,10 @@ msgstr "{where} has the strong copyleft license {dep_shown} – the project is {
 #: repo_doctor/checks/ci_security.py:423
 msgid "{where} nedůvěryhodný vstup {expr} přímo do kódu · job {job}"
 msgstr "{where} untrusted input {expr} directly into code · job {job}"
+
+#: repo_doctor/checks/supply_chain.py:374
+msgid "{where} stahuje skript a rovnou ho spouští ({cmd})"
+msgstr "{where} downloads a script and runs it right away ({cmd})"
 
 #: repo_doctor/checks/licenses_check.py:51
 msgid "{where}: licence {state} – bez licence nemáš právo kód použít ({DISCLAIMER})"
