@@ -177,7 +177,7 @@ def test_jsonc_helpers() -> None:
 
 def test_bom_and_unreadable_files_are_not_silently_skipped(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
-    rb.write(".devcontainer/devcontainer.json", '﻿{"postCreateCommand": "make"}')
+    rb.write(".devcontainer/devcontainer.json", '\ufeff{"postCreateCommand": "make"}')
     rb.write(".mcp.json", "{nesmysl")
     rb.write("target.json", '{"hooks": {}}')
     (rb.path / ".claude").mkdir()

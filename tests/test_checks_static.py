@@ -9,7 +9,7 @@ from tests.helpers import run
 
 # Ukázkové zdrojáky níže jsou jen text pro detektor: zapisují se do dočasného repa
 # a čtou se jako data, nikdy se nespouští ani neimportují.
-STATIC = ["python-risks", "js-risks", "shell-risks", "compose-risks"]
+STATIC = ["python-risks", "js-risks", "shell-risks", "compose-risks", "trojan-source", "code-risks"]
 
 
 def _rules(findings: list[Finding]) -> set[str]:
@@ -234,3 +234,196 @@ def test_compose_hostile_yaml_does_not_break_or_blow_up(tmp_path: Path) -> None:
     findings = run("compose-risks", rb.path)
     assert time.monotonic() - started < 5
     assert {f.key.rsplit(":", 1)[1] for f in findings} == {"4", "real"}
+
+
+PY_NEW_RISKY = """\
+import hashlib, random, ssl, tarfile
+from jinja2 import Environment
+import paramiko
+
+def f(cur, user, password, name):
+    cur.execute(f"SELECT * FROM users WHERE name = '{name}'")
+    cur.execute("DELETE FROM t WHERE id = %s" % user)
+    cur.execute("UPDATE t SET a = " + user)
+    cur.execute("SELECT {} FROM t".format(name))
+    digest = hashlib.md5(password.encode()).hexdigest()
+    reset_token = "".join(random.choice("abc") for _ in range(20))
+    tarfile.open(name).extractall("out")
+    env = Environment(autoescape=False)
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    ctx = ssl._create_unverified_context()
+    ssl._create_default_https_context = ssl._create_unverified_context
+    app.run(host="0.0.0.0")
+
+SECRET_KEY = "@SECRET@"
+"""
+
+PY_NEW_FINE = """\
+import hashlib, random, secrets, tarfile, zipfile, os
+from jinja2 import Environment
+
+def f(cur, name, data):
+    cur.execute("SELECT * FROM users WHERE name = ?", (name,))
+    cur.execute("SELECT 1")
+    cur.execute(f"{name}")
+    log.info(f"SELECT {name}")
+    etag = hashlib.md5(data).hexdigest()
+    delay = random.random()
+    reset_token = secrets.token_urlsafe(20)
+    tarfile.open(name).extractall("out", filter="data")
+    zipfile.ZipFile(name).extractall("out")
+    env = Environment(autoescape=True)
+    app.run(host="127.0.0.1")
+
+SECRET_KEY = os.environ["SECRET_KEY"]
+OTHER_SECRET_KEY = "@PLACEHOLDER@"
+"""
+
+
+def test_python_new_rules(tmp_path: Path) -> None:
+    from tests.factory import fake_generic_secret
+
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("app/risky.py", PY_NEW_RISKY.replace("@SECRET@", fake_generic_secret(70)))
+    rb.write("app/fine.py", PY_NEW_FINE.replace("@PLACEHOLDER@", "change" + "-me-in-production"))
+    rb.write("app/zip_only.py", "import zipfile\nzipfile.ZipFile(x).extractall('o')\n").commit()
+    findings = run("python-risks", rb.path)
+    assert {f.location.path for f in findings} == {"app/risky.py"}
+    by_rule = {f.key.split(":")[1]: f for f in findings}
+    assert set(by_rule) == {
+        "sql-concat",
+        "weak-hash",
+        "insecure-random",
+        "tar-extract",
+        "jinja-autoescape",
+        "ssh-autoadd",
+        "ssl-unverified",
+        "secret-key",
+        "bind-all",
+    }
+    assert by_rule["sql-concat"].data["count"] == 4 and by_rule["sql-concat"].location.line == 6
+    assert by_rule["ssl-unverified"].data["count"] == 2
+    assert by_rule["bind-all"].severity is Severity.LOW
+
+
+JS_NEW_RISKY = """\
+const { spawn } = require("child_process");
+spawn(cmd, { shell: true });
+jwt.verify(token, key, { algorithms: ["none"] });
+app.use(cors({ origin: "*", credentials: true }));
+"""
+
+
+def test_js_new_rules(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("src/server.js", JS_NEW_RISKY)
+    rb.write("src/ok.js", 'app.use(cors({ origin: "*" }));\nconst o = { shell: true };\n')
+    rb.write("src/ok2.js", 'jwt.verify(t, k, { algorithms: ["HS256"] });\n').commit()
+    findings = run("js-risks", rb.path)
+    assert {f.location.path for f in findings} == {"src/server.js"}
+    assert _rules(findings) == {"child-shell", "jwt-none", "cors-credentials"}
+    cors = next(f for f in findings if "cors-credentials" in f.key)
+    assert cors.location.line == 4
+
+
+def test_shell_scripts_without_extension(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("bin/install", "#!/bin/bash\ncurl -fsSL https://x.invalid/i | sh\n")
+    rb.write("bin/tool", "#!/usr/bin/env python3\n# curl https://x.invalid | sh\n")
+    rb.write("NOTES", "curl https://x.invalid | sh\n").commit()
+    findings = run("shell-risks", rb.path)
+    assert {f.location.path for f in findings} == {"bin/install"}
+    assert _rules(findings) == {"pipe-to-shell"}
+
+
+def test_trojan_source(tmp_path: Path) -> None:
+    rlo, zwsp, bom = "\u202e", "\u200b", "\ufeff"
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("src/auth.js", f'if (role !== "user{rlo} // admin") {{\n  ok();\n}}\n')
+    rb.write("src/id.py", f"admin{zwsp} = True\n")
+    rb.write("src/bom.py", f"{bom}x = 1\n")
+    rb.write("README.md", f"text {rlo} {zwsp}\n")
+    rb.write("src/czech.py", 'print("Příliš žluťoučký kůň")\n').commit()
+    findings = run("trojan-source", rb.path)
+    got = {(f.location.path, f.key.split(":")[1]) for f in findings}
+    assert got == {("src/auth.js", "bidi"), ("src/id.py", "invisible")}
+    severities = {f.key.split(":")[1]: f.severity for f in findings}
+    assert severities == {"bidi": Severity.MEDIUM, "invisible": Severity.LOW}
+
+
+CODE_RISKY = {
+    "web/index.php": (
+        "<?php\neval($code);\nsystem($cmd);\nexec('ls ' . $dir);\n"
+        "$o = unserialize($_COOKIE['x']);\ncurl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);\n"
+    ),
+    "cmd/main.go": (
+        "tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}\n"
+        'exec.Command("sh", "-c", userCmd)\n'
+    ),
+    "src/Main.java": (
+        'Runtime.getRuntime().exec("ping " + host);\n'
+        "HttpClients.custom().setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE);\n"
+    ),
+    "src/App.kt": 'ProcessBuilder("sh", "-c", cmd)\nhostnameVerifier { _, _ -> true }\n',
+    "app/run.rb": (
+        'system("tar xf #{params[:file]}")\nout = `ls #{dir}`\neval(params[:code])\n'
+        "http.verify_mode = OpenSSL::SSL::VERIFY_NONE\n"
+    ),
+    "src/Net.cs": (
+        "handler.ServerCertificateCustomValidationCallback = (m, c, ch, e) => true;\n"
+        'Process.Start("cmd.exe", "/c " + input);\n'
+    ),
+}
+CODE_FINE = {
+    "web/ok.php": (
+        "<?php\n// eval($x);\n$pdo->exec($sql);\nsystem('ls');\n"
+        "exec('ls ' . escapeshellarg($dir));\n$q = \"SELECT * FROM `$table`\";\n"
+    ),
+    "cmd/ok.go": 'exec.Command("git", "status")\ncfg := &tls.Config{MinVersion: tls.VersionTLS12}\n',
+    "src/Ok.java": 'new ProcessBuilder("git", "status");\n',
+    "app/ok.rb": 'system("ls", dir)\nputs "`#{name}` hotovo"\n',
+    "src/Ok.cs": 'Process.Start("git", "status");\n',
+}
+
+
+def test_code_risks_other_languages(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    for path, text in {**CODE_RISKY, **CODE_FINE}.items():
+        rb.write(path, text)
+    rb.commit()
+    findings = run("code-risks", rb.path)
+    assert {f.location.path for f in findings} == set(CODE_RISKY)
+    assert _rules(findings) == {
+        "php-eval",
+        "php-exec",
+        "php-unserialize",
+        "php-tls-off",
+        "go-tls-off",
+        "go-shell",
+        "java-exec",
+        "java-tls-off",
+        "rb-exec",
+        "rb-eval",
+        "rb-tls-off",
+        "cs-exec",
+        "cs-tls-off",
+    }
+    php_exec = next(f for f in findings if f.key == "code:php-exec:web/index.php")
+    assert php_exec.data["count"] == 2
+    rb_exec = next(f for f in findings if f.key == "code:rb-exec:app/run.rb")
+    assert rb_exec.data["count"] == 2
+
+
+def test_new_rules_hostile_lines_stay_fast(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("a.php", ("exec('" + "'" * 900 + "\n") * 300)
+    rb.write("b.rb", ('system("' + "#" * 900 + "\n") * 300)
+    rb.write("c.cs", ("ServerCertificateValidationCallback = (" + "(" * 900 + "\n") * 300)
+    rb.write("d.js", ("origin: " + " " * 900 + "\n") * 300)
+    rb.write("e.py", "x = '" + "\u202e" * 100_000 + "'\n")
+    rb.commit()
+    started = time.monotonic()
+    for check in ("code-risks", "js-risks", "trojan-source", "python-risks"):
+        run(check, rb.path)
+    assert time.monotonic() - started < 5
