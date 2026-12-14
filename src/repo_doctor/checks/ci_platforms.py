@@ -45,7 +45,10 @@ UNTRUSTED_VAR = re.compile(r"\$\{?(" + "|".join(GITLAB_UNTRUSTED) + r")\b\}?")
 SECRET_WORD = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY", re.I)
 ECHO = re.compile(r"\b(?:echo|printf)\b", re.IGNORECASE)
 SHELL_VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
-MAX_LINE = 2000  # delší řádky skriptu se pravidly nehodnotí (minifikované, vygenerované)
+MAX_LINE = 2000  # dlouhé řádky skriptu se hodnotí po překrývajících se úsecích
+CHUNK_OVERLAP = 200
+MAX_CHUNKS = 50  # nejvýš ~100 kB z jednoho řádku
+MAX_FILE_NODES = 100_000  # uzlů YAML na celý soubor CI (všechny joby a kroky dohromady)
 
 
 def echoes_secret(line: str) -> bool:
@@ -90,6 +93,8 @@ class CiFile:
     path: str
     text: str
     docs: list[Any]
+    # společný rozpočet uzlů pro všechna procházení souboru (aliasy mohou sdílet podstromy mezi joby)
+    nodes_left: int = MAX_FILE_NODES
 
     def line_of(self, needle: str) -> int:
         for i, line in enumerate(self.text.splitlines(), start=1):
@@ -109,15 +114,17 @@ def _load(repo: RepoContext, path: str) -> CiFile | None:
     return CiFile(path, text, docs)
 
 
-def _strings(value: object, *, lists_only: bool = False) -> Iterator[str]:
+def _strings(ci: CiFile, value: object, *, lists_only: bool = False) -> Iterator[str]:
     """Řetězce v (vnořené) hodnotě YAML s omezením hloubky a počtu uzlů.
 
-    YAML aliasy sdílí podstromy, takže naivní procházení (nebo `str()`) může růst exponenciálně."""
+    YAML aliasy sdílí podstromy, takže naivní procházení (nebo `str()`) může růst exponenciálně.
+    Strop platí pro jedno procházení (`MAX_NODES`) i pro celý soubor (`ci.nodes_left`)."""
     budget = MAX_NODES
     stack: list[tuple[object, int]] = [(value, 0)]
-    while stack and budget > 0:
+    while stack and budget > 0 and ci.nodes_left > 0:
         node, depth = stack.pop()
         budget -= 1
+        ci.nodes_left -= 1
         if isinstance(node, str):
             yield node
         elif depth >= MAX_DEPTH:
@@ -130,10 +137,17 @@ def _strings(value: object, *, lists_only: bool = False) -> Iterator[str]:
                 stack.append((key, depth + 1))
 
 
-def _lines(value: object) -> Iterator[str]:
-    """Skript jako řádky: řetězec i (vnořený) seznam řetězců."""
-    for text in _strings(value, lists_only=True):
-        yield from text.splitlines()
+def _lines(ci: CiFile, value: object) -> Iterator[str]:
+    """Skript jako řádky: řetězec i (vnořený) seznam řetězců. Dlouhý řádek se rozdělí na
+    překrývající se úseky, aby se nehodnotil celý najednou, ale ani nepřeskočil."""
+    for text in _strings(ci, value, lists_only=True):
+        for line in text.splitlines():
+            if len(line) <= MAX_LINE:
+                yield line
+                continue
+            step = MAX_LINE - CHUNK_OVERLAP
+            for i in range(0, min(len(line), step * MAX_CHUNKS), step):
+                yield line[i : i + MAX_LINE]
 
 
 def _image_name(value: object) -> str:
@@ -326,9 +340,9 @@ def _gitlab_include(check: Check, ci: CiFile, entry: object) -> list[Finding]:
 def _script_rules(check: Check, ci: CiFile, job: str, scripts: list[object]) -> list[Finding]:
     out: list[Finding] = []
     seen: set[str] = set()
-    for line in (ln for s in scripts for ln in _lines(s)):
+    for line in (ln for s in scripts for ln in _lines(ci, s)):
         stripped = line.strip()
-        if not stripped or stripped.startswith("#") or len(stripped) > MAX_LINE:
+        if not stripped or stripped.startswith("#"):
             continue
         if (m := PIPE_TO_SHELL.search(stripped)) and "pipe" not in seen:
             seen.add("pipe")
@@ -417,10 +431,10 @@ def _named(value: object) -> list[tuple[str, dict[Any, Any]]]:
     return []
 
 
-def _has_secrets(step: dict[Any, Any]) -> bool:
+def _has_secrets(ci: CiFile, step: dict[Any, Any]) -> bool:
     return (
-        any("from_secret" in s for s in _strings(step.get("settings")))
-        or any("from_secret" in s for s in _strings(step.get("environment")))
+        any("from_secret" in s for s in _strings(ci, step.get("settings")))
+        or any("from_secret" in s for s in _strings(ci, step.get("environment")))
         or bool(step.get("secrets"))
     )
 
@@ -448,7 +462,7 @@ def _pipeline_step(
     image = _image_name(step.get("image"))
     plugin = "settings" in step
     sev = image_risk(image)
-    if sev is Severity.LOW and plugin and _has_secrets(step):
+    if sev is Severity.LOW and plugin and _has_secrets(ci, step):
         sev = Severity.MEDIUM  # plugin dostává tajemství – tag může autor kdykoli přesunout
     if sev is not None:
         out.append(
@@ -482,9 +496,7 @@ def _pipeline_step(
                 fixable=False,
             )
         )
-    for line in _lines(step.get("commands")):
-        if len(line) > MAX_LINE:
-            continue
+    for line in _lines(ci, step.get("commands")):
         if m := PIPE_TO_SHELL.search(line):
             out.append(_pipe(check, ci, name, m.group(0), line.strip()))
             break
