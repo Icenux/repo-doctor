@@ -305,3 +305,17 @@ def test_gitleaks_mode_history_still_scans_local_state(
     monkeypatch.setattr("repo_doctor.checks.secrets.run_gitleaks", lambda *a, **k: [])
     found = _history(rb)
     assert sorted(f.data["source"] for f in found) == ["message", "stash"]
+
+
+def test_broken_notebook_and_har_fall_back_to_raw_lines() -> None:
+    from tests.factory import fake_github_token
+
+    token = fake_github_token()
+    deep = "[" * 100_000 + "]" * 100_000
+    assert secrets_scan.scan_har(deep, "x.har") == []
+    assert list(secrets_scan.notebook_text(deep)) == []
+    har = json.dumps({"log": {"entries": [{"request": {"headers": "x", "cookies": {"a": 1}}}]}})
+    assert secrets_scan.scan_har(har, "x.har") == []
+    # neplatný JSON notebooku – tajemství se najde aspoň v surových řádcích
+    broken = '{"cells": [ {"source": ["t = \\"' + token + '\\""]'
+    assert any(m.rule == "github-token" for m in secrets_scan.scan_text(broken, "n.ipynb"))

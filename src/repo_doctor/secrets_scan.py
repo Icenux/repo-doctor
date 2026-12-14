@@ -602,16 +602,21 @@ def scan_text(text: str, path: str) -> list[SecretMatch]:
     if is_skipped_path(path):
         return []
     lowered = path.lower()
-    if lowered.endswith(".ipynb"):
-        return scan_notebook(text, path)
     found: list[SecretMatch] = []
-    if lowered.endswith(".har"):
+    if lowered.endswith(".ipynb"):
+        found.extend(scan_notebook(text, path))
+    elif lowered.endswith(".har"):
         found.extend(scan_har(text, path))
     fixture = is_fixture_path(path)
+    # surové řádky vždy – i notebook, kdyby se JSON četl jinak než v Jupyteru (nebo vůbec)
+    seen = {m.fingerprint for m in found}
     for i, line in enumerate(text.splitlines(), start=1):
         if len(line) > 4000:  # minifikované řádky
             continue
-        found.extend(scan_line(line, path, i, fixture=fixture))
+        for m in scan_line(line, path, i, fixture=fixture):
+            if m.fingerprint not in seen:
+                seen.add(m.fingerprint)
+                found.append(m)
     return found
 
 
@@ -632,7 +637,7 @@ def notebook_text(text: str) -> Iterator[str]:
     """
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return
     cells = data.get("cells") if isinstance(data, dict) else None
     for cell in cells if isinstance(cells, list) else []:
@@ -649,7 +654,10 @@ def notebook_text(text: str) -> Iterator[str]:
             for mime, value in bundle.items() if isinstance(bundle, dict) else []:
                 if mime.startswith("text/") or mime == "application/json":
                     if isinstance(value, dict):
-                        value = json.dumps(value)
+                        try:
+                            value = json.dumps(value)
+                        except (ValueError, RecursionError):
+                            continue
                     chunks.extend(_strings(value))
         yield from "".join(chunks).splitlines()
 
@@ -708,11 +716,12 @@ def _har_entries(data: object) -> Iterator[tuple[str, str]]:
             msg = entry.get(part)
             if not isinstance(msg, dict):
                 continue
-            for item in msg.get("headers") or []:
+            headers, cookies = msg.get("headers"), msg.get("cookies")
+            for item in headers if isinstance(headers, list) else []:
                 if isinstance(item, dict) and str(item.get("name", "")).lower() in HAR_HEADERS:
                     for v in _har_values(str(item["name"]), str(item.get("value") or "")):
                         yield str(item["name"]), v
-            for item in msg.get("cookies") or []:
+            for item in cookies if isinstance(cookies, list) else []:
                 if isinstance(item, dict) and item.get("value"):
                     yield "cookie", str(item["value"])
 
@@ -730,7 +739,7 @@ def scan_har(text: str, path: str) -> list[SecretMatch]:
     """Záznam síťového provozu z prohlížeče (.har): hlavičky Authorization, cookies, API klíče."""
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
     found: list[SecretMatch] = []
     seen: set[str] = set()
