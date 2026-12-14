@@ -357,7 +357,7 @@ def jsonc_loads(text: str) -> Any:
         elif text.startswith("/*", i):
             end = text.find("*/", i + 2)
             i = n if end < 0 else end + 2
-        elif ch == "," and _TRAILING.match(text, i + 1):
+        elif ch == "," and _closes_after(text, i + 1):
             i += 1  # čárka před `}` / `]` (i přes komentáře)
         else:
             out.append(ch)
@@ -365,7 +365,39 @@ def jsonc_loads(text: str) -> Any:
     return json.loads("".join(out))
 
 
-_TRAILING = re.compile(r"(?:\s|//[^\n]*|/\*.*?\*/)*[}\]]", re.S)
+def _closes_after(text: str, i: int) -> bool:
+    """Následuje po pozici `i` (přes mezery a komentáře) `}` nebo `]`? Lineárně, bez regexu."""
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+        elif text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = n if nl < 0 else nl + 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        else:
+            return ch in "}]"
+    return False
+
+
+def _scalar(value: object) -> str | None:
+    """Hodnota z YAML jen jako jednoduchý skalár (str, int, float) – nikdy `str()` na kolekci
+    (aliasy YAML by z ní udělaly obří řetězec)."""
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        return None
+    return str(value)
+
+
+def _yaml_load(text: str) -> object:
+    import yaml
+
+    try:
+        return yaml.safe_load(text)
+    except (yaml.YAMLError, RecursionError):
+        return None
 
 
 def parse_bun_lock(text: str, source: str) -> list[Dependency]:
@@ -533,44 +565,39 @@ def parse_nuget_lock(text: str, source: str) -> list[Dependency]:
 
 def parse_pubspec_lock(text: str, source: str) -> tuple[list[Dependency], set[str]]:
     """pubspec.lock (YAML) → (balíčky z pub.dev, přímé jen vývojové). Git/path/sdk se vynechají."""
-    import yaml
-
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return [], set()
+    data = _yaml_load(text)
     packages = data.get("packages") if isinstance(data, dict) else None
     deps: list[Dependency] = []
     dev: set[str] = set()
-    for name, info in packages.items() if isinstance(packages, dict) else []:
-        if not isinstance(info, dict) or info.get("source") != "hosted":
+    for key, info in packages.items() if isinstance(packages, dict) else []:
+        name = _scalar(key)
+        if not name or not isinstance(info, dict) or info.get("source") != "hosted":
             continue
-        version = str(info.get("version") or "")
-        kind = str(info.get("dependency") or "")
+        version = _scalar(info.get("version")) or ""
+        kind = _scalar(info.get("dependency")) or ""
         if not version[:1].isdigit():
             continue
-        deps.append(Dependency("Pub", str(name), version, source, direct=kind.startswith("direct")))
+        deps.append(Dependency("Pub", name, version, source, direct=kind.startswith("direct")))
         if kind == "direct dev":
-            dev.add(str(name))
+            dev.add(name)
     return deps, dev
 
 
 def pubspec_info(text: str) -> tuple[set[str], bool]:
     """(přímé závislosti, je to aplikace = `publish_to: none`) z pubspec.yaml."""
-    import yaml
-
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return set(), False
+    data = _yaml_load(text)
     if not isinstance(data, dict):
         return set(), False
     names: set[str] = set()
     for key in ("dependencies", "dev_dependencies"):
         table = data.get(key)
         if isinstance(table, dict):
-            names.update(str(n) for n in table if n not in ("flutter", "flutter_test"))
-    return names, str(data.get("publish_to", "")).strip().lower() == "none"
+            for raw in table:
+                name = _scalar(raw)
+                if name and name not in ("flutter", "flutter_test"):
+                    names.add(name)
+    publish_to = _scalar(data.get("publish_to")) or ""
+    return names, publish_to.strip().lower() == "none"
 
 
 _GRADLE_LOCK = re.compile(r"^([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([0-9][A-Za-z0-9_.+-]*)=")

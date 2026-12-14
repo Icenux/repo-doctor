@@ -313,3 +313,31 @@ def test_dependency_bot_new_manifests(tmp_path: Path) -> None:
         rb.write(name, "x").commit("x")
         rb.remote("origin", "https://example.com/nekdo/proj.git")
         assert run(DependencyBotMissing.id, rb.path), name
+
+
+def test_jsonc_trailing_comma_is_linear() -> None:
+    """Mnoho čárek a komentářů za sebou nesmí zpomalit čtení (žádný zpětný regex)."""
+    import contextlib
+    import time
+
+    hostile = "[" + ", /* x */ " * 20000 + "1]"
+    start = time.monotonic()
+    with contextlib.suppress(ValueError):
+        D.jsonc_loads(hostile)
+    assert time.monotonic() - start < 2
+    assert D.jsonc_loads("[1, // k\n /* k */ ]") == [1]
+
+
+def test_pubspec_yaml_aliases_are_not_expanded() -> None:
+    """Aliasy YAML (billion laughs) se nikdy nepřevádějí na řetězec."""
+    bomb = "a: &a [x, x, x, x, x, x, x, x, x]\n"
+    for i in range(1, 9):
+        prev = chr(ord("a") + i - 1)
+        cur = chr(ord("a") + i)
+        bomb += f"{cur}: &{cur} [*{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}]\n"
+    lock = bomb + "packages:\n  http:\n    source: hosted\n    dependency: *i\n    version: *i\n"
+    deps, dev = D.parse_pubspec_lock(lock, "pubspec.lock")
+    assert deps == [] and dev == set()
+    spec = bomb + "publish_to: *i\ndependencies: {http: any}\n"
+    assert D.pubspec_info(spec) == ({"http"}, False)
+    assert D.pubspec_info("a: [" * 5000) == (set(), False)  # RecursionError / YAMLError
