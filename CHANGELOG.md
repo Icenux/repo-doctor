@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Přidáno
+- **Kontrola `autorun-files` – soubory, které spustí kód při otevření repa (#160):** hlásí úlohy VS Code s `runOn: folderOpen`, rizikové volby v `.vscode/settings.json` (cesty k programům, prostředí terminálu, vypnutá ochrana), příkazy dev containeru (`initializeCommand` běží na hostiteli), `.envrc` pro direnv, hooky a `statusLine` v `.claude/settings.json` a příkazy MCP serverů v `.mcp.json` (MED). Instrukce pro AI asistenty (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`…) ukáže informativně (LOW). Soubory se jen čtou, nic se nespouští; zpráva ukazuje zkrácený příkaz bez přihlašovacích údajů a tajemství.
+
 ### Změněno
 - **Sloupec s počtem commitů za 30 dní se jmenuje POSLEDNÍ MĚSÍC** (anglicky LAST MONTH) místo nesrozumitelného „30 D“.
 

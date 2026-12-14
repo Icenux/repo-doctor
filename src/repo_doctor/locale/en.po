@@ -911,6 +911,10 @@ msgstr "(root)"
 msgid "(neznámá verze)"
 msgstr "(unknown version)"
 
+#: repo_doctor/checks/autorun.py:138
+msgid "(příkaz obsahuje tajemství – viz secrets-tree)"
+msgstr "(the command contains a secret – see secrets-tree)"
+
 #: repo_doctor/fixes.py:40
 msgid ""
 "--- .git/config (jen lokálně, nic se necommituje)\n"
@@ -1868,6 +1872,10 @@ msgstr "Healing: pick fixes and preview the changes before anything happens."
 #: repo_doctor/tui/screens/settings.py:220
 msgid "MCP server pro AI asistenty"
 msgstr "MCP server for AI assistants"
+
+#: repo_doctor/checks/autorun.py:327
+msgid "MCP server „{name}“ spustí příkaz: {cmd}"
+msgstr "MCP server “{name}” runs a command: {cmd}"
 
 #: repo_doctor/tui/helptext.py:212
 msgid "MCP server: co smí AI asistent (rozsah, síť, jednotlivé zápisy) a hotové připojení pro Claude."
@@ -3193,6 +3201,10 @@ msgstr "Report file (otherwise stdout)."
 msgid "Soubor {rel} v pracovním stromu neexistuje (je jen v historii)."
 msgstr "File {rel} does not exist in the working tree (it is only in the history)."
 
+#: repo_doctor/checks/autorun.py:146
+msgid "Soubory spouštějící kód při otevření repa"
+msgstr "Files that run code when the repository is opened"
+
 #: repo_doctor/checks/tree.py:357
 msgid "Soubory určené pro Git LFS uložené přímo v gitu"
 msgstr "Git LFS files stored directly in git"
@@ -4289,6 +4301,10 @@ msgstr "daily at {time}"
 msgid "detached HEAD"
 msgstr "detached HEAD"
 
+#: repo_doctor/checks/autorun.py:164
+msgid "direnv spustí .envrc jako shellový skript při vstupu do složky (po `direnv allow`)"
+msgstr "direnv runs .envrc as a shell script when you enter the folder (after `direnv allow`)"
+
 #: repo_doctor/tui/util.py:45
 msgid "dnes"
 msgstr "today"
@@ -4441,6 +4457,10 @@ msgstr "depth"
 msgid "hook repo-doctor guard pro stage pre-push v .pre-commit-config.yaml (sdílené s ostatními, commit do větve oprav)"
 msgstr "repo-doctor guard hook for the pre-push stage in .pre-commit-config.yaml (shared with others, commit to the fixes branch)"
 
+#: repo_doctor/checks/autorun.py:289
+msgid "hooky Claude Code ({events}) spouštějí příkazy: {cmd}"
+msgstr "Claude Code hooks ({events}) run commands: {cmd}"
+
 #: repo_doctor/netpolicy.py:208
 msgid "host {host}"
 msgstr "host {host}"
@@ -4520,6 +4540,10 @@ msgstr "innerHTML = … or document.write inserts a string as HTML (XSS)."
 #: repo_doctor/forges/gitea.py:258
 msgid "instance je Forgejo – nastav type = \"forgejo\""
 msgstr "the instance is Forgejo – set type = \"forgejo\""
+
+#: repo_doctor/checks/autorun.py:179
+msgid "instrukce pro AI asistenta – asistent je čte jako pokyny (může podle nich spouštět příkazy nebo měnit soubory); u cizího repa si je přečti"
+msgstr "instructions for an AI assistant – the assistant reads them as instructions (it may run commands or change files because of them); read them in someone else's repository"
 
 #: repo_doctor/schedule.py:129
 msgid "interval musí být daily nebo weekly"
@@ -4868,6 +4892,10 @@ msgstr "n adds a hosting service, e edits it, d removes it."
 #: repo_doctor/tui/helptext.py:179
 msgid "n přidá složku, e ji upraví, d odebere (soubory na disku se nemažou)."
 msgstr "n adds a folder, e edits it, d removes it (files on disk are not deleted)."
+
+#: repo_doctor/checks/autorun.py:267
+msgid "na hostiteli"
+msgstr "on the host"
 
 #: repo_doctor/tui/screens/publish.py:459
 msgid "na {remote} zatím není"
@@ -5967,6 +5995,10 @@ msgstr "starting…"
 msgid "stará branch (dní)"
 msgstr "stale branch (days)"
 
+#: repo_doctor/checks/autorun.py:301
+msgid "statusLine Claude Code spouští příkaz: {cmd}"
+msgstr "Claude Code statusLine runs a command: {cmd}"
+
 #: repo_doctor/tui/screens/cleanup.py:158 repo_doctor/tui/screens/folders.py:84 repo_doctor/tui/screens/remote.py:151
 msgid "stav"
 msgstr "status"
@@ -6194,6 +6226,10 @@ msgstr "in Settings or in config.toml"
 #: repo_doctor/forges/tokens.py:215
 msgid "v klíčence není token pro hosting {name}"
 msgstr "there is no token for hosting {name} in the keyring"
+
+#: repo_doctor/checks/autorun.py:267
+msgid "v kontejneru"
+msgstr "in the container"
 
 #: repo_doctor/cleanup.py:253
 msgid "v koši už je příliš mnoho stejně pojmenovaných položek"
@@ -6673,6 +6709,18 @@ msgstr "{join} without activity for {days}+ days"
 msgid "{join} souborů"
 msgstr "{join} files"
 
+#: repo_doctor/checks/autorun.py:238
+msgid "{key} = {value} vypíná ochranu VS Code před cizím kódem"
+msgstr "{key} = {value} turns off VS Code's protection against untrusted code"
+
+#: repo_doctor/checks/autorun.py:270
+msgid "{key} spustí příkaz {where} při otevření v dev containeru: {cmd}"
+msgstr "{key} runs a command {where} when opened in a dev container: {cmd}"
+
+#: repo_doctor/checks/autorun.py:248
+msgid "{key} určuje program nebo prostředí, které VS Code či rozšíření spustí po otevření repa"
+msgstr "{key} sets a program or environment that VS Code or an extension runs after the repository is opened"
+
 #: repo_doctor/checks/secrets.py:26
 msgid "{kind} v commitu {commit} · {path}"
 msgstr "{kind} in commit {commit} · {path}"
@@ -6972,6 +7020,10 @@ msgstr "Dockerfile changes (tags, USER, ENV) are only suggested in the report �
 #: repo_doctor/keymap.py:80
 msgid "úklid místa"
 msgstr "disk cleanup"
+
+#: repo_doctor/checks/autorun.py:221
+msgid "úloha „{label}“ se spustí sama při otevření složky (runOn: folderOpen)"
+msgstr "task “{label}” runs on its own when the folder is opened (runOn: folderOpen)"
 
 #: repo_doctor/keymap.py:72 repo_doctor/tui/screens/help.py:53
 msgid "úplná nápověda (vše)"
