@@ -445,6 +445,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`docker-hygiene`](docs/checks/en/docker-hygiene.md) | Security | MED | ✓ |  |
 | [`email-exposure`](docs/checks/en/email-exposure.md) | Security | MED | ✓ | network |
 | [`env-committed`](docs/checks/en/env-committed.md) | Security | HIGH | ✓ |  |
+| [`git-config-risks`](docs/checks/en/git-config-risks.md) | Security | MED |  |  |
 | [`js-risks`](docs/checks/en/js-risks.md) | Security | MED |  |  |
 | [`prepush-guard`](docs/checks/en/prepush-guard.md) | Security | LOW | ✓ |  |
 | [`public-sensitive`](docs/checks/en/public-sensitive.md) | Security | HIGH |  | network |
