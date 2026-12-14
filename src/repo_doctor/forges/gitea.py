@@ -2,24 +2,39 @@
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
+from typing import Any
 from urllib.parse import quote
 
 from repo_doctor.config import ForgeConfig
 from repo_doctor.forges.base import (
+    PART_ACTIONS,
+    PART_COLLABORATORS,
+    PART_FEATURES,
+    PART_HOOKS,
+    PART_KEYS,
+    PART_RULES,
+    PART_TAGS,
+    BranchRules,
     CICheck,
     CIJob,
     CIStatus,
     ConnectionReport,
+    DeployKey,
     Forge,
     ForgeRepo,
     JobState,
     PullRequest,
     PullRequestInfo,
+    SecuritySettings,
     int_field,
+    no_admin_reason,
     opt_int,
     parse_time,
     str_tuple,
     sub_dict,
+    unsupported_reason,
+    webhook_from_url,
 )
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
 from repo_doctor.i18n import _
@@ -77,7 +92,35 @@ def _repo(d: dict[str, object]) -> ForgeRepo:
         topics=str_tuple(d.get("topics")),
         created_at=parse_time(d.get("created_at")),
         merge_methods=_merge_methods(d),
+        admin=bool(sub_dict(d, "permissions").get("admin"))
+        if "admin" in sub_dict(d, "permissions")
+        else None,
     )
+
+
+def _protection_rules(rule: dict[str, Any]) -> BranchRules:
+    """Pravidlo ochrany větve Gitea/Forgejo. Chráněnou větev smazat nejde; force push umí
+    novější verze povolit (`enable_force_push`), starší ho na chráněné větvi nepovolí nikdy."""
+    force = rule.get("enable_force_push")
+    override = rule.get("block_admin_merge_override")
+    return BranchRules(
+        required_reviews=int_field(rule, "required_approvals"),
+        required_checks=bool(rule.get("enable_status_check")),
+        force_push_blocked=not force if isinstance(force, bool) else True,
+        deletion_blocked=True,
+        admins_enforced=override if isinstance(override, bool) else None,
+        signatures_required=bool(rule.get("require_signed_commits")),
+    )
+
+
+def _matching_rule(rules: list[Any], branch: str) -> dict[str, Any] | None:
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        name = str(rule.get("rule_name") or rule.get("branch_name") or "")
+        if name == branch or (name and fnmatchcase(branch, name)):
+            return rule
+    return None
 
 
 _JOB_STATES: dict[str, JobState] = {
@@ -121,6 +164,56 @@ class GiteaForge(Forge):
         return commit.get("id") or commit.get("sha"), bool(
             protected
         ) if protected is not None else None
+
+    async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
+        """Ochrana větve, ochrana tagů, deploy klíče a webhooky – vše jen pro správce repa."""
+        sec = SecuritySettings()
+        unsupported = unsupported_reason(self.kind)
+        for part in (PART_FEATURES, PART_ACTIONS, PART_COLLABORATORS):
+            sec.skipped[part] = unsupported
+        if repo.admin is not True:
+            for part in (PART_RULES, PART_TAGS, PART_KEYS, PART_HOOKS):
+                sec.skipped[part] = no_admin_reason()
+            return sec
+        base = f"/repos/{repo.full_name}"
+        try:
+            rules = await self.client.paginate(f"{base}/branch_protections", max_pages=3)
+            rule = _matching_rule(rules, branch) if branch else None
+            sec.rules = _protection_rules(rule) if rule is not None else None
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_RULES] = no_admin_reason()
+        try:
+            tags = await self.client.paginate(f"{base}/tag_protections", max_pages=3)
+            sec.tags_protected = bool(tags)
+        except NotFoundError:  # starší verze ochranu tagů nemá
+            sec.skipped[PART_TAGS] = unsupported
+        except ForbiddenError:
+            sec.skipped[PART_TAGS] = no_admin_reason()
+        try:
+            keys = await self.client.paginate(f"{base}/keys", params={"limit": 50}, max_pages=3)
+            sec.deploy_keys = [
+                DeployKey(str(k.get("title") or "?"), bool(k.get("read_only")))
+                for k in keys
+                if isinstance(k, dict)
+            ]
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_KEYS] = no_admin_reason()
+        try:
+            hooks = await self.client.paginate(f"{base}/hooks", params={"limit": 50}, max_pages=3)
+            # secret API nevrací – has_secret zůstává neznámé
+            sec.webhooks = [
+                w
+                for h in hooks
+                if isinstance(h, dict)
+                and (
+                    w := webhook_from_url(
+                        sub_dict(h, "config").get("url"), active=bool(h.get("active", True))
+                    )
+                )
+            ]
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_HOOKS] = no_admin_reason()
+        return sec
 
     async def latest_ci_status(
         self,
