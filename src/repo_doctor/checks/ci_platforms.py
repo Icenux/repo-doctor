@@ -1,0 +1,449 @@
+"""`ci-security` pro GitLab CI, Woodpecker a Drone – jen čtení YAML, nic se nespouští ani nestahuje.
+
+GitLab (`.gitlab-ci.yml` a lokální `include:`): image bez tagu nebo s `:latest`, `include:` z cizího
+projektu, URL nebo komponenty bez připnuté verze, tajemství vypisovaná do logu, `curl | sh` a
+proměnné ovládané autorem MR vložené do skriptu bez uvozovek. Woodpecker (`.woodpecker.yml`,
+`.woodpecker/`) a Drone (`.drone.yml`): nepřipnuté image a pluginy, `privileged: true`, `curl | sh`.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Any
+
+import yaml
+
+from repo_doctor.i18n import _
+from repo_doctor.models import Finding, Severity
+
+if TYPE_CHECKING:
+    from repo_doctor.checks.base import Check, RepoContext
+
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+PIPE_TO_SHELL = re.compile(
+    r"\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b"
+)
+# Proměnné GitLabu, jejichž obsah určuje autor MR nebo commitu (nedůvěryhodný vstup).
+GITLAB_UNTRUSTED = (
+    "CI_MERGE_REQUEST_TITLE",
+    "CI_MERGE_REQUEST_DESCRIPTION",
+    "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME",
+    "CI_COMMIT_MESSAGE",
+    "CI_COMMIT_TITLE",
+    "CI_COMMIT_DESCRIPTION",
+    "CI_COMMIT_TAG_MESSAGE",
+    "CI_COMMIT_REF_NAME",
+    "CI_COMMIT_BRANCH",
+    "CI_COMMIT_AUTHOR",
+)
+UNTRUSTED_VAR = re.compile(r"\$\{?(" + "|".join(GITLAB_UNTRUSTED) + r")\b\}?")
+# Název proměnné, která vypadá jako tajemství (GitLab tajemství od ostatních proměnných nerozliší).
+SECRET_NAME = (
+    r"[A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY)[A-Za-z0-9_]*"
+)
+ECHO_SECRET = re.compile(
+    r"\b(?:echo|printf)\b[^\n|>]*\$\{?" + SECRET_NAME + r"\b[^\n|>]*$",
+    re.IGNORECASE,
+)  # `echo $TOKEN | docker login --password-stdin` ani `> soubor` se nepočítá
+SHELL_EVAL = re.compile(r"\beval\b|\b(?:ba|z|da)?sh\s+-c\b")
+GITLAB_KEYWORDS = frozenset(
+    {
+        "stages",
+        "variables",
+        "include",
+        "default",
+        "workflow",
+        "image",
+        "services",
+        "before_script",
+        "after_script",
+        "cache",
+        "spec",
+    }
+)
+SCRIPT_KEYS = ("before_script", "script", "after_script")
+MAX_INCLUDES = 20
+
+
+@dataclass
+class CiFile:
+    path: str
+    text: str
+    docs: list[Any]
+
+    def line_of(self, needle: str) -> int:
+        for i, line in enumerate(self.text.splitlines(), start=1):
+            if needle in line:
+                return i
+        return 0
+
+
+def _load(repo: RepoContext, path: str) -> CiFile | None:
+    text = repo.read_text(path, limit_kb=512)
+    if not text:
+        return None
+    try:
+        docs = [d for d in yaml.safe_load_all(text) if d is not None]
+    except yaml.YAMLError:
+        return None
+    return CiFile(path, text, docs)
+
+
+def _lines(value: object) -> Iterator[str]:
+    """Skript jako řádky: řetězec i (vnořený) seznam řetězců."""
+    if isinstance(value, str):
+        yield from value.splitlines()
+    elif isinstance(value, list):
+        for item in value:
+            yield from _lines(item)
+
+
+def _image_name(value: object) -> str:
+    if isinstance(value, dict):
+        value = value.get("name") or value.get("image")
+    return value.strip() if isinstance(value, str) else ""
+
+
+def image_risk(image: str) -> Severity | None:
+    """Image bez digestu: bez tagu / `latest` medium, s tagem low. Proměnné (`$X`) se nehodnotí."""
+    if not image or "$" in image or "@sha256:" in image:
+        return None
+    last = image.rsplit("/", 1)[-1]
+    tag = last.split(":", 1)[1] if ":" in last else ""
+    return Severity.MEDIUM if tag in ("", "latest") else Severity.LOW
+
+
+def unquoted_vars(line: str) -> list[str]:
+    """Nedůvěryhodné proměnné na řádku skriptu mimo dvojité uvozovky (v jednoduchých se neexpandují)."""
+    found: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "$" and (m := UNTRUSTED_VAR.match(line, i)):
+            found.append(m.group(1))
+            i = m.end()
+            continue
+        i += 1
+    return found
+
+
+# --- GitLab -------------------------------------------------------------------------------
+
+
+def _include_entries(value: object) -> list[object]:
+    if isinstance(value, list):
+        return value
+    return [value] if value is not None else []
+
+
+def _local_include(entry: object) -> str | None:
+    if isinstance(entry, str) and not re.match(r"^[a-z][a-z0-9+.-]*://", entry):
+        return entry
+    if isinstance(entry, dict) and isinstance(entry.get("local"), str):
+        return str(entry["local"])
+    return None
+
+
+def _gitlab_files(repo: RepoContext) -> list[CiFile]:
+    """`.gitlab-ci.yml` a soubory z lokálních `include:` (i se zástupnými znaky, max. 20)."""
+    if ".gitlab-ci.yml" not in repo.tracked_files:
+        return []
+    out: list[CiFile] = []
+    queue, seen = [".gitlab-ci.yml"], set()
+    while queue and len(out) < MAX_INCLUDES:
+        path = queue.pop(0)
+        if path in seen:
+            continue
+        seen.add(path)
+        ci = _load(repo, path)
+        if ci is None:
+            continue
+        out.append(ci)
+        for doc in ci.docs:
+            if not isinstance(doc, dict):
+                continue
+            for entry in _include_entries(doc.get("include")):
+                local = _local_include(entry)
+                if local is None or "$" in local:
+                    continue
+                pattern = local.lstrip("/")
+                if any(c in pattern for c in "*?["):
+                    queue += sorted(f for f in repo.tracked_files if fnmatch.fnmatch(f, pattern))
+                elif pattern in repo.tracked_files:
+                    queue.append(pattern)
+    return out
+
+
+def gitlab_findings(check: Check, repo: RepoContext) -> list[Finding]:
+    out: list[Finding] = []
+    for ci in _gitlab_files(repo):
+        for doc in ci.docs:
+            if isinstance(doc, dict):
+                out += _gitlab_doc(check, ci, doc)
+    return out
+
+
+def _gitlab_doc(check: Check, ci: CiFile, doc: dict[Any, Any]) -> list[Finding]:
+    out: list[Finding] = []
+    for entry in _include_entries(doc.get("include")):
+        out += _gitlab_include(check, ci, entry)
+    default = doc.get("default") if isinstance(doc.get("default"), dict) else {}
+    sections: list[tuple[str, dict[Any, Any]]] = [("(global)", doc)]
+    if default:
+        sections.append(("default", default))
+    sections += [
+        (str(name), job)
+        for name, job in doc.items()
+        if isinstance(job, dict) and str(name) not in GITLAB_KEYWORDS
+    ]
+    for job, data in sections:
+        images = [("image", _image_name(data.get("image")))]
+        services = data.get("services")
+        if isinstance(services, list):
+            images += [("services", _image_name(s)) for s in services]
+        for where, image in images:
+            sev = image_risk(image)
+            if sev is None:
+                continue
+            out.append(
+                check.finding(
+                    _("image {image} ({where}) nemá pevný tag ani digest · job {job}").format(
+                        image=image, where=where, job=job
+                    )
+                    if sev is Severity.MEDIUM
+                    else _("image {image} ({where}) není připnutý na digest · job {job}").format(
+                        image=image, where=where, job=job
+                    ),
+                    title=_("Image bez digestu v CI"),
+                    severity=sev,
+                    path=ci.path,
+                    line=ci.line_of(image),
+                    key=f"image:{ci.path}:{job}:{image}",
+                    kind="image-unpinned",
+                    fixable=False,
+                )
+            )
+        if job == "(global)":
+            continue  # globální before_script/after_script hlídá i sekce default a joby
+        out += _script_rules(check, ci, job, [data.get(k) for k in SCRIPT_KEYS])
+    if any(k in doc for k in ("before_script", "after_script")):
+        out += _script_rules(check, ci, "(global)", [doc.get(k) for k in SCRIPT_KEYS[::2]])
+    return out
+
+
+def _gitlab_include(check: Check, ci: CiFile, entry: object) -> list[Finding]:
+    what, sev = "", None
+    if isinstance(entry, str) and re.match(r"^https?://", entry):
+        what, sev = entry, Severity.MEDIUM
+    elif isinstance(entry, dict):
+        if isinstance(entry.get("remote"), str):
+            what, sev = str(entry["remote"]), Severity.MEDIUM
+        elif isinstance(entry.get("project"), str):
+            ref = str(entry.get("ref") or "")
+            what = f"{entry['project']}@{ref}" if ref else str(entry["project"])
+            sev = None if SHA_RE.match(ref) else Severity.MEDIUM if not ref else Severity.LOW
+        elif isinstance(entry.get("component"), str):
+            what = str(entry["component"])
+            version = what.rpartition("@")[2] if "@" in what else ""
+            sev = (
+                None
+                if SHA_RE.match(version)
+                else Severity.MEDIUM
+                if version in ("", "~latest")
+                else Severity.LOW
+            )
+    if sev is None:
+        return []
+    return [
+        check.finding(
+            _("include: {what} není připnutý na commit – cizí obsah se může kdykoli změnit").format(
+                what=what
+            ),
+            title=_("Nepřipnutý include v GitLab CI"),
+            severity=sev,
+            path=ci.path,
+            line=ci.line_of(what.split("@", 1)[0]),
+            key=f"include:{ci.path}:{what}",
+            kind="include-unpinned",
+            fixable=False,
+        )
+    ]
+
+
+def _script_rules(check: Check, ci: CiFile, job: str, scripts: list[object]) -> list[Finding]:
+    out: list[Finding] = []
+    seen: set[str] = set()
+    for line in (ln for s in scripts for ln in _lines(s)):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if (m := PIPE_TO_SHELL.search(stripped)) and "pipe" not in seen:
+            seen.add("pipe")
+            out.append(_pipe(check, ci, job, m.group(0), stripped))
+        if ECHO_SECRET.search(stripped) and "log" not in seen:
+            seen.add("log")
+            out.append(
+                check.finding(
+                    _("skript vypisuje proměnnou s tajemstvím do logu ({cmd}) · job {job}").format(
+                        cmd=stripped[:80], job=job
+                    ),
+                    title=_("Tajemství v logu CI"),
+                    severity=Severity.MEDIUM,
+                    path=ci.path,
+                    line=ci.line_of(stripped),
+                    key=f"log:{ci.path}:{job}",
+                    kind="secret-log",
+                    fixable=False,
+                )
+            )
+        names = unquoted_vars(stripped)
+        evaluated = SHELL_EVAL.search(stripped) and UNTRUSTED_VAR.search(stripped)
+        if (names or evaluated) and "inject" not in seen:
+            seen.add("inject")
+            var = names[0] if names else UNTRUSTED_VAR.search(stripped).group(1)  # type: ignore[union-attr]
+            out.append(
+                check.finding(
+                    _("skript vkládá ${var} (obsah určuje autor MR) {how} · job {job}").format(
+                        var=var,
+                        how=_("do eval / sh -c") if evaluated else _("bez uvozovek"),
+                        job=job,
+                    ),
+                    title=_("Nedůvěryhodná proměnná ve skriptu"),
+                    severity=Severity.HIGH if evaluated else Severity.MEDIUM,
+                    path=ci.path,
+                    line=ci.line_of(stripped),
+                    key=f"inject:{ci.path}:{job}:{var}",
+                    kind="injection",
+                    fixable=False,
+                )
+            )
+    return out
+
+
+def _pipe(check: Check, ci: CiFile, job: str, cmd: str, line: str) -> Finding:
+    return check.finding(
+        _("krok stahuje skript a rovnou ho spouští ({cmd}) · job {job}").format(
+            cmd=cmd[:80], job=job
+        ),
+        title=_("curl | sh v CI"),
+        severity=Severity.MEDIUM,
+        path=ci.path,
+        line=ci.line_of(line),
+        key=f"pipe:{ci.path}:{job}:{cmd[:80]}",
+        kind="pipe-to-shell",
+        fixable=False,
+    )
+
+
+# --- Woodpecker a Drone -------------------------------------------------------------------
+
+
+def _pipeline_files(repo: RepoContext) -> list[tuple[str, CiFile]]:
+    out: list[tuple[str, CiFile]] = []
+    for path in repo.tracked_files:
+        suffix = PurePosixPath(path).suffix
+        if path in (".woodpecker.yml", ".woodpecker.yaml") or (
+            path.startswith(".woodpecker/") and path.count("/") == 1 and suffix in (".yml", ".yaml")
+        ):
+            platform = "Woodpecker"
+        elif path in (".drone.yml", ".drone.yaml"):
+            platform = "Drone"
+        else:
+            continue
+        if ci := _load(repo, path):
+            out.append((platform, ci))
+    return out
+
+
+def _named(value: object) -> list[tuple[str, dict[Any, Any]]]:
+    """Kroky / služby jako seznam (Drone, nový Woodpecker) i slovník (starší Woodpecker)."""
+    if isinstance(value, dict):
+        return [(str(k), v) for k, v in value.items() if isinstance(v, dict)]
+    if isinstance(value, list):
+        return [(str(v.get("name") or i), v) for i, v in enumerate(value, 1) if isinstance(v, dict)]
+    return []
+
+
+def _has_secrets(step: dict[Any, Any]) -> bool:
+    return (
+        "from_secret" in str(step.get("settings", ""))
+        or "from_secret" in str(step.get("environment", ""))
+        or bool(step.get("secrets"))
+    )
+
+
+def pipeline_findings(check: Check, repo: RepoContext) -> list[Finding]:
+    out: list[Finding] = []
+    for platform, ci in _pipeline_files(repo):
+        for doc in ci.docs:
+            if not isinstance(doc, dict):
+                continue
+            steps = _named(doc.get("steps")) or _named(doc.get("pipeline"))
+            items = [("step", n, s) for n, s in steps] + [
+                ("service", n, s) for n, s in _named(doc.get("services"))
+            ]
+            for kind, name, step in items:
+                out += _pipeline_step(check, ci, platform, kind, name, step)
+    return out
+
+
+def _pipeline_step(
+    check: Check, ci: CiFile, platform: str, kind: str, name: str, step: dict[Any, Any]
+) -> list[Finding]:
+    out: list[Finding] = []
+    label = _("krok") if kind == "step" else _("služba")
+    image = _image_name(step.get("image"))
+    plugin = "settings" in step
+    sev = image_risk(image)
+    if sev is Severity.LOW and plugin and _has_secrets(step):
+        sev = Severity.MEDIUM  # plugin dostává tajemství – tag může autor kdykoli přesunout
+    if sev is not None:
+        out.append(
+            check.finding(
+                (
+                    _("{platform}: plugin {image} není připnutý na digest · krok {name}")
+                    if plugin
+                    else _("{platform}: image {image} není připnutý na digest · {kind} {name}")
+                ).format(platform=platform, image=image, kind=label, name=name),
+                title=_("Image bez digestu v CI"),
+                severity=sev,
+                path=ci.path,
+                line=ci.line_of(image),
+                key=f"image:{ci.path}:{name}:{image}",
+                kind="image-unpinned",
+                fixable=False,
+            )
+        )
+    if step.get("privileged") is True:
+        out.append(
+            check.finding(
+                _(
+                    "{platform}: {kind} {name} běží s privileged: true – kontejner má plný přístup k runneru"
+                ).format(platform=platform, kind=label, name=name),
+                title=_("Privilegovaný kontejner v CI"),
+                severity=Severity.HIGH,
+                path=ci.path,
+                line=ci.line_of("privileged"),
+                key=f"privileged:{ci.path}:{name}",
+                kind="privileged",
+                fixable=False,
+            )
+        )
+    for line in _lines(step.get("commands")):
+        if m := PIPE_TO_SHELL.search(line):
+            out.append(_pipe(check, ci, name, m.group(0), line.strip()))
+            break
+    return out

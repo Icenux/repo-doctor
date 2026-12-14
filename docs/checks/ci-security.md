@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Projde `.github/workflows/*.yml`, `.forgejo/workflows/*.yml` a `.gitea/workflows/*.yml` (jen čte, nic z nich nespouští):
+Projde `.github/workflows/*.yml`, `.forgejo/workflows/*.yml`, `.gitea/workflows/*.yml`, `.gitlab-ci.yml`, `.woodpecker.yml` / `.woodpecker/` a `.drone.yml` (jen čte přes `yaml.safe_load`, nic z nich nespouští ani nestahuje). GitHub Actions, Forgejo a Gitea:
 
 - **Akce nepřipnutá na commit SHA** – `uses: owner/action@v4` místo `@<40 hex>`. Medium; **high**, jde-li o akci třetí strany (mimo `actions/` a `github/`) ve workflow, které pracuje s tajemstvími. Lokální akce (`./…`) a vlastníci z `[ci] trusted_action_owners` se nehlásí.
 - **Volaný (reusable) workflow nepřipnutý na SHA** – `jobs.<id>.uses: owner/repo/.github/workflows/x.yml@v1`. Stejná pravidla jako u akcí; **high**, pokud mu job předává tajemství (`secrets: inherit`).
@@ -20,6 +20,20 @@ Projde `.github/workflows/*.yml`, `.forgejo/workflows/*.yml` a `.gitea/workflows
 - **`workflow_run` stahuje artefakty bez ověření původu** (`actions/download-artifact`, `gh run download` …) a nikde nekontroluje `github.event.workflow_run.head_repository` – medium.
 - **`dependabot.yml` bez ekosystému `github-actions`** – Dependabot je nastavený, ale akce ve workflow neaktualizuje – low. Bez Dependabotu hlásí `dependency-bot-missing`.
 - **`self-hosted` runner ve veřejném repu** (GitHub) – high.
+
+**GitLab CI** (`.gitlab-ci.yml` a soubory z lokálních `include:`, i se zástupnými znaky):
+
+- **Image bez pevného tagu** (`image:`, `services:` globálně, v `default:` i v jobech) – medium bez tagu nebo s `:latest`, low s tagem bez digestu. Image s proměnnou (`$IMAGE`) se nehodnotí.
+- **Nepřipnutý `include:`** – `project:` bez `ref:` (medium) nebo s `ref:` na větev či tag (low), `remote:` / URL (medium), `component:` bez verze nebo s `@~latest` (medium). `local:` a `template:` (šablony GitLabu) se nehlásí.
+- **Tajemství vypisovaná do logu** – `echo $DEPLOY_TOKEN` u proměnné, jejíž název vypadá jako tajemství (`TOKEN`, `SECRET`, `PASSWORD`, `API_KEY` …); `| docker login --password-stdin` ani `> soubor` se nepočítá – medium.
+- **`curl … | sh`** ve `script:`, `before_script:` a `after_script:` – medium.
+- **Proměnné ovládané autorem MR nebo commitu** (`CI_MERGE_REQUEST_TITLE`, `CI_MERGE_REQUEST_DESCRIPTION`, `CI_COMMIT_MESSAGE`, `CI_COMMIT_TITLE`, `CI_COMMIT_REF_NAME` …) vložené do skriptu bez uvozovek – medium; v `eval` nebo `sh -c` i s uvozovkami – high.
+
+**Woodpecker** (`.woodpecker.yml`, `.woodpecker/*.yml`) a **Drone** (`.drone.yml`, i více pipeline v jednom souboru):
+
+- **Nepřipnuté image a pluginy** v krocích a službách – medium bez tagu nebo s `:latest`, low s tagem; plugin, který dostává tajemství (`from_secret`), je medium i s tagem.
+- **`privileged: true`** – kontejner má plný přístup k runneru – high.
+- **`curl … | sh`** v `commands:` – medium.
 
 **Známé zranitelné nebo kompromitované verze akcí** (např. `tj-actions/changed-files@v45`) hlásí `deps-vulnerable` podle OSV.dev (ekosystém GitHub Actions) – je potřeba síť.
 
@@ -48,4 +62,6 @@ Tag akce (`@v4`) může autor akce – nebo útočník, který převezme jeho ú
 10. **Image:** připni na digest, např. `image: postgres:16@sha256:…` (digest zjistíš přes `docker buildx imagetools inspect postgres:16`).
 11. **`workflow_run`:** zpracovávej artefakty jen z vlastního repa (`if: github.event.workflow_run.head_repository.full_name == github.repository`) a jejich obsah ber jako nedůvěryhodný vstup.
 12. **Dependabot:** do `.github/dependabot.yml` přidej `- package-ecosystem: github-actions` s `directory: /`.
-13. **Self-hosted runner:** ve veřejném repu ho nepoužívej, nebo vyžaduj schválení běhů z forků (Settings → Actions → *Require approval for all outside collaborators*).
+13. **GitLab:** image připni na digest (`image: python:3.12@sha256:…`), `include: project:` na commit (`ref: <sha>`), komponentu na verzi (`@1.2.3`) a `remote:` nahraď vlastní kopií v repu (`local:`). Proměnné od autora MR dávej do dvojitých uvozovek (`git commit -m "$CI_COMMIT_TITLE"`) a nikdy do `eval`. Tajemství označ v nastavení CI/CD jako *Masked* a nevypisuj je.
+14. **Woodpecker / Drone:** image a pluginy připni na digest, `privileged: true` nech jen u důvěryhodných pipeline (u Woodpeckeru jen pro pluginy z `WOODPECKER_PLUGINS_PRIVILEGED`) a nespouštěj je u cizích PR.
+15. **Self-hosted runner:** ve veřejném repu ho nepoužívej, nebo vyžaduj schválení běhů z forků (Settings → Actions → *Require approval for all outside collaborators*).

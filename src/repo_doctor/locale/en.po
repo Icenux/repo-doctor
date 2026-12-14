@@ -2041,6 +2041,10 @@ msgstr "Uncommitted changes"
 msgid "Nedostatečná oprávnění: {current}"
 msgstr "Insufficient permissions: {current}"
 
+#: repo_doctor/checks/ci_platforms.py:324
+msgid "Nedůvěryhodná proměnná ve skriptu"
+msgstr "Untrusted variable in a script"
+
 #: repo_doctor/checks/meta.py:28
 msgid "Nedůvěryhodný vlastník"
 msgstr "Untrusted owner"
@@ -2170,6 +2174,10 @@ msgstr "Language version not pinned"
 #: repo_doctor/checks/deps_deep.py:262
 msgid "Nepřipnuté verze závislostí"
 msgstr "Unpinned dependency versions"
+
+#: repo_doctor/checks/ci_platforms.py:275
+msgid "Nepřipnutý include v GitLab CI"
+msgstr "Unpinned include in GitLab CI"
 
 #: repo_doctor/cli.py:126
 msgid "Nepřipojovat se k hostingům."
@@ -2714,6 +2722,11 @@ msgid "Pracovní strom se nezmění (větev {target} není checkoutnutá)."
 msgstr "The working tree stays unchanged (branch {target} is not checked out)."
 
 #: repo_doctor/secrets_scan.py:274
+#: repo_doctor/checks/ci_platforms.py:436
+msgid "Privilegovaný kontejner v CI"
+msgstr "Privileged container in CI"
+
+#: repo_doctor/secrets_scan.py:106
 msgid "Privátní klíč"
 msgstr "Private key"
 
@@ -4213,6 +4226,10 @@ msgstr "no token: public repositories only"
 msgid "bez tokenu: jen veřejné projekty"
 msgstr "no token: public projects only"
 
+#: repo_doctor/checks/ci_platforms.py:321
+msgid "bez uvozovek"
+msgstr "without quotes"
+
 #: repo_doctor/cli.py:1007 repo_doctor/tui/screens/settings.py:319
 msgid "beze změn"
 msgstr "no changes"
@@ -4396,6 +4413,10 @@ msgstr "direnv runs .envrc as a shell script when you enter the folder (after `d
 #: repo_doctor/tui/util.py:45
 msgid "dnes"
 msgstr "today"
+
+#: repo_doctor/checks/ci_platforms.py:321
+msgid "do eval / sh -c"
+msgstr "into eval / sh -c"
 
 #: repo_doctor/checks/prepush.py:119
 msgid "do repa přes pre-commit"
@@ -4621,9 +4642,17 @@ msgstr "i installs the selected tool, I all missing ones."
 msgid "i síťové kontroly (OSV, hostingy)"
 msgstr "network checks too (OSV, hosts)"
 
+#: repo_doctor/checks/ci_platforms.py:223
+msgid "image {image} ({where}) nemá pevný tag ani digest · job {job}"
+msgstr "image {image} ({where}) has neither a fixed tag nor a digest · job {job}"
+
 #: repo_doctor/checks/ci_security.py:599
 msgid "image {image} ({where}) není připnutý na digest · job {job}"
 msgstr "image {image} ({where}) is not pinned to a digest · job {job}"
+
+#: repo_doctor/checks/ci_platforms.py:272
+msgid "include: {what} není připnutý na commit – cizí obsah se může kdykoli změnit"
+msgstr "include: {what} is not pinned to a commit – the foreign content can change at any time"
 
 #: repo_doctor/checks/static_code.py:209
 msgid "innerHTML = … nebo document.write vkládá řetězec jako HTML (XSS)."
@@ -4844,6 +4873,10 @@ msgstr "trash {d} is not a regular folder – will not use it"
 #: repo_doctor/cleanup.py:214
 msgid "koš {d} patří jinému uživateli – nepoužiju ho"
 msgstr "trash {d} belongs to another user – will not use it"
+
+#: repo_doctor/checks/ci_platforms.py:407
+msgid "krok"
+msgstr "step"
 
 #: repo_doctor/checks/ci_security.py:525
 msgid "krok stahuje skript a rovnou ho spouští ({cmd}) · job {job}"
@@ -6023,6 +6056,14 @@ msgstr "scan all + git fetch (news from remotes)"
 msgid "skenovat všechna repa"
 msgstr "scan all repos"
 
+#: repo_doctor/checks/ci_platforms.py:319
+msgid "skript vkládá ${var} (obsah určuje autor MR) {how} · job {job}"
+msgstr "script inserts ${var} (content chosen by the MR author) {how} · job {job}"
+
+#: repo_doctor/checks/ci_platforms.py:300
+msgid "skript vypisuje proměnnou s tajemstvím do logu ({cmd}) · job {job}"
+msgstr "script prints a secret variable to the log ({cmd}) · job {job}"
+
 #: repo_doctor/keymap.py:119
 msgid "skrýt nález (allowlist)"
 msgstr "hide finding (allowlist)"
@@ -6042,6 +6083,10 @@ msgstr "folders"
 #: repo_doctor/keymap.py:75
 msgid "složky s repy"
 msgstr "repo folders"
+
+#: repo_doctor/checks/ci_platforms.py:407
+msgid "služba"
+msgstr "service"
 
 #: repo_doctor/checks/hygiene.py:326 repo_doctor/checks/tree.py:109 repo_doctor/checks/tree.py:265
 msgid "soubor"
@@ -6984,6 +7029,18 @@ msgstr "{path} is not a folder – skipped."
 #: repo_doctor/checks/duplicates.py:55
 msgid "{path} · větev {branch} · poslední commit {last} · necommitnuté {uncommitted} · nepushnuté {unpushed}"
 msgstr "{path} · branch {branch} · last commit {last} · uncommitted {uncommitted} · unpushed {unpushed}"
+
+#: repo_doctor/checks/ci_platforms.py:419
+msgid "{platform}: image {image} není připnutý na digest · {kind} {name}"
+msgstr "{platform}: image {image} is not pinned to a digest · {kind} {name}"
+
+#: repo_doctor/checks/ci_platforms.py:417
+msgid "{platform}: plugin {image} není připnutý na digest · krok {name}"
+msgstr "{platform}: plugin {image} is not pinned to a digest · step {name}"
+
+#: repo_doctor/checks/ci_platforms.py:433
+msgid "{platform}: {kind} {name} běží s privileged: true – kontejner má plný přístup k runneru"
+msgstr "{platform}: {kind} {name} runs with privileged: true – the container has full access to the runner"
 
 #: repo_doctor/scanner.py:318
 msgid "{reason} – {count} rep ({names})"
