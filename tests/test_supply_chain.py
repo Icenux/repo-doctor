@@ -87,7 +87,8 @@ def test_npm_lockfile_rules(tmp_path: Path) -> None:
     injection = {f.key: f.data.get("packages") for f in k["lockfile-injection"]}
     assert injection == {
         "resolved:package-lock.json:evil.example.net": ["podvrh"],
-        "integrity:package-lock.json": ["bez-integrity"],
+        # git tarbally se jako cizí registr nehlásí, integrity se ale kontroluje i u nich
+        "integrity:package-lock.json": ["bez-integrity", "tarball"],
     }
     (confusion,) = k["dependency-confusion"]
     assert confusion.data["packages"] == ["interni"]  # @firma/ui je skopovaný
@@ -234,3 +235,99 @@ async def test_malicious_packages_are_always_high() -> None:
         "MAL-2025-1": Severity.HIGH,
         "MAL-2025-2": Severity.HIGH,
     }
+
+
+def test_uv_lock_index_compared_exactly(tmp_path: Path) -> None:
+    """Index z uv.lock musí přesně odpovídat indexu z konfigurace, ne jen podřetězci textu."""
+    pyproject = (
+        "[project]\nname = 'x'\n# https://jinde.example.org/simple v komentáři nic neznamená\n"
+        "[[tool.uv.index]]\nname = 'firma'\nurl = 'HTTPS://PyPI.Example.com/simple/'\n"
+        "[tool.uv.pip]\nextra-index-url = ['https://druhy.example.com/simple']\n"
+    )
+    lock = (
+        'source = { registry = "https://pypi.example.com/simple" }\n'
+        'source = { registry = "https://druhy.example.com/simple/" }\n'
+        'source = { registry = "https://treti.example.com/simple" }\n'
+        'source = { registry = "https://jinde.example.org/simple" }\n'
+        'source = { registry = "https://pypi.example.com/simple/podvrh" }\n'
+    )
+    rb = _repo(
+        tmp_path,
+        {
+            "pyproject.toml": pyproject,
+            "uv.lock": lock,
+            "sub/uv.toml": "index-url = 'https://treti.example.com/simple'\n",
+            "sub/uv.lock": 'source = { registry = "https://treti.example.com/simple" }\n',
+        },
+    )
+    keys = sorted(f.key for f in run("supply-chain", rb.path) if f.kind == "lockfile-injection")
+    assert keys == [
+        "resolved:uv.lock:jinde.example.org",
+        "resolved:uv.lock:pypi.example.com",  # jiná cesta = jiný index
+        "resolved:uv.lock:treti.example.com",  # uv.toml z jiné složky neplatí
+    ]
+
+
+def test_git_tarballs_only_real_archives(tmp_path: Path) -> None:
+    lock = {
+        "lockfileVersion": 3,
+        "packages": {
+            "node_modules/archiv": {
+                "version": "1.0.0",
+                "resolved": "https://codeload.github.com/nekdo/proj/tar.gz/0123abc",
+                "integrity": "sha512-x",
+            },
+            "node_modules/archiv-bez-integrity": {
+                "version": "1.0.0",
+                "resolved": "https://github.com/nekdo/proj/archive/0123abc.tar.gz",
+            },
+            "node_modules/jiny-soubor": {
+                "version": "1.0.0",
+                "resolved": "https://github.com/nekdo/proj/releases/download/v1/x.tgz",
+                "integrity": "sha512-y",
+            },
+            "node_modules/gitlab": {
+                "version": "1.0.0",
+                "resolved": "http://gitlab.com/nekdo/proj/-/archive/v1/proj-v1.tar.gz",
+                "integrity": "sha512-z",
+            },
+        },
+    }
+    yarn = (
+        '"a@^1":\n  resolved "https://bitbucket.org/nekdo/proj/get/0123abc.tar.gz"\n'
+        '"b@^1":\n  resolved "https://bitbucket.org/nekdo/jinde.tgz"\n'
+        '"c@^1":\n  resolved "https://[nevalidni/x.tgz"\n'
+    )
+    rb = _repo(tmp_path, {"package-lock.json": json.dumps(lock), "yarn.lock": yarn})
+    k = _kinds(run("supply-chain", rb.path))
+    injection = {f.key: f.data.get("packages") for f in k["lockfile-injection"]}
+    assert injection == {
+        "resolved:package-lock.json:github.com": ["jiny-soubor"],
+        "integrity:package-lock.json": ["archiv-bez-integrity"],
+        "resolved:yarn.lock:bitbucket.org": ["nekdo/jinde.tgz"],
+    }
+    assert [f.key for f in k["insecure-registry"]] == ["http:package-lock.json:resolved"]
+
+
+def test_long_lines_do_not_hang(tmp_path: Path) -> None:
+    import time
+
+    hostile = "curl " * 20000
+    rb = _repo(
+        tmp_path,
+        {
+            "Makefile": f"a:\n\t{hostile}\nb:\n\tcurl -s https://example.com/x | sh\n",
+            "package.json": json.dumps({"scripts": {"x": hostile, "y": "echo ok"}}),
+        },
+    )
+    start = time.monotonic()
+    k = _kinds(run("supply-chain", rb.path))
+    assert time.monotonic() - start < 3
+    assert [f.location.line for f in k["pipe-to-shell"]] == [4]  # dlouhý řádek přeskočen
+
+
+def test_pipe_to_shell_bounded() -> None:
+    from repo_doctor.checks.ci_security import PIPE_TO_SHELL
+
+    assert PIPE_TO_SHELL.search("curl -fsSL https://example.com/i.sh | sudo -E bash")
+    assert not PIPE_TO_SHELL.search("curl " + "x" * 600 + " | sh")  # mezi curl a rourou max 500

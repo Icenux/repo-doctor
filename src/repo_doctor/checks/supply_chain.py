@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -26,8 +27,17 @@ SKIP_DIRS = frozenset(
     {"fixtures", "testdata", "__fixtures__", "test-data", "node_modules", "vendor", "third_party"}
 )
 OFFICIAL_NPM = frozenset({"registry.npmjs.org", "registry.yarnpkg.com"})
-# tarbally z git hostingu – závislost z gitu, ne z registru (řeší ji `deps-unpinned`)
-GIT_TARBALL_HOSTS = frozenset({"codeload.github.com", "github.com", "gitlab.com", "bitbucket.org"})
+# tarbally z git hostingu – závislost z gitu, ne z registru (řeší ji `deps-unpinned`); jiné URL
+# na těchto hostech jsou cizí registr jako každý jiný
+GIT_TARBALLS = {
+    "codeload.github.com": re.compile(
+        r"^/[^/]+/[^/]+/(?:tar\.gz|zip|legacy\.tar\.gz|legacy\.zip)/[^/]+$"
+    ),
+    "github.com": re.compile(r"^/[^/]+/[^/]+/(?:archive|tarball|zipball)/.+$"),
+    "gitlab.com": re.compile(r"^/.+/-/archive/.+$"),
+    "bitbucket.org": re.compile(r"^/[^/]+/[^/]+/get/.+$"),
+}
+MAX_LINE = 4096  # delší řádky (recept v Makefile) se nehodnotí – vygenerovaný nebo podvržený obsah
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 BINARY_SUFFIXES = (".jar", ".war", ".so", ".dll", ".exe", ".dylib", ".msi")
 # běžné a ověřitelné wrappery (Gradle wrapper validation, Maven wrapper)
@@ -47,6 +57,52 @@ _REQ_PIN = re.compile(r"^\s*[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?\s*==", re.
 _YARN_RESOLVED = re.compile(r'^\s+resolved\s+"([^"]+)"', re.M)
 _UV_REGISTRY = re.compile(r'source\s*=\s*\{\s*registry\s*=\s*"([^"]+)"')
 _MAKE_RECIPE = re.compile(r"^\t(.+)$", re.M)
+
+
+def _git_tarball(host: str, path: str) -> bool:
+    pattern = GIT_TARBALLS.get(host)
+    return bool(pattern and pattern.match(path))
+
+
+def _norm_index(url: str) -> str | None:
+    """URL indexu pro přesné porovnání: schéma a host malými písmeny, cesta bez koncového `/`."""
+    try:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or "").lower()
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:
+        return None
+    if not parts.scheme or not host:
+        return None
+    return f"{parts.scheme.lower()}://{host}{port}{parts.path.rstrip('/')}"
+
+
+def _uv_indexes(text: str, *, top_level: bool = False) -> set[str]:
+    """Indexy, které projekt sám uvádí: `[[tool.uv.index]]`, `index-url`, `extra-index-url`
+    (v `[tool.uv]` i `[tool.uv.pip]` pyproject.toml, nebo na nejvyšší úrovni `uv.toml`)."""
+    try:
+        data = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return set()
+    uv = data if top_level else _table(_table(data, "tool"), "uv")
+    tables = [uv, _table(uv, "pip")]
+    urls: list[object] = []
+    for table in tables:
+        indexes = table.get("index")
+        if isinstance(indexes, list):
+            urls += [i.get("url") for i in indexes if isinstance(i, dict)]
+        urls.append(table.get("index-url"))
+        extra = table.get("extra-index-url")
+        urls += extra if isinstance(extra, list) else [extra]
+    return {n for u in urls if isinstance(u, str) and (n := _norm_index(u))}
+
+
+def _table(data: dict[str, Any], key: str) -> dict[str, Any]:
+    value = data.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+PYPI_INDEX = "https://pypi.org/simple"
 
 
 def _host(url: str) -> str:
@@ -178,7 +234,11 @@ class SupplyChain(Check):
     def _uv_lock(self, repo: RepoContext, path: str) -> list[Finding]:
         text = repo.read_text(path, limit_kb=8192) or ""
         folder = str(PurePosixPath(path).parent)
-        manifest = repo.read_text(("" if folder == "." else folder + "/") + "pyproject.toml") or ""
+        prefix = "" if folder == "." else folder + "/"
+        trusted = {PYPI_INDEX}
+        for config in ("pyproject.toml", "uv.toml"):
+            text_cfg = repo.read_text(prefix + config) or ""
+            trusted |= _uv_indexes(text_cfg, top_level=config == "uv.toml")
         out: list[Finding] = []
         seen: set[str] = set()
         for url in _UV_REGISTRY.findall(text):
@@ -187,7 +247,7 @@ class SupplyChain(Check):
             seen.add(url)
             if _insecure(url):
                 out.append(self._http(path, text, url))
-            elif _host(url) not in ("pypi.org", "") and url.rstrip("/") not in manifest:
+            elif _norm_index(url) not in trusted:
                 out.append(self._foreign_registry(path, text, url))
         return out
 
@@ -226,14 +286,16 @@ class SupplyChain(Check):
             if not resolved.lower().startswith(("http://", "https://")):
                 continue  # git, file:, link: – řeší jiné kontroly
             name = str(info.get("name") or key.rsplit("node_modules/", 1)[1])
-            host = _host(resolved)
-            if host in GIT_TARBALL_HOSTS:
+            try:
+                parts = urlsplit(resolved)
+                host = (parts.hostname or "").lower()
+            except ValueError:
                 continue
             if _insecure(resolved):
                 insecure.append(name)
             if not info.get("integrity"):
                 no_integrity.append(name)
-            if host in OFFICIAL_NPM:
+            if host in OFFICIAL_NPM or _git_tarball(host, parts.path):
                 continue
             if host in hosts:
                 if not name.startswith("@"):
@@ -247,14 +309,17 @@ class SupplyChain(Check):
         foreign: dict[str, list[str]] = {}
         insecure: list[str] = []
         for url in _YARN_RESOLVED.findall(text):
-            host = _host(url)
-            name = urlsplit(url).path.split("/-/", 1)[0].strip("/").replace("%2f", "/")
-            if host in GIT_TARBALL_HOSTS:
+            try:
+                parts = urlsplit(url)
+                host = (parts.hostname or "").lower()
+            except ValueError:
                 continue
+            name = parts.path.split("/-/", 1)[0].strip("/").replace("%2f", "/")
             if _insecure(url):
                 insecure.append(name)
-            if host not in OFFICIAL_NPM and host not in hosts:
-                foreign.setdefault(host, []).append(name)
+            if host in OFFICIAL_NPM or host in hosts or _git_tarball(host, parts.path):
+                continue
+            foreign.setdefault(host, []).append(name)
         return self._npm_findings(path, foreign, insecure, [], [])
 
     def _npm_findings(
@@ -352,6 +417,8 @@ class SupplyChain(Check):
     def _makefile(self, repo: RepoContext, path: str) -> list[Finding]:
         text = repo.read_text(path, limit_kb=512) or ""
         for m in _MAKE_RECIPE.finditer(text):
+            if len(m.group(1)) > MAX_LINE:
+                continue
             if pipe := PIPE_TO_SHELL.search(m.group(1)):
                 return [self._pipe(path, text[: m.start()].count("\n") + 1, pipe.group(0))]
         return []
@@ -362,7 +429,11 @@ class SupplyChain(Check):
         if not isinstance(scripts, dict):
             return []
         for name, cmd in scripts.items():
-            if isinstance(cmd, str) and (pipe := PIPE_TO_SHELL.search(cmd)):
+            if (
+                isinstance(cmd, str)
+                and len(cmd) <= MAX_LINE
+                and (pipe := PIPE_TO_SHELL.search(cmd))
+            ):
                 return [
                     self._pipe(path, _line(text or "", f'"{name}"'), pipe.group(0), script=name)
                 ]

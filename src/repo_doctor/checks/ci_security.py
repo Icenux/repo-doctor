@@ -61,8 +61,10 @@ FOREIGN_PR_EVENTS = frozenset(
 )
 # Události s právy repa a tajemstvími, které spouští cizí obsah (PR, komentář).
 PRIVILEGED_EVENTS = frozenset({"pull_request_target", "workflow_run", "issue_comment"})
+# Délky jsou omezené: vzor se pouští i na soubory útočníka a neomezené `[^|;&\n]*` by u řádku
+# s mnoha `curl` bez roury bylo kvadratické.
 PIPE_TO_SHELL = re.compile(
-    r"\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b"
+    r"\b(?:curl|wget)\b[^|;&\n]{0,500}\|\s{0,20}(?:sudo\s+(?:-\S{1,40}\s+){0,10})?(?:ba|z|da)?sh\b"
 )
 # Zápis do souborů, které řídí další kroky jobu (proměnné prostředí, PATH, výstupy).
 GITHUB_FILE_WRITE = re.compile(r">>?\s*[\"']?\$\{?(GITHUB_ENV|GITHUB_PATH|GITHUB_OUTPUT)\b")
