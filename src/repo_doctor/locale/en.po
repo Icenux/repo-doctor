@@ -1081,7 +1081,7 @@ msgstr "The allowlist (a on the card) hides a finding you accept as intended; yo
 msgid "Allowlist nálezů (d odebere vybraný)"
 msgstr "Finding allowlist (d removes the selected one)"
 
-#: repo_doctor/secrets_scan.py:91
+#: repo_doctor/secrets_scan.py:98
 msgid "Anthropic API klíč"
 msgstr "Anthropic API key"
 
@@ -1124,6 +1124,10 @@ msgstr "Audit and maintenance of git repositories. Without a command it starts t
 #: repo_doctor/publish.py:319
 msgid "Automatické opravy z repo-doctor – {commits}:"
 msgstr "Automatic fixes from repo-doctor – {commits}:"
+
+#: repo_doctor/secrets_scan.py:137
+msgid "Azure klíč (storage / connection string)"
+msgstr "Azure key (storage / connection string)"
 
 #: repo_doctor/scoring.py:53
 msgid "BEZ NÁLEZŮ"
@@ -1321,7 +1325,7 @@ msgstr "Committed build artifacts and caches"
 msgid "Commitnutý citlivý soubor"
 msgstr "Committed sensitive file"
 
-#: repo_doctor/secrets_scan.py:120
+#: repo_doctor/secrets_scan.py:288
 msgid "Connection string s heslem"
 msgstr "Connection string with a password"
 
@@ -1360,6 +1364,10 @@ msgstr ""
 #: repo_doctor/checks/git_state.py:190
 msgid "Detached HEAD"
 msgstr "Detached HEAD"
+
+#: repo_doctor/secrets_scan.py:186
+msgid "Discord token bota"
+msgstr "Discord bot token"
 
 #: repo_doctor/tui/screens/cleanup.py:281
 msgid "Do koše"
@@ -1496,6 +1504,10 @@ msgstr "Global"
 #: repo_doctor/update.py:217
 msgid "GnuPG nezvládl načíst podpisový klíč."
 msgstr "GnuPG could not load the signing key."
+
+#: repo_doctor/secrets_scan.py:120
+msgid "Google API klíč"
+msgstr "Google API key"
 
 #: repo_doctor/checks/git_state.py:199
 msgid "HEAD ukazuje přímo na commit {sha}, ne na branch."
@@ -1739,6 +1751,10 @@ msgstr "Cloning {full_name}…"
 msgid "Klávesa {key} v kartě repa otevře soubor nálezu na jeho řádku – na ruční opravu toho, co nejde opravit automaticky."
 msgstr "Key {key} in the repo card opens the finding's file at its line – for manually fixing what cannot be fixed automatically."
 
+#: repo_doctor/secrets_scan.py:128
+msgid "Klíč servisního účtu Google Cloud"
+msgstr "Google Cloud service account key"
+
 #: repo_doctor/forges/tokens.py:168
 msgid "Klíčenka není dostupná – token uložen do souboru s právy 600 ({path})."
 msgstr "Keyring unavailable – token saved to a file with 600 permissions ({path})."
@@ -1892,6 +1908,10 @@ msgstr "MCP server “{name}” runs a command: {cmd}"
 #: repo_doctor/tui/helptext.py:212
 msgid "MCP server: co smí AI asistent (rozsah, síť, jednotlivé zápisy) a hotové připojení pro Claude."
 msgstr "MCP server: what the AI assistant may do (scope, network, individual writes) and a ready-made connection for Claude."
+
+#: repo_doctor/secrets_scan.py:225 repo_doctor/secrets_scan.py:233
+msgid "Mailgun API klíč"
+msgstr "Mailgun API key"
 
 #: repo_doctor/tui/screens/export.py:26
 msgid "Markdown (.md) – do issue nebo poznámek"
@@ -2271,7 +2291,7 @@ msgstr "SINCE YESTERDAY"
 msgid "OSV.dev nedostupné"
 msgstr "OSV.dev unavailable"
 
-#: repo_doctor/secrets_scan.py:129 repo_doctor/secrets_scan.py:140
+#: repo_doctor/secrets_scan.py:297 repo_doctor/secrets_scan.py:308
 msgid "Obecné tajemství"
 msgstr "Generic secret"
 
@@ -2367,7 +2387,7 @@ msgstr "Offline mode – PR and CI are not loaded."
 msgid "Offline režim – seznam vzdálených rep není k dispozici (O ho vypne)."
 msgstr "Offline mode – the remote repo list is not available (O turns it off)."
 
-#: repo_doctor/secrets_scan.py:98
+#: repo_doctor/secrets_scan.py:105
 msgid "OpenAI API klíč"
 msgstr "OpenAI API key"
 
@@ -2693,9 +2713,13 @@ msgstr "The repo working tree is elsewhere than the repo (core.worktree) – not
 msgid "Pracovní strom se nezmění (větev {target} není checkoutnutá)."
 msgstr "The working tree stays unchanged (branch {target} is not checked out)."
 
-#: repo_doctor/secrets_scan.py:106
+#: repo_doctor/secrets_scan.py:274
 msgid "Privátní klíč"
 msgstr "Private key"
+
+#: repo_doctor/secrets_scan.py:258
+msgid "Privátní klíč age"
+msgstr "age private key"
 
 #: repo_doctor/publish.py:423
 msgid "Pro větev {branch} není žádný PR – nejdřív ho vytvoř."
@@ -2842,6 +2866,14 @@ msgstr "Add hosting…  ({key})"
 #: repo_doctor/tui/screens/wizard.py:169
 msgid "Přidej aspoň jednu složku (nebo přeskoč průvodce klávesou esc)."
 msgstr "Add at least one folder (or skip the wizard with esc)."
+
+#: repo_doctor/secrets_scan.py:161
+msgid "Přihlašovací údaj v .npmrc"
+msgstr "Credential in .npmrc"
+
+#: repo_doctor/secrets_scan.py:266
+msgid "Přihlašovací údaje k Docker registru"
+msgstr "Docker registry credentials"
 
 #: repo_doctor/cli.py:41
 msgid "Připojené git hostingy."
@@ -3085,6 +3117,10 @@ msgstr "FOLDERS"
 msgid "Self-hosted runner ve veřejném repu"
 msgstr "Self-hosted runner in a public repo"
 
+#: repo_doctor/secrets_scan.py:202
+msgid "SendGrid API klíč"
+msgstr "SendGrid API key"
+
 #: repo_doctor/sshhelp.py:37
 msgid "Server není dostupný (síť, VPN/Tailscale, port)."
 msgstr "The server is not reachable (network, VPN/Tailscale, port)."
@@ -3315,6 +3351,10 @@ msgstr "Downloading {name} failed: {name2}"
 msgid "Stažený skript se rovnou pouští v shellu (… | sh), bez kontroly obsahu."
 msgstr "A downloaded script is piped straight into a shell (… | sh) without inspecting it."
 
+#: repo_doctor/secrets_scan.py:113
+msgid "Stripe API klíč"
+msgstr "Stripe API key"
+
 #: repo_doctor/tools.py:331
 msgid "Stáhne {name} {version} z GitHubu do {tools_dir} (ověří SHA-256 zapsaný v repo-doctoru)"
 msgstr "Downloads {name} {version} from GitHub to {tools_dir} (verifies the SHA-256 pinned in repo-doctor)"
@@ -3367,6 +3407,10 @@ msgstr "TRIAGE"
 msgid "Tahle složka už je sledovaná."
 msgstr "This folder is already watched."
 
+#: repo_doctor/secrets_scan.py:243
+msgid "Tailscale klíč"
+msgstr "Tailscale key"
+
 #: repo_doctor/tui/screens/export.py:57
 msgid "Tajemství jsou v reportu vždy maskovaná."
 msgstr "Secrets are always masked in the report."
@@ -3390,6 +3434,10 @@ msgstr "The secrets in these files stay in history – treat them as leaked and 
 #: repo_doctor/tui/screens/help.py:63
 msgid "Tato obrazovka"
 msgstr "This screen"
+
+#: repo_doctor/secrets_scan.py:195
+msgid "Telegram token bota"
+msgstr "Telegram bot token"
 
 #: repo_doctor/tui/screens/tools.py:219
 msgid "Terminál nejde pozastavit – spusť ručně: {join}"
@@ -3436,6 +3484,10 @@ msgstr "Delete permanently"
 #: repo_doctor/tui/screens/cleanup.py:332
 msgid "Trvale smazáno"
 msgstr "Permanently deleted"
+
+#: repo_doctor/secrets_scan.py:209 repo_doctor/secrets_scan.py:217
+msgid "Twilio API klíč"
+msgstr "Twilio API key"
 
 #: repo_doctor/tui/screens/forms.py:215
 msgid "Typ"
@@ -6139,7 +6191,7 @@ msgstr "tab switch · enter = selected button · esc cancel"
 msgid "tag :latest"
 msgstr "tag :latest"
 
-#: repo_doctor/secrets_scan.py:494
+#: repo_doctor/secrets_scan.py:694
 msgid "tajemství"
 msgstr "secret"
 

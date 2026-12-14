@@ -6,6 +6,8 @@ ukázkou a otiskem (sha256), podle kterého se nálezy deduplikují.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import math
@@ -31,6 +33,7 @@ class Rule:
     min_entropy: float | None = None
     keywords: tuple[str, ...] = ()
     config_only: bool = False  # jen v konfiguračních souborech (.env, yaml, ini…)
+    paths: re.Pattern[str] | None = None  # jen v souborech, jejichž cesta odpovídá
 
 
 def _r(pattern: str, flags: int = 0) -> re.Pattern[str]:
@@ -77,7 +80,11 @@ RULES: tuple[Rule, ...] = (
         keywords=("glpat-", "gldt-", "glrt-", "glptt-", "glcbt-"),
     ),
     Rule(
-        "slack-token", "Slack token", _r(r"\b(xox[abposr]-[A-Za-z0-9-]{10,})"), 1, keywords=("xox",)
+        "slack-token",
+        "Slack token",
+        _r(r"\b((?:xox[abposr]|xapp)-[A-Za-z0-9-]{10,})"),
+        1,
+        keywords=("xox", "xapp-"),
     ),
     Rule(
         "slack-webhook",
@@ -100,6 +107,167 @@ RULES: tuple[Rule, ...] = (
         1,
         3.0,
         ("sk-",),
+    ),
+    Rule(
+        "stripe-key",
+        N_("Stripe API klíč"),
+        _r(r"\b((?:sk|rk)_live_[A-Za-z0-9]{20,99})(?![A-Za-z0-9])"),
+        1,
+        keywords=("sk_live_", "rk_live_"),
+    ),
+    Rule(
+        "google-api-key",
+        N_("Google API klíč"),
+        _r(r"\b(AIza[0-9A-Za-z_\-]{35})(?![0-9A-Za-z_\-])"),
+        1,
+        keywords=("AIza",),
+    ),
+    Rule(
+        # JSON klíč servisního účtu GCP: otisk z těla klíče, ne z pevné hlavičky
+        "gcp-service-account",
+        N_("Klíč servisního účtu Google Cloud"),
+        _r(
+            r'"private_key"\s*:\s*"-----BEGIN (?:RSA )?PRIVATE KEY-----(?:\\n)?([A-Za-z0-9+/=]{40,})'
+        ),
+        1,
+        keywords=('"private_key"',),
+    ),
+    Rule(
+        "azure-storage-key",
+        N_("Azure klíč (storage / connection string)"),
+        _r(
+            r"(?i)\b(?:AccountKey|SharedAccessKey)\s*=\s*([A-Za-z0-9+/]{40,100}={0,2})(?![A-Za-z0-9+/=])"
+        ),
+        1,
+        3.5,
+        ("accountkey", "sharedaccesskey"),
+    ),
+    Rule(
+        "digitalocean-token",
+        "DigitalOcean token",
+        _r(r"\b(do[opr]_v1_[a-f0-9]{64})\b"),
+        1,
+        keywords=("dop_v1_", "doo_v1_", "dor_v1_"),
+    ),
+    Rule(
+        "npm-token",
+        "npm token",
+        _r(r"\b(npm_[A-Za-z0-9]{36})(?![A-Za-z0-9])"),
+        1,
+        keywords=("npm_",),
+    ),
+    Rule(
+        "npmrc-auth",
+        N_("Přihlašovací údaj v .npmrc"),
+        _r(r"(?i)(?<![A-Za-z0-9])_auth(?:Token)?\s*=\s*[\"']?([^\s\"'$]{12,200})"),
+        1,
+        keywords=("_auth",),
+        paths=_r(r"(^|/)\.npmrc$"),
+    ),
+    Rule(
+        "pypi-token",
+        "PyPI token",
+        _r(r"\b(pypi-AgE[A-Za-z0-9_\-]{50,})"),
+        1,
+        keywords=("pypi-",),
+    ),
+    Rule(
+        "discord-webhook",
+        "Discord webhook",
+        _r(
+            r"(https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_\-]{60,})"
+        ),
+        1,
+        keywords=("discord",),
+    ),
+    Rule(
+        # tvar tokenu bota není jednoznačný, proto jen na řádku se slovem discord
+        "discord-token",
+        N_("Discord token bota"),
+        _r(
+            r"\b([MNO][A-Za-z0-9_\-]{23,27}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,40})(?![A-Za-z0-9_\-])"
+        ),
+        1,
+        keywords=("discord",),
+    ),
+    Rule(
+        "telegram-bot-token",
+        N_("Telegram token bota"),
+        _r(r"\b([0-9]{8,10}:AA[A-Za-z0-9_\-]{33})(?![A-Za-z0-9_\-])"),
+        1,
+        keywords=(":AA",),
+    ),
+    Rule(
+        "sendgrid-key",
+        N_("SendGrid API klíč"),
+        _r(r"\b(SG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-])"),
+        1,
+        keywords=("SG.",),
+    ),
+    Rule(
+        "twilio-key",
+        N_("Twilio API klíč"),
+        _r(r"\b(SK[0-9a-fA-F]{32})\b"),
+        1,
+        3.0,
+        ("SK",),
+    ),
+    Rule(
+        "twilio-key",
+        N_("Twilio API klíč"),
+        _r(r"(?i)twilio[A-Za-z0-9_]{0,20}token[\"']?\s*[:=]\s*[\"']?([a-f0-9]{32})\b"),
+        1,
+        3.0,
+        ("twilio",),
+    ),
+    Rule(
+        "mailgun-key",
+        N_("Mailgun API klíč"),
+        _r(r"\b(key-[0-9a-f]{32})\b"),
+        1,
+        3.0,
+        ("key-",),
+    ),
+    Rule(
+        "mailgun-key",
+        N_("Mailgun API klíč"),
+        _r(
+            r"(?i)mailgun[A-Za-z0-9_]{0,20}[\"']?\s*[:=]\s*[\"']?([0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{8})\b"
+        ),
+        1,
+        3.0,
+        ("mailgun",),
+    ),
+    Rule(
+        "tailscale-key",
+        N_("Tailscale klíč"),
+        _r(r"\b(tskey-[A-Za-z0-9]+-[A-Za-z0-9\-]{20,})"),
+        1,
+        keywords=("tskey-",),
+    ),
+    Rule(
+        "huggingface-token",
+        "Hugging Face token",
+        _r(r"\b(hf_[A-Za-z0-9]{30,40})(?![A-Za-z0-9])"),
+        1,
+        3.0,
+        ("hf_",),
+    ),
+    Rule(
+        "age-secret-key",
+        N_("Privátní klíč age"),
+        _r(r"\b(AGE-SECRET-KEY-1[0-9A-Z]{58})\b"),
+        1,
+        keywords=("AGE-SECRET-KEY-",),
+    ),
+    Rule(
+        # .docker/config.json: "auth" je base64 z „uživatel:heslo“ (ověří se dekódováním)
+        "docker-auth",
+        N_("Přihlašovací údaje k Docker registru"),
+        _r(r'"auth"\s*:\s*"([A-Za-z0-9+/]{12,}={0,2})"'),
+        1,
+        keywords=('"auth"',),
+        paths=_r(r"(?i)(^|/)(\.dockercfg|[^/]*\.json)$"),
     ),
     Rule(
         "private-key",
@@ -147,6 +315,18 @@ RULES: tuple[Rule, ...] = (
         ("key", "secret", "token", "pass"),
         config_only=True,
     ),
+)
+
+# klíčová slova malými písmeny předem (scan_line běží pro každý řádek každého souboru)
+RULE_KEYWORDS: tuple[tuple[Rule, tuple[str, ...]], ...] = tuple(
+    (r, tuple(k.lower() for k in r.keywords)) for r in RULES
+)
+# Rychlé síto: řádek bez jediného klíčového slova nemůže odpovídat žádnému pravidlu
+# (platí jen, když mají klíčová slova všechna pravidla).
+ANY_KEYWORD: re.Pattern[str] | None = (
+    re.compile("|".join(re.escape(k) for _, kws in RULE_KEYWORDS for k in kws))
+    if all(kws for _, kws in RULE_KEYWORDS)
+    else None
 )
 
 LOCKFILES = frozenset(
@@ -211,7 +391,8 @@ TRUNCATED_EXAMPLE = re.compile(r"[A-Za-z0-9_-]{0,12}(?:\.\.\.|…)[A-Za-z0-9_-]{
 # Jen známé vendorské prefixy; obecné `Company_` či `Prod-` se neodřezává (skrylo by skutečné heslo).
 KEY_PREFIX = re.compile(
     r"sk-ant-api\d+-|sk-(?:proj|svcacct|admin)-|sk-|github_pat_|gh[pousr]_"
-    r"|gl(?:pat|dt|rt|ptt|cbt)-|xox[abposr]-|(?:sk|pk|rk)_(?:live|test)_|AIza"
+    r"|gl(?:pat|dt|rt|ptt|cbt)-|xox[abposr]-|xapp-|(?:sk|pk|rk)_(?:live|test)_|AIza"
+    r"|do[opr]_v1_|npm_|pypi-AgE|SG\.|SK|key-|tskey-[A-Za-z0-9]+-|hf_|AGE-SECRET-KEY-1"
 )
 
 
@@ -305,6 +486,9 @@ PLACEHOLDER_RULES = {
     "aws-access-key",
     "aws-secret-key",
     "openai-key",
+    "azure-storage-key",
+    "npmrc-auth",
+    "docker-auth",
 }
 # Hlavička privátního klíče je pevný text, ne hodnota k posouzení.
 NO_FAKE_FILTER = {"private-key"}
@@ -321,6 +505,25 @@ DEFAULT_DB_PASSWORDS = {
 }
 
 
+# Veřejně známé vývojové klíče (sha256, ne hodnota – ta by sama vypadala jako tajemství):
+# klíč účtu `devstoreaccount1` emulátoru Azure Storage (Azurite) veřejně uvedený Microsoftem.
+PUBLIC_DEV_KEYS = frozenset({"0011cc25eb4320717494d2703e8cba85743e71b500283c21c8b88147992f9059"})
+
+
+def _is_public_dev_key(value: str) -> bool:
+    return hashlib.sha256(value.encode()).hexdigest() in PUBLIC_DEV_KEYS
+
+
+def _is_basic_auth(value: str) -> bool:
+    """Base64 z `uživatel:heslo` s neprázdným heslem (tvar `auth` v konfiguraci Dockeru)."""
+    try:
+        decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        return False
+    user, sep, password = decoded.partition(":")
+    return bool(sep and user and password) and decoded.isprintable()
+
+
 def _first_match(rule: Rule, line: str) -> str | None:
     for m in rule.pattern.finditer(line):
         value = m.group(rule.group)
@@ -329,6 +532,10 @@ def _first_match(rule: Rule, line: str) -> str | None:
         if rule.id not in NO_FAKE_FILTER and is_obvious_fake(value):
             continue
         if rule.id == "connection-string" and value.lower() in DEFAULT_DB_PASSWORDS:
+            continue
+        if rule.id == "docker-auth" and not _is_basic_auth(value):
+            continue
+        if rule.id == "azure-storage-key" and _is_public_dev_key(value):
             continue
         if rule.min_entropy is not None and entropy(value) < rule.min_entropy:
             continue
@@ -345,11 +552,15 @@ def scan_line(line: str, path: str, lineno: int) -> Iterator[SecretMatch]:
     if any(marker in line for marker in ALLOW_MARKERS):
         return
     lowered = line.lower()
+    if ANY_KEYWORD is not None and ANY_KEYWORD.search(lowered) is None:
+        return
     is_config = bool(CONFIG_FILE.search(path))
-    for rule in RULES:
+    for rule, keywords in RULE_KEYWORDS:
         if rule.config_only and not is_config:
             continue
-        if rule.keywords and not any(k.lower() in lowered for k in rule.keywords):
+        if rule.paths is not None and not rule.paths.search(path):
+            continue
+        if keywords and not any(k in lowered for k in keywords):
             continue
         value = _first_match(rule, line)
         if value is not None:
