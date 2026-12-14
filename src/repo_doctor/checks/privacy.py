@@ -147,7 +147,8 @@ class EmailExposure(Check):
                 self.incomplete(
                     _("prošlo se jen posledních {MAX_COMMITS} commitů").format(
                         MAX_COMMITS=MAX_COMMITS
-                    )
+                    ),
+                    severity=Severity.LOW,  # hlásí se jen spolu s nálezy
                 )
             )
         return findings

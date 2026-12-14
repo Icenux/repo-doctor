@@ -493,7 +493,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`readme-links-broken`](docs/checks/en/readme-links-broken.md) | Maintenance | LOW |  |  |
 | [`readme-missing`](docs/checks/en/readme-missing.md) | Maintenance | LOW | ✓ |  |
 | [`runtime-unpinned`](docs/checks/en/runtime-unpinned.md) | Maintenance | LOW |  |  |
-| [`scan-incomplete`](docs/checks/en/scan-incomplete.md) | Maintenance | LOW |  |  |
+| [`scan-incomplete`](docs/checks/en/scan-incomplete.md) | Maintenance (Security for security checks) | LOW (MEDIUM for security checks) |  |  |
 | [`tests-missing`](docs/checks/en/tests-missing.md) | Maintenance | LOW |  |  |
 | [`tests-not-in-ci`](docs/checks/en/tests-not-in-ci.md) | Maintenance | LOW |  |  |
 | [`default-branch-behind`](docs/checks/en/default-branch-behind.md) | Git state | LOW |  |  |

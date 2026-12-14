@@ -73,7 +73,8 @@ def _run(
             findings = findings[:MAX_FINDINGS]
             findings.append(
                 check.incomplete(
-                    _("nálezů je příliš mnoho, vypsáno prvních {n}").format(n=MAX_FINDINGS)
+                    _("nálezů je příliš mnoho, vypsáno prvních {n}").format(n=MAX_FINDINGS),
+                    severity=Severity.LOW,  # repo už nálezy má, nic se neskrývá
                 )
             )
             break
