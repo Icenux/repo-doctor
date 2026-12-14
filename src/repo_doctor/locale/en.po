@@ -2618,6 +2618,10 @@ msgstr "After checking out the branch, run `pre-commit install`."
 msgid "Po mergi spusť testy projektu – aktualizace mohou změnit chování."
 msgstr "Run the project's tests after merging – updates can change behaviour."
 
+#: repo_doctor/checks/gitfiles.py:51
+msgid "Podezřelé .gitmodules a .gitattributes"
+msgstr "Suspicious .gitmodules and .gitattributes"
+
 #: repo_doctor/checks/tree.py:374
 msgid "Podle .gitattributes patří do Git LFS, ale v gitu je celý ({human})."
 msgstr ".gitattributes says this belongs in Git LFS, but the whole file ({human}) is stored in git."
@@ -3390,6 +3394,18 @@ msgstr "The submodule is missing from .gitmodules, so cloning the repo fails (no
 #: repo_doctor/checks/tree.py:321
 msgid "Submodul se stahuje nešifrovaně ({scheme}), obsah jde podvrhnout."
 msgstr "The submodule is fetched unencrypted ({scheme}); its content can be tampered with."
+
+#: repo_doctor/checks/gitfiles.py:101
+msgid "Submodul „{name}“: URL {url} – {problem}."
+msgstr "Submodule “{name}”: URL {url} – {problem}."
+
+#: repo_doctor/checks/gitfiles.py:113
+msgid "Submodul „{name}“: update = {value} – vlastní příkaz při `git submodule update` (git ho z .gitmodules nepřebírá, ale někdo ho může chtít nastavit ručně)."
+msgstr "Submodule “{name}”: update = {value} – a custom command for `git submodule update` (git does not take it from .gitmodules, but someone may want you to set it by hand)."
+
+#: repo_doctor/checks/gitfiles.py:84
+msgid "Submodul „{name}“: {what} {value} {problem}."
+msgstr "Submodule “{name}”: {what} {value} {problem}."
 
 #: repo_doctor/checks/tree.py:141
 msgid "Symlink ukazuje mimo repozitář („{target}“), na jiném počítači nebude fungovat."
@@ -4305,6 +4321,10 @@ msgstr "the path must not be empty"
 msgid "checkout bez persist-credentials: false nechá token v .git/config ({why}) · job {job}"
 msgstr "checkout without persist-credentials: false leaves the token in .git/config ({why}) · job {job}"
 
+#: repo_doctor/checks/gitfiles.py:175
+msgid "checkoutu a přidání souborů"
+msgstr "checkout and when adding files"
+
 #: repo_doctor/checks/static_code.py:276
 msgid "chmod 777 dává zápis úplně všem."
 msgstr "chmod 777 gives everyone write access."
@@ -4420,6 +4440,10 @@ msgstr "dependabot.yml does not update the actions in workflows (package-ecosyst
 #: repo_doctor/sync.py:26
 msgid "detached HEAD"
 msgstr "detached HEAD"
+
+#: repo_doctor/checks/gitfiles.py:176
+msgid "diffu"
+msgstr "diff"
 
 #: repo_doctor/checks/autorun.py:164
 msgid "direnv spustí .envrc jako shellový skript při vstupu do složky (po `direnv allow`)"
@@ -4757,6 +4781,10 @@ msgstr "can be merged, CI is green"
 msgid "jdou"
 msgstr "are"
 
+#: repo_doctor/checks/gitfiles.py:39
+msgid "je absolutní"
+msgstr "is absolute"
+
 #: repo_doctor/checks/licenses_check.py:57
 msgid "je neznámá ({lic})"
 msgstr "is unknown ({lic})"
@@ -4792,6 +4820,10 @@ msgstr "problem repos only"
 #: repo_doctor/tui/screens/settings.py:241
 msgid "jen repa ve sledovaných složkách (výchozí)"
 msgstr "only repos in watched folders (default)"
+
+#: repo_doctor/checks/gitfiles.py:86
+msgid "jméno"
+msgstr "name"
 
 #: repo_doctor/checks/ci_security.py:580
 msgid "job {job} předává volanému workflow {uses} všechna tajemství repa (secrets: inherit)"
@@ -5084,6 +5116,10 @@ msgstr "it only has unpushed commits – nothing to catch up on"
 #: repo_doctor/checks/duplicates.py:117
 msgid "má necommitnuté nebo nepushnuté změny – nejdřív je přenes do {path}"
 msgstr "has uncommitted or unpushed changes – move them to {path} first"
+
+#: repo_doctor/checks/gitfiles.py:207
+msgid "místní soubor (file://) – klon čte z disku mimo repo"
+msgstr "local file (file://) – the clone reads from disk outside the repository"
 
 #: repo_doctor/tui/helptext.py:188
 msgid "n přidá hosting, e ho upraví, d odebere."
@@ -5459,6 +5495,10 @@ msgstr "reverse sorting"
 msgid "obsahuje sledované soubory"
 msgstr "contains tracked files"
 
+#: repo_doctor/checks/gitfiles.py:42
+msgid "obsahuje „..“ (zápis mimo repo)"
+msgstr "contains “..” (writes outside the repository)"
+
 #: repo_doctor/tui/screens/detail.py:216
 msgid "od "
 msgstr "since "
@@ -5714,6 +5754,10 @@ msgstr "environment variable"
 #: repo_doctor/forges/tokens.py:202
 msgid "proměnná prostředí {name} není nastavená"
 msgstr "environment variable {name} is not set"
+
+#: repo_doctor/checks/gitfiles.py:205
+msgid "protokol ext:: spouští libovolný příkaz"
+msgstr "the ext:: protocol runs an arbitrary command"
 
 #: repo_doctor/keymap.py:144
 msgid "provést vybrané"
@@ -6471,6 +6515,10 @@ msgstr "v switches the view “missing locally” ↔ “local only”."
 msgid "varování: {message}"
 msgstr "warning: {message}"
 
+#: repo_doctor/checks/gitfiles.py:44
+msgid "vede do .git (přepis konfigurace nebo hooků)"
+msgstr "leads into .git (overwrites configuration or hooks)"
+
 #: repo_doctor/tui/screens/cleanup.py:158
 msgid "velikost"
 msgstr "size"
@@ -6753,6 +6801,14 @@ msgstr "close"
 msgid "začátek seznamu"
 msgstr "start of list"
 
+#: repo_doctor/checks/gitfiles.py:37
+msgid "začíná pomlčkou (git ji může přečíst jako volbu)"
+msgstr "starts with a dash (git may read it as an option)"
+
+#: repo_doctor/checks/gitfiles.py:203
+msgid "začíná pomlčkou, git ji může předat jako volbu (spuštění příkazu)"
+msgstr "starts with a dash, git may pass it on as an option (runs a command)"
+
 #: repo_doctor/reports/html.py:178
 msgid "zdraví"
 msgstr "health"
@@ -6824,6 +6880,14 @@ msgstr "dependencies"
 #: repo_doctor/publish.py:238
 msgid "{action}: {err}"
 msgstr "{action}: {err}"
+
+#: repo_doctor/checks/gitfiles.py:150
+msgid "{attr}={driver}: ovladač je nastavený v konfiguraci gitu ({where}) a git ho spustí při {when}"
+msgstr "{attr}={driver}: the driver is set in the git configuration ({where}) and git runs it on {when}"
+
+#: repo_doctor/checks/gitfiles.py:155
+msgid "{attr}={driver}: vlastní ovladač; sám nic nespustí, dokud ho někdo nenastaví v konfiguraci gitu – nenastavuj ho podle návodu z cizího repa"
+msgstr "{attr}={driver}: a custom driver; it runs nothing until someone sets it in the git configuration – do not set it up following instructions from someone else's repository"
 
 #: repo_doctor/checks/forge.py:85
 msgid "{branch}: lokálně {local}, na hostingu {remote} – {detail}"
