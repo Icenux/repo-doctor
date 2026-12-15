@@ -107,7 +107,7 @@ async def test_sidebar_filters(tmp_path: Path) -> None:
         for oid in (
             "root:~/git-archiv",
             "forge:forgejo",
-            "f:severity",
+            "f:sev:high",
             "f:category",
             "f:problems",
             "f:group",
@@ -892,8 +892,8 @@ async def test_responsive(tmp_path: Path, size: tuple[int, int]) -> None:
         assert d.query_one("#sidebar").display == (size[0] >= 100)
         if size[0] < 80:
             assert "HOSTING" not in text
-        if size[0] >= 90:
-            assert "AKTIVITA" in text and "POSLEDNÍ MĚSÍC" in text
+        if size[0] >= 80:
+            assert "DALŠÍ KROK" in text  # #215: další krok má přednost před aktivitou
         for key in ("enter", "f", "1", "2", "4", "5", "question_mark"):
             await pilot.press(key)
             await pilot.pause()
@@ -1148,3 +1148,71 @@ async def test_dashboard_tabs_show_settings(tmp_path: Path) -> None:
     async with app.run_test(size=(120, 32)) as pilot:
         await pilot.pause()
         assert "Nast." in screen_text(app)
+
+
+async def test_group_header_is_not_a_cursor_stop(tmp_path: Path) -> None:
+    """#215: j/k přeskakuje hlavičky skupin; sbalení jen z, rozbalení z nebo ⏎ na sbalené."""
+    app = make_app(tmp_path)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause()
+        d = dash(app)
+        lst = d.query_one(TriageList)
+        lst.focus()
+        last_high = max(i for i, g in enumerate(d._row_groups) if g == "high" and d._row_paths[i])
+        lst.highlighted = last_high
+        await pilot.press("j")
+        idx = lst.highlighted
+        assert idx is not None and d._row_paths[idx] is not None  # ne hlavička MED
+        assert d._row_groups[idx] == "medium"
+        await pilot.press("z")  # sbalí skupinu MED, kurzor na sbalené hlavičce
+        assert "medium" in d.state.collapsed
+        idx = lst.highlighted
+        assert idx is not None and d._row_paths[idx] is None
+        await pilot.press("enter")  # ⏎ na sbalené hlavičce ji rozbalí, kurzor na první repo
+        assert "medium" not in d.state.collapsed
+        idx = lst.highlighted
+        assert idx is not None and d._row_groups[idx] == "medium" and d._row_paths[idx]
+        await pilot.press("enter")  # na repu otevře kartu, ne sbalení
+        await pilot.pause()
+        assert isinstance(app.screen, DetailScreen)
+
+
+async def test_next_step_column_and_hidden_by_filter(tmp_path: Path) -> None:
+    from repo_doctor.tui.next_step import FixBranch
+
+    app = make_app(tmp_path)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause()
+        d = dash(app)
+        text = screen_text(app)
+        assert "DALŠÍ KROK" in text and "nic k řešení" in text
+        assert "PROČ TAK NÍZKÉ SKÓRE" in text and "CO S TÍM" in text
+        api = next(r for r in app.result.repos if r.name == "api-gateway")
+        app.fix_branches[api.path] = FixBranch("repo-doctor/fixes-2026-12-15", pushed=False)
+        app._refresh_views()
+        await pilot.pause()
+        text = screen_text(app)
+        assert "odeslání · větev čeká na push" in text
+        assert "1 větev čeká na push" in text  # „Co teď“ v horní liště
+        assert "BĚŽÍ A ČEKÁ · 1" in text and "api-gateway" in text
+        await pilot.press("P")  # jen problémová
+        await pilot.pause()
+        assert d.state.filters.problems_only
+        assert "2 repa skryta filtrem „jen problémová“ (P zobrazí)" in screen_text(app).replace(
+            "\n", ""
+        )
+
+
+async def test_running_line_when_sidebar_hidden(tmp_path: Path) -> None:
+    app = make_app(tmp_path)
+    async with app.run_test(size=(90, 30)) as pilot:
+        await pilot.pause()
+        d = dash(app)
+        assert not d.query_one("#running").display
+        repo = app.result.repos[0]
+        app.workflows.live[repo.path] = "čeká na CI"
+        app._refresh_views()
+        await pilot.pause()
+        assert d.query_one("#running").display
+        assert "BĚŽÍ A ČEKÁ:" in screen_text(app)
+        app.workflows.live.clear()

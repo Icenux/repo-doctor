@@ -120,19 +120,36 @@ PAGES: dict[str, Page] = {
         ),
         (
             N_("R spustí sken všech repozitářů, r jen vybraného; x běžící sken zruší."),
-            N_("⏎ otevře kartu repa s nálezy, f rovnou léčbu (opravy) vybraného repa."),
             N_(
-                "/ hledá repo podle názvu, p nechá jen problémová repa, alt+1/2/3 filtruje závažnost."
+                "⏎ otevře kartu repa s nálezy, f rovnou léčbu (opravy), p odeslání oprav "
+                "vybraného repa."
             ),
-            N_("z sbalí nebo rozbalí skupinu, alt+g přepíná seskupení (triáž / složka / hosting)."),
+            N_(
+                "Sloupec Další krok říká, co repo posune nejvíc: léčbu a kolik oprav udělá sama, "
+                "tajemství k ruční výměně, větev čekající na push nebo PR čekající na CI."
+            ),
+            N_(
+                "Náhled dole ukazuje vlevo, proč má repo takové skóre (nálezy se značkou ✓ léčba "
+                "nebo ručně), vpravo co s tím a postup repa sken → léčba → push → PR → CI → merge."
+            ),
+            N_(
+                "/ hledá repo podle názvu, P nechá jen problémová repa, alt+1/2/3 filtruje "
+                "závažnost; kolik rep filtr schoval, je napsané pod seznamem."
+            ),
+            N_(
+                "Kurzor přeskakuje hlavičky skupin; z sbalí skupinu vybraného repa, na sbalené "
+                "hlavičce ji z nebo ⏎ rozbalí. alt+g přepíná seskupení (triáž / složka / hosting)."
+            ),
             N_("S řadí podle sloupce, s obrátí řazení."),
             N_(
                 "Skupiny HIGH / MED / LOW / BEZ NÁLEZŮ třídí repa podle nejzávažnějšího nálezu; "
-                "uvnitř skupiny jdou repa podle skóre. Tep (commity za 30 dní) je jen sloupec vpravo."
+                "uvnitř skupiny jdou repa podle skóre."
             ),
             N_(
-                "Blok Notifikace v levém panelu ukazuje průběh a výsledky léčby s odesláním; "
-                "⏎ otevře stránku Odeslání daného repa, N označí vše jako přečtené."
+                "Blok Běží a čeká nahoře v levém panelu ukazuje běžící opravy, selhaná CI, "
+                "větve a PR čekající na další krok a nepřečtené výsledky léčby; ⏎ otevře "
+                "Odeslání oprav daného repa, N označí vše jako přečtené. V užším terminálu "
+                "je jako jeden řádek nad seznamem."
             ),
         ),
     ),

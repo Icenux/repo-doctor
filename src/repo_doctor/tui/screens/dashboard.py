@@ -16,11 +16,15 @@ from textual.screen import Screen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from repo_doctor.czech import repositories
+from repo_doctor.czech import more as more_text
+from repo_doctor.czech import plural, repositories
 from repo_doctor.i18n import _
 from repo_doctor.models import Category, RepoResult, Severity
+from repo_doctor.publish import PublishStatus
 from repo_doctor.scoring import Band
 from repo_doctor.tui.bindings import bindings
+from repo_doctor.tui.next_step import Waiting, next_step, publish_step, waiting
+from repo_doctor.tui.progress import repo_progress
 from repo_doctor.tui.screens.base import ChromeMixin, NavMixin
 from repo_doctor.tui.triage_model import (
     GROUP_LABELS,
@@ -31,26 +35,32 @@ from repo_doctor.tui.triage_model import (
     forge_key,
 )
 from repo_doctor.tui.util import home_path, pad
-from repo_doctor.tui.widgets.chrome import TopBar, now_text
+from repo_doctor.tui.widgets.chrome import TopBar, now_text, progress_text
 from repo_doctor.tui.widgets.keybar import KeyBar
 from repo_doctor.tui.widgets.panel import split_title
 from repo_doctor.tui.widgets.triage import (
+    NAME_MIN as MIN_NAME_W,
+)
+from repo_doctor.tui.widgets.triage import (
+    NEXT_MIN,
     Columns,
     group_header,
     header_text,
+    preview_right_w,
     preview_text,
     repo_row,
+    step_text,
 )
 from repo_doctor.tui.widgets.vitals import Vitals, vitals_text
 
 if TYPE_CHECKING:
     from repo_doctor.tui.app import RepoDoctorApp, StatusMessage
 
-SIDEBAR_W = 22
+SIDEBAR_W = 24
 SCROLLBAR_GAP = 2  # posuvník seznamu triáže + jedna mezera před ním
 SIDEBAR_MIN_WIDTH = 100  # užší terminál levý panel schová (jinak by se nevešla tabulka)
-NOTIFICATIONS_SHOWN = 5  # kolik posledních událostí léčby ukáže levý panel
-MIN_NAME_W = 13  # nejdelší názvy ve wireframu („thesis-2019“, „infra-notes“) se vejdou celé
+WAITING_SHOWN = 4  # kolik položek „Běží a čeká“ ukáže levý panel (každá na dva řádky)
+NEXT_FULL = 40  # „commitni změny, pak f léčba“, „⏎ karta · 2 tajemství ručně“ celé
 SCAN_ANIMATION_INTERVAL = 0.12  # s mezi snímky animace pruhu skenu
 # krátké tvary pro lištu; plné popisky jsou v nápovědě a paletě
 # obrazovky jsou v horní liště (#214); lišta vypouští položky zprava, méně důležité jsou na konci
@@ -67,7 +77,7 @@ DASH_KEYS: list[str | tuple[str, str]] = [
 
 class SideBar(OptionList):
     DEFAULT_CSS = """
-    SideBar { width: 22; border: round $rd-border; padding: 0 0; background: $background; scrollbar-size-vertical: 0; }
+    SideBar { width: 24; border: round $rd-border; padding: 0 0; background: $background; scrollbar-size-vertical: 0; }
     SideBar:focus { border: round $accent; }
     """
 
@@ -110,6 +120,7 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                     id="search",
                     classes="hidden",
                 )
+                yield Static(id="running")
                 yield Static(id="triage-header")
                 yield TriageList(id="triage")
                 yield Static(id="preview")
@@ -220,20 +231,68 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         # Rámeček a odsazení panelu (4) + posuvník seznamu (1) + mezera před ním (1):
         # tabulka končí před posuvníkem, nepřekrývá ji.
         panel_w = self.width - (SIDEBAR_W if self._sidebar_visible() else 0) - 4 - SCROLLBAR_GAP
-        cols = Columns(width=panel_w, show_activity=self.width >= 90, show_host=self.width >= 80)
-        # Rozhoduje i skutečné místo v panelu: když je levý panel vedle tabulky,
-        # obětujeme nejdřív AKTIVITU, pak HOSTING, aby se nezkracovaly názvy repozitářů.
-        if cols.show_activity and cols.name_w < MIN_NAME_W:
+        cols = Columns(width=panel_w, show_activity=self.width >= 150, show_host=self.width >= 80)
+
+        def tight(c: Columns, next_min: int = NEXT_MIN) -> bool:
+            return c.name_w < MIN_NAME_W or c.next_w < next_min
+
+        # Když je málo místa, obětujeme nejdřív AKTIVITU, pak HOSTING: název repa
+        # a další krok jsou důležitější (#215). Aktivita zůstane, jen když se
+        # další krok vejde celý.
+        if cols.show_activity and tight(cols, NEXT_FULL):
             cols = Columns(width=panel_w, show_activity=False, show_host=cols.show_host)
-        if cols.show_host and cols.name_w < MIN_NAME_W:
+        if cols.show_host and tight(cols):
             cols = Columns(width=panel_w, show_activity=False, show_host=False)
         return cols
+
+    # ------------------------------------------------------------------ další krok (#215)
+    def _status(self, path: str) -> PublishStatus | None:
+        return self.rd.publish_cache.get(path)
+
+    def _waiting(self) -> list[Waiting]:
+        app = self.rd
+        return waiting(app.result.repos, app.workflows.live, app.fix_branches, app.publish_cache)
+
+    def _step_text(self, repo: RepoResult, width: int) -> Text:
+        app = self.rd
+        step = next_step(
+            repo,
+            live=app.workflows.live.get(repo.path),
+            branch=app.fix_branches.get(repo.path),
+            status=self._status(repo.path),
+            fix_key=app.key("open_fix"),
+        )
+        return step_text(step, app.palette, app.key, width)
+
+    def _hidden_text(self, hidden: int) -> Text:
+        """Řádek pod seznamem: kolik rep schovává filtr a čím ho vypnout."""
+        app = self.rd
+        f = self.state.filters
+        names: list[str] = []
+        if f.problems_only:
+            names.append(_("„jen problémová“ ({key} zobrazí)").format(key=app.key("problems_only")))
+        if f.min_severity is not None:
+            names.append(_("„{sev} a výš“").format(sev=f.min_severity.short))
+        if f.category is not None:
+            names.append(_("„{cat}“").format(cat=f.category.label))
+        if f.root:
+            names.append(_("složka „{root}“").format(root=f.root.rstrip("/").rsplit("/", 1)[-1]))
+        if f.forge:
+            names.append(_("hosting „{forge}“").format(forge=f.forge))
+        if f.query:
+            names.append(_("hledání „{q}“ (Esc zruší)").format(q=f.query))
+        count = plural(
+            hidden, _("{n} repo skryto"), _("{n} repa skryta"), _("{n} rep skryto")
+        ).format(n=hidden)
+        text = _("{count} filtrem {names}").format(count=count, names=", ".join(names))
+        return Text(f"  {text}", style=Style(color=app.palette.muted))
 
     def _render_triage(self) -> None:
         app = self.rd
         p = app.palette
         cols = self._columns()
         self.query_one("#triage-header", Static).update(header_text(cols, p))
+        self._render_running()
         lst = self.query_one(TriageList)
         previous = app.selected_path
         prev_index = lst.highlighted
@@ -246,19 +305,22 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         key = app.keymap_ids.get("collapse_band", "z")
         for g in groups:
             collapsed = g.key in self.state.collapsed
+            # rozbalená hlavička není zastávka kurzoru (#215); sbalenou jde vybrat a rozbalit
             options.append(
                 Option(
                     group_header(g, cols.width, p, collapsed=collapsed, toggle_key=key),
                     id=f"g:{g.key}",
+                    disabled=not collapsed,
                 )
             )
             self._row_paths.append(None)
             self._row_groups.append(g.key)
             if not collapsed:
                 for r in g.repos:
+                    step = self._step_text(r, cols.next_w) if cols.show_next else None
                     options.append(
                         Option(
-                            repo_row(r, cols, p, labels, now=now, stale_days=stale_days),
+                            repo_row(r, cols, p, labels, now=now, stale_days=stale_days, step=step),
                             id=f"r:{r.path}",
                         )
                     )
@@ -267,7 +329,13 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             options.append(Option("", disabled=True))
             self._row_paths.append(None)
             self._row_groups.append(None)
-        if not options:
+        shown = sum(len(g.repos) for g in groups)
+        hidden = len(app.result.repos) - shown
+        if hidden and self.state.filters.active():
+            options.append(Option(self._hidden_text(hidden), disabled=True))
+            self._row_paths.append(None)
+            self._row_groups.append(None)
+        if not shown:
             msg = (
                 _("Žádná repa neodpovídají filtru.")
                 if self.state.filters.active()
@@ -275,9 +343,9 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                     "Zatím žádný sken – stiskni {key} a repo-doctor zkontroluje všechna repa ve sledovaných složkách."
                 ).format(key=app.key("scan_all"))
             )
-            options.append(Option(Text(f"  {msg}", style=Style(color=p.muted)), disabled=True))
-            self._row_paths.append(None)
-            self._row_groups.append(None)
+            options.insert(0, Option(Text(f"  {msg}", style=Style(color=p.muted)), disabled=True))
+            self._row_paths.insert(0, None)
+            self._row_groups.insert(0, None)
         lst.clear_options()
         lst.add_options(options)
         target = None
@@ -306,11 +374,48 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                 app.selected_path = visible[0]
         self._update_preview()
 
+    def _render_running(self) -> None:
+        """V užším terminálu (bez levého panelu) je „Běží a čeká“ jeden řádek nad seznamem."""
+        line = self.query_one("#running", Static)
+        items = [] if self._sidebar_visible() else self._waiting()
+        line.display = bool(items)
+        if not items:
+            return
+        p = self.rd.palette
+        t = Text(_("BĚŽÍ A ČEKÁ: "), style=Style(color=p.accent, bold=True))
+        for i, w in enumerate(items):
+            if i:
+                t.append(" · ", style=Style(color=p.dim))
+            t.append(f"{w.mark} {w.name} ", style=Style(color=self._level_color(w.level)))
+            t.append(w.text, style=Style(color=p.muted))
+        t.truncate(max(10, self._columns().width), overflow="ellipsis")
+        line.update(t)
+
+    def _level_color(self, level: str) -> str:
+        p = self.rd.palette
+        return {"high": p.high, "med": p.med, "ok": p.ok, "accent": p.accent}.get(level, p.muted)
+
     def _update_preview(self) -> None:
         app = self.rd
         width = self._columns().width
+        repo = app.selected_repo
+        sent = progress = None
+        if repo is not None:
+            status = self._status(repo.path)
+            branch = app.fix_branches.get(repo.path)
+            live = app.workflows.live.get(repo.path)
+            step = publish_step(status, branch)
+            sent = f"⟳ {live}" if live else step[0] if step else None
+            if status is None and branch is not None:
+                status = PublishStatus(
+                    branch=branch.name,
+                    pushed=branch.pushed,
+                    remote="?" if branch.pushed is not None else None,
+                )
+            right_w = preview_right_w(width)
+            progress = progress_text(app, repo_progress(status), right_w)
         self.query_one("#preview", Static).update(
-            preview_text(app.selected_repo, width, app.palette)
+            preview_text(repo, width, app.palette, key_of=app.key, sent=sent, progress=progress)
         )
 
     def _render_sidebar(self) -> None:
@@ -333,15 +438,20 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             active: bool = False,
             dim: bool = False,
             mark: bool = True,
+            key: str = "",
         ) -> None:
             left = (("▸ " if active else "  ") if mark else "") + label
+            right_w = len(count) + (len(key) + 2 if key else 0)
             t = Text(
-                pad(left, w - len(count)).plain,
+                pad(left, w - right_w).plain,
                 style=Style(color=p.dim if dim else p.text, bold=active),
             )
             t.append(count, style=Style(color=p.muted))
+            if key:
+                t.append(f"{key:>{len(key) + 2}}", style=Style(color=p.accent))
             opts.append(Option(t, id=oid))
 
+        self._waiting_block(opts, head, w)
         head(_("SLOŽKY"))
         roots = app.roots
         for root in roots:
@@ -365,7 +475,6 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                 )
             )
         opts.append(Option("", disabled=True))
-        self._notification_block(opts, head, w)
         head(_("HOSTINGY"))
         counts: dict[str, int] = {}
         for r in app.result.repos:
@@ -382,81 +491,85 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             item(_("○ bez remote"), str(counts["-"]), "forge:-", active=f.forge == "-")
         opts.append(Option("", disabled=True))
         head(_("FILTR"))
-        item(("■" if f.problems_only else "□") + _(" jen problémová"), "", "f:problems", mark=False)
+        sev_keys = {
+            Severity.HIGH: "filter_high",
+            Severity.MEDIUM: "filter_medium",
+            Severity.LOW: "filter_low",
+        }
+        for sev, action in sev_keys.items():
+            n = sum(1 for r in app.result.repos if r.counts()[sev])
+            item(
+                ("■ " if f.min_severity is sev else "□ ") + f"{sev.symbol} {sev.short}",
+                f" {n}",
+                f"f:sev:{sev.value}",
+                mark=False,
+                key=app.key(action),
+            )
         item(
-            ("■" if self.state.group_by != "triage" else "□")
-            + _(" seskupit: ")
-            + GROUP_LABELS[self.state.group_by],
+            ("■" if f.problems_only else "□") + _(" jen problémová"),
+            "",
+            "f:problems",
+            mark=False,
+            key=app.key("problems_only"),
+        )
+        item(
+            ("■" if self.state.group_by != "triage" else "□") + _(" seskupit"),
             "",
             "f:group",
             mark=False,
+            key=app.key("group_cycle"),
         )
-        sev = (
-            _("severity ≥ {short}").format(short=f.min_severity.short)
-            if f.min_severity
-            else _("severity: vše")
-        )
-        item("  " + sev, "", "f:severity", active=f.min_severity is not None, mark=False)
         cat = (
             _("kat.: {label}").format(label=f.category.label) if f.category else _("kategorie: vše")
         )
         item("  " + cat, "", "f:category", active=f.category is not None, mark=False)
-        opts.append(Option("", disabled=True))
-        head(_("OD VČEREJŠKA"))
-        delta = app.history_delta
-        if not delta:
-            opts.append(Option(Text(_("  beze změny"), style=Style(color=p.muted)), disabled=True))
-        labels = {"high": "HIGH", "medium": "MED", "low": "LOW"}
-        for key in ("high", "medium", "low"):
-            if key in delta:
-                v = delta[key]
-                color = p.high if v > 0 else p.ok
-                sign = "+" if v > 0 else "−"
-                opts.append(
-                    Option(
-                        Text(f"  {sign}{abs(v)} {labels[key]}", style=Style(color=color)),
-                        disabled=True,
-                    )
-                )
         sb.clear_options()
         sb.add_options(opts)
         if hl is not None and hl < len(opts) and not opts[hl].disabled:
             sb.highlighted = hl
 
-    def _notification_block(
-        self, opts: list[Option], head: Callable[[str], None], width: int
-    ) -> None:
-        """NOTIFIKACE pod složkami: běžící workflow a posledních pár událostí léčby (#70)."""
-        runner = self.rd.workflows
-        p = self.rd.palette
-        unread = runner.inbox.unread()
-        shown_entries = runner.inbox.entries[:NOTIFICATIONS_SHOWN]
-        if not runner.live and not shown_entries:
-            return
-        head(_("NOTIFIKACE") + (f" ({unread})" if unread else ""))
+    def _waiting_block(self, opts: list[Option], head: Callable[[str], None], width: int) -> None:
+        """BĚŽÍ A ČEKÁ nahoře v levém panelu (#215): běžící opravy, selhaná CI,
+        větve a PR čekající na další krok a nepřečtené události léčby."""
+        app = self.rd
+        p = app.palette
+        runner = app.workflows
+        items = self._waiting()
+        unread = [e for e in runner.inbox.entries if not e.read]
+        total = len(items) + len(unread)
+        head(_("BĚŽÍ A ČEKÁ") + (f" · {total}" if total else ""))
 
-        def line(text: str, color: str, oid: str, *, bold: bool = False) -> None:
-            opts.append(
-                Option(Text(pad(text, width).plain, style=Style(color=color, bold=bold)), id=oid)
-            )
+        def two_lines(mark: str, name: str, text: str, color: str, oid: str) -> None:
+            first = Text(pad(f"{mark} {name}", width).plain, style=Style(color=color, bold=True))
+            opts.append(Option(first, id=oid))
+            second = Text(pad(f"  {text}", width).plain, style=Style(color=p.muted))
+            opts.append(Option(second, disabled=True))
 
-        for path in runner.live:
-            line(f"⟳ {runner.repo_name(path)}", p.accent, f"n:live:{path}", bold=True)
+        for w in items[:WAITING_SHOWN]:
+            two_lines(w.mark, w.name, w.text, self._level_color(w.level), f"w:{w.path}")
         colors = {"ok": p.ok, "warn": p.med, "error": p.high, "info": p.text}
         marks = {"ok": "✓", "warn": "!", "error": "✗", "info": "·"}
-        for e in shown_entries:
-            mark = marks.get(e.level, "·")
-            line(
-                f"{'●' if not e.read else ' '}{mark} {e.repo_name}",
-                colors.get(e.level, p.text) if not e.read else p.muted,
+        room = max(0, WAITING_SHOWN - len(items))
+        for e in unread[:room]:
+            two_lines(
+                marks.get(e.level, "·"),
+                e.repo_name,
+                e.text.splitlines()[0] if e.text else "",
+                colors.get(e.level, p.text),
                 f"n:{e.id}",
-                bold=not e.read,
             )
+        rest = total - min(len(items), WAITING_SHOWN) - min(len(unread), room)
+        if rest > 0:
+            opts.append(
+                Option(Text(f"  {more_text(rest)}", style=Style(color=p.muted)), disabled=True)
+            )
+        if not total:
+            opts.append(Option(Text(_("  nic neběží"), style=Style(color=p.muted)), disabled=True))
         if unread:
             opts.append(
                 Option(
                     Text(
-                        _("  vše přečteno ({key})").format(key=self.rd.key("inbox_read")),
+                        pad(_("{key} vše přečteno").format(key=app.key("inbox_read")), width).plain,
                         style=Style(color=p.muted),
                     ),
                     id="n:all",
@@ -470,8 +583,8 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             runner.inbox.mark_read()
             self.refresh_data()
             return
-        if oid.startswith("n:live:"):
-            path = oid[7:]
+        if oid.startswith("w:"):
+            path = oid[2:]
         else:
             entry = runner.inbox.get(oid[2:])
             if entry is None:
@@ -496,8 +609,11 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
     # ------------------------------------------------------------------ události
     @on(OptionList.OptionHighlighted, "#triage")
     def _highlighted(self, event: OptionList.OptionHighlighted) -> None:
-        idx = event.option_index
-        if 0 <= idx < len(self._row_paths) and self._row_paths[idx]:
+        self._highlight_changed()
+
+    def _highlight_changed(self) -> None:
+        idx = self.query_one(TriageList).highlighted
+        if idx is not None and 0 <= idx < len(self._row_paths) and self._row_paths[idx]:
             self.rd.selected_path = self._row_paths[idx]
             self._update_preview()
 
@@ -509,14 +625,14 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             self.rd.open_detail(path)
         elif 0 <= idx < len(self._row_groups):
             group = self._row_groups[idx]
-            if group:
-                self._toggle_group(group)
+            if group and group in self.state.collapsed:
+                self._toggle_group(group)  # ⏎ na sbalené hlavičce rozbalí; sbalí jen z
 
     @on(OptionList.OptionSelected, "#sidebar")
     def _sidebar_selected(self, event: OptionList.OptionSelected) -> None:
         oid = event.option.id or ""
         f = self.state.filters
-        if oid.startswith("n:"):
+        if oid.startswith(("n:", "w:")):
             self._open_notification(oid)
             return
         if oid.startswith("root:"):
@@ -531,9 +647,9 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         elif oid == "f:group":
             self.action_group_cycle()
             return
-        elif oid == "f:severity":
-            order = [None, Severity.HIGH, Severity.MEDIUM, Severity.LOW]
-            f.min_severity = order[(order.index(f.min_severity) + 1) % len(order)]
+        elif oid.startswith("f:sev:"):
+            self._severity_filter(Severity(oid[6:]))
+            return
         elif oid == "f:category":
             cats: list[Category | None] = [None, *Category]
             f.category = cats[(cats.index(f.category) + 1) % len(cats)]
@@ -564,14 +680,24 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             self._render_triage()
 
     def _toggle_group(self, key: str) -> None:
-        if key in self.state.collapsed:
+        """Sbalí nebo rozbalí skupinu; kurzor zůstane na sbalené hlavičce,
+        po rozbalení přejde na první repo skupiny (hlavička není zastávka, #215)."""
+        expanding = key in self.state.collapsed
+        if expanding:
             self.state.collapsed.discard(key)
         else:
             self.state.collapsed.add(key)
         self._render_triage()
         lst = self.query_one(TriageList)
-        if f"g:{key}" in [o.id for o in lst.options]:
-            lst.highlighted = [o.id for o in lst.options].index(f"g:{key}")
+        ids = [o.id for o in lst.options]
+        if f"g:{key}" not in ids:
+            return
+        head = ids.index(f"g:{key}")
+        if expanding and head + 1 < len(ids) and self._row_paths[head + 1]:
+            lst.highlighted = head + 1
+        else:
+            lst.highlighted = head
+        self._highlight_changed()
 
     def _jump_repo(self, *, to_end: bool) -> bool:
         """`g`/`G` v seznamu skočí na první/poslední repo, ne na hlavičku skupiny – `⏎`
