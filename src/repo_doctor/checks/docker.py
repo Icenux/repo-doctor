@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import PurePosixPath
 
 from repo_doctor import templates
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.ci_security import PIPE_TO_SHELL
+from repo_doctor.eol import image_eol
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 from repo_doctor.secrets_scan import _looks_placeholder, entropy
@@ -93,7 +96,7 @@ class DockerHygiene(Check):
         for path in dockerfiles:
             text = repo.read_text(path)
             if text is not None:
-                findings.extend(self._analyze(path, text))
+                findings.extend(self._analyze(path, text, repo.now.date()))
         if not repo.exists(".dockerignore"):
             findings.append(
                 self.finding(
@@ -129,7 +132,7 @@ class DockerHygiene(Check):
             ],
         )
 
-    def _analyze(self, path: str, text: str) -> list[Finding]:
+    def _analyze(self, path: str, text: str, today: date) -> list[Finding]:
         findings: list[Finding] = []
         stages: set[str] = set()
         final_user: str | None = None
@@ -151,9 +154,34 @@ class DockerHygiene(Check):
                     continue
                 name = image.split("@", 1)[0]
                 tag = name.rsplit(":", 1)[1] if ":" in name.rsplit("/", 1)[-1] else None
+                if eol := image_eol(image, today):
+                    findings.append(
+                        self.finding(
+                            _(
+                                "FROM {image} – {series} nemá od {date} bezpečnostní aktualizace"
+                            ).format(image=image, series=eol[0], date=eol[1].isoformat()),
+                            title=_("Základní image bez podpory"),
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:eol:{eol[0]}",
+                        )
+                    )
                 if "@" in image:
                     continue
-                if tag is None or tag == "latest":
+                if tag is not None and tag != "latest":
+                    findings.append(
+                        self.finding(
+                            _(
+                                "FROM {image} není připnutý na digest – tag může autor image kdykoli přesunout"
+                            ).format(image=image),
+                            title=_("Základní image bez digestu"),
+                            severity=Severity.LOW,
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:digest:{image}",
+                        )
+                    )
+                elif tag is None or tag == "latest":
                     findings.append(
                         self.finding(
                             _("FROM {image} – {tag}, build není reprodukovatelný").format(
@@ -201,6 +229,18 @@ class DockerHygiene(Check):
                             path=path,
                             line=lineno,
                             key=f"{path}:insecure-download:{lineno}",
+                        )
+                    )
+                if pipe := PIPE_TO_SHELL.search(rest):
+                    findings.append(
+                        self.finding(
+                            _("RUN stahuje skript a rovnou ho spouští ({cmd})").format(
+                                cmd=pipe.group(0)[:80]
+                            ),
+                            title=_("curl | sh v Dockerfile"),
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:pipe:{lineno}",
                         )
                     )
             elif instr == "EXPOSE" and any(p.split("/")[0] == "22" for p in rest.split()):

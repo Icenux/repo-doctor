@@ -996,9 +996,11 @@ async def osv_details(client: HttpClient, vuln_id: str, *, ttl: float) -> Vuln:
     try:
         body = await client.get_json(OSV_VULN_URL.format(id=vuln_id), ttl=ttl)
     except HttpError:
-        return Vuln(vuln_id, Severity.MEDIUM)
+        return Vuln(vuln_id, default_severity(vuln_id))
     sev_raw = str((body.get("database_specific") or {}).get("severity", "")).upper()
     severity = SEVERITY_MAP.get(sev_raw, Severity.MEDIUM)
+    if vuln_id.startswith("MAL-"):
+        severity = Severity.HIGH  # škodlivý balíček – vždy high, ať OSV uvádí cokoli
     ranges, versions = _affected(body)
     return Vuln(
         vuln_id,
@@ -1008,6 +1010,11 @@ async def osv_details(client: HttpClient, vuln_id: str, *, ttl: float) -> Vuln:
         ranges,
         versions,
     )
+
+
+def default_severity(vuln_id: str) -> Severity:
+    """Závažnost bez podrobností z OSV: škodlivé balíčky (`MAL-…`) high, ostatní medium."""
+    return Severity.HIGH if vuln_id.startswith("MAL-") else Severity.MEDIUM
 
 
 def _affected(
@@ -1210,7 +1217,7 @@ async def enrich(
                 )
             )
             for dep, vids in found.items():
-                vulns = [details.get(i) or Vuln(i, Severity.MEDIUM) for i in vids]
+                vulns = [details.get(i) or Vuln(i, default_severity(i)) for i in vids]
                 if dep.ecosystem == ACTIONS_ECOSYSTEM:
                     vulns = [v for v in vulns if action_affected(dep, v)]
                 if vulns:

@@ -620,7 +620,8 @@ def test_docker_hygiene(tmp_path: Path) -> None:
 
 def test_docker_negative(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
-    rb.write("docker/app.Dockerfile", "FROM python:3.12-slim\nUSER app\n").write(
+    digest = "@sha256:" + "a" * 64
+    rb.write("docker/app.Dockerfile", f"FROM python:3.12-slim{digest}\nUSER app\n").write(
         ".dockerignore", ".git\n"
     ).commit()
     assert run("docker-hygiene", rb.path) == []
