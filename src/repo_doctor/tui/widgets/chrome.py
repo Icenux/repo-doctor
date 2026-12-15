@@ -182,48 +182,17 @@ def _justify(left: Text, right: Text | None, width: int) -> Text:
     return out
 
 
-SECRET_CHECKS = frozenset({"secrets-tree", "secrets-history", "env-committed"})
-
-
 def now_text(app: RepoDoctorApp, width: int) -> Text | None:
-    """Řádek „Co teď“ na přehledu: co čeká na uživatele napříč repy."""
+    """Řádek „Co teď“ na přehledu: co čeká na uživatele napříč repy (#214, #215)."""
+    from repo_doctor.tui.next_step import now_counts, now_label, waiting
+
     p = app.palette
-    items: list[tuple[str, str]] = []
-    secrets = sum(
-        1 for r in app.result.repos if any(f.check_id in SECRET_CHECKS for f in r.findings)
-    )
-    if secrets:
-        items.append(
-            (
-                plural(
-                    secrets,
-                    _("{n} repo s tajemstvím"),
-                    _("{n} repa s tajemstvím"),
-                    _("{n} rep s tajemstvím"),
-                ).format(n=secrets),
-                p.high,
-            )
-        )
-    live = len(app.workflows.live)
-    if live:
-        items.append(
-            (
-                plural(
-                    live, _("{n} oprava běží"), _("{n} opravy běží"), _("{n} oprav běží")
-                ).format(n=live),
-                p.med,
-            )
-        )
-    failed = sum(1 for e in app.workflows.inbox.entries if e.level == "error" and not e.read)
-    if failed:
-        items.append(
-            (
-                plural(
-                    failed, _("{n} oprava selhala"), _("{n} opravy selhaly"), _("{n} oprav selhalo")
-                ).format(n=failed),
-                p.high,
-            )
-        )
+    repos = app.result.repos
+    pending = waiting(repos, app.workflows.live, app.fix_branches, app.publish_cache)
+    colors = {"secrets": p.high, "failed": p.high, "live": p.accent}
+    items = [
+        (now_label(kind, n), colors.get(kind, p.med)) for kind, n in now_counts(repos, pending)
+    ]
     if not items:
         return None
     t = Text(_("Co teď: "), style=Style(color=p.accent, bold=True))

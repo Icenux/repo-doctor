@@ -148,6 +148,9 @@ class WorkflowRunner:
         if event.final:
             self.live.pop(path, None)
             self._cancels.pop(path, None)
+            # větev, PR i CI se mohly změnit: přehled je načte znovu (#215)
+            self.app.publish_cache.pop(path, None)
+            self.app.load_fix_branches([path])
         else:
             self.live[path] = event.text
         if entry is not None:

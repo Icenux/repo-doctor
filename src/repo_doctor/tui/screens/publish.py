@@ -374,6 +374,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
 
     def _loaded(self, status: publish.PublishStatus) -> None:
         self.status = status
+        self.rd.remember_publish(self.path, status)
         self.set_progress(status)
         self.render_status()
         if status.ci is not None and status.ci.state == "pending":

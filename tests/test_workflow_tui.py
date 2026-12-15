@@ -69,7 +69,7 @@ async def test_fix_publish_asks_first_then_reports_a_problem_in_notifications(
         (entry,) = app.workflows.inbox.entries
         assert entry.kind == "refused" and "remote" in entry.text
         assert not app.workflows.active(str(repo))
-        assert "NOTIFIKACE (1)" in screen_text(app) and "infra-notes" in screen_text(app)
+        assert "BĚŽÍ A ČEKÁ · 1" in screen_text(app) and "infra-notes" in screen_text(app)
         assert d.rd.workflows.inbox.unread() == 1
     assert "repo-doctor/fixes" not in fx.git(repo, "branch")
     assert desktop and "infra-notes" in desktop[0][1]  # chyba přišla i jako desktopové upozornění
@@ -100,7 +100,8 @@ async def test_clicking_a_notification_opens_its_page_and_marks_it_read(tmp_path
         )
         app.on_inbox_changed()
         await pilot.pause()
-        assert "NOTIFIKACE (1)" in screen_text(app) and "CI u PR" not in screen_text(app)
+        # nepřečtená událost a opravná větev repa (čeká na push)
+        assert "BĚŽÍ A ČEKÁ · 2" in screen_text(app)
         sidebar = dash(app).query_one(SideBar)
         sidebar.focus()
         sidebar.highlighted = sidebar.get_option_index(f"n:{entry.id}")
@@ -110,7 +111,7 @@ async def test_clicking_a_notification_opens_its_page_and_marks_it_read(tmp_path
         assert app.workflows.inbox.unread() == 0
         await pilot.press("q")
         await pilot.pause()
-        assert "NOTIFIKACE" in screen_text(app) and "NOTIFIKACE (" not in screen_text(app)
+        assert "BĚŽÍ A ČEKÁ" in screen_text(app) and "vše přečteno" not in screen_text(app)
 
 
 async def test_notification_of_a_repo_that_is_gone_only_warns(tmp_path: Path) -> None:
@@ -135,7 +136,7 @@ async def test_mark_all_read_by_key_and_by_item(tmp_path: Path) -> None:
         app.on_inbox_changed()
         await pilot.pause()
         text = screen_text(app)
-        assert "NOTIFIKACE (7)" in text and "r6" in text and "r1 " not in text  # jen posledních 5
+        assert "BĚŽÍ A ČEKÁ · 7" in text and "r6" in text and "r1 " not in text  # jen poslední 4
         await pilot.press("N")
         await pilot.pause()
         assert app.workflows.inbox.unread() == 0
@@ -189,4 +190,4 @@ async def test_only_one_workflow_per_repo(tmp_path: Path) -> None:
         assert any("už běží" in n.message for n in notes(app))
         app.on_inbox_changed()
         await pilot.pause()
-        assert "NOTIFIKACE" in screen_text(app) and "⟳" in screen_text(app)
+        assert "BĚŽÍ A ČEKÁ" in screen_text(app) and "⟳" in screen_text(app)

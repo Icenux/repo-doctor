@@ -24,11 +24,13 @@ from repo_doctor.models import RepoResult, ScanResult
 from repo_doctor.scanner import ScanEvent, Scanner, ScanOptions
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.commands import RepoCommands
+from repo_doctor.tui.next_step import FixBranch
 from repo_doctor.tui.theme import PALETTE, THEME, THEME_NAME, Palette
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
 
+    from repo_doctor.publish import PublishStatus
     from repo_doctor.tui.screens.dashboard import DashboardScreen
 
 
@@ -138,6 +140,10 @@ class RepoDoctorApp(App[int]):
 
         # workflow „vyléčit a dotáhnout do mergi“ (#70) a jeho notifikace
         self.workflows = WorkflowRunner(self)
+        # pro „Další krok“ na přehledu (#215): opravné větve (načtené ve vlákně)
+        # a poslední stav ze stránky Odeslání oprav (PR, CI)
+        self.fix_branches: dict[str, FixBranch] = {}
+        self.publish_cache: dict[str, PublishStatus] = {}
         self.keymap_error: str | None = None
         self.keymap_ids: dict[str, str] = build_keymap({})
         self.register_theme(THEME)
@@ -264,6 +270,7 @@ class RepoDoctorApp(App[int]):
 
         self._dashboard = DashboardScreen()
         self.push_screen(self._dashboard)
+        self.load_fix_branches()
         if not self.store.exists and not self.roots_override and not self.config_error:
             from repo_doctor.tui.screens.wizard import WizardScreen
 
@@ -274,6 +281,48 @@ class RepoDoctorApp(App[int]):
             self.run_worker(self._check_update, thread=True, group="update", exit_on_error=False)
         if self.tools_hint:
             self.run_worker(self._hint_tools, thread=True, group="tools", exit_on_error=False)
+
+    def load_fix_branches(self, paths: list[str] | None = None) -> None:
+        """Ve vlákně zjistí opravné větve rep (jen čtení refů); přehled pak ukáže další krok."""
+        from repo_doctor import publish
+
+        repos = [
+            r.path
+            for r in self.result.repos
+            if not r.hosting_only and not r.untrusted_owner and (paths is None or r.path in paths)
+        ]
+        if not repos:
+            return
+        config = self.config
+
+        def work() -> None:
+            found: dict[str, FixBranch | None] = {}
+            for path in repos:
+                try:
+                    state = publish.fix_branch_state(gitwrap.Git(Path(path)), config)
+                except (gitwrap.GitError, publish.PublishRefused, OSError):
+                    state = None
+                found[path] = FixBranch(*state) if state else None
+            self.call_from_thread(self._fix_branches_loaded, found)
+
+        self.run_worker(work, thread=True, group="fix-branches", exit_on_error=False)
+
+    def _fix_branches_loaded(self, found: dict[str, FixBranch | None]) -> None:
+        for path, branch in found.items():
+            if branch is None:
+                self.fix_branches.pop(path, None)
+            else:
+                self.fix_branches[path] = branch
+        self._refresh_views()
+
+    def remember_publish(self, path: str, status: PublishStatus) -> None:
+        """Stav ze stránky Odeslání oprav – přehled z něj ukáže PR a CI (#215)."""
+        self.publish_cache[path] = status
+        if status.branch:
+            pushed = status.pushed if status.remote else None
+            self.fix_branches[path] = FixBranch(status.branch, pushed)
+        else:
+            self.fix_branches.pop(path, None)
 
     def _hint_tools(self) -> None:
         """Jednou upozorní, že sken tajemství by byl s gitleaks přesnější."""
@@ -401,6 +450,8 @@ class RepoDoctorApp(App[int]):
         self.result.offline = self.offline
         self.scan_current = ""
         self._refresh_views()
+        if full and not cancelled:
+            self.load_fix_branches()
         if cancelled:
             self.notify(_("Sken zrušen – zobrazuji dosavadní výsledky."), severity="warning")
         else:

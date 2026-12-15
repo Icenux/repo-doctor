@@ -38,10 +38,12 @@ def _repo(name: str, forge: str | None, visibility: str) -> RepoResult:
     )
 
 
-def test_visibility_column_between_hosting_and_activity() -> None:
+def test_visibility_in_hosting_column_before_activity() -> None:
     cols = Columns(width=140, show_activity=True, show_host=True)
     head = header_text(cols, PALETTE).plain
-    assert head.index("HOSTING") < head.index("VIDITELNOST") < head.index("AKTIVITA")
+    # #215: viditelnost je v jednom sloupci s hostingem („GitHub · veřejné“), další krok je poslední
+    assert head.index("HOSTING") < head.index("AKTIVITA") < head.index("DALŠÍ KROK")
+    assert "VIDITELNOST" not in head
     labels = {"GH": "GitHub"}
     rows = {
         vis: repo_row(_repo("proj", "GH", vis), cols, PALETTE, labels).plain
@@ -49,9 +51,9 @@ def test_visibility_column_between_hosting_and_activity() -> None:
     }
     assert "veřejné" in rows["public"] and "soukromé" in rows["private"]
     assert "neznámá" in rows["unknown"]
-    assert all("GitHub" in r and " GH " not in r for r in rows.values())
+    assert all("GitHub · " in r and " GH " not in r for r in rows.values())
     local = repo_row(_repo("lokalni", None, "unknown"), cols, PALETTE, labels).plain
-    assert "—" in local
+    assert "bez remote" in local
     # sloupce jsou zarovnané: viditelnost začíná všude na stejném místě
     starts = {
         r.index(w) for r, w in zip(rows.values(), ("veřejné", "soukromé", "neznámá"), strict=True)
@@ -96,5 +98,5 @@ async def test_dashboard_shows_platform_and_visibility(tmp_path: Path) -> None:
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.pause()
         text = screen_text(app)
-        assert "VIDITELNOST" in text and "veřejné" in text
+        assert "veřejné" in text and "VIDITELNOST" not in text
         assert "GitHub" in text

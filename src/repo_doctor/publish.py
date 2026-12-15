@@ -79,6 +79,22 @@ def fix_branches(git: Git) -> list[str]:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
+def fix_branch_state(git: Git, config: Config) -> tuple[str, bool | None] | None:
+    """Nejnovější opravná větev a jestli je na remote ve stejné podobě (None = bez remote).
+
+    Lehká varianta `local_status` pro přehled (#215): jen čtení refů, nic se neplánuje."""
+    found = fix_branches(git)
+    if not found:
+        return None
+    branch = found[0]
+    try:
+        remote = pick_remote(git, config)
+    except PublishRefused:
+        return branch, None
+    sha = git.rev_parse(f"refs/heads/{branch}")
+    return branch, git.rev_parse(f"refs/remotes/{remote}/{branch}") == sha
+
+
 def resolve_branch(git: Git, branch: str | None) -> str:
     """Opravná větev k odeslání: zadaná (jen `repo-doctor/fixes-*`), jinak nejnovější."""
     if branch is None:
