@@ -655,9 +655,10 @@ def test_fingerprint_is_slow_keyed_and_stable() -> None:
 
 def test_suite_hides_installed_gitleaks() -> None:
     # výsledek sady nesmí záviset na tom, jestli má vývojář gitleaks v PATH (#193)
-    from repo_doctor.checks import secrets as check_mod
+    import repo_doctor.checks.secrets as check_mod
 
-    assert check_mod.gitleaks_available() is False
+    assert secrets_scan.gitleaks_available() is False
+    assert vars(check_mod)["gitleaks_available"]() is False
 
 
 def test_gitleaks_mode_reports_files_over_limit(
