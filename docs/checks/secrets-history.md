@@ -10,7 +10,7 @@ Projde celou historii (`git log --all -p`) a skenuje přidané řádky stejnými
 - **všechny stashe** (`stash@{0}`, `stash@{1}`…) včetně změn v pracovním stromu, indexu a nesledovaných souborů uložených přes `git stash -u`,
 - **commity mimo větve**: v reflogu (po `commit --amend`, `reset`, smazané větvi) i úplně nedosažitelné (`git fsck --unreachable`). Push je na hosting neodnese, ale zůstávají v `.git` a v zálohách celé složky.
 
-Stashe, reflog a nedosažitelné commity se týkají jen lokálního klonu; u kopie repa jen z hostingu se neprohledávají. S nainstalovaným `gitleaksem` projde větve a tagy on, zbytek (zprávy, tagy, stashe, commity mimo větve) vestavěný skener. PR refy na hostingu (`refs/pull/*`, `refs/merge-requests/*`) se nestahují; prohledají se jen tehdy, když je v klonu už máš (`git fetch origin '+refs/pull/*:refs/remotes/origin/pr/*'`). U obřích repozitářů sken skončí po časovém limitu (`limits.history_timeout_s`) s nálezem `scan-incomplete`. Zjevně vymyšlené hodnoty se skrývají stejně jako u `secrets-tree` (volba `hide_fake_secrets`).
+Stashe, reflog a nedosažitelné commity se týkají jen lokálního klonu; u kopie repa jen z hostingu se neprohledávají. S nainstalovaným `gitleaksem` projde větve a tagy on, zbytek (zprávy, tagy, stashe, commity mimo větve) vestavěný skener; stash se tak i s `gitleaksem` hlásí jako stash, ne jako commit z větve. PR refy na hostingu (`refs/pull/*`, `refs/merge-requests/*`) se nestahují; prohledají se jen tehdy, když je v klonu už máš (`git fetch origin '+refs/pull/*:refs/remotes/origin/pr/*'`). U obřích repozitářů sken skončí po časovém limitu (`limits.history_timeout_s`) s nálezem `scan-incomplete`. Zjevně vymyšlené hodnoty se skrývají stejně jako u `secrets-tree` (volba `hide_fake_secrets`).
 
 ## Proč to vadí
 

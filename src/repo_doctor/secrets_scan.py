@@ -896,7 +896,9 @@ def _exec(cmd: list[str], timeout: float, env: dict[str, str] | None = None) -> 
     run_process(cmd, timeout=timeout, env=git_env(env))
 
 
-def run_gitleaks(repo: Path, *, history: bool, timeout: float) -> list[SecretMatch]:
+def run_gitleaks(
+    repo: Path, *, history: bool, timeout: float, max_mb: int | None = None
+) -> list[SecretMatch]:
     """Spustí gitleaks a výsledky okamžitě maskuje. Report jde do soukromého dočasného souboru."""
     with tempfile.TemporaryDirectory(prefix="repo-doctor-gl-") as tmp:
         report = Path(tmp) / "report.json"
@@ -917,6 +919,8 @@ def run_gitleaks(repo: Path, *, history: bool, timeout: float) -> list[SecretMat
         ]
         if not history:
             cmd.append("--no-git")
+        if max_mb is not None:
+            cmd += ["--max-target-megabytes", str(max_mb)]
         # gitleaks volá `git log -p` sám – přebijeme filtry/textconv z konfigurace repa
         _exec(cmd, timeout, Git(repo).hardening_env())
         try:

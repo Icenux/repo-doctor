@@ -32,6 +32,7 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 - **Sloupec s počtem commitů za 30 dní se jmenuje POSLEDNÍ MĚSÍC** (anglicky LAST MONTH) místo nesrozumitelného „30 D“.
 
 ### Opraveno
+- **Sken tajemství s nainstalovaným `gitleaks` (#193):** soubory nad `limits.max_file_kb` se nově hlásí jako nekompletní sken i s `gitleaks` (dostane limit `--max-target-megabytes`) a tajemství ve stashi se hlásí jako stash, ne jako commit z větve. Testy dávají stejný výsledek s `gitleaks` v `PATH` i bez něj a větev s `gitleaks` má vlastní testy. Volba `hide_fake_secrets` mění jen nálezy z `gitleaks` (vestavěná pravidla vymyšlené hodnoty za tajemství nepovažují) a popis kontrol to nově uvádí.
 - **Posuvník přehledu překrýval poslední sloupec:** tabulka triáže končí před posuvníkem s mezerou, čísla ani oddělovače skupin pod ním už nejsou.
 
 ## [0.4.7] – 2026-12-13

@@ -51,6 +51,10 @@ def _isolated_env(
     netpolicy.configure([])
     # SSH sonda „testu připojení“ by šla do sítě – testy ji nahrazují explicitně
     monkeypatch.setattr("repo_doctor.sshhelp.run_probe", lambda url: None)
+    # gitleaks v PATH vývojáře by přepnul sken tajemství na jiný skener a výsledek sady by
+    # závisel na stroji; větev s gitleaks testují testy, které ho výslovně podvrhnou
+    monkeypatch.setattr("repo_doctor.secrets_scan.gitleaks_available", lambda: False)
+    monkeypatch.setattr("repo_doctor.checks.secrets.gitleaks_available", lambda: False)
     yield
     REGISTRY.clear()
     reset_abort()
