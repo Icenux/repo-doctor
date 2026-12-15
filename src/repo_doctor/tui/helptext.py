@@ -177,7 +177,19 @@ PAGES: dict[str, Page] = {
         ),
         (
             N_(
+                "Nahoře je cesta větve jako pět karet: Push, PR, CI, Merge a Sync. Každá má stav, "
+                "podrobnosti a klávesu, aktuální krok je zvýrazněný."
+            ),
+            N_(
+                "Vpravo je Další krok (co udělat teď, co při selhání CI a jak nečekat) a časová osa "
+                "Co se už stalo."
+            ),
+            N_(
                 "P pošle větev, C vytvoří PR/MR, M ho mergne – každý krok zvlášť a s potvrzením (výchozí Zrušit)."
+            ),
+            N_(
+                "Po merge na hostingu stáhne výchozí větev Synchronizace (7); obnoví i soubory, "
+                "které oprava přestala verzovat."
             ),
             N_(
                 "Merge jde jen po doběhnuté zelené CI; dokud běží, stránka se sama obnovuje, ctrl+r načte stav hned."
@@ -189,7 +201,7 @@ PAGES: dict[str, Page] = {
             ),
             N_(
                 "V průběhu šipky nebo j/k vybírají job, ⏎ rozbalí jeho kroky, w otevře job na webu; "
-                "u tabulky ⏎ otevře kontrolu."
+                "v tabulce ⏎ rozbalí kroky jobu přímo pod ním."
             ),
             N_("w mimo průběh otevře PR/MR na webu."),
             N_(

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -19,27 +20,29 @@ from rich.style import Style
 from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
-from textual.containers import ScrollableContainer, Vertical
+from textual.containers import Horizontal, ScrollableContainer, Vertical, VerticalScroll
+from textual.events import Resize
 from textual.screen import Screen
 from textual.timer import Timer
 from textual.widgets import DataTable, Static
 
 from repo_doctor import czech, publish
 from repo_doctor.config import Config
-from repo_doctor.forges.base import CIState, PullRequestInfo
+from repo_doctor.forges.base import CIJob, CIState, PullRequestInfo
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.i18n import N_, _
 from repo_doctor.sync import kept_note, restored_note
+from repo_doctor.tui import publish_view as pv
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.util import open_url, printable
 from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
-from repo_doctor.tui.widgets.pipeline import PipelineView
+from repo_doctor.tui.widgets.pipeline import PipelineView, elapsed, fit
 
 if TYPE_CHECKING:
-    from repo_doctor.tui.app import RepoDoctorApp
+    from repo_doctor.tui.app import RepoDoctorApp, StatusMessage
 
 Kind = Literal["push", "push_default", "pr", "merge", "merge_local"]
 MAX_PREVIEW_LINES = 14
@@ -288,10 +291,11 @@ CI_MARKS: dict[CIState, str] = {
     "none": "–",
     "unknown": "?",
 }
+CARD_ROWS = 6  # rámeček, titulek, dva řádky podrobností, klávesa
 
 
 class PublishScreen(RepoChromeMixin, BaseScreen):
-    """Přehled cesty opravné větve ven (push → PR → CI → merge) a klávesy pro jednotlivé kroky."""
+    """Cesta opravné větve ven (push → PR → CI → merge → sync) jako karty kroků (#218)."""
 
     help_context = "publish"
     crumb_label = N_("Odeslání oprav")
@@ -302,6 +306,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         self.path = path
         self.status: publish.PublishStatus | None = None
         self.show_pipeline = False
+        self.expanded: set[tuple[str, str]] = set()  # rozbalené joby v tabulce CI
         self.flow = PublishFlow(self, path, on_done=self.refresh_status)
         self._timer: Timer | None = None
 
@@ -315,25 +320,17 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             page.border_title = _(" odeslání oprav ")
             yield Static(id="pub-head", classes="page-header")
             yield Static(id="pub-steps")
-            yield Static(id="pub-ci-title")
-            table: DataTable[str | Text] = DataTable(id="pub-ci", cursor_type="row")
-            yield table
-            with ScrollableContainer(id="pub-pipe-scroll"):
-                yield PipelineView(id="pub-pipe")
-            yield Static(id="pub-note")
-        yield KeyBar(
-            [
-                ("publish_push", _("push")),
-                ("publish_pr", _("PR/MR")),
-                ("publish_merge", _("merge")),
-                ("publish_auto", _("automaticky")),
-                ("publish_merge_local", _("lokální merge")),
-                ("publish_push_default", _("push výchozí")),
-                ("publish_refresh", _("obnovit")),
-                ("publish_view", _("průběh")),
-                ("publish_open_web", _("web")),
-            ]
-        )
+            with Horizontal(id="pub-body"):
+                with Vertical(id="pub-left"):
+                    yield Static(id="pub-ci-title")
+                    table: DataTable[str | Text] = DataTable(id="pub-ci", cursor_type="row")
+                    yield table
+                    with ScrollableContainer(id="pub-pipe-scroll"):
+                        yield PipelineView(id="pub-pipe")
+                    yield Static(id="pub-note")
+                with VerticalScroll(id="pub-side"):
+                    yield Static(id="pub-next")
+        yield KeyBar(self._keys())
 
     def on_mount(self) -> None:
         repo = self.rd.repo(self.path)
@@ -351,6 +348,10 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
     def on_unmount(self) -> None:
         if self._timer is not None:
             self._timer.stop()
+
+    def on_resize(self, event: Resize) -> None:
+        if self.status is not None:
+            self._render_cards(self.status)
 
     # ------------------------------------------------------------------ načtení stavu
     def refresh_status(self) -> None:
@@ -379,18 +380,15 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         self.render_status()
         if status.ci is not None and status.ci.state == "pending":
             self._timer = self.set_timer(REFRESH_SECONDS, self.refresh_status)
+        self.rd.refresh_chrome()
+
+    def status_default(self) -> StatusMessage | None:
+        from repo_doctor.tui.app import StatusMessage
+
+        text = pv.status_text(self.status, REFRESH_SECONDS) if self.status else ""
+        return StatusMessage(text, "progress") if text else None
 
     # ------------------------------------------------------------------ vykreslení
-    def _line(self, mark: str, color: str, label: str, text: str, hint: str = "") -> Text:
-        p = self.rd.palette
-        line = Text(" ")
-        line.append(f"{mark} ", style=Style(color=color, bold=True))
-        line.append(f"{label:<10}", style=Style(color=p.muted))
-        line.append(printable(text), style=Style(color=p.text))
-        if hint:
-            line.append(f"   {hint}", style=Style(color=p.accent))
-        return line
-
     def _ci_color(self, state: CIState) -> str:
         p = self.rd.palette
         return {
@@ -401,163 +399,146 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             "unknown": p.med,
         }[state]
 
+    def _state_color(self, state: pv.State) -> str:
+        p = self.rd.palette
+        return {"done": p.ok, "current": p.med, "todo": p.muted, "fail": p.high, "off": p.dim}[
+            state
+        ]
+
     def render_status(self) -> None:
         st = self.status
         if st is None:
             return
-        p, key = self.rd.palette, self.rd.key
-        head = self.query_one("#pub-head", Static)
+        p = self.rd.palette
         repo = self.rd.repo(self.path)
         name = repo.name if repo is not None else Path(self.path).name
         title = Text(name, style=Style(color=p.accent, bold=True))
         if st.branch:
-            title.append(f"   {st.branch}", style=Style(color=p.text))
+            title.append(_("   CESTA VĚTVE · "), style=Style(color=p.muted))
+            title.append(st.branch, style=Style(color=p.text, bold=True))
             title.append(
-                f"  ({czech.commits(len(st.commits))}"
-                + (f" → {st.remote}" if st.remote else "")
-                + ")",
+                f" · {czech.commits(len(st.commits))}" + (f" → {st.remote}" if st.remote else ""),
                 style=Style(color=p.muted),
             )
-        head.update(title)
-
-        lines: list[Text] = []
-        if st.branch is None:
-            lines.append(
-                self._line("–", p.dim, _("větev"), st.local_note or _("bez opravné větve"))
-            )
-            if st.default_ahead:
-                lines += self._default_lines(st)
-            self.query_one("#pub-steps", Static).update(Text("\n").join(lines))
-            self._fill_ci(None)
-            self._note(st)
-            return
-        lines.append(self._push_line(st))
-        lines.append(self._pr_line(st))
-        lines.append(self._ci_line(st))
-        lines += self._merge_lines(st)
-        lines.append(
-            self._line(
-                "✓" if st.can_merge_local else "–",
-                p.ok if st.can_merge_local else p.dim,
-                _("lokálně"),
-                _("výchozí větev {default} jde posunout fast-forwardem").format(default=st.default)
-                if st.can_merge_local
-                else _("lokální merge teď nejde (nebo už není co mergovat)"),
-                key("publish_merge_local") if st.can_merge_local else "",
-            )
-        )
-        lines += self._default_lines(st)
-        self.query_one("#pub-steps", Static).update(Text("\n").join(lines))
-        self._fill_ci(st)
+        elif st.local_note:
+            title.append(f"   {printable(st.local_note)}", style=Style(color=p.muted))
+        self.query_one("#pub-head", Static).update(title)
+        self._render_cards(st)
+        self._fill_ci(st if st.branch else None)
         self._note(st)
+        self._render_side(st)
+        self.query_one(KeyBar).set_items(self._keys(), primary=self._primary())
 
-    def _push_line(self, st: publish.PublishStatus) -> Text:
+    def _render_cards(self, st: publish.PublishStatus) -> None:
+        """Pět karet vedle sebe; aktuální krok má zvýrazněný rámeček."""
         p = self.rd.palette
-        label = _("1 push")
-        if st.pushed is None:
-            return self._line("–", p.dim, label, _("repo nemá remote – push nejde"))
-        if st.pushed:
-            return self._line("✓", p.ok, label, _("poslána na {remote}").format(remote=st.remote))
-        return self._line(
-            "✗",
-            p.med,
-            label,
-            _("na {remote} zatím není").format(remote=st.remote),
-            self.rd.key("publish_push"),
-        )
-
-    def _pr_line(self, st: publish.PublishStatus) -> Text:
-        p, label = self.rd.palette, _("2 PR/MR")
-        pr = st.pr
-        if pr is None:
-            if st.hosting_note:
-                return self._line("?", p.med, label, _("stav hostingu není znám"))
-            if not st.pushed:
-                return self._line("–", p.dim, label, _("nejdřív pošli větev (push)"))
-            return self._line(
-                "✗", p.med, label, _("žádný PR/MR zatím není"), self.rd.key("publish_pr")
-            )
-        state = {"open": _("otevřený"), "merged": _("mergnutý"), "closed": _("zavřený")}[pr.state]
-        color = {"open": p.ok, "merged": p.ok, "closed": p.high}[pr.state]
-        mark = "✗" if pr.state == "closed" else "✓"
-        return self._line(mark, color, label, f"#{pr.number} {state}  {pr.url}")
-
-    def _ci_line(self, st: publish.PublishStatus) -> Text:
-        p, label = self.rd.palette, _("3 CI")
-        ci = st.ci
-        if ci is None:
-            return self._line("–", p.dim, label, _("bez PR/MR není co sledovat"))
-        total = len(ci.checks)
-        bad = sum(1 for c in ci.checks if c.state == "failure")
-        running = sum(1 for c in ci.checks if c.state == "pending")
-        texts: dict[CIState, str] = {
-            "success": _("prošla ({n})").format(n=czech.checks(total)) if total else _("prošla"),
-            "failure": _("selhala – {bad} z {n} kontrol").format(bad=bad, n=total)
-            if total
-            else _("selhala"),
-            "pending": _("běží – {running} z {n} kontrol ještě neskončilo").format(
-                running=running, n=total
-            )
-            if total
-            else _("běží"),
-            "none": _("žádná CI se nespustila"),
-            "unknown": _("stav nejde zjistit: {why}").format(
-                why=ci.note or _("token nemá právo ho číst")
-            ),
-        }
-        text = texts[ci.state]
-        if ci.note and ci.state != "unknown":
-            text += f" · {ci.note}"  # např. stav z běhů Actions místo check-runs (#200)
-        return self._line(CI_MARKS[ci.state], self._ci_color(ci.state), label, text)
-
-    def _merge_lines(self, st: publish.PublishStatus) -> list[Text]:
-        p, label = self.rd.palette, _("4 merge")
-        pr = st.pr
-        if pr is None:
-            return [self._line("–", p.dim, label, _("nejdřív PR/MR a zelená CI"))]
-        if pr.state == "merged":
-            return [
-                self._line(
-                    "✓",
-                    p.ok,
-                    label,
-                    _("hotovo – změny stáhneš v Synchronizaci ({key})").format(
-                        key=self.rd.key("screen_sync")
-                    ),
-                )
-            ]
-        if pr.state == "closed":
-            return [self._line("✗", p.high, label, _("PR/MR je zavřený"))]
-        if st.can_merge:
-            return [
-                self._line(
-                    "✓", p.ok, label, _("jde mergnout, CI je zelená"), self.rd.key("publish_merge")
-                )
-            ]
-        lines = [self._line("✗", p.high, label, _("zatím nejde mergnout:"))]
-        for blocker in st.blockers:
-            lines.append(Text(f"     • {blocker}", style=Style(color=p.muted)))
-        return lines
-
-    def _default_lines(self, st: publish.PublishStatus) -> list[Text]:
-        if not st.default_ahead or st.remote is None:
-            return []
-        return [
-            self._line(
-                "✗",
-                self.rd.palette.med,
-                _("výchozí"),
-                _("{default} má {commits}, které nejsou na {remote}").format(
-                    default=st.default, commits=czech.commits(st.default_ahead), remote=st.remote
+        items = pv.cards(st) if st.branch else []
+        widget = self.query_one("#pub-steps", Static)
+        if not items:
+            widget.update(Text(""))
+            return
+        now = pv.current(items)
+        total = max(50, (widget.size.width or self.app.size.width - 4) - 1)
+        gap = 1
+        w = max(10, (total - gap * (len(items) - 1)) // len(items))
+        rows = [Text() for _ in range(CARD_ROWS)]
+        for i, card in enumerate(items):
+            color = self._state_color(card.state)
+            if i == now:
+                border = Style(color=p.high if card.state == "fail" else p.accent, bold=True)
+            else:
+                border = Style(color=p.dim)
+            inner = w - 4
+            body: list[Text] = [
+                Text.assemble(
+                    (f"{pv.MARKS[card.state]} ", Style(color=color, bold=True)),
+                    (fit(f"{i + 1} {card.title}", inner - 2), Style(color=p.text, bold=True)),
                 ),
-                self.rd.key("publish_push_default"),
-            )
-        ]
+                Text(fit(printable(card.detail), inner), style=Style(color=p.text)),
+                Text(fit(printable(card.detail2), inner), style=Style(color=p.muted)),
+            ]
+            hint = Text()
+            if card.action:
+                hint.append(
+                    fit(self.rd.key(card.action), inner), style=Style(color=p.accent, bold=True)
+                )
+                hint.append(
+                    fit(f" {card.action_label}", max(0, inner - len(hint))),
+                    style=Style(color=p.muted),
+                )
+            body.append(hint)
+            sep = " " * gap if i else ""
+            rows[0].append(sep + "╭" + "─" * (w - 2) + "╮", style=border)
+            for r, line in enumerate(body, 1):
+                rows[r].append(sep + "│ ", style=border)
+                line.truncate(inner, pad=True)
+                rows[r].append_text(line)
+                rows[r].append(" │", style=border)
+            rows[-1].append(sep + "╰" + "─" * (w - 2) + "╯", style=border)
+        widget.update(Text("\n").join(rows))
+
+    def _render_side(self, st: publish.PublishStatus) -> None:
+        p = self.rd.palette
+        t = Text()
+        for i, (head, text) in enumerate(pv.next_step(st, self.rd.key)):
+            if i:
+                t.append("\n")
+            t.append(head + "\n", style=Style(color=p.accent, bold=True))
+            # texty jsou naše, jen s vloženými údaji z hostingu – řádky zachovat
+            t.append("\n".join(map(printable, text.split("\n"))) + "\n", style=Style(color=p.text))
+        events = pv.timeline(st)
+        if events:
+            t.append(_("\nCO SE UŽ STALO\n"), style=Style(color=p.accent, bold=True))
+            for when, state, text in events:
+                t.append(f"{when or '  –  ':<7}", style=Style(color=p.muted))
+                t.append(f"{pv.MARKS[state]} ", style=Style(color=self._state_color(state)))
+                t.append(
+                    printable(text) + "\n",
+                    style=Style(color=p.text if state in ("done", "fail") else p.muted),
+                )
+        self.query_one("#pub-next", Static).update(t)
+
+    def _keys(self) -> list[str | tuple[str, str]]:
+        """Patička podle stavu: jen kroky, které teď dávají smysl (#218)."""
+        st = self.status
+        pr = st.pr if st is not None else None
+        merged = pr is not None and pr.state == "merged"
+        keys: list[str | tuple[str, str]] = []
+        if merged:
+            keys.append(("screen_sync", _("synchronizace")))
+        if st is not None and st.branch:
+            if st.pushed is False:
+                keys.append(("publish_push", _("push")))
+            if st.pushed and pr is None and not st.hosting_note:
+                keys.append(("publish_pr", _("PR/MR")))
+        if pr is not None:
+            keys.append(("publish_open_web", _("otevřít PR na webu")))
+        if not merged:
+            if pr is not None:
+                keys.append(("publish_merge", _("merge")))
+            keys.append(("publish_auto", _("automaticky")))
+        if st is None or st.can_merge_local:
+            keys.append(("publish_merge_local", _("lokální merge")))
+        if st is not None and st.default_ahead:
+            keys.append(("publish_push_default", _("push výchozí")))
+        keys.append(("publish_refresh", _("obnovit")))
+        if st is not None and st.ci is not None:
+            keys.append(("publish_view", _("tabulka") if self.show_pipeline else _("graf jobů")))
+        return keys
+
+    def _primary(self) -> str | None:
+        st = self.status
+        if st is None or not st.branch:
+            return None
+        items = pv.cards(st)
+        now = pv.current(items)
+        return items[now].action or None if now is not None else None
 
     def _fill_ci(self, st: publish.PublishStatus | None) -> None:
         p = self.rd.palette
         title = self.query_one("#pub-ci-title", Static)
         table = self.query_one(DataTable)
+        cursor = table.cursor_row
         table.clear(columns=True)
         ci = st.ci if st is not None else None
         empty = ""
@@ -570,45 +551,124 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
                 else _("CI pro tento commit nemá žádné joby Actions.")
             )
         self.query_one(PipelineView).set_jobs(ci.jobs if ci else [], empty)
-        checks = st.ci.checks if st is not None and st.ci is not None else []
-        if st is None or st.ci is None:
+        if st is None or ci is None:
             title.update("")
+            table.display = False
             return
-        title.update(
-            Text(
-                "\n " + _("Kontroly CI ({n})").format(n=len(checks)),
-                style=Style(color=p.accent, bold=True),
-            )
+        table.display = not self.show_pipeline
+        if table.display and self.focused is None:
+            table.focus()  # schovaná tabulka fokus ztratila
+        title.update(Text(" " + pv.ci_title(st), style=Style(color=p.accent, bold=True)))
+        table.add_columns(_("STAV"), _("KONTROLA"), _("TRVÁNÍ"), _("POZNÁMKA"))
+        now = datetime.now(UTC)  # trvání běžících jobů – skutečný čas, jako graf jobů
+        if ci.jobs:
+            for i, job in enumerate(ci.jobs):
+                self._job_rows(table, i, job, now)
+        else:
+            for check in ci.checks:
+                mark, label = pv.CHECK_LABELS[check.state]
+                table.add_row(
+                    Text(f"{mark} {_(label)}", style=Style(color=self._ci_color(check.state))),
+                    printable(check.name),
+                    "",
+                    Text(printable(check.url), style=Style(color=p.muted)),
+                    key=check.url or check.name,
+                )
+            if not ci.checks:
+                table.add_row(
+                    "",
+                    Text(_("hosting nehlásí jednotlivé kontroly"), style=Style(color=p.muted)),
+                    "",
+                    "",
+                )
+        if cursor and cursor < table.row_count:
+            table.move_cursor(row=cursor)
+
+    def _job_rows(self, table: DataTable[str | Text], i: int, job: CIJob, clock: datetime) -> None:
+        p = self.rd.palette
+        mark, label = pv.JOB_LABELS[job.state]
+        color = {
+            "success": p.ok,
+            "failure": p.high,
+            "running": p.med,
+            "queued": p.muted,
+            "skipped": p.dim,
+            "cancelled": p.dim,
+        }[job.state]
+        open_ = (job.workflow, job.name) in self.expanded
+        name = Text(printable(job.name), style=Style(color=p.text))
+        if job.steps:
+            name.append(" ▾" if open_ else " ▸", style=Style(color=p.muted))
+        table.add_row(
+            Text(f"{mark} {_(label)}", style=Style(color=color)),
+            name,
+            Text(elapsed(job.started, job.completed, clock), style=Style(color=p.muted)),
+            Text(printable(pv.job_note(job)), style=Style(color=p.muted)),
+            key=f"job:{i}",
         )
-        table.add_columns(" ", _("kontrola"), _("odkaz"))
-        for check in checks:
+        if not open_:
+            return
+        step_colors = {
+            "success": p.ok,
+            "failure": p.high,
+            "running": p.med,
+            "queued": p.muted,
+            "skipped": p.dim,
+            "cancelled": p.dim,
+        }
+        for j, step in enumerate(job.steps):
+            smark, _slabel = pv.JOB_LABELS[step.state]
             table.add_row(
-                Text(CI_MARKS[check.state], style=Style(color=self._ci_color(check.state))),
-                printable(check.name),
-                Text(printable(check.url) or "—", style=Style(color=p.muted)),
-                key=check.url or check.name,
-            )
-        if not checks:
-            table.add_row(
+                Text("  │", style=Style(color=p.dim)),
+                Text.assemble(
+                    (f"{smark} ", Style(color=step_colors[step.state])),
+                    (printable(step.name), Style(color=p.text)),
+                ),
+                Text(
+                    elapsed(step.started, step.completed, clock) or "–", style=Style(color=p.muted)
+                ),
                 "",
-                Text(_("hosting nehlásí jednotlivé kontroly"), style=Style(color=p.muted)),
-                "",
+                key=f"step:{i}:{j}",
             )
 
     def _note(self, st: publish.PublishStatus) -> None:
-        text = ""
+        parts: list[str] = []
+        ci = st.ci
+        if ci is not None:
+            if ci.note:
+                parts.append(printable(ci.note))
+            if ci.jobs:
+                parts.append(
+                    _("⏎ rozbalí kroky jobu, {key} otevře job na webu.").format(
+                        key=self.rd.key("publish_open_web")
+                    )
+                )
         if st.hosting_note:
-            text = printable(st.hosting_note)
+            parts.append(printable(st.hosting_note))
         self.query_one("#pub-note", Static).update(
-            Text("\n " + text if text else "", style=Style(color=self.rd.palette.muted))
+            Text(" " + " ".join(parts) if parts else "", style=Style(color=self.rd.palette.muted))
         )
 
     # ------------------------------------------------------------------ akce
+    def _row_job(self, key: str) -> CIJob | None:
+        ci = self.status.ci if self.status else None
+        if ci is None or not key.startswith(("job:", "step:")):
+            return None
+        i = int(key.split(":")[1])
+        return ci.jobs[i] if i < len(ci.jobs) else None
+
     @on(DataTable.RowSelected)
     def _open_check(self, event: DataTable.RowSelected) -> None:
-        url = str(event.row_key.value or "")
-        if url.startswith(("https://", "http://")) and not open_url(url):
-            self.notify(_("xdg-open není k dispozici: {web_url}").format(web_url=url))
+        key = str(event.row_key.value or "")
+        job = self._row_job(key)
+        if job is not None:
+            if job.steps and key.startswith("job:"):
+                self.expanded ^= {(job.workflow, job.name)}
+                if self.status is not None:
+                    self._fill_ci(self.status)
+            return
+        if key.startswith(("https://", "http://")) and not open_url(key):
+            self.notify(_("xdg-open není k dispozici: {web_url}").format(web_url=key))
 
     def action_publish_push(self) -> None:
         self.flow.start("push")
@@ -659,7 +719,16 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         self.refresh_status()
 
     def action_publish_open_web(self) -> None:
-        job = self.query_one(PipelineView).selected_job if self.show_pipeline else None
+        if self.show_pipeline:
+            job = self.query_one(PipelineView).selected_job
+        else:
+            table = self.query_one(DataTable)
+            row = (
+                table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+                if table.row_count
+                else None
+            )
+            job = self._row_job(str(row or ""))
         pr = self.status.pr if self.status else None
         url = job.url if job is not None and job.url else pr.url if pr is not None else ""
         if not url.startswith(("https://", "http://")):
@@ -674,6 +743,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         self.query_one("#pub-ci-title").display = not self.show_pipeline
         self.query_one("#pub-pipe-scroll").display = self.show_pipeline
         (self.query_one(PipelineView) if self.show_pipeline else self.query_one(DataTable)).focus()
+        self.query_one(KeyBar).set_items(self._keys(), primary=self._primary())
 
     def action_publish_steps(self) -> None:
         if self.show_pipeline:

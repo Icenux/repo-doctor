@@ -99,6 +99,13 @@ Button.-primary { background: $accent 20%; }
 /* seznamové obrazovky */
 .page { height: 1fr; padding: 0 1; }
 .page-header { height: auto; padding: 0 1; color: $rd-muted; }
+#pub-steps { height: auto; margin: 1 0 0 0; }
+#pub-body { height: 1fr; margin: 1 0 0 0; }
+#pub-left { width: 1fr; }
+#pub-ci { height: 1fr; }
+#pub-pipe-scroll { height: 1fr; }
+#pub-note { height: auto; max-height: 3; }
+#pub-side { width: 44%; max-width: 64; padding: 0 0 0 2; border-left: solid $rd-dim; }
 .page-title { color: $accent; text-style: bold; }
 .form { height: 1fr; padding: 0 1; }
 .form Label { margin-top: 1; color: $accent; }
