@@ -9,23 +9,39 @@ from urllib.parse import quote, urlsplit
 
 from repo_doctor.config import ForgeConfig
 from repo_doctor.forges.base import (
+    PART_ACTIONS,
+    PART_COLLABORATORS,
+    PART_FEATURES,
+    PART_HOOKS,
+    PART_KEYS,
+    PART_RULES,
+    PART_TAGS,
+    ActionsSettings,
+    BranchRules,
     CICheck,
     CIJob,
     CIState,
     CIStatus,
     CIStep,
+    Collaborator,
     ConnectionReport,
+    DeployKey,
     Forge,
     ForgeRepo,
     JobState,
     PullRequest,
     PullRequestInfo,
+    SecurityFeatures,
+    SecuritySettings,
+    Webhook,
     int_field,
+    no_admin_reason,
     opt_int,
     parse_time,
     str_tuple,
     sub_dict,
     valid_owner_path,
+    webhook_from_url,
 )
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
 from repo_doctor.i18n import _
@@ -150,6 +166,85 @@ def _pr(d: dict[str, object]) -> PullRequestInfo:
     )  # fmt: skip
 
 
+def _feature(saa: dict[str, Any], key: str) -> bool | None:
+    status = sub_dict(saa, key).get("status")
+    return status == "enabled" if status in ("enabled", "disabled") else None
+
+
+def _features(d: dict[str, object]) -> SecurityFeatures | None:
+    """`security_and_analysis` – GitHub ho vrací jen správcům repa."""
+    saa = sub_dict(d, "security_and_analysis")
+    if not saa:
+        return None
+    return SecurityFeatures(
+        secret_scanning=_feature(saa, "secret_scanning"),
+        push_protection=_feature(saa, "secret_scanning_push_protection"),
+    )
+
+
+def _admin(d: dict[str, object]) -> bool | None:
+    perms = sub_dict(d, "permissions")
+    return bool(perms.get("admin")) if "admin" in perms else None
+
+
+def _classic_rules(prot: dict[str, Any]) -> BranchRules:
+    """Klasická ochrana větve (`/branches/{b}/protection`)."""
+    reviews = prot.get("required_pull_request_reviews")
+    return BranchRules(
+        required_reviews=int_field(reviews, "required_approving_review_count")
+        if isinstance(reviews, dict)
+        else 0,
+        required_checks=isinstance(prot.get("required_status_checks"), dict),
+        force_push_blocked=not sub_dict(prot, "allow_force_pushes").get("enabled", False),
+        deletion_blocked=not sub_dict(prot, "allow_deletions").get("enabled", False),
+        admins_enforced=bool(sub_dict(prot, "enforce_admins").get("enabled")),
+        signatures_required=bool(sub_dict(prot, "required_signatures").get("enabled")),
+    )
+
+
+def _apply_rulesets(rules: BranchRules, items: list[Any]) -> None:
+    """Pravidla z rulesets (`/rules/branches/{b}`) – můžou ochranu jen zpřísnit."""
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("type")
+        if kind == "pull_request":
+            count = int_field(item.get("parameters"), "required_approving_review_count")
+            rules.required_reviews = max(rules.required_reviews or 0, count)
+        elif kind == "required_status_checks":
+            rules.required_checks = True
+        elif kind == "non_fast_forward":
+            rules.force_push_blocked = True
+        elif kind == "deletion":
+            rules.deletion_blocked = True
+        elif kind == "required_signatures":
+            rules.signatures_required = True
+
+
+WRITE_ROLES = ("admin", "maintain", "write")
+
+
+def _collaborator(d: dict[str, Any]) -> Collaborator | None:
+    role = str(d.get("role_name") or "")
+    if role not in WRITE_ROLES:
+        perms = sub_dict(d, "permissions")
+        role = next((r for r, k in zip(WRITE_ROLES, ("admin", "maintain", "push"), strict=True)
+                     if perms.get(k)), "")  # fmt: skip
+    return Collaborator(str(d.get("login") or "?"), role) if role else None
+
+
+def _webhook(d: object) -> Webhook | None:
+    config = sub_dict(d, "config")
+    if not isinstance(d, dict):
+        return None
+    return webhook_from_url(
+        config.get("url"),
+        ssl_verify=str(config.get("insecure_ssl", "0")) != "1",
+        has_secret="secret" in config,  # GitHub vrací jen „********“, je-li nastavený
+        active=bool(d.get("active", True)),
+    )
+
+
 def _repo(d: dict[str, object]) -> ForgeRepo:
     return ForgeRepo(
         full_name=str(d.get("full_name", "")),
@@ -170,6 +265,8 @@ def _repo(d: dict[str, object]) -> ForgeRepo:
         topics=str_tuple(d.get("topics")),
         created_at=parse_time(d.get("created_at")),
         merge_methods=_merge_methods(d),
+        admin=_admin(d),
+        features=_features(d),
     )
 
 
@@ -334,6 +431,7 @@ class GitHubForge(Forge):
         for kind, path in (
             ("dependabot", "dependabot/alerts"),
             ("secret_scanning", "secret-scanning/alerts"),
+            ("code_scanning", "code-scanning/alerts"),
         ):
             try:
                 items = await self.client.paginate(
@@ -345,6 +443,118 @@ class GitHubForge(Forge):
                 continue
             result[kind] = len(items)
         return result or None
+
+    async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
+        """Ochrana větve (klasická i rulesets), funkce, Actions, klíče, webhooky, spolupracovníci.
+
+        Většina nastavení je jen pro správce repa – bez práv se dotaz vůbec nepošle a část se
+        zapíše do `skipped`. Pravidla z rulesets a tagů vidí každý se čtením repa."""
+        sec = SecuritySettings()
+        base = f"/repos/{repo.full_name}"
+        admin = repo.admin is True
+        if not admin:
+            for part in (PART_FEATURES, PART_ACTIONS, PART_KEYS, PART_HOOKS, PART_COLLABORATORS):
+                sec.skipped[part] = no_admin_reason()
+        if branch:
+            await self._branch_rules(sec, base, quote(branch, safe=""), admin)
+        try:
+            rulesets = await self.client.get_json(
+                f"{base}/rulesets", params={"includes_parents": "true", "per_page": 100}
+            )
+            sec.tags_protected = any(
+                isinstance(r, dict)
+                and r.get("target") == "tag"
+                and r.get("enforcement") == "active"
+                for r in rulesets or []
+            )
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_TAGS] = no_admin_reason()
+        if not admin:
+            return sec
+        features = repo.features or SecurityFeatures()
+        try:
+            await self.client.get_json(f"{base}/vulnerability-alerts")  # 204 = zapnuté
+            features.dependabot_alerts = True
+        except NotFoundError:
+            features.dependabot_alerts = False
+        except ForbiddenError:
+            pass
+        sec.features = features
+        await self._actions(sec, base, public=not repo.private)
+        try:
+            keys = await self.client.paginate(f"{base}/keys", params={"per_page": 100}, max_pages=3)
+            sec.deploy_keys = [
+                DeployKey(str(k.get("title") or "?"), bool(k.get("read_only")))
+                for k in keys
+                if isinstance(k, dict)
+            ]
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_KEYS] = no_admin_reason()
+        try:
+            hooks = await self.client.paginate(
+                f"{base}/hooks", params={"per_page": 100}, max_pages=3
+            )
+            sec.webhooks = [h for h in map(_webhook, hooks) if h is not None]
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_HOOKS] = no_admin_reason()
+        try:
+            people = await self.client.paginate(
+                f"{base}/collaborators",
+                params={"affiliation": "outside", "per_page": 100},
+                max_pages=3,
+            )
+            sec.collaborators = [
+                c for c in (_collaborator(p) for p in people if isinstance(p, dict)) if c
+            ]
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_COLLABORATORS] = no_admin_reason()
+        return sec
+
+    async def _branch_rules(
+        self, sec: SecuritySettings, base: str, branch: str, admin: bool
+    ) -> None:
+        rules: BranchRules | None = None
+        found = False  # větev má klasickou ochranu nebo na ni míří ruleset
+        if admin:
+            try:
+                prot = await self.client.get_json(f"{base}/branches/{branch}/protection")
+                rules, found = _classic_rules(prot), True
+            except NotFoundError:  # bez klasické ochrany – rulesets doplní, co platí
+                rules = BranchRules(0, False, False, False, None, False)
+            except ForbiddenError:
+                sec.skipped[PART_RULES] = no_admin_reason()
+        else:
+            sec.skipped[PART_RULES] = no_admin_reason()
+        try:
+            items = await self.client.get_json(f"{base}/rules/branches/{branch}")
+        except (NotFoundError, ForbiddenError):
+            items = []
+        if isinstance(items, list) and items:
+            rules, found = rules or BranchRules(), True
+            _apply_rulesets(rules, items)
+        if found and rules is not None:
+            sec.rules = rules
+            sec.skipped.pop(PART_RULES, None)
+
+    async def _actions(self, sec: SecuritySettings, base: str, *, public: bool) -> None:
+        try:
+            perms = await self.client.get_json(f"{base}/actions/permissions/workflow")
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_ACTIONS] = no_admin_reason()
+            return
+        actions = ActionsSettings(
+            default_write=perms.get("default_workflow_permissions") == "write",
+            can_approve_prs=bool(perms.get("can_approve_pull_request_reviews")),
+        )
+        if public:
+            try:
+                fork = await self.client.get_json(
+                    f"{base}/actions/permissions/fork-pr-contributor-approval"
+                )
+                actions.fork_approval = str(fork.get("approval_policy") or "") or None
+            except (NotFoundError, ForbiddenError):
+                pass
+        sec.actions = actions
 
     async def open_prs(self, repo: ForgeRepo) -> list[PullRequest]:
         items = await self.client.paginate(

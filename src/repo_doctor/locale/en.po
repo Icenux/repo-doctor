@@ -543,6 +543,10 @@ msgstr "  none ({key} adds)"
 msgid " (+{n} {word})"
 msgstr " (+{n} {word})"
 
+#: repo_doctor/checks/forge_security.py:309
+msgid " (hosting podpisy vyžaduje)"
+msgstr " (the hosting requires signatures)"
+
 #: repo_doctor/forges/base.py:282
 msgid " (hosting: {detail})"
 msgstr " (hosting: {detail})"
@@ -1036,6 +1040,10 @@ msgstr "ACTIVITY"
 msgid "API hostingu ochranu větve nezjistí"
 msgstr "the hosting API cannot tell branch protection"
 
+#: repo_doctor/forges/base.py:105
+msgid "API hostingu {kind} tohle nastavení neposkytuje"
+msgstr "the {kind} hosting API does not provide this setting"
+
 #: repo_doctor/checks/ci_security.py:355
 msgid "Akce nepřipnutá na commit"
 msgstr "Action not pinned to a commit"
@@ -1352,6 +1360,10 @@ msgstr "D deletes permanently – only after explicit confirmation."
 msgid "DEBUG = True v nastavení, v produkci musí být vypnuté."
 msgstr "DEBUG = True in the settings; it must be off in production."
 
+#: repo_doctor/checks/forge_security.py:138
+msgid "Dependabot alerty jsou vypnuté – o zranitelných závislostech se nedozvíš"
+msgstr "Dependabot alerts are disabled – you will not learn about vulnerable dependencies"
+
 #: repo_doctor/checks/ci_security.py:327
 msgid "Dependabot bez github-actions"
 msgstr "Dependabot without github-actions"
@@ -1487,6 +1499,10 @@ msgstr "Format (only cyclonedx-json for now)."
 #: repo_doctor/cli.py:117
 msgid "Formát: md | json | html."
 msgstr "Format: md | json | html."
+
+#: repo_doctor/checks/forge_security.py:179
+msgid "GITHUB_TOKEN má ve výchozím stavu právo zápisu – každý workflow bez `permissions:` smí měnit repo"
+msgstr "GITHUB_TOKEN has write access by default – every workflow without `permissions:` may change the repo"
 
 #: repo_doctor/checks/meta.py:37
 msgid "Git repo odmítl, protože patří jinému uživateli (safe.directory). Pokud mu věříš, povol ho: git config --global --add safe.directory {quote} – repo-doctor to sám nikdy nedělá. Do té doby repo nejde zkontrolovat."
@@ -2165,6 +2181,10 @@ msgstr "Invalid --fail-on threshold {fail_on!r} (high | medium | low)."
 #: repo_doctor/config.py:398
 msgid "Neplatný {file}: {err}"
 msgstr "Invalid {file}: {err}"
+
+#: repo_doctor/checks/forge_security.py:288
+msgid "Nepodepsané commity a tagy na výchozí větvi"
+msgstr "Unsigned commits and tags on the default branch"
 
 #: repo_doctor/checks/git_state.py:76
 msgid "Nepushnuté commity"
@@ -2915,6 +2935,10 @@ msgstr "Cannot run the command: {name}"
 msgid "Příkaz zkopírován – vlož ho do terminálu."
 msgstr "Command copied – paste it into a terminal."
 
+#: repo_doctor/checks/forge_security.py:211
+msgid "Přístupy k repu: deploy klíče, webhooky, spolupracovníci"
+msgstr "Repo access: deploy keys, webhooks, collaborators"
+
 #: repo_doctor/tui/helptext.py:109
 msgid "R spustí sken všech repozitářů, r jen vybraného; x běžící sken zruší."
 msgstr "R scans all repositories, r only the selected one; x cancels a running scan."
@@ -3060,6 +3084,10 @@ msgstr "The repository has no remote – the commits exist only on this disk."
 #: repo_doctor/tui/helptext.py:198
 msgid "Repozitáře na hostingu, které nemáš lokálně, a naopak."
 msgstr "Repositories on the hosting service that you do not have locally, and the other way round."
+
+#: repo_doctor/checks/forge_security.py:164
+msgid "Riziková nastavení GitHub Actions"
+msgstr "Risky GitHub Actions settings"
 
 #: repo_doctor/checks/ci_security.py:282
 msgid "Rizikové nastavení CI workflow"
@@ -3212,6 +3240,10 @@ msgstr "Hidden as obviously made-up values: {n}"
 #: repo_doctor/tui/helptext.py:116
 msgid "Skupiny HIGH / MED / LOW / BEZ NÁLEZŮ třídí repa podle nejzávažnějšího nálezu; uvnitř skupiny jdou repa podle skóre. Tep (commity za 30 dní) je jen sloupec vpravo."
 msgstr "The HIGH / MED / LOW / NO FINDINGS groups sort repos by their most severe finding; within a group repos are ordered by score. Pulse (commits in 30 days) is only a column on the right."
+
+#: repo_doctor/checks/forge_security.py:48
+msgid "Slabá ochrana výchozí větve"
+msgstr "Weak default branch protection"
 
 #: repo_doctor/tui/screens/folders.py:71
 msgid "Sledované složky se ukládají do "
@@ -3741,6 +3773,10 @@ msgstr "Disable"
 msgid "Vypnout plánovaný sken"
 msgstr "Disable the scheduled scan"
 
+#: repo_doctor/checks/forge_security.py:124
+msgid "Vypnuté bezpečnostní funkce hostingu"
+msgstr "Disabled hosting security features"
+
 #: repo_doctor/checks/static_code.py:217
 msgid "Vypnuté ověření TLS certifikátu (rejectUnauthorized: false)."
 msgstr "TLS certificate verification is disabled (rejectUnauthorized: false)."
@@ -4164,6 +4200,9 @@ msgstr "archive"
 #: repo_doctor/checks/secrets.py:141
 msgid "archivy a balíčky se neprohledávají ({count}): {files}"
 msgstr "archives and packages are not scanned ({count}): {files}"
+#: repo_doctor/checks/forge_security.py:36
+msgid "archivované repo"
+msgstr "archived repo"
 
 #: repo_doctor/tui/screens/publish.py:323
 msgid "automaticky"
@@ -4277,6 +4316,10 @@ msgstr "without quotes"
 msgid "beze změn"
 msgstr "no changes"
 
+#: repo_doctor/checks/forge_security.py:37
+msgid "bezpečnostní nastavení hostingu se nenačetlo"
+msgstr "the hosting security settings were not loaded"
+
 #: repo_doctor/checks/hygiene.py:326
 msgid "binárka"
 msgstr "binary"
@@ -4288,6 +4331,10 @@ msgstr "binary outside LFS (KB)"
 #: repo_doctor/checks/git_state.py:97
 msgid "branch {name}: {commits} {where}"
 msgstr "branch {name}: {commits} {where}"
+
+#: repo_doctor/checks/forge_security.py:197
+msgid "běhy z forků se schvalují jen u úplně nových účtů – cizí kód z PR spustí workflow bez schválení"
+msgstr "fork runs need approval only for brand new accounts – foreign code from a PR runs workflows without approval"
 
 #: repo_doctor/tui/screens/publish.py:496
 msgid "běží"
@@ -4385,6 +4432,10 @@ msgstr "foreign owner – see finding"
 msgid "commit"
 msgstr "commit"
 
+#: repo_doctor/checks/forge_security.py:314
+msgid "commitu"
+msgstr "commit"
+
 #: repo_doctor/czech.py:39 repo_doctor/tui/screens/fix.py:57 repo_doctor/workflow.py:220
 msgid "commity"
 msgstr "commits"
@@ -4452,6 +4503,10 @@ msgstr "daily at {time}"
 #: repo_doctor/checks/ci_security.py:324
 msgid "dependabot.yml neaktualizuje akce ve workflow (chybí package-ecosystem: github-actions)"
 msgstr "dependabot.yml does not update the actions in workflows (package-ecosystem: github-actions is missing)"
+
+#: repo_doctor/checks/forge_security.py:228
+msgid "deploy klíč „{title}“ má právo zápisu (push)"
+msgstr "deploy key “{title}” has write (push) access"
 
 #: repo_doctor/sync.py:26
 msgid "detached HEAD"
@@ -4545,6 +4600,18 @@ msgstr "export SBOM (CycloneDX)"
 msgid "exportovat report"
 msgstr "export report"
 
+#: repo_doctor/checks/forge_security.py:272
+msgid "externí spolupracovníci"
+msgstr "outside collaborators"
+
+#: repo_doctor/checks/forge_security.py:271
+msgid "externí spolupracovník"
+msgstr "outside collaborator"
+
+#: repo_doctor/checks/forge_security.py:273
+msgid "externích spolupracovníků"
+msgstr "outside collaborators"
+
 #: repo_doctor/tui/helptext.py:243
 msgid "f stáhne novinky (fetch) a ukáže, která repa jsou pozadu."
 msgstr "f fetches updates and shows which repos are behind."
@@ -4604,6 +4671,9 @@ msgstr "git runs it when it needs a password"
 #: repo_doctor/checks/git_config.py:32
 msgid "git ho spustí, když potřebuje přihlášení"
 msgstr "git runs it when it needs to sign in"
+#: repo_doctor/checks/forge_security.py:303
+msgid "git nevrátil historii: {error}"
+msgstr "git did not return the history: {error}"
 
 #: repo_doctor/tui/workflow_runner.py:117 repo_doctor/workflow.py:158
 msgid "git selhal: {err}"
@@ -4680,6 +4750,10 @@ msgstr "hosting"
 #: repo_doctor/checks/forge.py:82
 msgid "hosting má commity, které lokálně nejsou (chybí fetch)"
 msgstr "the hosting has commits that are not here (fetch needed)"
+
+#: repo_doctor/checks/forge_security.py:42
+msgid "hosting nastavení nezjistil"
+msgstr "the hosting did not report the setting"
 
 #: repo_doctor/tui/screens/publish.py:573
 msgid "hosting nehlásí jednotlivé kontroly"
@@ -5819,6 +5893,10 @@ msgstr "push"
 msgid "push opravné větve a PR/MR (publish_fix) – použije síť"
 msgstr "push the fix branch and PR/MR (publish_fix) – uses the network"
 
+#: repo_doctor/checks/forge_security.py:153
+msgid "push protection je vypnutá – push s tajemstvím hosting nezastaví"
+msgstr "push protection is disabled – the hosting will not stop a push with a secret"
+
 #: repo_doctor/tui/screens/publish.py:325
 msgid "push výchozí"
 msgstr "push default"
@@ -6115,6 +6193,10 @@ msgstr "collapse / expand group"
 msgid "script: (github-script) vkládá"
 msgstr "script: (github-script) inserts"
 
+#: repo_doctor/checks/forge_security.py:146
+msgid "secret scanning je vypnutý (u veřejného repa zdarma)"
+msgstr "secret scanning is disabled (free for a public repo)"
+
 #: repo_doctor/checks/ci_security.py:583
 msgid "secrets: inherit u cizího workflow"
 msgstr "secrets: inherit for a foreign workflow"
@@ -6360,6 +6442,11 @@ msgid "tag :latest"
 msgstr "tag :latest"
 
 #: repo_doctor/secrets_scan.py:694
+#: repo_doctor/checks/forge_security.py:106
+msgid "tagy (vydání) nejsou chráněné – kdokoli s právem zápisu je přepíše"
+msgstr "tags (releases) are not protected – anyone with write access can overwrite them"
+
+#: repo_doctor/secrets_scan.py:494
 msgid "tajemství"
 msgstr "secret"
 
@@ -6394,6 +6481,10 @@ msgstr "the token cannot be stored in the keyring: {error}"
 #: repo_doctor/forges/tokens.py:148
 msgid "token nelze uložit do souboru: {error}"
 msgstr "the token cannot be saved to a file: {error}"
+
+#: repo_doctor/forges/base.py:101
+msgid "token nemá práva správce repa (nastavení vidí jen správce)"
+msgstr "the token has no repo admin rights (only admins can see the settings)"
 
 #: repo_doctor/forges/tokens.py:47
 msgid "token_cmd je prázdný"
@@ -6705,6 +6796,10 @@ msgstr "the default branch"
 msgid "výchozí hostingu"
 msgstr "host default"
 
+#: repo_doctor/checks/forge_security.py:295
+msgid "výchozí větev lokálně neexistuje"
+msgstr "the default branch does not exist locally"
+
 #: repo_doctor/tui/screens/publish.py:437
 msgid "výchozí větev {default} jde posunout fast-forwardem"
 msgstr "default branch {default} can be moved with a fast-forward"
@@ -6756,6 +6851,22 @@ msgstr "w outside the progress view opens the PR/MR on the web."
 #: repo_doctor/tui/screens/publish.py:328
 msgid "web"
 msgstr "web"
+
+#: repo_doctor/checks/forge_security.py:257
+msgid "webhook na {target} nemá secret – příjemce nepozná podvržený požadavek"
+msgstr "webhook to {target} has no secret – the receiver cannot tell a forged request"
+
+#: repo_doctor/checks/forge_security.py:250
+msgid "webhook na {target} neověřuje certifikát"
+msgstr "webhook to {target} does not verify the certificate"
+
+#: repo_doctor/checks/forge_security.py:241
+msgid "webhook na {target} posílá data nešifrovaně (http)"
+msgstr "webhook to {target} sends data unencrypted (http)"
+
+#: repo_doctor/checks/forge_security.py:189
+msgid "workflow smí schvalovat pull requesty – obejde tak povinné review"
+msgstr "workflows may approve pull requests – that bypasses required review"
 
 #: repo_doctor/checks/ci_security.py:475
 msgid "workflow spouštěný cizími PR ({join}) nemá omezená oprávnění tokenu (permissions)"
@@ -6913,6 +7024,26 @@ msgstr "{attr}={driver}: a custom driver; it runs nothing until someone sets it 
 msgid "{branch}: lokálně {local}, na hostingu {remote} – {detail}"
 msgstr "{branch}: {local} locally, {remote} on the hosting – {detail}"
 
+#: repo_doctor/checks/forge_security.py:90
+msgid "{branch}: merge nevyžaduje úspěšné CI"
+msgstr "{branch}: merging does not require passing CI"
+
+#: repo_doctor/checks/forge_security.py:66
+msgid "{branch}: ochrana povoluje force push (přepsání historie)"
+msgstr "{branch}: the protection allows force push (rewriting history)"
+
+#: repo_doctor/checks/forge_security.py:75
+msgid "{branch}: ochrana povoluje smazání větve"
+msgstr "{branch}: the protection allows deleting the branch"
+
+#: repo_doctor/checks/forge_security.py:98
+msgid "{branch}: správci repa ochranu obejdou"
+msgstr "{branch}: repo admins can bypass the protection"
+
+#: repo_doctor/checks/forge_security.py:82
+msgid "{branch}: změny nevyžadují schválení v review"
+msgstr "{branch}: changes do not require an approving review"
+
 #: repo_doctor/tui/screens/detail.py:478
 msgid "{check_id} přidán do allowlistu."
 msgstr "{check_id} added to the allowlist."
@@ -6933,9 +7064,21 @@ msgstr "{count} ({kind})"
 msgid "{count} bez pevné verze ({names}): při každé instalaci se může stáhnout jiný kód."
 msgstr "{count} without a fixed version ({names}): a different code may be downloaded on every install."
 
+#: repo_doctor/checks/forge_security.py:268
+msgid "{count} s právem zápisu – ověř, že přístup pořád potřebují"
+msgstr "{count} with write access – check they still need it"
+
 #: repo_doctor/checks/deps_deep.py:343
 msgid "{count} spouští při instalaci vlastní skripty ({names}). Zkompromitovaný balíček tak získá kód na tvém stroji už při npm install."
 msgstr "{count} run their own scripts on install ({names}). A compromised package thus gets code execution on your machine already at npm install."
+
+#: repo_doctor/checks/forge_security.py:312
+msgid "{count} z posledních {total} na {branch} není podepsaných{reason}"
+msgstr "{count} of the last {total} on {branch} are not signed{reason}"
+
+#: repo_doctor/checks/forge_security.py:327
+msgid "{count} z {total} tagů není podepsaných"
+msgstr "{count} of {total} tags are not signed"
 
 #: repo_doctor/checks/git_state.py:224
 msgid "{default} je {commits} za {upstream} (podle posledního fetch; pro aktuální stav spusť sken s --fetch)."

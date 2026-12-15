@@ -27,6 +27,7 @@ from repo_doctor.checks.base import (
     select_checks,
 )
 from repo_doctor.checks.duplicates import DUPLICATE_ID, add_duplicate_findings
+from repo_doctor.checks.forge_security import DEEP_CHECKS
 from repo_doctor.checks.meta import UnsafeOwnership
 from repo_doctor.config import (
     Config,
@@ -491,7 +492,7 @@ class Scanner:
                 )
             else:
                 try:
-                    snap = await forge.snapshot(owner_path)
+                    snap = await forge.snapshot(owner_path, deep=bool(ids & DEEP_CHECKS))
                     ctx.forge_snapshot = snap
                     if snap.repo is not None:
                         ctx.visibility = snap.repo.visibility
