@@ -5464,6 +5464,10 @@ msgstr "n adds a folder, e edits it, d removes it (files on disk are not deleted
 msgid "na hostiteli"
 msgstr "on the host"
 
+#: repo_doctor/checks/ci_security.py:325
+msgid "na výchozí větvi {branch}: {message}"
+msgstr "on the default branch {branch}: {message}"
+
 #: repo_doctor/tui/screens/publish.py:459
 msgid "na {remote} zatím není"
 msgstr "not on {remote} yet"
@@ -5693,6 +5697,10 @@ msgstr "unknown action `{action_id}` (valid: {join})"
 #: repo_doctor/gitwrap.py:1064 repo_doctor/tui/triage_model.py:140
 msgid "neznámý remote"
 msgstr "unknown remote"
+
+#: repo_doctor/tui/widgets/triage.py:143
+msgid "neúplný sken"
+msgstr "incomplete scan"
 
 #: repo_doctor/forges/__init__.py:31
 msgid "nešifrované spojení, povoleno v allow_http_hosts"
@@ -7490,6 +7498,7 @@ msgstr "{key} in the local configuration runs the command “{value}” – {why
 #: repo_doctor/checks/git_config.py:87
 msgid "{key}: v URL je uložené heslo nebo token ({url}) – leží v čistém textu v .git/config a git ho ukáže v chybových hláškách"
 msgstr "{key}: a password or token is stored in the URL ({url}) – it lies in plain text in .git/config and git shows it in error messages"
+
 #: repo_doctor/checks/secrets.py:56
 msgid "{kind} v anotaci tagu {tag}"
 msgstr "{kind} in the annotation of tag {tag}"

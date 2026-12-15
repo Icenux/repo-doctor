@@ -4,7 +4,11 @@
 
 ## What the check looks for
 
-Reads `.github/workflows/*.yml`, `.forgejo/workflows/*.yml`, `.gitea/workflows/*.yml`, `.gitlab-ci.yml`, `.woodpecker.yml` / `.woodpecker/` and `.drone.yml` (read only via `yaml.safe_load`, nothing is executed or downloaded). GitHub Actions, Forgejo and Gitea:
+Reads `.github/workflows/*.yml`, `.forgejo/workflows/*.yml`, `.gitea/workflows/*.yml`, `.gitlab-ci.yml`, `.woodpecker.yml` / `.woodpecker/` and `.drone.yml` (read only via `yaml.safe_load`, nothing is executed or downloaded).
+
+If you are on a branch other than the default one, it also reads the GitHub Actions, Forgejo and Gitea workflows from the default branch (preferably from the remote, e.g. `origin/main`) that differ from the working tree: the `pull_request_target`, `workflow_run`, `issue_comment` and `schedule` events run the workflow as it is on the default branch, so the risk applies there even if your branch has already fixed it. Such a finding starts with “on the default branch main:” and no automatic fix is offered for it. Files are read from git (`git ls-tree`, `git cat-file`), nothing is checked out.
+
+GitHub Actions, Forgejo and Gitea:
 
 - **Action not pinned to a commit SHA** – `uses: owner/action@v4` instead of `@<40 hex>`. Medium; **high** for a third-party action (outside `actions/` and `github/`) in a workflow that uses secrets. Local actions (`./…`) and owners listed in `[ci] trusted_action_owners` are not reported.
 - **Called (reusable) workflow not pinned to a SHA** – `jobs.<id>.uses: owner/repo/.github/workflows/x.yml@v1`. Same rules as actions; **high** when the job passes secrets to it (`secrets: inherit`).
