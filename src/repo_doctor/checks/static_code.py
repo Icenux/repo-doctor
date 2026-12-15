@@ -388,10 +388,12 @@ class Unparsable(Exception):
 
 
 # Šablona (cookiecutter, Jinja, Copier): kód se z ní teprve vygeneruje, kontroluje se výsledek.
-_TEMPLATE = re.compile(r"\{\{[^}\n]*\}\}|\{%-?\s*\w+")
-# Python 2: příkaz print a staré `except X, e:` (Python 3 je nezná)
+_TEMPLATE = re.compile(r"\{\{[^}\n]*\}\}|\{%-?[ \t]*\w+")
+# Python 2: příkaz print a staré `except X, e:` (Python 3 je nezná). Jen [ \t], ne \s:
+# vzor nesmí přeskakovat řádky (soubor s tisíci prázdných řádků by se hledal kvadraticky).
 _PY2 = re.compile(
-    r"""^\s*print\s+(?:["'\w>]|$)|^\s*except\s+[\w.]+\s*,\s*\w+\s*:|^\s*exec\s+["'\w]""",
+    r"""^[ \t]*print[ \t]+(?:["'\w>]|$)|^[ \t]*except[ \t]+[\w.]+[ \t]*,[ \t]*\w+[ \t]*:"""
+    r"""|^[ \t]*exec[ \t]+["'\w]""",
     re.MULTILINE,
 )
 # Záložní hledání nejhorších vzorů v souboru, který nejde naparsovat

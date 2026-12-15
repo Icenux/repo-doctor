@@ -103,3 +103,14 @@ def test_invalid_manifest_is_reported_other_yaml_is_not(tmp_path: Path) -> None:
     rb.commit()
     (inc,) = run("iac-risks", rb.path)
     assert inc.key == "iac-risks:unparsable" and inc.data["files"] == ["k8s/pod.yaml"]
+
+
+def test_python2_heuristic_is_linear_on_many_blank_lines(tmp_path: Path) -> None:
+    import time
+
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("big.py", "def (\n" + " \n" * 200_000).commit()
+    start = time.monotonic()
+    found = run("python-risks", rb.path)
+    assert time.monotonic() - start < 5
+    assert [f.check_id for f in found] == ["scan-incomplete"]
