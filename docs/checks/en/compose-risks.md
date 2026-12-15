@@ -6,6 +6,8 @@
 
 Parses `docker-compose*.yml` and `compose*.yaml` files (`yaml.safe_load`) and, for each service, looks for: `privileged: true`, a mounted `docker.sock`, `network_mode: host`, `cap_add: ALL` or `SYS_ADMIN`, and a database or cache port (3306, 5432, 6379, 27017, 9200, 11211...) published on all interfaces, i.e. without `127.0.0.1:`. It also reports `pid: host`, `security_opt` with `seccomp:unconfined` or `apparmor:unconfined`, a mounted host root (`/`), a password or token hard-coded in `environment:` (HIGH; `${...}` references, paths and `*_FILE` are not reported) and an image without a tag or with `:latest` (LOW; services with `build:` are not reported). Dockerfiles are covered by the `docker-hygiene` check.
 
+A Compose file that is not valid YAML (conflict markers, wrong indentation) is reported as `scan-incomplete` with the list of files, so the repo does not look checked. Templates with `{{ … }}` are skipped.
+
 ## Why it matters
 
 A privileged container or `docker.sock` effectively gives the container root on the host; whoever breaks the application controls the whole machine. A database open on all interfaces is reachable from the whole internet on a public server. `pid: host`, disabled seccomp and a mounted root disk break container isolation just like `privileged`. A password in `environment:` is in the repository in plain text and `docker inspect` shows it to anyone.

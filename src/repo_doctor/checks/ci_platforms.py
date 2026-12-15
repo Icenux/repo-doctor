@@ -103,13 +103,15 @@ class CiFile:
         return 0
 
 
-def _load(repo: RepoContext, path: str) -> CiFile | None:
+def _load(repo: RepoContext, path: str, failed: list[str] | None = None) -> CiFile | None:
     text = repo.read_text(path, limit_kb=512)
     if not text:
         return None
     try:
         docs = [d for d in yaml.safe_load_all(text) if d is not None]
     except (yaml.YAMLError, RecursionError, MemoryError, ValueError):
+        if failed is not None:
+            failed.append(path)
         return None
     return CiFile(path, text, docs)
 
@@ -205,7 +207,7 @@ def _local_include(entry: object) -> str | None:
     return None
 
 
-def _gitlab_files(repo: RepoContext) -> list[CiFile]:
+def _gitlab_files(repo: RepoContext, failed: list[str] | None = None) -> list[CiFile]:
     """`.gitlab-ci.yml` a soubory z lokálních `include:` (i se zástupnými znaky, max. 20)."""
     if ".gitlab-ci.yml" not in repo.tracked_files:
         return []
@@ -216,7 +218,7 @@ def _gitlab_files(repo: RepoContext) -> list[CiFile]:
     while queue and len(out) < MAX_INCLUDES and attempts < MAX_QUEUE:
         path = queue.pop(0)
         attempts += 1
-        ci = _load(repo, path)
+        ci = _load(repo, path, failed)
         if ci is None:
             continue
         out.append(ci)
@@ -241,9 +243,11 @@ def _gitlab_files(repo: RepoContext) -> list[CiFile]:
     return out
 
 
-def gitlab_findings(check: Check, repo: RepoContext) -> list[Finding]:
+def gitlab_findings(
+    check: Check, repo: RepoContext, failed: list[str] | None = None
+) -> list[Finding]:
     out: list[Finding] = []
-    for ci in _gitlab_files(repo):
+    for ci in _gitlab_files(repo, failed):
         for doc in ci.docs:
             if isinstance(doc, dict):
                 out += _gitlab_doc(check, ci, doc)
@@ -405,7 +409,7 @@ def _pipe(check: Check, ci: CiFile, job: str, cmd: str, line: str) -> Finding:
 # --- Woodpecker a Drone -------------------------------------------------------------------
 
 
-def _pipeline_files(repo: RepoContext) -> list[tuple[str, CiFile]]:
+def _pipeline_files(repo: RepoContext, failed: list[str] | None = None) -> list[tuple[str, CiFile]]:
     out: list[tuple[str, CiFile]] = []
     for path in repo.tracked_files:
         suffix = PurePosixPath(path).suffix
@@ -417,7 +421,7 @@ def _pipeline_files(repo: RepoContext) -> list[tuple[str, CiFile]]:
             platform = "Drone"
         else:
             continue
-        if ci := _load(repo, path):
+        if ci := _load(repo, path, failed):
             out.append((platform, ci))
     return out
 
@@ -439,9 +443,11 @@ def _has_secrets(ci: CiFile, step: dict[Any, Any]) -> bool:
     )
 
 
-def pipeline_findings(check: Check, repo: RepoContext) -> list[Finding]:
+def pipeline_findings(
+    check: Check, repo: RepoContext, failed: list[str] | None = None
+) -> list[Finding]:
     out: list[Finding] = []
-    for platform, ci in _pipeline_files(repo):
+    for platform, ci in _pipeline_files(repo, failed):
         for doc in ci.docs:
             if not isinstance(doc, dict):
                 continue

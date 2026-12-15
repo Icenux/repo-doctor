@@ -64,11 +64,18 @@ def _run(
     prefix: str,
 ) -> list[Finding]:
     findings: list[Finding] = []
+    unparsable: list[str] = []
     for path in files:
         text = repo.read_text(path)
         if text is None:
             continue
-        findings.extend(_emit(check, path, scan(path, text), rules, prefix))
+        try:
+            hits = scan(path, text)
+        except Unparsable as err:
+            hits = err.hits
+            if err.report:
+                unparsable.append(path)
+        findings.extend(_emit(check, path, hits, rules, prefix))
         if len(findings) >= MAX_FINDINGS:
             findings = findings[:MAX_FINDINGS]
             findings.append(
@@ -78,6 +85,9 @@ def _run(
                 )
             )
             break
+    if unparsable:
+        # nejhorší vzory prošlo záložní hledání po řádcích, zbytek pravidel ne
+        findings.append(check.unparsable(unparsable))
     return findings
 
 
@@ -368,11 +378,46 @@ def python_hits(tree: ast.AST, *, settings: bool) -> Hits:
     return hits
 
 
+class Unparsable(Exception):
+    """Soubor nejde naparsovat; `hits` jsou nálezy záložního hledání po řádcích."""
+
+    def __init__(self, hits: Hits, *, report: bool = True) -> None:
+        super().__init__()
+        self.hits = hits
+        self.report = report  # False: známý důvod (Python 2), který nemá dělat šum
+
+
+# Šablona (cookiecutter, Jinja, Copier): kód se z ní teprve vygeneruje, kontroluje se výsledek.
+_TEMPLATE = re.compile(r"\{\{[^}\n]*\}\}|\{%-?[ \t]*\w+")
+# Python 2: příkaz print a staré `except X, e:` (Python 3 je nezná). Jen [ \t], ne \s:
+# vzor nesmí přeskakovat řádky (soubor s tisíci prázdných řádků by se hledal kvadraticky).
+_PY2 = re.compile(
+    r"""^[ \t]*print[ \t]+(?:["'\w>]|$)|^[ \t]*except[ \t]+[\w.]+[ \t]*,[ \t]*\w+[ \t]*:"""
+    r"""|^[ \t]*exec[ \t]+["'\w]""",
+    re.MULTILINE,
+)
+# Záložní hledání nejhorších vzorů v souboru, který nejde naparsovat
+_PY_FALLBACK: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("eval", re.compile(r"(?<![\w.])(?:eval|exec)\s*\(\s*(?![\"'])")),
+    ("shell", re.compile(r"\bshell\s*=\s*True\b")),
+    ("os-system", re.compile(r"\bos\.(?:system|popen)\s*\(")),
+    ("pickle", re.compile(r"\b(?:c?pickle|marshal|dill)\.loads?\s*\(")),
+    ("tls-off", re.compile(r"\bverify\s*=\s*False\b")),
+)
+
+
+def is_template(path: str, text: str) -> bool:
+    return "{{" in path or "{%" in path or bool(_TEMPLATE.search(text))
+
+
 def _scan_python(path: str, text: str) -> Hits:
     try:
         tree = ast.parse(text, filename=path)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return {}  # Python 2, šablony a podobně
+        if is_template(path, text):
+            return {}  # šablona – hledá se ve vygenerovaném kódu
+        hits = _scan_lines(text, _PY_FALLBACK, ("#",))
+        raise Unparsable(dict(hits), report=not _PY2.search(text)) from None
     return python_hits(tree, settings="settings" in PurePosixPath(path).stem.lower())
 
 
@@ -982,6 +1027,7 @@ class ComposeRisks(Check):
 
     def run(self, repo: RepoContext) -> list[Finding]:
         findings: list[Finding] = []
+        unparsable: list[str] = []
         for path in _files(
             repo, lambda f: bool(_COMPOSE_NAME.match(PurePosixPath(f).name)), tests=True
         ):
@@ -998,6 +1044,8 @@ class ComposeRisks(Check):
                 MemoryError,
                 OverflowError,
             ):
+                if not is_template(path, text):
+                    unparsable.append(path)
                 continue
             for service, rules in compose_hits(doc).items():
                 for rule in rules:
@@ -1010,4 +1058,7 @@ class ComposeRisks(Check):
                             key=f"compose:{rule}:{path}:{service}",
                         )
                     )
-        return findings[:MAX_FINDINGS]
+        findings = findings[:MAX_FINDINGS]
+        if unparsable:
+            findings.append(self.unparsable(unparsable))
+        return findings

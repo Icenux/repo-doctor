@@ -129,9 +129,10 @@ def test_write_all_trusted_owner_and_forgejo_url(tmp_path: Path) -> None:
     assert len([f for f in without_trust if f.kind == "unpinned"]) == 2
 
 
-def test_invalid_yaml_is_ignored(tmp_path: Path) -> None:
+def test_invalid_yaml_is_reported_as_incomplete(tmp_path: Path) -> None:
     rb = _repo(tmp_path, {".github/workflows/bad.yml": "on: [push\n  : ::"})
-    assert _run(rb.path) == []
+    (f,) = _run(rb.path)
+    assert f.check_id == "scan-incomplete" and f.key == "ci-security:unparsable"
 
 
 @pytest.mark.parametrize(

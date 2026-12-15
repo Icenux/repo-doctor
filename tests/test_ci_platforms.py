@@ -156,8 +156,10 @@ def test_drone_multi_document(tmp_path: Path) -> None:
     assert [f.key.split(":")[2] for f in k["image-unpinned"]] == ["docker"]
 
 
-def test_invalid_yaml_ignored(tmp_path: Path) -> None:
-    assert _run(tmp_path, {".gitlab-ci.yml": "a: [b\n : :", ".drone.yml": "- [x"}) == []
+def test_invalid_yaml_is_reported_as_incomplete(tmp_path: Path) -> None:
+    (f,) = _run(tmp_path, {".gitlab-ci.yml": "a: [b\n : :", ".drone.yml": "- [x"})
+    assert f.check_id == "scan-incomplete"
+    assert f.data["files"] == [".drone.yml", ".gitlab-ci.yml"]
 
 
 @pytest.mark.parametrize(

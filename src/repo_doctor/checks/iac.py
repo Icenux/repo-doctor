@@ -99,7 +99,12 @@ def too_deep(text: str, limit: int = MAX_DEPTH) -> bool:
     return False
 
 
-def _load_all(text: str) -> list[Any]:
+class _BadYaml(Exception):
+    pass
+
+
+def _load_all(text: str, *, strict: bool = False) -> list[Any]:
+    """Dokumenty YAML; se `strict` vyhodí `_BadYaml`, když soubor nejde naparsovat."""
     docs: list[Any] = []
     if too_deep(text):
         return docs
@@ -109,8 +114,15 @@ def _load_all(text: str) -> list[Any]:
             if len(docs) >= MAX_DOCS:
                 break
     except (yaml.YAMLError, RecursionError, ValueError, TypeError, MemoryError, OverflowError):
+        if strict:
+            raise _BadYaml from None
         return docs
     return docs
+
+
+# manifest Kubernetes poznaný jen podle textu (YAML nejde naparsovat)
+_K8S_API = re.compile(r"^apiVersion\s*:", re.MULTILINE)
+_K8S_KIND = re.compile(r"^kind\s*:", re.MULTILINE)
 
 
 def _text(value: Any) -> str:
@@ -450,6 +462,7 @@ class IacRisks(Check):
 
     def run(self, repo: RepoContext) -> list[Finding]:
         findings: list[Finding] = []
+        unparsable: list[str] = []
         for path in _yaml_files(repo):
             if path.startswith((".github/", ".gitea/", ".forgejo/", ".gitlab")):
                 continue  # CI workflow řeší ci-security
@@ -459,7 +472,21 @@ class IacRisks(Check):
             if "{{" in text and "templates/" in path:
                 findings.extend(self._helm(path, text))
                 continue
-            docs = _load_all(text)
+            try:
+                docs = _load_all(text, strict=True)
+            except _BadYaml:
+                # jen soubory, které by kontrola jinak prošla: manifest nebo playbook Ansible;
+                # jiný neplatný YAML (a šablony s {{ }}) by byl jen šum
+                if (
+                    "{{" not in text
+                    and "{%" not in text
+                    and (
+                        (_K8S_API.search(text) and _K8S_KIND.search(text))
+                        or _ansible_kind(path, [])
+                    )
+                ):
+                    unparsable.append(path)
+                docs = _load_all(text)
             findings.extend(self._k8s(path, docs))
             kind = _ansible_kind(path, docs)
             if kind:
@@ -484,7 +511,10 @@ class IacRisks(Check):
                         count=len(places),
                     )
                 )
-        return findings[:MAX_FINDINGS]
+        findings = findings[:MAX_FINDINGS]
+        if unparsable:
+            findings.append(self.unparsable(unparsable))
+        return findings
 
     def _emit(
         self,
