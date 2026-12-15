@@ -22,10 +22,11 @@ from repo_doctor.config import ConfigError, effective_for_repo, load_repo_overri
 from repo_doctor.czech import count
 from repo_doctor.fixes import (
     ApplyResult,
+    Blocked,
     FixRefused,
     apply,
     branch_name,
-    plan,
+    plan_all,
     unchanged_note,
 )
 from repo_doctor.gitwrap import Git, GitError
@@ -79,6 +80,7 @@ class FixScreen(BaseScreen):
         self.path = path
         self.focus_check = focus_check
         self.patches: list[Patch] = []
+        self.blocked: list[Blocked] = []  # opravitelné nálezy, jejichž oprava nejde udělat
         self.branch = ""
         self.dirty = 0
         self.ready = False
@@ -160,7 +162,7 @@ class FixScreen(BaseScreen):
             return
         try:
             ctx = self._repo_context(repo)
-            patches = plan(ctx, [f for f in repo.findings if f.fixable])
+            planned = plan_all(ctx, [f for f in repo.findings if f.fixable])
             dirty = ctx.git.status().dirty
             branch = branch_name(ctx.git, self.rd.now().date())
         except (GitError, OSError) as err:
@@ -172,12 +174,23 @@ class FixScreen(BaseScreen):
                 ),
             )
             return
-        self.app.call_from_thread(self._prepared, patches, dirty, branch)
+        self.app.call_from_thread(self._prepared, planned.patches, dirty, branch, planned.blocked)
 
-    def _prepared(self, patches: list[Patch], dirty: int, branch: str) -> None:
+    def _prepared(
+        self, patches: list[Patch], dirty: int, branch: str, blocked: list[Blocked] | None = None
+    ) -> None:
         self.patches, self.dirty, self.branch, self.ready = patches, dirty, branch, True
+        self.blocked = blocked or []
+        self._unmark_blocked()
         p = self.rd.palette
-        if not patches:
+        if not patches and self.blocked:
+            self._header(
+                Text(
+                    _("Opravu teď nejde udělat – důvod je u nálezu v seznamu. Esc zpět."),
+                    style=Style(color=p.med),
+                )
+            )
+        elif not patches:
             self._header(
                 Text(
                     _("Žádné automaticky opravitelné nálezy. Esc zpět."), style=Style(color=p.muted)
@@ -207,6 +220,17 @@ class FixScreen(BaseScreen):
         self._render_list()
         self.query_one("#rx", OptionList).focus()
 
+    def _unmark_blocked(self) -> None:
+        """Nálezy s neproveditelnou opravou už nejsou „opravitelné“ (přehled, karta repa)."""
+        repo = self.repo
+        ids = {b.check_id for b in self.blocked}
+        if repo is None or not ids:
+            return
+        repo.findings[:] = [
+            f.model_copy(update={"fixable": False}) if f.fixable and f.check_id in ids else f
+            for f in repo.findings
+        ]
+
     def _render_list(self) -> None:
         """Předpis: zaškrtávací položky o dvou řádcích (ID kontroly + co se změní)."""
         p = self.rd.palette
@@ -234,6 +258,14 @@ class FixScreen(BaseScreen):
                 box.append(f" · {patch.title}", style=Style(color=p.accent))
             box.append("\n    " + patch.summary[:width], style=Style(color=p.muted))
             lst.add_option(Option(box, id=patch.key))
+        for item in self.blocked:
+            # za opravami, aby index v seznamu dál odpovídal self.patches
+            line = Text("✗ ", style=Style(color=p.med, bold=True))
+            line.append(item.check_id, style=Style(color=p.text, bold=True))
+            line.append(_(" · nejde opravit"), style=Style(color=p.med))
+            for reason in item.reasons:
+                line.append("\n    " + reason, style=Style(color=p.muted))
+            lst.add_option(Option(line, id=f"blocked:{item.check_id}", disabled=True))
         if highlighted is not None and highlighted < len(self.patches):
             lst.highlighted = highlighted
         elif self.focus_check and self.focus_check in [pt.check_id for pt in self.patches]:
@@ -266,7 +298,16 @@ class FixScreen(BaseScreen):
         panel = self.query_one("#diff-panel")
         patch = self.current or (self.patches[0] if self.patches else None)
         if patch is None:
-            self.query_one("#diff", Static).update("")
+            # bez opravy aspoň vysvětlení, proč ji nejde udělat (#201)
+            text = Text()
+            for item in self.blocked:
+                text.append(
+                    f"{item.check_id}\n", style=Style(color=self.rd.palette.text, bold=True)
+                )
+                for reason in item.reasons:
+                    text.append(f"! {reason}\n", style=Style(color=self.rd.palette.med))
+                text.append("\n")
+            self.query_one("#diff", Static).update(text)
             return
         files = ", ".join(
             [c.path for c in patch.changes[:3]]

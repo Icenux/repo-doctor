@@ -33,7 +33,10 @@ class JFinding(BaseModel):
     location: JLocation
     snippet: str | None = Field(default=None, description="Always-masked sample (AKIA…(20 chars))")
     kind: str | None = None
-    fixable: bool
+    fixable: bool = Field(
+        description="An automatic fix is offered. For deps-vulnerable the registry may still "
+        "refuse it when the fix is applied (the reason is then shown instead of the fix)."
+    )
     data: dict[str, str | int | list[str]] = Field(
         default_factory=dict,
         description="Check details (e.g. missing items, vulnerability IDs)",

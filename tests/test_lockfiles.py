@@ -405,14 +405,21 @@ def test_fix_creates_branch_with_rewritten_lockfile_only(
     assert git(rb.path, "status", "--porcelain").strip() == ""
 
 
-def test_fix_without_changes_yields_no_patch(
+def test_fix_without_changes_is_blocked_with_reason(
     tmp_path: Path, offline_registry: FixtureRegistry
 ) -> None:
+    from repo_doctor.fixes import plan_all
+
     rb = _repo(tmp_path, text=UV_BEFORE.replace("version = 1\n", "version = 2\n", 1))
     check = get_check("deps-vulnerable")
     assert check is not None
     findings: list[Finding] = run("deps-vulnerable", rb.path, deps=_data())
-    assert check.fix(ctx(rb.path), findings) is None
+    patch = check.fix(ctx(rb.path), findings)
+    assert patch is not None and patch.changes == [] and patch.notes  # jen důvod (#201)
+    planned = plan_all(ctx(rb.path), findings)
+    assert planned.patches == []
+    (blocked,) = planned.blocked
+    assert blocked.check_id == "deps-vulnerable" and "uv.lock" in blocked.reasons[0]
 
 
 # ------------------------------------------------------------------ síť

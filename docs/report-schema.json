@@ -104,6 +104,7 @@
           "title": "Kind"
         },
         "fixable": {
+          "description": "An automatic fix is offered. For deps-vulnerable the registry may still refuse it when the fix is applied (the reason is then shown instead of the fix).",
           "title": "Fixable",
           "type": "boolean"
         },
