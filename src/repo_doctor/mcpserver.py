@@ -550,7 +550,12 @@ class RepoDoctorTools:
         return WriteOut(
             action="fix_branch",
             applied=True,
-            summary=f"Fixes applied: {ids}. Nothing was pushed.",
+            summary=f"Fixes applied: {ids}. Nothing was pushed."
+            + (
+                " Unchanged (already fine): " + ", ".join(c for c, _t in result.unchanged) + "."
+                if result.unchanged
+                else ""
+            ),
             preview=preview,
             branch=result.branch,
         )

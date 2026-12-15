@@ -23,7 +23,7 @@ import httpx
 
 from repo_doctor import publish
 from repo_doctor.config import Config
-from repo_doctor.fixes import FixRefused, apply
+from repo_doctor.fixes import FixRefused, apply, unchanged_note
 from repo_doctor.forges.base import CIStatus, PullRequestInfo
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.httpclient import HttpError
@@ -178,6 +178,7 @@ async def _heal_and_publish(
             )
         result = apply(git, patches, today=today)
         n = len(result.commits)
+        note = unchanged_note(result)
         if result.branch is None:
             ctx.emit(
                 Event(
@@ -193,7 +194,8 @@ async def _heal_and_publish(
                 "info",
                 _("Větev {branch} vznikla ({n} {commits}).").format(
                     branch=result.branch, n=n, commits=_commits(n)
-                ),
+                )
+                + (f" {note}." if note else ""),
             )
         )
         if hosting is None:  # pragma: no cover - větev vzniká jen z oprav souborů

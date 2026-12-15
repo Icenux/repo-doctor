@@ -239,30 +239,64 @@ class FileChange(BaseModel):
     content: str = ""
     header: str = ""  # komentář nad doplněným blokem (append)
     old: str | None = None  # obsah v HEAD – pro náhled diffu
+    # `create` nad souborem, který založila dřívější oprava ve stejné větvi (#192): připoj
+    # `extend`, je-li poslední klíč nejvyšší úrovně `extend_after_key` (YAML seznam)
+    extend: str = ""
+    extend_after_key: str = ""
 
-    def result(self, current: str | None) -> str | None:
-        """Nový obsah souboru; `None` = odstranit z indexu (soubor na disku zůstává)."""
+    def result(self, current: str | None, *, created_in_batch: bool = False) -> str | None:
+        """Nový obsah souboru; `None` = odstranit z indexu (soubor na disku zůstává).
+
+        `created_in_batch`: soubor v HEAD není, založila ho dřívější oprava téže léčby. Pak se
+        `create` neztratí, ale složí: ignore soubory dostanou chybějící řádky, ostatní `extend`.
+        """
         if self.action == "untrack":
             return None
         if self.action == "replace":
             # celý nový obsah – jen pokud soubor od návrhu nikdo nezměnil
             return self.content if current == self.old else current
         if self.action == "create":
-            return self.content if current is None else current  # existující soubor nepřepisujeme
-        existing = {line.strip() for line in (current or "").splitlines()}
-        additions = [
-            line
-            for line in self.content.splitlines()
-            if line.strip() and line.strip() not in existing
-        ]
-        if not additions:
-            return current if current is not None else ""
-        base = current or ""
-        if base and not base.endswith("\n"):
-            base += "\n"
-        block = ([self.header] if self.header else []) + additions
-        separator = "\n" if base.strip() else ""
-        return base + separator + "\n".join(block) + "\n"
+            if current is None:
+                return self.content
+            if not created_in_batch:
+                return current  # existující soubor nepřepisujeme
+            if is_line_list(self.path):
+                return _merge_lines(current, self.content, "")
+            if self.extend and last_top_level_key(current) == self.extend_after_key:
+                return current + ("" if current.endswith("\n") else "\n") + self.extend
+            return current
+        return _merge_lines(current, self.content, self.header)
+
+
+def is_line_list(path: str) -> bool:
+    """Soubor je seznam řádků bez pořadí (`.gitignore`, `.dockerignore`…)."""
+    return path.rsplit("/", 1)[-1].endswith("ignore")
+
+
+def last_top_level_key(text: str) -> str:
+    """Poslední klíč nejvyšší úrovně YAML (bez komentářů a položek seznamu), jinak ""."""
+    top = [
+        line.split(":", 1)[0]
+        for line in text.splitlines()
+        if line and not line[0].isspace() and not line.startswith(("#", "-"))
+    ]
+    return top[-1] if top else ""
+
+
+def _merge_lines(current: str | None, content: str, header: str) -> str:
+    """Doplní řádky z `content`, které v souboru ještě nejsou (pod komentář `header`)."""
+    existing = {line.strip() for line in (current or "").splitlines()}
+    additions = [
+        line for line in content.splitlines() if line.strip() and line.strip() not in existing
+    ]
+    if not additions:
+        return current if current is not None else ""
+    base = current or ""
+    if base and not base.endswith("\n"):
+        base += "\n"
+    block = ([header] if header else []) + additions
+    separator = "\n" if base.strip() else ""
+    return base + separator + "\n".join(block) + "\n"
 
 
 class LocalAction(BaseModel):
