@@ -21,6 +21,7 @@ Tyto soubory téměř vždy obsahují hesla, tokeny nebo privátní klíče. Sta
 ## Postup
 
 1. Oprava (`f`) přidá soubory do `.gitignore` a odebere je z gitu (`git rm --cached`) – na disku zůstanou. U jednoznačných typů (`*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.pfx`, `*.p12`, `*.jks`, `*.keystore`, `.git-credentials`, `.pypirc`, `.netrc`, `.pgpass`, historie shellu) přidá obecný vzor, aby se další takový soubor nedostal do gitu; ostatní soubory přidá jejich cestou.
+   Pozor: commit, který soubor přestává verzovat, ho při merge, `git pull` nebo checkoutu opravné větve z disku smaže. Lokální merge (`L` na stránce Odeslání oprav) a Synchronizace v repo-doctoru (i MCP `sync_ff`) takový soubor hned po fast-forwardu vrátí z původního commitu – jako neverzovaný, ignorovaný, s právy jen pro vlastníka – a dialog ho předem vyjmenuje. Po merge jinými nástroji ho obnov sám: `git show <commit před opravou>:.env > .env` (přesný příkaz je v popisu commitu i PR).
 2. Tajemství z nich považuj za prozrazená a rotuj je.
 3. Pro odstranění z historie postupuj jako u `secrets-history`.
 4. Stav Terraformu patří do vzdáleného backendu (S3, GCS, Terraform Cloud…), ne do gitu.

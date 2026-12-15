@@ -29,6 +29,7 @@ from repo_doctor.config import Config
 from repo_doctor.forges.base import CIState, PullRequestInfo
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.i18n import _
+from repo_doctor.sync import kept_note, restored_note
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
@@ -264,13 +265,15 @@ class PublishFlow:
             self._commit_lines(plan.commits),
             "",
             tree + " " + _("Nic se nepushne."),
+            *(["", kept_note(plan.kept)] if plan.kept else []),
         )  # fmt: skip
 
         def run() -> str:
-            publish.apply_merge_local(git, config, plan)
-            return _("{target} posunuta na {branch}. Chceš ji poslat? Klávesa {key}.").format(
+            done = publish.apply_merge_local(git, config, plan)
+            msg = _("{target} posunuta na {branch}. Chceš ji poslat? Klávesa {key}.").format(
                 target=plan.target, branch=plan.branch, key=self.rd.key("publish_push_default")
             )
+            return msg + ("\n" + restored_note(done.restored) if done.restored else "")
 
         return Prepared(_("Lokální merge"), body, _("Mergnout"), _("Merge hotový"), run)
 

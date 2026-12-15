@@ -616,6 +616,8 @@ class LocalMergePlan:
     commits: list[CommitInfo] = field(default_factory=list)
     files: list[str] = field(default_factory=list)
     checked_out: bool = False  # výchozí větev je v tomto pracovním stromě → změní se soubory
+    kept: list[str] = field(default_factory=list)  # přestanou se verzovat, na disku zůstanou
+    restored: list[str] = field(default_factory=list)  # po merge vrácené na disk (#198)
 
 
 def plan_merge_local(git: Git, config: Config, branch: str | None = None) -> LocalMergePlan:
@@ -650,10 +652,14 @@ def plan_merge_local(git: Git, config: Config, branch: str | None = None) -> Loc
             )
         )
     files = [f for f in git.run("diff", "--name-only", "-z", old, new, "--").split("\0") if f]
+    kept: list[str] = []
     if checked_out:
         _check_worktree(git, files)
+        from repo_doctor.sync import kept_files
+
+        kept = kept_files(git, old, new)
     commits = _commit_infos(git, f"refs/heads/{target}..refs/heads/{name}")
-    return LocalMergePlan(name, target, old, new, commits, files, checked_out)
+    return LocalMergePlan(name, target, old, new, commits, files, checked_out, kept)
 
 
 def _check_worktree(git: Git, files: list[str]) -> None:
@@ -698,4 +704,10 @@ def apply_merge_local(git: Git, config: Config, plan: LocalMergePlan) -> LocalMe
         raise PublishRefused(
             _("Merge selhal: {why}").format(why=(err.stderr.strip() or str(err))[:300])
         ) from err
+    if plan.checked_out:
+        from repo_doctor.sync import kept_files, restore_files
+
+        # soubory, které oprava přestala verzovat (env-committed), git při merge smazal z disku
+        keep = sorted(set(plan.kept) | set(kept_files(git, plan.old, plan.new, after=True)))
+        plan.restored = restore_files(git, plan.old, keep)
     return plan

@@ -433,7 +433,7 @@ def sync_cmd(
     ] = 3,
 ) -> None:
     from repo_doctor.discovery import discover
-    from repo_doctor.sync import STATE_LABELS, fast_forward, status
+    from repo_doctor.sync import STATE_LABELS, fast_forward, kept_note, restored_note, status
 
     config = _load_config()
     roots = _cli_roots(path, depth, config)
@@ -455,6 +455,8 @@ def sync_cmd(
             line += _(" · fetch: {fetch_error}").format(fetch_error=st.fetch_error)
             fetch_failed = True
         typer.echo(line)
+        if st.can_fast_forward and st.kept:
+            typer.echo(f"    {kept_note(st.kept)}")
     if dry_run:
         typer.echo(
             _("\nRychle dohnat {jde} {repos}. Nic se nezměnilo").format(
@@ -469,6 +471,8 @@ def sync_cmd(
     result = fast_forward(ready)
     for p, reason in result.skipped:
         typer.echo(f"  ! {p}: {reason}")
+    for p, files in result.restored:
+        typer.echo(f"  {p}: {restored_note(files)}")
     typer.echo(
         _("Dohnáno fast-forwardem: {repos}. Nic se nepushnulo.").format(
             repos=czech.repos(len(result.updated))
@@ -636,6 +640,8 @@ def publish_merge(
 def publish_merge_local(
     path: RepoArg = Path(), branch: BranchOpt = None, dry_run: ApplyOpt = True
 ) -> None:
+    from repo_doctor import sync
+
     config = _load_config()
     git = _publish_git(path)
     try:
@@ -655,10 +661,12 @@ def publish_merge_local(
                     target=plan.target
                 )
             )
+        if plan.kept:
+            typer.echo(sync.kept_note(plan.kept))
         if dry_run:
             typer.echo(_("\nNic se nezměnilo – použij --apply."))
             return
-        publish.apply_merge_local(git, config, plan)
+        done = publish.apply_merge_local(git, config, plan)
     except PublishRefused as err:
         raise _publish_exit(err) from None
     typer.echo(
@@ -666,6 +674,8 @@ def publish_merge_local(
             target=plan.target, branch=plan.branch
         )
     )
+    if done.restored:
+        typer.echo(sync.restored_note(done.restored))
 
 
 @app.command(

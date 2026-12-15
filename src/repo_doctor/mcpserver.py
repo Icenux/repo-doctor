@@ -622,6 +622,9 @@ class RepoDoctorTools:
             )
         files = ", ".join(st.files[:20])
         summary = f"Fast-forward of {st.branch} by {st.behind} commit(s)."
+        if st.kept:
+            # oprava env-committed: git by soubor smazal, sync ho vrátí z původního commitu (#198)
+            summary += f" Kept on disk although no longer tracked: {', '.join(st.kept[:10])}."
         if not confirm:
             return WriteOut(
                 action="sync",
@@ -632,6 +635,9 @@ class RepoDoctorTools:
         result = sync.fast_forward([path])
         if result.skipped:
             raise ValueError(_text(result.skipped[0][1], 300))
+        restored = [f for _p, files in result.restored for f in files]
+        if restored:
+            summary += f" Restored on disk: {', '.join(restored[:10])}."
         return WriteOut(
             action="sync",
             applied=True,

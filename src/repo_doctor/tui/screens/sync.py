@@ -20,7 +20,15 @@ from textual.widgets import DataTable, Static
 
 from repo_doctor import czech
 from repo_doctor.i18n import _
-from repo_doctor.sync import STATE_LABELS, SyncResult, SyncStatus, fast_forward, status
+from repo_doctor.sync import (
+    STATE_LABELS,
+    SyncResult,
+    SyncStatus,
+    fast_forward,
+    kept_note,
+    restored_note,
+    status,
+)
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
@@ -230,6 +238,8 @@ class SyncScreen(BaseScreen):
                 f"{czech.files(len(s.files))}\n",
                 style=Style(color=p.text),
             )
+            if s.kept:
+                body.append(f"    {kept_note(s.kept)}\n", style=Style(color=p.med))
         if len(chosen) > 8:
             body.append(f"  {czech.more(len(chosen) - 8)}\n", style=Style(color=p.muted))
         body.append(
@@ -257,6 +267,8 @@ class SyncScreen(BaseScreen):
             repos=czech.repos(len(result.updated)),
             commits=czech.commits(sum(n for _, n in result.updated)),
         )
+        for path, files in result.restored:
+            msg += f"\n{path.name}: {restored_note(files)}"
         for path, reason in result.skipped[:5]:
             msg += f"\n! {path.name}: {reason}"
         self.notify(

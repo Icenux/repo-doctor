@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import re
+import shlex
 import subprocess
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -574,14 +575,28 @@ class EnvCommitted(Check):
             )
         ]
         changes += [FileChange(path=p, action="untrack", old=None) for p in paths]
+        head = (repo.git.rev_parse("HEAD") or "HEAD")[:12]
+        # git při merge nebo checkoutu větve, která soubor přestává verzovat, soubor z disku
+        # smaže – lokální merge a Synchronizace repo-doctoru ho vrátí, jinak to řekneme (#198)
+        restore = _(
+            "Po merge opravné větve git soubory z disku smaže. Lokální merge a Synchronizace v repo-doctoru je vrátí samy, po git pull, merge nebo checkoutu jinde je obnov: {cmds}"
+        ).format(
+            cmds="; ".join(
+                f"git show {shlex.quote(head + ':' + p)} > {shlex.quote(p)}" for p in paths
+            )
+        )
         return Patch(
             check_id=self.id,
             title=_("Přestat verzovat citlivé soubory"),
-            summary="git rm --cached " + " ".join(paths) + _(" (soubory na disku zůstanou)"),
+            summary="git rm --cached "
+            + " ".join(paths)
+            + _(" (v gitu se smažou, soubory v pracovním stromu zůstanou)"),
+            details=restore,
             changes=changes,
             notes=[
                 _(
                     "Tajemství z těchto souborů zůstávají v historii – považuj je za prozrazená a rotuj je."
                 ),
+                restore,
             ],
         )
