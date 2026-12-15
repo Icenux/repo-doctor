@@ -12,6 +12,15 @@ Soubor Compose, který není platný YAML (konfliktní značky, chybné odsazen�
 
 Privilegovaný kontejner nebo `docker.sock` dávají kontejneru v praxi root na hostiteli; kdo prolomí aplikaci, ovládne celý stroj. Databáze otevřená na všech rozhraních je na veřejném serveru dostupná celému internetu. `pid: host`, vypnutý seccomp a připojený kořen disku ruší izolaci kontejneru stejně jako `privileged`. Heslo v `environment:` je v repu v čistém textu a `docker inspect` ho ukáže každému.
 
+## Co udělá léčba
+
+1. Přepíše krátký zápis portu databáze (`- "5432:5432"`) na `"127.0.0.1:5432:5432"`.
+2. Nový soubor znovu načte a ověří, že databázi ven nezveřejňuje a služby zůstaly stejné.
+
+## Co zbývá na tobě
+
+1. Dlouhý zápis portu, porty z proměnných a ostatní pravidla (privileged, docker.sock, síť hostitele) uprav ručně.
+
 ## Postup
 
 1. Odeber `privileged`; potřebuje-li služba jedno právo, dej jen konkrétní `cap_add`.

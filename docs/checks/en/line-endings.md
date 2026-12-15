@@ -10,6 +10,10 @@ Uses `git ls-files --eol` (the index state, i.e. what gets committed). Reports f
 
 Mixed line endings add diff noise (the whole file shows as changed), break shell scripts (a `\r` after the shebang) and cause needless conflicts between systems.
 
+## What the treatment does
+
+1. Adds `* text=auto` to `.gitattributes` and converts text files with CRLF or mixed line endings to LF (like `git add --renormalize`).
+
 ## Steps
 
 1. Add a rule to `.gitattributes`: `* text=auto` (or `*.sh text eol=lf`).

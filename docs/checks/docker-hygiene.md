@@ -10,6 +10,16 @@ Kontroluje Dockerfile: `FROM` bez tagu nebo s `:latest`, `FROM` s tagem bez dige
 
 Plovoucí tagy rozbijí reprodukovatelnost a tag může autor image kdykoli přesunout na jiný obsah, image bez podpory už nedostává bezpečnostní opravy, root v kontejneru zvětšuje dopad průniku, `ENV` s heslem zůstane ve vrstvách image a bez `.dockerignore` se do build contextu dostane `.git` i `.env`. Soubory s právy 777 může přepsat kterýkoli proces v kontejneru, stažení bez ověření certifikátu jde na cestě podvrhnout a SSH server v kontejneru je zbytečný vstup navíc.
 
+## Co udělá léčba
+
+1. Přidá `.dockerignore` s obvyklými položkami (`.git`, `.env`, artefakty).
+2. Do finální fáze vloží `USER 65534:65534` (uživatel nobody) před první `CMD`/`ENTRYPOINT`.
+
+## Co zbývá na tobě
+
+1. Ověř, že aplikace nepotřebuje port pod 1024 ani zápis mimo vlastní adresáře.
+2. Tagy, digest a `ADD` z URL uprav ručně – oprava by potřebovala síť.
+
 ## Postup
 
 1. Připni verzi image (`python:3.12-slim`) i digest: `FROM python:3.12-slim@sha256:…` (digest zjistíš přes `docker buildx imagetools inspect python:3.12-slim`); aktualizace digestu pak hlídá Dependabot / Renovate. Image bez podpory nahraď podporovanou řadou.

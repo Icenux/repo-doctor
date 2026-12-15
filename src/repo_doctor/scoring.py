@@ -27,6 +27,18 @@ def penalty(findings: Iterable[Finding]) -> int:
     return sum(per_check.values())
 
 
+def breakdown(findings: Iterable[Finding]) -> dict[Severity, tuple[int, int]]:
+    """Rozpad skóre pro kartu repa (#216): severity → (počet nálezů, srážka bodů se stropy)."""
+    items = list(findings)
+    return {
+        sev: (
+            sum(1 for f in items if f.severity is sev),
+            penalty(f for f in items if f.severity is sev),
+        )
+        for sev in Severity
+    }
+
+
 # Skóre odděluje vážné problémy od drobností (#197): repo bez HIGH nálezu má 40–100, repo
 # s HIGH nálezem (tajemství, zranitelnost…) 1–39. Srážky za MED a LOW se sčítají se
 # zpomalením (k MINOR_MAX se jen blíží), takže ani mnoho drobností repo nesrazí pod 40.

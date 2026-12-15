@@ -326,7 +326,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `alt+2` | filter ◆ MED |
 | `alt+3` | filter ● LOW |
 | `P` | problem repos only |
-| `alt+g` | group by: triage / folder / hosting / remote |
+| `alt+g` | group: triage / folder / hosting / remote; on the repo card by action / category |
 | `N` | notifications: mark all as read |
 | `p` | publishing fixes: push, PR, merge and CI state |
 

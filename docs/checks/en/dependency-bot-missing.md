@@ -10,6 +10,14 @@ Applies to repositories that have at least one remote and a dependency manifest 
 
 Without a bot dependencies and base images are updated only when somebody remembers. Security fixes then reach the project months or years late.
 
+## What the treatment does
+
+1. On GitHub it adds `.github/dependabot.yml` for the ecosystems found, elsewhere `renovate.json`.
+
+## What is left to you
+
+1. Renovate has to run on the hosting (the app, a runner or your own instance) – the file only sets the rules.
+
 ## Steps
 
 1. GitHub: add `.github/dependabot.yml` (ecosystems `pip`/`npm`/`cargo`/`gomod`/`docker`/`github-actions`).

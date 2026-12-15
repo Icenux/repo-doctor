@@ -10,6 +10,11 @@ Hledá mezi sledovanými soubory adresáře `node_modules`, `__pycache__`, `.ven
 
 Vygenerované soubory zvětšují historii, způsobují zbytečné konflikty a mohou prozradit lokální cesty nebo obsahovat cizí kód bez licence. Z historie nezmizí smazáním.
 
+## Co udělá léčba
+
+1. V nové větvi přestane verzovat build artefakty a cache (`node_modules/`, `__pycache__/`…) a doplní obecná pravidla do `.gitignore`.
+2. Soubory na disku zůstanou; po merge je lokální merge a synchronizace vrátí.
+
 ## Postup
 
 1. Přidej cestu do `.gitignore` (kontrola `gitignore-incomplete` ti pomůže).

@@ -10,6 +10,10 @@ The repository has no `.gitignore`.
 
 Without it, `.env`, virtual environments, `node_modules` or build output are easily committed.
 
+## What the treatment does
+
+1. Creates a `.gitignore` for the languages and tools in the repo.
+
 ## Steps
 
 1. The fix (`f`) creates a `.gitignore` for the detected ecosystem (Python, Node, Rust, Go).

@@ -10,6 +10,14 @@ For repositories that are **public** on the hosting (detected the same way as fo
 
 An address in a public repo's history is available to anyone (`git log`, the hosting API) – spammers collect it and it can be linked to your other accounts.
 
+## What the treatment does
+
+1. Writes the hosting's noreply address to `user.email` in this repo's `.git/config`; it commits nothing and does not change history.
+
+## What is left to you
+
+1. Older commits still contain the address – repo-doctor does not rewrite history (the steps are below).
+
 ## Steps
 
 1. Turn on e-mail privacy on the hosting and use the `noreply` address: GitHub → Settings → Emails → *Keep my email addresses private* (address `ID+login@users.noreply.github.com`), GitLab → Preferences → *Commit email* → private, Gitea/Forgejo → Settings → *Hide email address*.

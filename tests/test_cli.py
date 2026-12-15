@@ -147,6 +147,23 @@ def test_every_check_is_documented() -> None:
     assert load("../etc/passwd") is None
 
 
+@pytest.mark.parametrize("lang", ["cs", "en"])
+def test_every_fixable_check_says_what_the_treatment_does(lang: str) -> None:
+    """#216: karta repa ukazuje „Co udělá léčba“ – každá kontrola s opravou ho musí mít."""
+    from repo_doctor import i18n
+    from repo_doctor.checkdocs import load
+    from repo_doctor.checks import all_checks
+
+    i18n.set_language(lang)
+    try:
+        fixable = [c.id for c in all_checks() if c.fixable]
+        assert fixable
+        missing = [cid for cid in fixable if not (doc := load(cid)) or not doc.treatment]
+        assert not missing
+    finally:
+        i18n.set_language("cs")
+
+
 def test_cli_never_modifies_repos(
     tree: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

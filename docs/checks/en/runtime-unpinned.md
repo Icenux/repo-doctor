@@ -12,6 +12,14 @@ It also reports a **pinned language version without support** (MED) – `.python
 
 Without a declared language version the project works "on my machine", while CI or a colleague gets a different version and behavior differs. Installing on too old an interpreter then ends with a cryptic error. An unsupported version no longer gets security fixes – known interpreter vulnerabilities stay open.
 
+## What the treatment does
+
+1. Pins the language version (`.python-version`, `.nvmrc`…) from the Dockerfile, otherwise the newest supported series.
+
+## What is left to you
+
+1. Check that the version matches the one you develop and test on.
+
 ## Steps
 
 1. Python: `requires-python = ">=3.12"` in `pyproject.toml`, optionally `.python-version`.

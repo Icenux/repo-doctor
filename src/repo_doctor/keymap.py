@@ -115,8 +115,9 @@ ACTIONS: tuple[KeyAction, ...] = (
         "group_cycle",
         "alt+g",
         "dashboard",
-        _("seskupit: triáž / složka / hosting / remote"),
+        _("seskupit: triáž / složka / hosting / remote; na kartě repa co s nálezem / kategorie"),
         show=False,
+        also=("detail",),
     ),
     _a("inbox_read", "N", "dashboard", _("notifikace: označit vše jako přečtené"), show=False),
     # karta repa

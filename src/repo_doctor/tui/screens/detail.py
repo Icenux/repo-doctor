@@ -1,4 +1,4 @@
-"""Karta repa: strom nálezů podle kategorií a diagnóza vybraného nálezu."""
+"""Karta repa: nálezy podle toho, co s nimi (nebo podle kategorií), a diagnóza vybraného nálezu."""
 
 from __future__ import annotations
 
@@ -21,10 +21,11 @@ from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.cleanup import human
 from repo_doctor.config import AllowEntry, ConfigError
 from repo_doctor.czech import commits, files
-from repo_doctor.i18n import _
-from repo_doctor.models import Category, Finding, RepoResult
-from repo_doctor.scoring import gauge, score_label
+from repo_doctor.i18n import N_, _
+from repo_doctor.models import Category, Finding, RepoResult, Severity
+from repo_doctor.scoring import breakdown, gauge, score_label
 from repo_doctor.tui.bindings import bindings
+from repo_doctor.tui.next_step import fixes_text
 from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
 from repo_doctor.tui.screens.dialogs import InputDialog
 from repo_doctor.tui.util import (
@@ -42,15 +43,46 @@ from repo_doctor.tui.widgets.keybar import KeyBar
 from repo_doctor.tui.widgets.panel import split_title
 
 if TYPE_CHECKING:
-    from repo_doctor.tui.app import RepoDoctorApp
+    from repo_doctor.tui.app import RepoDoctorApp, StatusMessage
     from repo_doctor.tui.theme import Palette
 
 CATEGORY_ORDER = (Category.SECURITY, Category.FORGE, Category.MAINTENANCE, Category.GIT)
+# Seskupení podle toho, co s nálezem (#216): (klíč, značka, název, akce s klávesou, popis akce)
+ACTION_GROUPS = (
+    ("fix", "✓", N_("OPRAVÍ LÉČBA"), "open_fix", ""),
+    ("manual", "✎", N_("RUČNĚ"), "open_editor", N_("otevře soubor")),
+    ("forge", "⚙", N_("NASTAVENÍ HOSTINGU"), "open_web", N_("otevře web")),
+    ("review", "·", N_("K POSOUZENÍ"), "allowlist", N_("skryje")),
+)
+DETAIL_MIN_HEIGHT = 40  # od této výšky terminálu jsou pod hlavičkou i řádky KÓD, HISTORIE…
+
+
+def action_group(f: Finding) -> str:
+    """Co s nálezem: opraví léčba, ručně, nastavení na hostingu, nebo jen posoudit (LOW)."""
+    if f.fixable:
+        return "fix"
+    if f.category is Category.FORGE:
+        return "forge"
+    if f.severity is Severity.LOW:
+        return "review"
+    return "manual"
+
+
+def short_desc(f: Finding) -> str:
+    """Krátký popis do seznamu: druh a místo („GitHub token · deploy.sh:2“), jinak zpráva."""
+    where = f.location.render()
+    if f.kind and where:
+        return f"{f.kind} · {where}"
+    return f.message
 
 
 def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
+    """Dva řádky (#216): skóre s rozpadem, větev, remote a viditelnost; CI, ochrana větve,
+    alerty, PR, jazyky a poslední commit. Na vysokém terminálu i řádky KÓD, HISTORIE…"""
     p = app.palette
     muted = Style(color=p.muted)
+    text = Style(color=p.text)
+    gap = "   "
     t = Text()
     t.append(_("SKÓRE "), style=muted)
     color = p.score(repo.score)
@@ -60,51 +92,35 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
         t.append(_("    nelze zkontrolovat"), style=Style(color=p.med, bold=True))
         t.append(
             _("\ngit repo odmítl – patří jinému uživateli (safe.directory). Postup je v nálezu."),
-            style=Style(color=p.text),
+            style=text,
         )
         return t
-    t.append(_("    větev "), style=muted)
-    t.append(
-        repo.state.branch or ("detached" if repo.state.detached else "—"), style=Style(color=p.text)
-    )
-    t.append("    remote ", style=muted)
+    parts = [(sev, n, lost) for sev, (n, lost) in breakdown(repo.findings).items() if n]
+    if parts:
+        t.append(_("  proč: "), style=muted)
+        for i, (sev, n, lost) in enumerate(parts):
+            if i:
+                t.append("  ")
+            t.append(f"{n} {sev.symbol}", style=Style(color=p.severity(sev)))
+            t.append(f" −{lost}", style=muted)
+    t.append(gap + _("větev "), style=muted)
+    t.append(repo.state.branch or ("detached" if repo.state.detached else "—"), style=text)
+    t.append(f" · {git_state(repo)}", style=muted)
+    t.append(gap + "remote ", style=muted)
     remote = repo.remotes[0] if repo.remotes else None
     if remote:
         label = f"{remote.forge or remote.host or ''}:{remote.owner_path or ''}".strip(":")
-        t.append(label or remote.url, style=Style(color=p.text))
+        t.append(label or remote.url, style=text)
+        t.append(" · ", style=muted)
+        if repo.visibility == "public":
+            t.append(_("◉ veřejné"), style=Style(color=p.high, bold=True))
+        elif repo.visibility == "private":
+            t.append(_("○ privátní"), style=muted)
+        else:
+            t.append(_("viditelnost neznámá"), style=Style(color=p.dim))
     else:
         t.append(_("žádný (bez zálohy)"), style=Style(color=p.high))
-    t.append("   ")
-    if repo.visibility == "public":
-        t.append(_("◉ veřejné"), style=Style(color=p.high, bold=True))
-    elif repo.visibility == "private":
-        t.append(_("○ privátní"), style=muted)
-    else:
-        t.append(_("· viditelnost neznámá"), style=Style(color=p.dim))
-    t.append(_("\nAKTIVITA  "), style=muted)
-    t.append(
-        _("poslední commit {relative_time}").format(
-            relative_time=relative_time(repo.state.last_commit, app.now())
-        ),
-        style=Style(color=p.text),
-    )
-    month = sum(repo.state.pulse)
-    t.append(
-        _(" · {commits} za 30 dní").format(commits=commits(month))
-        if month
-        else _(" · za 30 dní nic"),
-        style=Style(color=p.accent) if month else muted,
-    )
-    t.append(f" · {git_state(repo)}", style=Style(color=p.text))
     t.append("\n")
-    if repo.hosting_only:
-        t.append(
-            _(
-                "Repo je jen na hostingu – kontroly běžely nad kopií v mezipaměti. Léčba a push "
-                "potřebují lokální klon (Vzdálená repa, {key}).\n"
-            ).format(key=app.key("screen_remote")),
-            style=Style(color=p.muted),
-        )
     info = repo.forge_info
     if "ci" in info:
         ci = info.get("ci")
@@ -118,31 +134,82 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
         else:
             t.append(f"CI {ci or '—'}", style=muted)
         prot = info.get("protected")
-        t.append(_("    ochrana větve "), style=muted)
+        t.append(gap + _("ochrana větve "), style=muted)
         t.append(
-            "✓" if prot else "✗" if prot is False else "?",
+            _("✓ zapnutá") if prot else _("✗ chybí") if prot is False else "?",
             style=Style(color=p.ok if prot else p.high if prot is False else p.dim),
         )
         alerts = info.get("alerts")
-        t.append(_("    alerty {v}").format(v=alerts if alerts is not None else "?"), style=muted)
-        t.append(_("    otevřené PR {get}").format(get=info.get("open_items", 0)), style=muted)
+        t.append(gap + _("alerty "), style=muted)
+        t.append(
+            str(alerts) if alerts is not None else "?",
+            style=Style(color=p.high if alerts else p.text),
+        )
+        t.append(gap + _("otevřené PR "), style=muted)
+        t.append(str(info.get("open_items", 0)), style=text)
     elif repo.skipped.get("forge-ci-failing"):
         t.append(f"hosting: {repo.skipped['forge-ci-failing']}", style=Style(color=p.dim))
     else:
         t.append(_("hosting: bez dat"), style=Style(color=p.dim))
+    code = _code_items(repo, p)
+    if code:
+        t.append(gap)
+        for i, item in enumerate(code):
+            if i:
+                t.append(" · ", style=Style(color=p.dim))
+            t.append_text(item)
+    t.append(gap)
+    t.append(
+        _("poslední commit {relative_time}").format(
+            relative_time=relative_time(repo.state.last_commit, app.now())
+        ),
+        style=muted,
+    )
+    lines = t.split("\n")
+    for line in lines:
+        line.truncate(max(30, width - 4), overflow="ellipsis")
+    t = Text("\n").join(lines)
+    if repo.hosting_only:
+        t.append(
+            _(
+                "\nRepo je jen na hostingu – kontroly běžely nad kopií v mezipaměti. Léčba a push "
+                "potřebují lokální klon (Vzdálená repa, {key})."
+            ).format(key=app.key("screen_remote")),
+            style=muted,
+        )
     if "fetch" in repo.errors:
         t.append(_("\nfetch ✗ "), style=Style(color=p.high))
-        t.append(repo.errors["fetch"], style=Style(color=p.text))
+        t.append(repo.errors["fetch"], style=text)
         if "fetch_detail" in repo.errors:
             t.append(
                 _("  (git: {v})").format(v=repo.errors["fetch_detail"]), style=Style(color=p.dim)
             )
-    wrap = app.size.height >= WRAP_MIN_HEIGHT  # na nízkém terminálu zbude místo na nálezy
-    for label, items in detail_items(repo, app):
-        for line in layout_items(label, items, max(30, width - 4), wrap=wrap, p=p):
-            t.append("\n")
-            t.append_text(line)
+    if app.size.height >= DETAIL_MIN_HEIGHT:  # vysoký terminál: zbude místo i na podrobnosti
+        for label, items in detail_items(repo, app):
+            for line in layout_items(label, items, max(30, width - 4), wrap=True, p=p):
+                t.append("\n")
+                t.append_text(line)
     return t
+
+
+def _code_items(repo: RepoResult, p: Palette) -> list[Text]:
+    """Jazyky (nad 5 %), počet souborů a velikost do druhého řádku hlavičky."""
+    d = repo.details
+    out: list[Text] = []
+    total = sum(lang.bytes for lang in d.languages)
+    for lang in d.languages[:3]:
+        share = lang.bytes * 100 / total if total else 0
+        if share >= 5:
+            out.append(
+                Text.assemble(
+                    (lang.name, Style(color=p.text)), (f" {share:.0f} %", Style(color=p.muted))
+                )
+            )
+    if d.files is not None:
+        out.append(Text(files(d.files), style=Style(color=p.muted)))
+    if d.worktree_bytes is not None:
+        out.append(Text(human(d.worktree_bytes), style=Style(color=p.muted)))
+    return out
 
 
 def _date(when: datetime) -> str:
@@ -150,7 +217,6 @@ def _date(when: datetime) -> str:
 
 
 LABEL_W = 13  # nejdelší popisek (DEPENDENCIES) + mezera
-WRAP_MIN_HEIGHT = 32
 
 
 def layout_items(
@@ -258,8 +324,11 @@ def detail_items(repo: RepoResult, app: RepoDoctorApp) -> list[tuple[str, list[T
 
 
 def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
+    """Diagnóza (#216): nález, místo a oprava; proč to vadí, co udělá léčba, co zbývá na tobě
+    a akce k vybranému nálezu."""
     p = app.palette
     muted = Style(color=p.muted)
+    head = Style(color=p.accent, bold=True)
     if finding is None:
         return Text(_("Vyber nález vlevo (j/k)."), style=muted)
     t = Text()
@@ -267,9 +336,8 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
         f"{finding.severity.symbol} {finding.severity.short}",
         style=Style(color=p.severity(finding.severity), bold=True),
     )
-    t.append(f" · {finding.check_id}\n", style=Style(color=p.text, bold=True))
     # název kontroly je msgid – přeloží i nálezy z uloženého skenu v jiném jazyce
-    t.append(f"{_(finding.title)}\n\n", style=Style(color=p.text))
+    t.append(f"  {_(finding.title)}\n\n", style=Style(color=p.text, bold=True))
 
     # názvy polí z `data` bývají delší (fixed_in, package) – sloupec podle nejdelšího + mezera
     shown_keys = [k for k in finding.data if k not in ("count", "rule")]
@@ -280,6 +348,7 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
         t.append(value if isinstance(value, Text) else Text(value, style=Style(color=p.text)))
         t.append("\n")
 
+    doc = load_doc(finding.check_id)
     row(_("nález"), finding.message)
     where = finding.location.render()
     if where:
@@ -295,29 +364,66 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
             continue
         shown = ", ".join(map(str, value[:8])) if isinstance(value, list) else str(value)
         row(key, shown)
-    doc = load_doc(finding.check_id)
-    if doc:
-        t.append(_("\nPROČ TO VADÍ\n"), style=Style(color=p.accent, bold=True))
-        t.append(doc.why + "\n", style=Style(color=p.text))
-        t.append(_("\nPOSTUP\n"), style=Style(color=p.accent, bold=True))
-        for i, step in enumerate(doc.steps, start=1):
-            t.append(f"{i}  ", style=Style(color=p.accent))
-            t.append(step.replace("`", "") + "\n", style=Style(color=p.text))
-        if doc.note:
-            t.append("\n" + doc.note + "\n", style=Style(color=p.med))
+    treatment = doc.treatment if doc and finding.fixable else []
     if finding.fixable:
+        fix = Text(_("✓ léčba"), style=Style(color=p.ok, bold=True))
+        fix.append(f" · {app.key('open_fix')}", style=Style(color=p.muted))
+        row(_("oprava"), fix)
+    else:
+        row(_("oprava"), Text(_("ručně – postup níže"), style=Style(color=p.med)))
+    if doc and doc.why:
+        t.append(_("\nPROČ TO VADÍ\n"), style=head)
+        t.append(doc.why + "\n", style=Style(color=p.text))
+    n = 0
+    if treatment:
+        t.append(_("\nCO UDĚLÁ LÉČBA\n"), style=Style(color=p.ok, bold=True))
+        for step in treatment:
+            n += 1
+            t.append(f"{n}  ", style=Style(color=p.ok))
+            t.append(step.replace("`", "") + "\n", style=Style(color=p.text))
+    left = (doc.left if finding.fixable else doc.steps) if doc else []
+    if left or finding.fixable:
+        t.append(_("\nCO ZBÝVÁ NA TOBĚ\n"), style=Style(color=p.med, bold=True))
+    for step in left:
+        n += 1
+        t.append(f"{n}  ", style=Style(color=p.med, bold=True))
+        t.append(step.replace("`", "") + "\n", style=Style(color=p.text))
+    if finding.fixable and not left:
         t.append(
-            _("\n✓ opravitelné automaticky – {key} připraví opravu\n").format(
-                key=app.key("open_fix")
-            ),
-            style=Style(color=p.ok),
+            _(
+                "Nic dalšího – zkontroluj opravnou větev a pošli ji ({key} odeslání oprav).\n"
+            ).format(key=app.key("publish_open")),
+            style=Style(color=p.text),
         )
-    t.append(
-        _("\n {key}  otevřít soubor   {key2}  na webu   {key3}  kopírovat cestu").format(
-            key=app.key("open_editor"), key2=app.key("open_web"), key3=app.key("copy_path")
-        ),
-        style=Style(color=p.muted),
-    )
+    if doc and doc.note:
+        t.append("\n" + doc.note + "\n", style=Style(color=p.med))
+    t.append("\n")
+    t.append_text(finding_actions(finding, app))
+    return t
+
+
+def finding_actions(finding: Finding, app: RepoDoctorApp) -> Text:
+    """Akce k vybranému nálezu přímo pod diagnózou (#216)."""
+    p = app.palette
+    actions: list[tuple[str, str]] = []
+    if finding.fixable:
+        actions.append(("open_fix", _("opravit léčbou")))
+    if finding.location.path:
+        name = finding.location.path.rsplit("/", 1)[-1]
+        actions.append(("open_editor", _("otevřít {file}").format(file=name)))
+    elif finding.category is Category.FORGE:
+        actions.append(("open_web", _("otevřít na webu")))
+    actions.append(("allowlist", _("skrýt (allowlist)")))
+    if finding.location.path:
+        actions.append(("copy_path", _("kopírovat cestu")))
+    t = Text()
+    for i, (action, label) in enumerate(actions):
+        if i:
+            t.append("   ")
+        t.append(
+            f" {app.key(action)} ", style=Style(color=p.background, bgcolor=p.accent, bold=True)
+        )
+        t.append(f" {label}", style=Style(color=p.text))
     return t
 
 
@@ -329,6 +435,7 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         super().__init__()
         self.path = path
         self.current: Finding | None = None
+        self.by_action = True  # #216: nálezy podle toho, co s nimi; alt+g přepne na kategorie
 
     @property
     def rd(self) -> RepoDoctorApp:
@@ -343,24 +450,14 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         yield Static(id="card-header")
         with Horizontal(id="card-body"):
             with Vertical(id="findings-panel"):
-                tree: Tree[Finding | None] = Tree(_("nálezy"), id="findings")
+                tree: Tree[Finding | str | None] = Tree(_("nálezy"), id="findings")
                 tree.show_root = False
                 tree.guide_depth = 2
                 yield tree
                 yield Static(id="findings-hint")
             with VerticalScroll(id="diagnosis"):
                 yield Static(id="diag")
-        yield KeyBar(
-            [
-                "open_fix",
-                ("publish_open", _("odeslání oprav")),
-                "allowlist",
-                "open_editor",
-                "open_web",
-                "copy_path",
-                ("j/k", _("nález")),
-            ]
-        )
+        yield KeyBar(self._keys())
 
     def on_mount(self) -> None:
         self.render_all()
@@ -385,40 +482,46 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         header.update(card_header(repo, app, self.app.size.width))
         tree = self.query_one(Tree)
         keep = self.current.fingerprint(repo.name) if self.current else None
-        collapsed = {
-            str(n.label)[:20].strip()
-            for n in tree.root.children
-            if not n.is_expanded and n.children
-        }
+        collapsed = {n.data for n in tree.root.children if not n.is_expanded and n.children}
         tree.clear()
         panel = self.query_one("#findings-panel")
-        panel.border_title = _(" NÁLEZY · {len} ").format(len=len(repo.findings))
+        how = _("podle toho, co s nimi") if self.by_action else _("podle kategorií")
+        panel.border_title = _(" NÁLEZY · {len} · {how} ").format(len=len(repo.findings), how=how)
         first = None
         kept = None
-        for cat in CATEGORY_ORDER:
-            items = sorted(
-                (f for f in repo.findings if f.category is cat),
-                key=lambda f: (-f.severity.rank, f.check_id),
-            )
-            label = Text(f"{cat.label:<20}", style=Style(color=p.text, bold=True))
-            label.append(f"{len(items):>3}", style=Style(color=p.muted))
-            node = tree.root.add(
-                label, data=None, expand=bool(items) and cat.label not in collapsed
-            )
+        inner = max(24, (panel.size.width or self.app.size.width * 2 // 5) - 8)
+        id_w = min(24, max((len(f.check_id) for f in repo.findings), default=8) + 1)
+        for key, mark, title, items, hint in self._groups(repo):
+            label = Text(f"{mark} {_(title)} · {len(items)}", style=Style(color=p.text, bold=True))
+            if hint:
+                label.append(f"   {hint}", style=Style(color=p.muted))
+            node = tree.root.add(label, data=key, expand=bool(items) and key not in collapsed)
             for f in items:
                 leaf = Text(f"{f.severity.symbol} ", style=Style(color=p.severity(f.severity)))
-                leaf.append(f"{f.check_id:<22}", style=Style(color=p.text))
-                if f.fixable:
+                leaf.append(f"{f.check_id:<{id_w}}", style=Style(color=p.text))
+                desc_w = inner - id_w - (2 if self.by_action else 4)  # místo na „ ✓“
+                if desc_w >= 8:
+                    desc = Text(short_desc(f), style=Style(color=p.muted))
+                    desc.truncate(desc_w, overflow="ellipsis")
+                    leaf.append_text(desc)
+                if not self.by_action and f.fixable:
                     leaf.append(" ✓", style=Style(color=p.ok))
                 n = node.add_leaf(leaf, data=f)
                 if first is None:
                     first = n
                 if keep is not None and f.fingerprint(repo.name) == keep:
                     kept = n
-        hint = Text(_("✓ opravitelné automaticky\n"), style=Style(color=p.ok))
-        hint.append(_("a allowlist · skryje nález"), style=Style(color=p.muted))
-        self.query_one("#findings-hint", Static).update(hint)
-        self.query_one("#diagnosis").border_title = _(" DIAGNÓZA ")
+        hint_text = Text(
+            _("{key} seskupit jinak\n").format(key=app.key("group_cycle")),
+            style=Style(color=p.muted),
+        )
+        hint_text.append(_("a allowlist · skryje nález"), style=Style(color=p.muted))
+        self.query_one("#findings-hint", Static).update(hint_text)
+        self.query_one("#diagnosis").border_title = (
+            _(" DIAGNÓZA · {id} ").format(id=self.current.check_id)
+            if self.current
+            else _(" DIAGNÓZA ")
+        )
         target = kept or first
         if target is not None:
             if target.parent is not None:
@@ -433,12 +536,91 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             self.current = None
         self._show()
 
+    def _groups(self, repo: RepoResult) -> list[tuple[str, str, str, list[Finding], str]]:
+        """Skupiny stromu: (klíč, značka, název, nálezy, nápověda s klávesou)."""
+        app = self.rd
+
+        def order(items: list[Finding]) -> list[Finding]:
+            return sorted(items, key=lambda f: (-f.severity.rank, f.check_id))
+
+        if not self.by_action:
+            return [
+                (
+                    cat.value,
+                    "",
+                    cat.label,
+                    order([f for f in repo.findings if f.category is cat]),
+                    "",
+                )
+                for cat in CATEGORY_ORDER
+            ]
+        out = []
+        for key, mark, title, action, desc in ACTION_GROUPS:
+            items = order([f for f in repo.findings if action_group(f) == key])
+            if not items:
+                continue
+            hint = app.key(action) + (f" {_(desc)}" if desc else "")
+            out.append((key, mark, title, items, hint))
+        return out
+
+    def _keys(self) -> list[str | tuple[str, str]]:
+        """Patička (#216): počet oprav u léčby a soubor právě vybraného nálezu."""
+        repo = self.repo
+        n = sum(1 for f in repo.findings if f.fixable) if repo else 0
+        keys: list[str | tuple[str, str]] = [
+            ("open_fix", _("léčba ({fixes})").format(fixes=fixes_text(n)) if n else _("léčba"))
+        ]
+        path = self.current.location.path if self.current else None
+        if path:
+            keys.append(("open_editor", _("otevřít {file}").format(file=path.rsplit("/", 1)[-1])))
+        keys += [
+            ("allowlist", _("skrýt nález")),
+            ("publish_open", _("odeslání oprav")),
+            ("group_cycle", _("seskupit jinak")),
+            "scan_repo",
+            "open_web",
+            "copy_path",
+        ]
+        return keys
+
+    def status_default(self) -> StatusMessage | None:
+        """Bez novější hlášky: co jde s vybraným nálezem a kolik tajemství zbývá ručně."""
+        from repo_doctor.tui.app import StatusMessage
+        from repo_doctor.tui.next_step import is_secret
+
+        repo, f = self.repo, self.current
+        if repo is None or f is None:
+            return None
+        parts = [
+            _("Vybraný nález jde opravit léčbou.")
+            if f.fixable
+            else _("Vybraný nález se opravuje ručně – postup je vpravo.")
+        ]
+        secrets = sum(1 for x in repo.findings if is_secret(x.check_id) and not x.fixable)
+        if secrets:
+            parts.append(_("{n} tajemství je potřeba vyměnit ručně.").format(n=secrets))
+        return StatusMessage(" ".join(parts), "information")
+
+    def action_group_cycle(self) -> None:
+        self.by_action = not self.by_action
+        self.render_all()
+
     def _show(self) -> None:
         self.query_one("#diag", Static).update(diagnosis(self.current, self.rd))
+        self.query_one("#diagnosis").border_title = (
+            _(" DIAGNÓZA · {id} ").format(id=self.current.check_id)
+            if self.current
+            else _(" DIAGNÓZA ")
+        )
+        if self.is_mounted:
+            with contextlib.suppress(Exception):
+                self.query_one(KeyBar).set_items(self._keys())
+            self.rd.refresh_chrome()
 
     @on(Tree.NodeHighlighted)
     def _node(self, event: Tree.NodeHighlighted[Finding | None]) -> None:
-        if event.node.data is not None:
+        # uzly skupin nesou klíč skupiny (str), nález jen listy
+        if isinstance(event.node.data, Finding):
             self.current = event.node.data
             self._show()
 
