@@ -458,6 +458,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`git-config-risks`](docs/checks/en/git-config-risks.md) | Security | MED |  |  |
 | [`gitmodules-gitattributes`](docs/checks/en/gitmodules-gitattributes.md) | Security | MED |  |  |
 | [`js-risks`](docs/checks/en/js-risks.md) | Security | MED |  |  |
+| [`personal-data`](docs/checks/en/personal-data.md) | Security | LOW |  |  |
 | [`prepush-guard`](docs/checks/en/prepush-guard.md) | Security | LOW | ✓ |  |
 | [`public-sensitive`](docs/checks/en/public-sensitive.md) | Security | HIGH |  | network |
 | [`python-risks`](docs/checks/en/python-risks.md) | Security | MED |  |  |
@@ -587,6 +588,7 @@ writes = []               # enabled write tools: "fix_branch" | "allowlist" | "s
 check = true              # once a day the TUI checks GitHub Releases for a new version
 
 my_emails = ["user@user.abc"]   # your other addresses for the email-exposure check
+my_terms = ["User", "nekdo", "git.example.ts.net"]   # your name, login, machines for personal-data (global config only)
 ssh_batch_mode = true     # false = don't add `-o BatchMode=yes` (custom SSH wrapper)
 hide_fake_secrets = true  # false = also report obviously made-up values (abcdef…, 123456…) found by gitleaks
 

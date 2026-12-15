@@ -310,6 +310,9 @@ class Config(_Model):
     allow_http_hosts: list[str] = Field(default_factory=list)
     # Tvoje e-maily navíc ke `git config --global user.email` (kontrola email-exposure).
     my_emails: list[str] = Field(default_factory=list)
+    # Tvoje výrazy (jméno, login, názvy strojů a serverů…) pro kontrolu personal-data. Jen
+    # v globální konfiguraci – `.repo-doctor.toml` je nezná (seznam by jinak skončil v repu).
+    my_terms: list[str] = Field(default_factory=list)
     ui: UIConfig = Field(default_factory=UIConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
     ci: CIConfig = Field(default_factory=CIConfig)

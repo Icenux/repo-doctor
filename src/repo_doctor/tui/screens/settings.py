@@ -217,6 +217,20 @@ class SettingsScreen(BaseScreen):
                 placeholder="git.tailnet-name.ts.net, 100.64.0.0/10",
                 id="allow_http_hosts",
             )
+            yield Label(_("Tvoje výrazy pro kontrolu osobních údajů (my_terms, čárkami)"))
+            yield Static(
+                _(
+                    "Jméno, login, názvy strojů a serverů. Hledají se v souborech i historii rep, "
+                    "ve výstupu jsou vždy maskované. Ukládají se jen do tvé konfigurace."
+                ),
+                classes="hint",
+            )
+            yield Input(
+                compact=True,
+                value=", ".join(cfg.my_terms),
+                placeholder="User, nekdo, git.example.ts.net",
+                id="my_terms",
+            )
             yield Label(_("MCP server pro AI asistenty"))
             yield Static(
                 _(
@@ -489,7 +503,7 @@ class SettingsScreen(BaseScreen):
                 self._show_editor()
         elif wid == "templates_dir" and value != (self.rd.config.templates_dir or ""):
             self._save(store.set_top, "templates_dir", value or None)
-        elif wid in ("ignore_paths", "ignore_repos", "allow_http_hosts"):
+        elif wid in ("ignore_paths", "ignore_repos", "allow_http_hosts", "my_terms"):
             items = split_list(value)
             if items != getattr(self.rd.config, wid):
                 self._save(store.set_top, wid, items or None)
