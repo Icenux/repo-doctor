@@ -1192,6 +1192,14 @@ msgstr "The Notifications block in the left panel shows the progress and results
 msgid "Branch {name} nelze vytvořit: {stderr}"
 msgstr "Cannot create branch {name}: {stderr}"
 
+#: repo_doctor/checks/static_code.py:705
+msgid "C#: Process.Start přes shell se skládaným příkazem (vstřikování příkazů)."
+msgstr "C#: Process.Start through a shell with a composed command (command injection)."
+
+#: repo_doctor/checks/static_code.py:709
+msgid "C#: ověření certifikátu serveru vždy vrací true."
+msgstr "C#: server certificate validation always returns true."
+
 #: repo_doctor/workflow.py:284
 msgid "CI běží ({done}/{total} kontrol)"
 msgstr "CI running ({done}/{total} checks)"
@@ -1239,6 +1247,10 @@ msgstr "CI ✓ passed"
 #: repo_doctor/tui/screens/detail.py:112
 msgid "CI ✗ selhalo #{v}"
 msgstr "CI ✗ failed #{v}"
+
+#: repo_doctor/checks/static_code.py:415
+msgid "CORS povoluje libovolný původ (*) i s přihlašovacími údaji (credentials: true)."
+msgstr "CORS allows any origin (*) together with credentials (credentials: true)."
 
 #: repo_doctor/tui/screens/export.py:55 repo_doctor/tui/screens/forms.py:126
 msgid "Cesta"
@@ -1524,6 +1536,14 @@ msgstr "Global"
 msgid "GnuPG nezvládl načíst podpisový klíč."
 msgstr "GnuPG could not load the signing key."
 
+#: repo_doctor/checks/static_code.py:680
+msgid "Go: InsecureSkipVerify: true vypíná ověření TLS certifikátu."
+msgstr "Go: InsecureSkipVerify: true disables TLS certificate verification."
+
+#: repo_doctor/checks/static_code.py:684
+msgid "Go: exec.Command přes sh -c spouští příkaz v shellu (vstřikování příkazů)."
+msgstr "Go: exec.Command through sh -c runs the command in a shell (command injection)."
+
 #: repo_doctor/secrets_scan.py:120
 msgid "Google API klíč"
 msgstr "Google API key"
@@ -1543,6 +1563,10 @@ msgstr "HOSTINGS"
 #: repo_doctor/tui/screens/export.py:28
 msgid "HTML (.html) – samostatná stránka s filtry"
 msgstr "HTML (.html) – standalone page with filters"
+
+#: repo_doctor/checks/static_code.py:107
+msgid "Heslo se hashuje přes MD5/SHA-1, použij bcrypt, scrypt nebo argon2."
+msgstr "A password is hashed with MD5/SHA-1, use bcrypt, scrypt or argon2."
 
 #: repo_doctor/tui/screens/forms.py:126
 msgid "Hloubka"
@@ -1700,6 +1724,18 @@ msgstr "JSON has a stable, versioned schema for scripts and CI."
 msgid "JSON zkopírován – vlož ho do claude_desktop_config.json."
 msgstr "JSON copied – paste it into claude_desktop_config.json."
 
+#: repo_doctor/checks/static_code.py:411
+msgid "JWT s algoritmem none: podpis se neověřuje, token si kdokoli vyrobí sám."
+msgstr "JWT with the none algorithm: the signature is not verified, anyone can make their own token."
+
+#: repo_doctor/checks/static_code.py:692
+msgid "Java/Kotlin: ověření názvu serveru nebo certifikátu je vypnuté."
+msgstr "Java/Kotlin: server name or certificate verification is disabled."
+
+#: repo_doctor/checks/static_code.py:688
+msgid "Java/Kotlin: příkaz přes sh -c nebo skládaný řetězec v Runtime.exec()."
+msgstr "Java/Kotlin: a command through sh -c or a composed string in Runtime.exec()."
+
 #: repo_doctor/tui/screens/settings.py:104
 msgid "Jazyk / Language"
 msgstr "Language / Jazyk"
@@ -1747,6 +1783,9 @@ msgstr "Only checks whether a new version is out."
 #: repo_doctor/tui/screens/settings.py:222
 msgid "Jméno, login, názvy strojů a serverů. Hledají se v souborech i historii rep, ve výstupu jsou vždy maskované. Ukládají se jen do tvé konfigurace."
 msgstr "Name, login, machine and server names. They are searched for in the files and history of repos and always masked in the output. They are stored only in your configuration."
+#: repo_doctor/checks/static_code.py:119
+msgid "Jinja2 s autoescape=False vkládá data do HTML bez escapování (XSS)."
+msgstr "Jinja2 with autoescape=False inserts data into HTML without escaping (XSS)."
 
 #: repo_doctor/keymap.py:19
 msgid "Karta repa"
@@ -2214,6 +2253,10 @@ msgstr "Do not connect to hostings."
 msgid "Nesledované nebo ignorované soubory by se přepsaly: {files}"
 msgstr "Untracked or ignored files would be overwritten: {files}"
 
+#: repo_doctor/checks/static_code.py:589
+msgid "Neviditelný znak (U+200B, U+2060, U+FEFF uprostřed souboru, Hangul filler): identifikátory nebo řetězce, které vypadají stejně, se liší."
+msgstr "An invisible character (U+200B, U+2060, U+FEFF in the middle of a file, Hangul filler): identifiers or strings that look the same differ."
+
 #: repo_doctor/cli.py:279
 msgid "Neznámá kontrola {check_id!r}. Seznam: repo-doctor checks"
 msgstr "Unknown check {check_id!r}. List: repo-doctor checks"
@@ -2501,6 +2544,22 @@ msgstr "P pushes the branch, C creates the PR/MR, M merges it – each step sepa
 #: repo_doctor/tui/helptext.py:170
 msgid "P vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; průběh je v Notifikacích na přehledu."
 msgstr "P heals the selected fixes and carries them through in the background: push, PR, waiting for CI and, after green CI, merge; progress is in Notifications on the overview."
+
+#: repo_doctor/checks/static_code.py:676
+msgid "PHP: CURLOPT_SSL_VERIFYPEER/HOST vypíná ověření TLS certifikátu."
+msgstr "PHP: CURLOPT_SSL_VERIFYPEER/HOST disables TLS certificate verification."
+
+#: repo_doctor/checks/static_code.py:665
+msgid "PHP: eval() spouští řetězec jako kód."
+msgstr "PHP: eval() runs a string as code."
+
+#: repo_doctor/checks/static_code.py:668
+msgid "PHP: system()/exec()/shell_exec() s proměnnou v příkazu (vstřikování příkazů)."
+msgstr "PHP: system()/exec()/shell_exec() with a variable in the command (command injection)."
+
+#: repo_doctor/checks/static_code.py:672
+msgid "PHP: unserialize() dat od uživatele umí vytvořit libovolné objekty."
+msgstr "PHP: unserialize() of user data can create arbitrary objects."
 
 #: repo_doctor/tui/widgets/triage.py:75
 msgid "POSLEDNÍ MĚSÍC"
@@ -3113,6 +3172,10 @@ msgstr "Risky local git settings"
 msgid "Rizikové vzory v JavaScriptu a TypeScriptu"
 msgstr "Risky patterns in JavaScript and TypeScript"
 
+#: repo_doctor/checks/static_code.py:829
+msgid "Rizikové vzory v PHP, Go, Javě, Kotlinu, Ruby a C#"
+msgstr "Risky patterns in PHP, Go, Java, Kotlin, Ruby and C#"
+
 #: repo_doctor/checks/static_code.py:190
 msgid "Rizikové vzory v Pythonu"
 msgstr "Risky patterns in Python"
@@ -3132,6 +3195,18 @@ msgstr "Broken links in README"
 #: repo_doctor/checks/tree.py:122
 msgid "Rozbité symlinky"
 msgstr "Broken symlinks"
+
+#: repo_doctor/checks/static_code.py:701
+msgid "Ruby: OpenSSL::SSL::VERIFY_NONE vypíná ověření TLS certifikátu."
+msgstr "Ruby: OpenSSL::SSL::VERIFY_NONE disables TLS certificate verification."
+
+#: repo_doctor/checks/static_code.py:698
+msgid "Ruby: eval s daty z požadavku (params, request)."
+msgstr "Ruby: eval with request data (params, request)."
+
+#: repo_doctor/checks/static_code.py:696
+msgid "Ruby: příkaz v system/exec/`…` s interpolací #{} (vstřikování příkazů)."
+msgstr "Ruby: a command in system/exec/`…` with #{} interpolation (command injection)."
 
 #: repo_doctor/tui/screens/sync.py:247
 msgid "Rychle dohnat"
@@ -3165,6 +3240,10 @@ msgstr "SBOM saved: {output}"
 msgid "SBOM uložen: {out}"
 msgstr "SBOM saved: {out}"
 
+#: repo_doctor/checks/static_code.py:131
+msgid "SECRET_KEY je natvrdo v kódu, načti ho z proměnné prostředí."
+msgstr "SECRET_KEY is hard-coded, load it from an environment variable."
+
 #: repo_doctor/tui/widgets/triage.py:56
 msgid "SKÓRE"
 msgstr "SCORE"
@@ -3176,6 +3255,14 @@ msgstr "SCORE "
 #: repo_doctor/tui/screens/dashboard.py:326
 msgid "SLOŽKY"
 msgstr "FOLDERS"
+
+#: repo_doctor/checks/static_code.py:103
+msgid "SQL dotaz pro execute() se skládá z proměnných (f-string, %, +) – vstřikování SQL."
+msgstr "The SQL query for execute() is composed from variables (f-string, %, +) – SQL injection."
+
+#: repo_doctor/checks/static_code.py:127
+msgid "SSL kontext bez ověření certifikátu (_create_unverified_context, CERT_NONE)."
+msgstr "An SSL context without certificate verification (_create_unverified_context, CERT_NONE)."
 
 #: repo_doctor/checks/ci_security.py:506
 msgid "Self-hosted runner ve veřejném repu"
@@ -3192,6 +3279,10 @@ msgstr "The server is not reachable (network, VPN/Tailscale, port)."
 #: repo_doctor/sshhelp.py:33
 msgid "Server odmítl SSH klíč. Zkontroluj, že je klíč přidaný v účtu na hostingu, případně `core.sshCommand` / `~/.ssh/config`."
 msgstr "The server rejected the SSH key. Check that the key is added to your hosting account, and possibly `core.sshCommand` / `~/.ssh/config`."
+
+#: repo_doctor/checks/static_code.py:135
+msgid "Server poslouchá na 0.0.0.0, tedy na všech rozhraních včetně veřejných."
+msgstr "The server listens on 0.0.0.0, that is on all interfaces including public ones."
 
 #: repo_doctor/sshhelp.py:68
 msgid "Server zatím neznáš. Připoj se k němu jednou ručně: `{target}` a potvrď otisk klíče. Pak to zkus znovu."
@@ -3244,6 +3335,10 @@ msgstr "Hidden by the allowlist: {n}"
 #: repo_doctor/reports/html.py:134 repo_doctor/reports/markdown.py:107
 msgid "Skryto jako zjevně vymyšlené hodnoty: {n}"
 msgstr "Hidden as obviously made-up values: {n}"
+
+#: repo_doctor/checks/static_code.py:651
+msgid "Skryté Unicode znaky ve zdrojovém kódu"
+msgstr "Hidden Unicode characters in source code"
 
 #: repo_doctor/tui/helptext.py:116
 msgid "Skupiny HIGH / MED / LOW / BEZ NÁLEZŮ třídí repa podle nejzávažnějšího nálezu; uvnitř skupiny jdou repa podle skóre. Tep (commity za 30 dní) je jen sloupec vpravo."
@@ -3534,6 +3629,10 @@ msgstr "Tests exist but CI does not run them"
 #: repo_doctor/tui/app.py:206
 msgid "Tip"
 msgstr "Tip"
+
+#: repo_doctor/checks/static_code.py:111
+msgid "Token nebo heslo z modulu random je předvídatelné, použij modul secrets."
+msgstr "A token or password from the random module is predictable, use the secrets module."
 
 #: repo_doctor/publish.py:227
 msgid "Token nemá právo zápisu při: {action}. Potřebuje Contents a Pull requests: read & write (GitLab scope api)."
@@ -4398,6 +4497,9 @@ msgstr "checkout without persist-credentials: false leaves the token in .git/con
 #: repo_doctor/checks/gitfiles.py:175
 msgid "checkoutu a přidání souborů"
 msgstr "checkout and when adding files"
+#: repo_doctor/checks/static_code.py:419
+msgid "child_process s volbou shell: true spouští příkaz přes shell (vstřikování příkazů)."
+msgstr "child_process with shell: true runs the command through a shell (command injection)."
 
 #: repo_doctor/checks/static_code.py:276
 msgid "chmod 777 dává zápis úplně všem."
@@ -5751,6 +5853,10 @@ msgstr "p opens the Publishing fixes page: push, PR/MR, merge and CI state of th
 msgid "paleta"
 msgstr "palette"
 
+#: repo_doctor/checks/static_code.py:123
+msgid "paramiko AutoAddPolicy přijme klíč jakéhokoli serveru (útok MITM)."
+msgstr "paramiko AutoAddPolicy accepts the key of any server (MITM attack)."
+
 #: repo_doctor/checks/ci_security.py:463
 msgid "permissions: write-all – token workflow smí zapisovat úplně všude"
 msgstr "permissions: write-all – the workflow token may write absolutely everywhere"
@@ -6475,6 +6581,10 @@ msgstr "secret"
 #: repo_doctor/checks/prepush.py:31
 msgid "tajemství před pushem"
 msgstr "secrets before push"
+
+#: repo_doctor/checks/static_code.py:115
+msgid "tarfile extractall() bez filter= může zapsat soubory mimo cílovou složku."
+msgstr "tarfile extractall() without filter= can write files outside the target folder."
 
 #: repo_doctor/checks/static_code.py:100
 msgid "tempfile.mktemp() je náchylné na souběh, použij mkstemp()."
@@ -7582,6 +7692,10 @@ msgstr "clean"
 #: repo_doctor/checks/quality.py:298
 msgid "člověk"
 msgstr "person"
+
+#: repo_doctor/checks/static_code.py:582
+msgid "Řídicí znaky směru textu (bidi, U+202A–U+202E, U+2066–U+2069): kód se zobrazí jinak, než jak se provede (Trojan Source)."
+msgstr "Text direction control characters (bidi, U+202A–U+202E, U+2066–U+2069): the code is displayed differently from how it runs (Trojan Source)."
 
 #: repo_doctor/keymap.py:104
 msgid "řadit podle sloupce"

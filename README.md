@@ -447,6 +447,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 |---|---|---|---|---|
 | [`autorun-files`](docs/checks/en/autorun-files.md) | Security | MED |  |  |
 | [`ci-security`](docs/checks/en/ci-security.md) | Security | MED | ✓ |  |
+| [`code-risks`](docs/checks/en/code-risks.md) | Security | MED |  |  |
 | [`compose-risks`](docs/checks/en/compose-risks.md) | Security | MED |  |  |
 | [`deps-install-scripts`](docs/checks/en/deps-install-scripts.md) | Security | LOW |  |  |
 | [`deps-lock-drift`](docs/checks/en/deps-lock-drift.md) | Security | MED |  |  |
@@ -466,6 +467,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`secrets-tree`](docs/checks/en/secrets-tree.md) | Security | HIGH |  |  |
 | [`shell-risks`](docs/checks/en/shell-risks.md) | Security | MED |  |  |
 | [`unsigned-commits`](docs/checks/en/unsigned-commits.md) | Security | LOW |  |  |
+| [`trojan-source`](docs/checks/en/trojan-source.md) | Security | MED |  |  |
 | [`broken-symlinks`](docs/checks/en/broken-symlinks.md) | Maintenance | LOW |  |  |
 | [`case-collisions`](docs/checks/en/case-collisions.md) | Maintenance | MED |  |  |
 | [`ci-missing`](docs/checks/en/ci-missing.md) | Maintenance | LOW | ✓ |  |
