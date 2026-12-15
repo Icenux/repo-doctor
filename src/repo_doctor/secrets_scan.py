@@ -929,7 +929,7 @@ GITLEAKS_RULES = {
     "slack-legacy-workspace-token": "slack-token",
     "slack-webhook-url": "slack-webhook",
     "anthropic-api-key": "anthropic-key",  # repo-doctor:allow (název pravidla)
-    "anthropic-admin-api-key": "anthropic-key",
+    "anthropic-admin-api-key": "anthropic-key",  # repo-doctor:allow
     "openai-api-key": "openai-key",
     "stripe-access-token": "stripe-key",
     "npm-access-token": "npm-token",
