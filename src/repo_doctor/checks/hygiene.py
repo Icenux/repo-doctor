@@ -9,11 +9,30 @@ from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.ecosystem import Ecosystem
 from repo_doctor.gitwrap import GitTimeout
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
+from repo_doctor.models import (
+    Category,
+    FileChange,
+    Finding,
+    Patch,
+    Severity,
+    last_top_level_key,
+)
 
 
 def _create(repo: RepoContext, path: str, content: str) -> FileChange:
     return FileChange(path=path, action="create", content=content, old=repo.read_text(path))
+
+
+def _precommit_change(repo: RepoContext, content: str) -> FileChange:
+    """Vytvoření `.pre-commit-config.yaml`. Založí-li ho dřív v téže léčbě prepush-guard,
+    připojí se položky `repos:` šablony (#192); vlastní šablona bez `repos:` na konci ne."""
+    change = _create(repo, ".pre-commit-config.yaml", content)
+    _head, sep, items = content.partition("\nrepos:\n")
+    if not sep and content.startswith("repos:\n"):
+        sep, items = "repos:\n", content[len("repos:\n") :]
+    if sep and last_top_level_key(content) == "repos":
+        change.extend, change.extend_after_key = items, "repos"
+    return change
 
 
 def _primary_ecosystem(repo: RepoContext) -> Ecosystem | None:
@@ -177,7 +196,7 @@ class PrecommitMissing(Check):
             check_id=self.id,
             title=_("Základní pre-commit"),
             summary=", ".join(extras),
-            changes=[_create(repo, ".pre-commit-config.yaml", content)],
+            changes=[_precommit_change(repo, content)],
             notes=[_("Po checkoutu větve spusť `pre-commit install`.")],
         )
 

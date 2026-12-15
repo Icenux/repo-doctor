@@ -20,7 +20,14 @@ from textual.widgets.option_list import Option
 from repo_doctor.checks.base import RepoContext
 from repo_doctor.config import ConfigError, effective_for_repo, load_repo_overrides
 from repo_doctor.czech import count
-from repo_doctor.fixes import ApplyResult, FixRefused, apply, branch_name, plan
+from repo_doctor.fixes import (
+    ApplyResult,
+    FixRefused,
+    apply,
+    branch_name,
+    plan,
+    unchanged_note,
+)
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.i18n import _
 from repo_doctor.models import Patch, RepoResult
@@ -466,6 +473,8 @@ class FixScreen(BaseScreen):
                 )
             )
         parts.extend(f"✓ {desc}" for desc in result.local)
+        if note := unchanged_note(result):
+            parts.append(f"· {note}")
         msg = "\n".join(parts)
         for note in result.notes:
             msg += f"\n! {note}"

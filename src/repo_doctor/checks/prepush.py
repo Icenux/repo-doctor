@@ -11,7 +11,15 @@ import yaml
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.guard import HOOK_SCRIPT
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Category, FileChange, Finding, LocalAction, Patch, Severity
+from repo_doctor.models import (
+    Category,
+    FileChange,
+    Finding,
+    LocalAction,
+    Patch,
+    Severity,
+    last_top_level_key,
+)
 
 SECRET_TOOLS = ("gitleaks", "repo-doctor", "detect-secrets", "trufflehog", "ggshield", "secretlint")
 PRECOMMIT_BLOCK = """\
@@ -107,7 +115,14 @@ class PrepushGuard(Check):
         new: str | None = None
         if text is None and name is None:
             new = "repos:\n" + _precommit_block()
-            change = FileChange(path=".pre-commit-config.yaml", action="create", content=new)
+            # založí-li soubor ve stejné léčbě precommit-missing, blok se k němu připojí (#192)
+            change = FileChange(
+                path=".pre-commit-config.yaml",
+                action="create",
+                content=new,
+                extend=_precommit_block(),
+                extend_after_key="repos",
+            )
         elif text is not None and _repos_is_last_top_level(text):
             new = text + ("" if text.endswith("\n") else "\n") + _precommit_block()
             change = FileChange(path=str(name), action="replace", content=new, old=text)
@@ -156,9 +171,4 @@ class PrepushGuard(Check):
 
 def _repos_is_last_top_level(text: str) -> bool:
     """Lze blok bezpečně připojit na konec? (`repos:` je poslední klíč nejvyšší úrovně)."""
-    top = [
-        line.split(":", 1)[0]
-        for line in text.splitlines()
-        if line and not line[0].isspace() and not line.startswith(("#", "-"))
-    ]
-    return bool(top) and top[-1] == "repos"
+    return last_top_level_key(text) == "repos"

@@ -31,6 +31,16 @@ class ApplyResult:
     commits: list[tuple[str, str]] = field(default_factory=list)  # (check_id, sha)
     notes: list[str] = field(default_factory=list)
     local: list[str] = field(default_factory=list)  # popisy provedených lokálních akcí
+    # vybrané opravy, které nic nezměnily (soubor už je v pořádku) – (check_id, název)
+    unchanged: list[tuple[str, str]] = field(default_factory=list)
+
+
+def unchanged_note(result: ApplyResult) -> str | None:
+    """Věta o vybraných opravách, které nic nezměnily (#192) – jinak by se tiše ztratily."""
+    if not result.unchanged:
+        return None
+    names = ", ".join(f"{title} ({check_id})" for check_id, title in result.unchanged)
+    return _("Beze změny, soubor už je v pořádku: {names}").format(names=names)
 
 
 def render_diff(patch: Patch) -> str:
@@ -177,6 +187,7 @@ def _apply_files(git: Git, patches: list[Patch], result: ApplyResult, today: dat
     name = branch_name(git, today)
     result.branch = name
     overlay: dict[str, str | None] = {}
+    created: set[str] = set()  # soubory, které v HEAD nejsou a založila je dřívější oprava
     parent = head
     with git.temp_index() as idx:
         idx.read_tree(head)
@@ -188,14 +199,18 @@ def _apply_files(git: Git, patches: list[Patch], result: ApplyResult, today: dat
                 else:
                     blob = git.show_file(head, change.path)
                     current = blob.decode("utf-8", "replace") if blob is not None else None
-                new = change.result(current)
+                new = change.result(current, created_in_batch=change.path in created)
                 if new is None:
                     idx.remove(change.path)
                 elif new != current:
                     idx.add_blob(change.path, git.hash_object(new.encode()))
+                    if current is None and change.path not in overlay:
+                        created.add(change.path)
                 overlay[change.path] = new
             new_tree = idx.write_tree()
             if new_tree == tree:
+                if not patch.local:
+                    result.unchanged.append((patch.check_id, patch.title))
                 continue
             tree = new_tree
             parent = idx.commit_tree(tree, parent, patch.commit_message)
