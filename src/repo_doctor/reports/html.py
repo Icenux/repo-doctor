@@ -21,7 +21,7 @@ CSS = """
 --high:#ff5f6d;--med:#f5b642;--low:#6fa8ff;--ok:#7bd88f;--sel:#223047}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);
 font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-header,main{max-width:1200px;margin:0 auto;padding:16px}
+header,main,footer{max-width:1200px;margin:0 auto;padding:16px}
 h1{font-size:18px;margin:0 0 4px;color:var(--accent)}h2{font-size:15px;margin:0}
 .muted{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;
 padding:12px 14px;margin:12px 0}
