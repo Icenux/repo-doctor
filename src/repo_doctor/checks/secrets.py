@@ -600,3 +600,72 @@ class EnvCommitted(Check):
                 restore,
             ],
         )
+
+
+def _fp(f: Finding) -> str | None:
+    """Otisk tajemství z klíče `pravidlo:otisk` (nálezy secrets-tree a secrets-history)."""
+    key = f.key or ""
+    return key.split(":", 1)[1] if ":" in key else None
+
+
+# nálezy jiných kontrol, které popisují samotné tajemství na řádku (ne jiný problém téhož
+# řádku jako `curl -k` nebo `chmod 777`) – jen ty jde sloučit s nálezem secrets-tree
+_SECRET_KEY_PARTS = {
+    "docker-hygiene": (":ENV:", ":ARG:"),
+    "iac-risks": (":var-secret:", ":plain-secret:"),
+    "python-risks": (":secret-key:",),
+}
+
+
+def _same_secret(f: Finding) -> bool:
+    parts = _SECRET_KEY_PARTS.get(f.check_id, ())
+    return any(p in (f.key or "") for p in parts)
+
+
+def merge_duplicates(findings: list[Finding]) -> list[Finding]:
+    """Jedno tajemství = jeden nález (#195). Volá se po allowlistu, takže klíče i otisky
+    nálezů zůstávají stejné a záznamy v allowlistu platí dál.
+
+    - `secrets-history` se stejným otiskem jako `secrets-tree` se nehlásí zvlášť; nález ve
+      stromu dostane `in_history_since` (commit, který tajemství přidal).
+    - Jiná bezpečnostní kontrola na stejném řádku jako `secrets-tree` (např. `ENV` s heslem
+      v Dockerfile u `docker-hygiene`) se sloučí do nálezu ve stromu (`also_reported_by`),
+      aby se do počtu i skóre započítala jednou.
+    """
+    tree = [f for f in findings if f.check_id == "secrets-tree" and _fp(f)]
+    if not tree:
+        return findings
+    by_fp = {_fp(f): f for f in tree}
+    by_line = {(f.location.path, f.location.line): f for f in tree if f.location.line}
+    extra: dict[int, dict[str, str | int | list[str]]] = {}
+    also: dict[int, list[str]] = {}
+    drop: set[int] = set()
+    for i, f in enumerate(findings):
+        if f.check_id == "secrets-history" and (t := by_fp.get(_fp(f))) is not None:
+            drop.add(i)
+            data = extra.setdefault(id(t), {})
+            if f.location.commit and not f.data.get("source"):
+                since = f.location.commit[:7]
+                if f.location.commit_date:
+                    since += f" ({f.location.commit_date:%Y-%m-%d})"
+                data["in_history_since"] = since
+            else:
+                data.setdefault("in_history_since", str(f.data.get("source") or "?"))
+        elif (
+            _same_secret(f)
+            and f.location.line
+            and (t := by_line.get((f.location.path, f.location.line))) is not None
+            and f.severity.rank <= t.severity.rank
+        ):
+            drop.add(i)
+            also.setdefault(id(t), []).append(f"{f.check_id}: {f.message}")
+    out: list[Finding] = []
+    for i, f in enumerate(findings):
+        if i in drop:
+            continue
+        if id(f) in also:
+            extra.setdefault(id(f), {})["also_reported_by"] = also[id(f)]
+        if id(f) in extra:
+            f = f.model_copy(update={"data": {**f.data, **extra[id(f)]}})
+        out.append(f)
+    return out

@@ -29,6 +29,7 @@ from repo_doctor.checks.base import (
 from repo_doctor.checks.duplicates import DUPLICATE_ID, add_duplicate_findings
 from repo_doctor.checks.forge_security import DEEP_CHECKS
 from repo_doctor.checks.meta import UnsafeOwnership
+from repo_doctor.checks.secrets import merge_duplicates
 from repo_doctor.config import (
     Config,
     ConfigError,
@@ -616,6 +617,7 @@ class Scanner:
         allowed = {a.hash for a in ctx.config.allowlist}
         kept = [f for f in findings if f.fingerprint(repo.name) not in allowed]
         res.allowlisted = len(findings) - len(kept)
+        kept = merge_duplicates(kept)  # až po allowlistu: otisky zůstávají (#195)
         res.hidden_fakes = len(ctx.hidden_fakes)
         res.findings = kept
         res.score = score(kept)
