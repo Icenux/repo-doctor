@@ -192,6 +192,7 @@ async def test_scan_resolves_sha_and_fix_pins_in_fix_branch(tmp_path: Path) -> N
     c = ctx(rb.path)
     patches = plan(c, findings)
     assert len(patches) == 1
+    assert patches[0].notes == []  # všechny opravitelné nálezy připnuté – bez „oprav ručně“ (#199)
     diff = patches[0].diff()
     assert f"+      - uses: actions/checkout@{SHA} # v4" in diff
     assert '"tj-actions/changed-files@v45"' in diff  # nezjištěné SHA zůstává (jen kontext)

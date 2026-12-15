@@ -896,6 +896,33 @@ def _exec(cmd: list[str], timeout: float, env: dict[str, str] | None = None) -> 
     run_process(cmd, timeout=timeout, env=git_env(env))
 
 
+# gitleaks pojmenuje pravidla anglicky (aws-access-token, gcp-api-key…); v nálezu chceme
+# stejný přeložený název jako u vestavěného skeneru (#199). Klíč = první část RuleID.
+_GITLEAKS_PREFIX = {
+    "gcp": "google-api-key",
+    "github": "github-token",
+    "gitlab": "gitlab-token",
+    "private": "private-key",
+    "generic": "generic-secret",
+    "telegram": "telegram-bot-token",
+    "hashicorp": "generic-secret",
+}
+
+
+def gitleaks_kind(rule_id: str) -> str:
+    """Přeložený druh tajemství pro RuleID z gitleaks."""
+    own = {r.id: r.kind for r in RULES}
+    if rule_id in own:
+        return _(own[rule_id])
+    prefix = rule_id.split("-", 1)[0]
+    target = _GITLEAKS_PREFIX.get(prefix)
+    if target is None:
+        target = next((r.id for r in RULES if r.id.split("-", 1)[0] == prefix), None)
+    if target is not None:
+        return _(own[target])
+    return _("Tajemství (pravidlo gitleaks {rule})").format(rule=rule_id)
+
+
 def run_gitleaks(
     repo: Path, *, history: bool, timeout: float, max_mb: int | None = None
 ) -> list[SecretMatch]:
@@ -946,7 +973,7 @@ def run_gitleaks(
         matches.append(
             SecretMatch(
                 rule=rule_id,
-                kind=str(item.get("Description") or item.get("RuleID") or _("tajemství")),
+                kind=gitleaks_kind(rule_id),
                 masked=mask(secret),
                 fingerprint=fingerprint(secret),
                 path=file,

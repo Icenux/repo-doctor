@@ -530,8 +530,13 @@ def local_status(git: Git, config: Config) -> PublishStatus:
         return st
     st.branch = found[0]
     sha = git.rev_parse(f"refs/heads/{st.branch}")
-    base = f"refs/remotes/{st.remote}/{st.default}" if st.remote else ""
-    st.commits = _new_commits(git, base, st.branch) if base else _new_commits(git, "", st.branch)
+    # commity navíc proti výchozí větvi (jako u lokálního merge), ne všechny commity větve –
+    # bez remote by commits_not_on_remotes vrátil celou historii (#199)
+    if git.rev_parse(f"refs/heads/{st.default}") is not None:
+        st.commits = _commit_infos(git, f"refs/heads/{st.default}..refs/heads/{st.branch}")
+    else:
+        base = f"refs/remotes/{st.remote}/{st.default}" if st.remote else ""
+        st.commits = _new_commits(git, base, st.branch)
     if st.remote:
         st.pushed = git.rev_parse(f"refs/remotes/{st.remote}/{st.branch}") == sha
     try:
