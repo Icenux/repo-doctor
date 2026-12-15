@@ -232,9 +232,9 @@ httpx2==2.18.1 \
     --hash=sha256:72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372 \
     --hash=sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6
     # via mcp
-idna==3.21 \
-    --hash=sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb \
-    --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+idna==3.22 \
+    --hash=sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
     # via
     #   anyio
     #   httpx
@@ -269,9 +269,9 @@ keyring==25.7.0 \
     --hash=sha256:be4a0b195f149690c166e850609a477c532ddbfbaed96a404d4e43f8d5e2689f \
     --hash=sha256:fe01bd85eb3f8fb3dd0405defdeac9a5b4f6f0439edbb3149577f244a2e8245b
     # via repo-doctor (pyproject.toml)
-linkify-it-py==2.2.0 \
-    --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443 \
-    --hash=sha256:907acd2d17ac1fbb9ddb62c8957ccbd6158cac602231a15c3b0cd1e215f03cee
+linkify-it-py==2.2.1 \
+    --hash=sha256:76dbb86d1bc02155169817394dd69a10ea62629f60be8b95070b706c6f36173e \
+    --hash=sha256:ad74eb256c2a9512b08a6996607ab18f572a77b0b1b8ca89a39325be6d2a7be7
     # via markdown-it-py
 markdown-it-py==4.3.0 \
     --hash=sha256:7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa \
@@ -313,9 +313,9 @@ packaging==26.4 \
     #   pyinstaller
     #   pyinstaller-hooks-contrib
     #   repo-doctor (pyproject.toml)
-platformdirs==4.14.9 \
-    --hash=sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d \
-    --hash=sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea
+platformdirs==4.15.0 \
+    --hash=sha256:163c3011ee2daaa9d328c98cbab692058fc4e2e1a87493ce6297cb799624cfd7 \
+    --hash=sha256:9eec30ef2018b9ce6c5644a64c9d87b3dbc2329dd759747bc61e5683238971c4
     # via textual
 pycparser==3.12 \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
@@ -491,9 +491,9 @@ pyinstaller==6.22.3 \
     --hash=sha256:ea240b5dfa831ff673c97505eee0ec24670bccf71396c83109440348944c83d0 \
     --hash=sha256:f82d0fb89f21c3ed6f482ee16f341bc59e8a31dbabb9bae9ef04e53ade4dc0d9
     # via repo-doctor (pyproject.toml)
-pyinstaller-hooks-contrib==2026.10 \
-    --hash=sha256:7e906c659522e592a1680f30f709ffb6333277141a695926aa7190592205c5e3 \
-    --hash=sha256:dfc3cde20a7ce6c92e803016e66eed4b7050467e2c5f886a3745d89b258c6d6d
+pyinstaller-hooks-contrib==2026.11 \
+    --hash=sha256:20709535dc4e30d19b1767097ce622f40e12c3112b88d084a1289d01f1183f1b \
+    --hash=sha256:f7e95f6fccc8a7120464fb3cd2bcaad8e89009665290cedb1e72231fc0314de8
     # via pyinstaller
 pyjwt==2.15.1 \
     --hash=sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193 \
@@ -733,9 +733,9 @@ shellingham==1.5.4 \
     --hash=sha256:7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686 \
     --hash=sha256:8dbca0739d487e5bd35ab3ca4b36e11c4078f3a234bfce294b0a0291363404de
     # via typer
-sse-starlette==3.7.1 \
-    --hash=sha256:9a8256e3e80a0fdc8d1dec14f2bb0b3f304c99f23a6d4d26c61ff50145761597 \
-    --hash=sha256:c1bb3af0508c6c24cd4ab6257047654bbec01456a424bed36b36e8020cd7a37f
+sse-starlette==3.8.0 \
+    --hash=sha256:c368af8b8ce94ec2d61fd4ac0fb9203c4278ca963db27f1d084906dea9b771f0 \
+    --hash=sha256:cc5261ce8a4bb397131ea72b41cdc23b570c5aee279b66e08ee5e2a324094b65
     # via mcp
 starlette==1.10.0 \
     --hash=sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4 \
@@ -782,9 +782,9 @@ typing-inspection==0.4.5 \
     # via
     #   mcp
     #   pydantic
-uvicorn==0.56.0 \
-    --hash=sha256:060a22a20146effda0dc29a84b500504a5645f357b796f2e53c075b39c3ca440 \
-    --hash=sha256:978b4f27e7959078085df9213cc290aa1e3eb03de47dbee9dc3522dbd861827d
+uvicorn==0.57.0 \
+    --hash=sha256:b43db6f4fd31710c256e4f026f06c04a3a299e41941894a5ceba3b96c137e374 \
+    --hash=sha256:f5e31b22f98a13f276241bfc971f639e6fc97b7e34019d9056f99e9eeac3f276
     # via mcp
 
 # The following packages are considered to be unsafe in a requirements file:
