@@ -169,7 +169,7 @@ PAGES: dict[str, Page] = {
             ),
             N_("w mimo průběh otevře PR/MR na webu."),
             N_(
-                "A dotáhne větev na pozadí: chybějící push a PR, čekání na CI a po zelené CI merge. "
+                "D dotáhne větev na pozadí: chybějící push a PR, čekání na CI a po zelené CI merge. "
                 "Při chybě CI se zastaví a upozorní v Notifikacích."
             ),
         ),
@@ -177,11 +177,13 @@ PAGES: dict[str, Page] = {
     "fix": Page(
         N_("Léčba: výběr oprav a náhled změn dřív, než se cokoli stane."),
         (
-            N_("space vybere nebo zruší opravu, A vybere vše; vpravo je náhled změn (diff)."),
+            N_(
+                "space vybere nebo zruší opravu, A vybere vše nebo nic; vpravo je náhled změn (diff)."
+            ),
             N_("⏎ provede vybrané až po potvrzení. Změny vzniknou jen v nové větvi."),
             N_("Nic se nepushuje – odeslání je samostatný krok na kartě repa."),
             N_(
-                "P vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; "
+                "D vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; "
                 "průběh je v Notifikacích na přehledu."
             ),
         ),

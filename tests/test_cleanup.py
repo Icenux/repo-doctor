@@ -244,7 +244,7 @@ async def test_cleanup_screen_confirm_default_cancel_and_trash(tmp_path: Path) -
         await pilot.pause()
         assert (rb.path / "node_modules").exists()
         # trvalé smazání: dvě potvrzení, první zrušené → nic
-        await pilot.press("D")
+        await pilot.press("X")
         await pilot.pause()
         await pilot.press("escape")
         await pilot.pause()

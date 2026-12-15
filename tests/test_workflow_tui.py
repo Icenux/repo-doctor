@@ -53,15 +53,16 @@ async def test_fix_publish_asks_first_then_reports_a_problem_in_notifications(
         await pilot.press("f")
         await settle(app, pilot)
         assert isinstance(app.screen, FixScreen)
-        await pilot.press("P")  # předvybrané jsou všechny opravy
+        await pilot.press("D")  # předvybrané jsou všechny opravy
         dialog = await confirm(app, pilot)  # výchozí volba Zrušit
         text = str(dialog.body)
         assert "push" in text and "ZELENÉ CI" in text and "nikdy force" in text
         await pilot.press("enter")  # Zrušit
         await settle(app, pilot)
         assert isinstance(app.screen, FixScreen) and not app.workflows.inbox.entries
-        await pilot.press("P")
+        await pilot.press("P")  # stará klávesa (#219) funguje dál
         await confirm(app, pilot)
+        assert any("klávesa P je teď D" in n.message for n in notes(app))
         await press_ok(app, pilot)
         await settle(app, pilot)
         d = dash(app)  # obrazovka léčby se zavřela, workflow běželo na pozadí
@@ -163,7 +164,7 @@ async def test_publish_page_finishes_the_fix_branch_in_background(
             await pilot.press("p")
             await settle(app, pilot)
             assert isinstance(app.screen, PublishScreen)
-            await pilot.press("A")
+            await pilot.press("D")
             dialog = app.screen
             assert isinstance(dialog, ConfirmDialog) and "ZELENÉ CI" in str(dialog.body)
             await press_ok(app, pilot)

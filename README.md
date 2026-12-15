@@ -18,7 +18,7 @@ push them, open a PR/MR and merge it.
 - **Publishing fixes:** a dedicated page (`p` on the repo card) with push of the fix branch, PR/MR on GitHub,
   GitLab, Gitea and Forgejo, merge on the host (only after green CI) and local merge. It shows
   the PR and the CI state per individual check. Every step is separate, with a preview and confirmation – see [Publishing fixes](#publishing-fixes-push-pr-merge).
-- **Heal and carry through (`P` in Treatment):** select several problems in a repo and let repo-doctor do the whole
+- **Heal and carry through (`D` in Treatment):** select several problems in a repo and let repo-doctor do the whole
   path in the background – fix branch, push, PR, waiting for CI and, **only after green CI**, merge. If CI fails
   (or does not start, or the host refuses) the workflow stops and you see it in the **Notifications** block on
   the overview; clicking a notification opens the Publishing fixes page of that repo. See [Heal and carry through](#heal-and-carry-through-one-go-to-merge).
@@ -325,9 +325,10 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `alt+1` | filter ▲ HIGH |
 | `alt+2` | filter ◆ MED |
 | `alt+3` | filter ● LOW |
-| `p` | problem repos only |
+| `P` | problem repos only |
 | `alt+g` | group by: triage / folder / hosting / remote |
 | `N` | notifications: mark all as read |
+| `p` | publishing fixes: push, PR, merge and CI state |
 
 **Repo card**
 
@@ -352,7 +353,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `U` | push the default branch (after a local merge) |
 | `ctrl+r` | reload the state (PR, CI) |
 | `w` | open the PR/MR (in the progress view the job) on the web |
-| `A` | finish automatically: push, PR, merge after green CI (in the background) |
+| `D` | carry through automatically: push, PR, merge after green CI (in the background) |
 | `v` | switch: table of checks ↔ CI progress (job graph) |
 | `⏎` | in the progress view: expand the steps of a job |
 
@@ -361,9 +362,9 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | Key | Action |
 |---|---|
 | `space` | select fix |
-| `A` | select all |
+| `A` | select all / none |
 | `⏎` | apply selected |
-| `P` | heal and carry through: push, PR, merge after green CI |
+| `D` | heal and carry through: push, PR, merge after green CI |
 
 **Folders**
 
@@ -419,7 +420,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `space` | select repo |
 | `A` | select all / none |
 | `⏎` | move to trash |
-| `D` | delete permanently |
+| `X` | delete permanently |
 
 **Sync**
 
@@ -649,7 +650,7 @@ After a merge on the host, you pull the changes in Sync (`7`).
 
 ## Heal and carry through (one go to merge)
 
-In Treatment (`f`), select the fixes and press `P` instead of `⏎`. After a confirmation (the default is *Cancel*)
+In Treatment (`f`), select the fixes and press `D` instead of `⏎`. After a confirmation (the default is *Cancel*)
 a workflow starts **in the background of the application** – you can browse other repos in the meantime:
 
 1. a new branch `repo-doctor/fixes-<date>` with one commit per fix (as in plain Treatment),
@@ -661,7 +662,7 @@ a workflow starts **in the background of the application** – you can browse ot
 The host is verified *before* the branch is created, so a missing token never leaves a stray branch behind.
 The workflow **stops** and tells you when CI fails (with the names of the failed checks), when no CI starts within
 90 seconds (it never merges blindly – merge by hand if the repo has no CI), when the PR cannot be merged, when
-the host refuses a step, or when you quit the application. The branch and the PR stay where they are; press `A` on
+the host refuses a step, or when you quit the application. The branch and the PR stay where they are; press `D` on
 the Publishing fixes page to continue from where it stopped (steps that are done are skipped).
 
 **Notifications** (a block under *Folders* in the left panel of the overview, shown when the panel is visible –

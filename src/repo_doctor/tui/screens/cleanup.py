@@ -107,7 +107,7 @@ class CleanupScreen(BaseScreen):
         self.query_one("#cleanup-note", Static).update(
             Text(
                 _(
-                    "Složky ignorované gitem ({join}…), které jde znovu vytvořit. Předvybraná jsou repa neaktivní {inactive_days}+ dní bez změn. Výchozí je koš; trvalé smazání (D) jen po dvojím potvrzení. Nic sledovaného gitem se nemaže."
+                    "Složky ignorované gitem ({join}…), které jde znovu vytvořit. Předvybraná jsou repa neaktivní {inactive_days}+ dní bez změn. Výchozí je koš; trvalé smazání (X) jen po dvojím potvrzení. Nic sledovaného gitem se nemaže."
                 ).format(join=", ".join(cfg.dirs[:6]), inactive_days=cfg.inactive_days),
                 style=Style(color=p.muted),
             )
