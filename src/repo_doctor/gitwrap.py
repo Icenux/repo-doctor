@@ -969,21 +969,30 @@ class Git:
             result.append(TreeEntry(path=path, size=int(parts[3]), sha=parts[2]))
         return result
 
-    def check_ignore(self, paths: Sequence[str], *, repo_rules_only: bool = True) -> set[str]:
-        """Které z `paths` jsou ignorované (podle pravidel repa, bez ohledu na index)."""
+    def check_ignore(
+        self,
+        paths: Sequence[str],
+        *,
+        repo_rules_only: bool = True,
+        extra_excludes: Path | None = None,
+    ) -> set[str]:
+        """Které z `paths` jsou ignorované (podle pravidel repa, bez ohledu na index).
+
+        `extra_excludes` = soubor s dalšími pravidly (místo core.excludesFile), např. `.gitignore`
+        z jiného commitu – pro předpověď, co bude ignorované po fast-forwardu."""
         if not paths:
             return set()
         args = ["check-ignore", "--no-index", "--stdin", "-z"]
         env = {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": "core.excludesFile",
-            "GIT_CONFIG_VALUE_0": "",
+            "GIT_CONFIG_VALUE_0": str(extra_excludes) if extra_excludes else "",
         }
         proc = self.run_bytes(
             *args,
             input="\0".join(paths).encode() + b"\0",
             check=False,
-            env=env if repo_rules_only else None,
+            env=env if repo_rules_only or extra_excludes else None,
         )
         return {p for p in proc.stdout.decode("utf-8", "replace").split("\0") if p}
 

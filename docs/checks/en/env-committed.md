@@ -21,6 +21,7 @@ These files almost always contain passwords, tokens or private keys. Terraform s
 ## Steps
 
 1. The fix (`f`) adds the files to `.gitignore` and removes them from git (`git rm --cached`) – they stay on disk. For unambiguous types (`*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.pfx`, `*.p12`, `*.jks`, `*.keystore`, `.git-credentials`, `.pypirc`, `.netrc`, `.pgpass`, shell history) it adds a general pattern so that another such file does not get into git; other files are added by their path.
+   Note: the commit that stops tracking a file deletes it from disk on merge, `git pull` or checkout of the fix branch. Local merge (`L` on the Publishing fixes page) and Sync in repo-doctor (and MCP `sync_ff`) restore such a file right after the fast-forward from the original commit – untracked, ignored, readable only by the owner – and the dialog lists it beforehand. After a merge with other tools restore it yourself: `git show <commit before the fix>:.env > .env` (the exact command is in the commit and PR description).
 2. Treat the secrets in them as leaked and rotate them.
 3. To remove them from history, proceed as for `secrets-history`.
 4. Terraform state belongs in a remote backend (S3, GCS, Terraform Cloud…), not in git.

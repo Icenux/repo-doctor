@@ -323,6 +323,7 @@ class Patch(BaseModel):
     notes: list[str] = Field(default_factory=list)
     local: list[LocalAction] = Field(default_factory=list)
     variant: str = ""  # víc alternativ jedné kontroly (uživatel vybere jednu)
+    details: str = ""  # delší vysvětlení do těla commitu (a tím do popisu PR), ne do seznamu
 
     @property
     def key(self) -> str:
@@ -334,7 +335,8 @@ class Patch(BaseModel):
 
     @property
     def commit_message(self) -> str:
-        return f"chore(repo-doctor): {self.check_id}\n\n{self.summary}\n"
+        body = f"{self.summary}\n\n{self.details}" if self.details else self.summary
+        return f"chore(repo-doctor): {self.check_id}\n\n{body}\n"
 
     def diff(self) -> str:
         from repo_doctor.fixes import render_diff
