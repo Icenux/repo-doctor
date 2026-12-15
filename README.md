@@ -169,9 +169,19 @@ confirmation; if you don't use it, keep the token read-only. Minimum permissions
 
 | host | scan only (read) | additionally for PR/MR and merge |
 |---|---|---|
-| GitHub | fine-grained token, read-only: *Metadata*, *Contents*, *Actions*, *Dependabot alerts*, *Secret scanning alerts* | *Contents* and *Pull requests*: read & write (classic token: `repo`; `forges test` warns about needlessly broad permissions) |
+| GitHub | fine-grained token, read-only: *Metadata*, *Contents*, *Actions*, *Dependabot alerts*, *Secret scanning alerts*, *Code scanning alerts* | *Contents* and *Pull requests*: read & write (classic token: `repo`; `forges test` warns about needlessly broad permissions) |
 | Gitea / Forgejo | scopes `read:repository`, `read:user`, `read:issue` | `write:repository` and `write:issue` |
 | GitLab | `read_api` (+ `read_repository` for HTTPS clone) | `api` |
+
+The repo security settings (`forge-branch-rules`, `forge-security-features`, `forge-actions-settings`,
+`forge-access`) are visible only to a repo admin. Without these rights the checks are skipped with a
+reason; nothing else breaks and no admin-only request is sent at all:
+
+| host | additionally for the security settings (read) | what stays unknown |
+|---|---|---|
+| GitHub | you are an admin of the repo; fine-grained token also *Administration*, *Webhooks*: read-only (classic token: `repo`, `read:repo_hook`) | – (ruleset rules are visible with plain read access) |
+| Gitea / Forgejo | you are an admin of the repo (`read:repository` is enough) | security features, Actions settings, collaborators, webhook secrets |
+| GitLab | Maintainer role in the project (`read_api` is enough) | required approvals and signatures (paid tiers), webhook secrets |
 
 The push itself goes through your SSH key or credential helper (see below), not through these tokens.
 
@@ -437,6 +447,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 |---|---|---|---|---|
 | [`autorun-files`](docs/checks/en/autorun-files.md) | Security | MED |  |  |
 | [`ci-security`](docs/checks/en/ci-security.md) | Security | MED | ✓ |  |
+| [`code-risks`](docs/checks/en/code-risks.md) | Security | MED |  |  |
 | [`compose-risks`](docs/checks/en/compose-risks.md) | Security | MED |  |  |
 | [`deps-install-scripts`](docs/checks/en/deps-install-scripts.md) | Security | LOW |  |  |
 | [`deps-lock-drift`](docs/checks/en/deps-lock-drift.md) | Security | MED |  |  |
@@ -447,13 +458,18 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`env-committed`](docs/checks/en/env-committed.md) | Security | HIGH | ✓ |  |
 | [`git-config-risks`](docs/checks/en/git-config-risks.md) | Security | MED |  |  |
 | [`gitmodules-gitattributes`](docs/checks/en/gitmodules-gitattributes.md) | Security | MED |  |  |
+| [`iac-risks`](docs/checks/en/iac-risks.md) | Security | MED |  |  |
 | [`js-risks`](docs/checks/en/js-risks.md) | Security | MED |  |  |
+| [`personal-data`](docs/checks/en/personal-data.md) | Security | LOW |  |  |
 | [`prepush-guard`](docs/checks/en/prepush-guard.md) | Security | LOW | ✓ |  |
 | [`public-sensitive`](docs/checks/en/public-sensitive.md) | Security | HIGH |  | network |
 | [`python-risks`](docs/checks/en/python-risks.md) | Security | MED |  |  |
 | [`secrets-history`](docs/checks/en/secrets-history.md) | Security | HIGH |  |  |
 | [`secrets-tree`](docs/checks/en/secrets-tree.md) | Security | HIGH |  |  |
 | [`shell-risks`](docs/checks/en/shell-risks.md) | Security | MED |  |  |
+| [`unsigned-commits`](docs/checks/en/unsigned-commits.md) | Security | LOW |  |  |
+| [`trojan-source`](docs/checks/en/trojan-source.md) | Security | MED |  |  |
+| [`supply-chain`](docs/checks/en/supply-chain.md) | Security | MED |  |  |
 | [`broken-symlinks`](docs/checks/en/broken-symlinks.md) | Maintenance | LOW |  |  |
 | [`case-collisions`](docs/checks/en/case-collisions.md) | Maintenance | MED |  |  |
 | [`ci-missing`](docs/checks/en/ci-missing.md) | Maintenance | LOW | ✓ |  |
@@ -477,7 +493,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`readme-links-broken`](docs/checks/en/readme-links-broken.md) | Maintenance | LOW |  |  |
 | [`readme-missing`](docs/checks/en/readme-missing.md) | Maintenance | LOW | ✓ |  |
 | [`runtime-unpinned`](docs/checks/en/runtime-unpinned.md) | Maintenance | LOW |  |  |
-| [`scan-incomplete`](docs/checks/en/scan-incomplete.md) | Maintenance | LOW |  |  |
+| [`scan-incomplete`](docs/checks/en/scan-incomplete.md) | Maintenance (Security for security checks) | LOW (MEDIUM for security checks) |  |  |
 | [`tests-missing`](docs/checks/en/tests-missing.md) | Maintenance | LOW |  |  |
 | [`tests-not-in-ci`](docs/checks/en/tests-not-in-ci.md) | Maintenance | LOW |  |  |
 | [`default-branch-behind`](docs/checks/en/default-branch-behind.md) | Git state | LOW |  |  |
@@ -490,11 +506,15 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`uncommitted`](docs/checks/en/uncommitted.md) | Git state | LOW |  |  |
 | [`unpushed`](docs/checks/en/unpushed.md) | Git state | MED |  |  |
 | [`unsafe-ownership`](docs/checks/en/unsafe-ownership.md) | Git state | LOW |  |  |
+| [`forge-access`](docs/checks/en/forge-access.md) | Hosting | MED |  | host |
+| [`forge-actions-settings`](docs/checks/en/forge-actions-settings.md) | Hosting | MED |  | host |
 | [`forge-archived-active`](docs/checks/en/forge-archived-active.md) | Hosting | MED |  | host |
+| [`forge-branch-rules`](docs/checks/en/forge-branch-rules.md) | Hosting | MED |  | host |
 | [`forge-ci-failing`](docs/checks/en/forge-ci-failing.md) | Hosting | MED |  | host |
 | [`forge-mirror-drift`](docs/checks/en/forge-mirror-drift.md) | Hosting | LOW |  | host |
 | [`forge-no-branch-protection`](docs/checks/en/forge-no-branch-protection.md) | Hosting | LOW |  | host |
 | [`forge-security-alerts`](docs/checks/en/forge-security-alerts.md) | Hosting | HIGH |  | host |
+| [`forge-security-features`](docs/checks/en/forge-security-features.md) | Hosting | MED |  | host |
 | [`forge-stale-prs`](docs/checks/en/forge-stale-prs.md) | Hosting | LOW |  | host |
 | [`forge-unknown-remote`](docs/checks/en/forge-unknown-remote.md) | Hosting | MED |  | host |
 
@@ -572,6 +592,7 @@ writes = []               # enabled write tools: "fix_branch" | "allowlist" | "s
 check = true              # once a day the TUI checks GitHub Releases for a new version
 
 my_emails = ["user@user.abc"]   # your other addresses for the email-exposure check
+my_terms = ["User", "nekdo", "git.example.ts.net"]   # your name, login, machines for personal-data (global config only)
 ssh_batch_mode = true     # false = don't add `-o BatchMode=yes` (custom SSH wrapper)
 hide_fake_secrets = true  # false = also report obviously made-up values (abcdef…, 123456…) found by gitleaks
 

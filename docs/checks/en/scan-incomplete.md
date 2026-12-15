@@ -1,14 +1,16 @@
 # scan-incomplete – Incomplete scan
 
-**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
+**Category:** Maintenance, Security for security checks · **Severity:** LOW, MEDIUM for security checks · **Automatic fix:** no
 
 ## What the check looks for
 
 A history check (secrets, large files) did not finish within the `limits.history_timeout_s` time limit and was stopped cleanly. The secret scanner also reports files it cannot search here: archives and packages (`.zip`, `.tar.gz`, `.jar`, `.whl`…) and text files larger than `limits.max_file_kb`.
 
+The severity depends on the check: for security checks (secrets in the tree and in history, static analysis) the finding is **MEDIUM** in the Security category and the overview shows **incomplete scan** next to the repo name. A repo whose secret scan did not finish therefore never looks clean. For other checks (large files in history) it stays LOW in the Maintenance category. It also stays LOW when only the listing is incomplete – static analysis shows the first 50 findings, `email-exposure` only goes through the latest commits and reports it together with findings.
+
 ## Why it matters
 
-The result of that check may be incomplete – a finding in the unscanned part of the history may have stayed hidden.
+The result of that check may be incomplete – a finding in the unscanned part of the history may have stayed hidden. A repo “without findings” with an incomplete security scan may not be clean.
 
 ## Steps
 

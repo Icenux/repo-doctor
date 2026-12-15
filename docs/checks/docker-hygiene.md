@@ -4,16 +4,17 @@
 
 ## Co kontrola hledá
 
-Kontroluje Dockerfile: `FROM` bez tagu nebo s `:latest`, běh pod rootem (ve finální fázi chybí `USER`), tajemství v `ENV`/`ARG`, `ADD` z URL a chybějící `.dockerignore`.
+Kontroluje Dockerfile: `FROM` bez tagu nebo s `:latest`, `FROM` s tagem bez digestu (LOW), základní image bez podpory (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster`, `alpine:3.18`, `centos:7` … podle přibalené tabulky `data/eol.json`, i s digestem, MED), `RUN curl … | sh`, běh pod rootem (ve finální fázi chybí `USER`), tajemství v `ENV`/`ARG`, `ADD` z URL, `chmod 777` (LOW), stahování bez ověření certifikátu v `RUN` (`curl -k`, `--insecure`, `wget --no-check-certificate`), `EXPOSE 22` (LOW) a chybějící `.dockerignore`.
 
 ## Proč to vadí
 
-Plovoucí tagy rozbijí reprodukovatelnost, root v kontejneru zvětšuje dopad průniku, `ENV` s heslem zůstane ve vrstvách image a bez `.dockerignore` se do build contextu dostane `.git` i `.env`.
+Plovoucí tagy rozbijí reprodukovatelnost a tag může autor image kdykoli přesunout na jiný obsah, image bez podpory už nedostává bezpečnostní opravy, root v kontejneru zvětšuje dopad průniku, `ENV` s heslem zůstane ve vrstvách image a bez `.dockerignore` se do build contextu dostane `.git` i `.env`. Soubory s právy 777 může přepsat kterýkoli proces v kontejneru, stažení bez ověření certifikátu jde na cestě podvrhnout a SSH server v kontejneru je zbytečný vstup navíc.
 
 ## Postup
 
-1. Připni verzi image (`python:3.12-slim`, ideálně i digest `@sha256:…`).
+1. Připni verzi image (`python:3.12-slim`) i digest: `FROM python:3.12-slim@sha256:…` (digest zjistíš přes `docker buildx imagetools inspect python:3.12-slim`); aktualizace digestu pak hlídá Dependabot / Renovate. Image bez podpory nahraď podporovanou řadou.
 2. Přidej neprivilegovaného uživatele (`RUN useradd -r app` + `USER app`).
 3. Tajemství předávej za běhu nebo přes `RUN --mount=type=secret`.
-4. `ADD https://…` nahraď `RUN curl` s ověřením kontrolního součtu.
-5. Oprava (`f`) přidá jen `.dockerignore`; úpravy Dockerfile jsou návrh.
+4. `ADD https://…` a `RUN curl … | sh` nahraď stažením do souboru s ověřením kontrolního součtu (`sha256sum -c`); `-k` a `--no-check-certificate` odeber (vlastní certifikační autoritu přidej do image).
+5. Místo `chmod 777` nastav vlastníka (`COPY --chown=app`) a jen nutná práva; místo SSH použij `docker exec`.
+6. Oprava (`f`) přidá jen `.dockerignore`; úpravy Dockerfile jsou návrh.

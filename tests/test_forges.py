@@ -66,6 +66,7 @@ async def test_github_full(caplog: pytest.LogCaptureFixture) -> None:
     )
     respx.get(f"{api}/repos/nekdo/x/dependabot/alerts").respond(403)
     respx.get(f"{api}/repos/nekdo/x/secret-scanning/alerts").respond(json=[{}, {}])
+    respx.get(f"{api}/repos/nekdo/x/code-scanning/alerts").respond(404)
     respx.get(f"{api}/repos/nekdo/x/issues").respond(
         json=[
             {"number": 1, "title": "t", "updated_at": "2026-01-01T00:00:00Z", "pull_request": {}},
@@ -126,6 +127,7 @@ async def test_github_ci_states_and_missing() -> None:
     respx.get(f"{api}/repos/o/r/branches/main").respond(500)
     respx.get(f"{api}/repos/o/r/dependabot/alerts").respond(404)
     respx.get(f"{api}/repos/o/r/secret-scanning/alerts").respond(404)
+    respx.get(f"{api}/repos/o/r/code-scanning/alerts").respond(404)
     respx.get(f"{api}/repos/o/r/issues").respond(502)
     forge.client.cache._mem.clear()
     snap = await forge.snapshot("o/r")

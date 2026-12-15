@@ -61,8 +61,10 @@ FOREIGN_PR_EVENTS = frozenset(
 )
 # Události s právy repa a tajemstvími, které spouští cizí obsah (PR, komentář).
 PRIVILEGED_EVENTS = frozenset({"pull_request_target", "workflow_run", "issue_comment"})
+# Délky jsou omezené: vzor se pouští i na soubory útočníka a neomezené `[^|;&\n]*` by u řádku
+# s mnoha `curl` bez roury bylo kvadratické.
 PIPE_TO_SHELL = re.compile(
-    r"\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b"
+    r"\b(?:curl|wget)\b[^|;&\n]{0,500}\|\s{0,20}(?:sudo\s+(?:-\S{1,40}\s+){0,10})?(?:ba|z|da)?sh\b"
 )
 # Zápis do souborů, které řídí další kroky jobu (proměnné prostředí, PATH, výstupy).
 GITHUB_FILE_WRITE = re.compile(r">>?\s*[\"']?\$\{?(GITHUB_ENV|GITHUB_PATH|GITHUB_OUTPUT)\b")
@@ -150,15 +152,23 @@ def _events(data: dict[Any, Any]) -> set[str]:
     return set()
 
 
-def load_workflows(repo: RepoContext) -> list[Workflow]:
+def _is_workflow(path: str) -> bool:
+    return path.startswith(WORKFLOW_DIRS) and PurePosixPath(path).suffix in (".yml", ".yaml")
+
+
+def load_workflows(repo: RepoContext, ref: str | None = None) -> list[Workflow]:
+    """Workflow z pracovního stromu, nebo s `ref` z jiného commitu (bez checkoutu)."""
     out: list[Workflow] = []
-    for path in repo.tracked_files:
-        if not path.startswith(WORKFLOW_DIRS) or PurePosixPath(path).suffix not in (
-            ".yml",
-            ".yaml",
-        ):
-            continue
-        text = repo.read_text(path, limit_kb=512)
+    if ref is None:
+        paths = [p for p in repo.tracked_files if _is_workflow(p)]
+    else:
+        paths = [e.path for e in repo.git.ls_tree_sizes(ref) if _is_workflow(e.path)]
+    for path in paths:
+        text = (
+            repo.read_text(path, limit_kb=512)
+            if ref is None
+            else repo.read_ref_text(ref, path, limit_kb=512)
+        )
         if not text:
             continue
         try:
@@ -299,7 +309,43 @@ class CISecurity(Check):
             findings += pipeline_findings(self, repo)
         except (RecursionError, MemoryError):  # patologicky vnořený YAML – raději nic než pád skenu
             pass
+        findings += self._default_branch(repo, workflows, trusted)
         return findings[:50]
+
+    def _default_branch(
+        self, repo: RepoContext, current: list[Workflow], trusted: set[str]
+    ) -> list[Finding]:
+        """Workflow z výchozí větve, liší-li se od checkoutu (#174).
+
+        Události `pull_request_target`, `workflow_run`, `issue_comment` nebo `schedule`
+        spouští workflow v podobě z výchozí větve – riziko tam platí, i když ho aktuální
+        větev už opravila. Hlásí se jen soubory, jejichž obsah se liší; oprava se nenabízí
+        (léčba mění pracovní strom, ne jinou větev).
+        """
+        view = repo.default_branch_view
+        if view is None:
+            return []
+        ref, branch = view
+        here = {wf.path: wf.text for wf in current}
+        out: list[Finding] = []
+        for wf in load_workflows(repo, ref):
+            if here.get(wf.path) == wf.text:
+                continue
+            for f in self._workflow(repo, wf, trusted):
+                message = _("na výchozí větvi {branch}: {message}").format(
+                    branch=branch, message=f.message
+                )
+                out.append(
+                    f.model_copy(
+                        update={
+                            "message": message,
+                            "key": f"{branch}:{f.key}",
+                            "fixable": False,
+                            "data": {**f.data, "branch": branch},
+                        }
+                    )
+                )
+        return out
 
     def _dependabot(self, repo: RepoContext, workflows: list[Workflow]) -> list[Finding]:
         """Dependabot je nastavený, ale akce ve workflow neaktualizuje (chybí `github-actions`)."""
@@ -674,6 +720,8 @@ class CISecurity(Check):
                 str(f.data.get("action") or ""),
                 f.location.path,
             )
+            if f.data.get("branch"):
+                continue  # nález z výchozí větve: pracovní strom má jinou podobu souboru
             if f.kind == "unpinned" and SHA_RE.match(sha) and uses and path:
                 by_file.setdefault(path, {})[uses] = sha
         changes: list[FileChange] = []

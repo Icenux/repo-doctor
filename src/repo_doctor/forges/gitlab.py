@@ -6,21 +6,34 @@ from urllib.parse import quote
 
 from repo_doctor.config import ForgeConfig
 from repo_doctor.forges.base import (
+    PART_ACTIONS,
+    PART_COLLABORATORS,
+    PART_FEATURES,
+    PART_HOOKS,
+    PART_KEYS,
+    PART_RULES,
+    PART_TAGS,
+    BranchRules,
     CICheck,
     CIJob,
     CIState,
     CIStatus,
     ConnectionReport,
+    DeployKey,
     Forge,
     ForgeRepo,
     JobState,
     PullRequest,
     PullRequestInfo,
+    SecuritySettings,
     int_field,
+    no_admin_reason,
     opt_int,
     parse_time,
     str_tuple,
     sub_dict,
+    unsupported_reason,
+    webhook_from_url,
 )
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
 from repo_doctor.i18n import _
@@ -50,7 +63,23 @@ def _size_kb(d: dict[str, object]) -> int | None:
     return size // 1024 if size is not None else None
 
 
+MAINTAINER = 40
+
+
+def _admin(d: dict[str, object]) -> bool | None:
+    """Maintainer nebo vlastník (projekt i skupina) – jen ti vidí nastavení projektu."""
+    perms = sub_dict(d, "permissions")
+    if not perms:
+        return None
+    level = max(
+        int_field(sub_dict(perms, "project_access"), "access_level"),
+        int_field(sub_dict(perms, "group_access"), "access_level"),
+    )
+    return level >= MAINTAINER
+
+
 def _repo(d: dict[str, object]) -> ForgeRepo:
+    pipeline = d.get("only_allow_merge_if_pipeline_succeeds")
     return ForgeRepo(
         full_name=str(d.get("path_with_namespace", "")),
         default_branch=str(d["default_branch"]) if d.get("default_branch") else None,
@@ -69,6 +98,8 @@ def _repo(d: dict[str, object]) -> ForgeRepo:
         open_issues=opt_int(d.get("open_issues_count")),
         topics=str_tuple(d.get("topics") or d.get("tag_list")),
         created_at=parse_time(d.get("created_at")),
+        admin=_admin(d),
+        pipeline_required=pipeline if isinstance(pipeline, bool) else None,
     )
 
 
@@ -158,6 +189,63 @@ class GitLabForge(Forge):
         return (data.get("commit") or {}).get("id"), bool(
             protected
         ) if protected is not None else None
+
+    async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
+        """Chráněná větev a tagy, deploy klíče a webhooky (jen maintainer). Povinné schválení
+        a podpisy jsou v placených verzích – zůstávají neznámé."""
+        sec = SecuritySettings()
+        unsupported = unsupported_reason(self.kind)
+        for part in (PART_FEATURES, PART_ACTIONS, PART_COLLABORATORS):
+            sec.skipped[part] = unsupported
+        if repo.admin is not True:
+            for part in (PART_RULES, PART_TAGS, PART_KEYS, PART_HOOKS):
+                sec.skipped[part] = no_admin_reason()
+            return sec
+        base = f"/projects/{_pid(repo)}"
+        if branch:
+            try:
+                prot = await self.client.get_json(
+                    f"{base}/protected_branches/{quote(branch, safe='')}"
+                )
+                force = prot.get("allow_force_push")
+                sec.rules = BranchRules(
+                    required_checks=repo.pipeline_required,
+                    force_push_blocked=not force if isinstance(force, bool) else None,
+                )
+            except NotFoundError:
+                pass  # větev není chráněná – hlásí forge-no-branch-protection
+            except ForbiddenError:
+                sec.skipped[PART_RULES] = no_admin_reason()
+        try:
+            tags = await self.client.paginate(f"{base}/protected_tags", params={"per_page": 100})
+            sec.tags_protected = bool(tags)
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_TAGS] = no_admin_reason()
+        try:
+            keys = await self.client.paginate(f"{base}/deploy_keys", params={"per_page": 100})
+            sec.deploy_keys = [
+                DeployKey(str(k.get("title") or "?"), not k.get("can_push"))
+                for k in keys
+                if isinstance(k, dict)
+            ]
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_KEYS] = no_admin_reason()
+        try:
+            hooks = await self.client.paginate(f"{base}/hooks", params={"per_page": 100})
+            # token webhooku GitLab nevrací – has_secret zůstává neznámé
+            sec.webhooks = [
+                w
+                for h in hooks
+                if isinstance(h, dict)
+                and (
+                    w := webhook_from_url(
+                        h.get("url"), ssl_verify=bool(h.get("enable_ssl_verification", True))
+                    )
+                )
+            ]
+        except (NotFoundError, ForbiddenError):
+            sec.skipped[PART_HOOKS] = no_admin_reason()
+        return sec
 
     async def latest_ci_status(self, repo: ForgeRepo, branch: str, sha: str | None) -> CIStatus:
         try:

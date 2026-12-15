@@ -87,6 +87,33 @@ class RepoContext:
     def head(self) -> str | None:
         return self.git.head_sha()
 
+    @cached_property
+    def default_branch_view(self) -> tuple[str, str] | None:
+        """(ref, název) výchozí větve, je-li checkout na jiné větvi a jiném commitu; jinak None.
+
+        Přednost má větev na remote (`origin/main`): workflow spouštěná událostmi jako
+        `pull_request_target` nebo `schedule` běží v podobě z výchozí větve na hostingu.
+        Čte se jen přes `git ls-tree` / `git cat-file`, žádný checkout.
+        """
+        name = self.default_branch
+        if not name or self.git.current_branch() == name:
+            return None
+        candidates = [f"refs/remotes/{r}/{name}" for r in self.git.remotes()]
+        candidates.append(f"refs/heads/{name}")
+        for ref in candidates:
+            sha = self.git.rev_parse(ref)
+            if sha:
+                return None if sha == self.head else (ref, name)
+        return None
+
+    def read_ref_text(self, ref: str, rel: str, limit_kb: int | None = None) -> str | None:
+        """Obsah souboru z jiného commitu (None pro binární, příliš velký nebo chybějící)."""
+        limit = (limit_kb or self.config.limits.max_file_kb) * 1024
+        data = self.git.show_file(ref, rel)
+        if data is None or len(data) > limit or b"\0" in data[:8192]:
+            return None
+        return data.decode("utf-8", "replace")
+
     def exists(self, rel: str) -> bool:
         return (self.path / rel).exists()
 
@@ -164,15 +191,19 @@ class Check:
             data=data,
         )
 
-    def incomplete(self, what: str, *, part: str = "") -> Finding:
+    def incomplete(self, what: str, *, part: str = "", severity: Severity | None = None) -> Finding:
         """Nález „nekompletní sken“ – kontrola narazila na časový limit nebo část nemohla projít.
 
         `part` odliší víc takových nálezů jedné kontroly (stabilní klíč pro allowlist).
+        U bezpečnostní kontroly je výchozí závažnost MED (kategorie Bezpečnost): repo „bez
+        nálezů“ pak nesmí vypadat čistě, protože neprověřená část mohla tajemství skrývat.
+        `severity=LOW` předá kontrola, jejíž neúplnost žádný nález neskrývá (nálezy už hlásí).
         """
+        security = self.category is Category.SECURITY
         return Finding(
             check_id=INCOMPLETE_ID,
-            severity=Severity.LOW,
-            category=Category.MAINTENANCE,
+            severity=severity or (Severity.MEDIUM if security else Severity.LOW),
+            category=Category.SECURITY if security else Category.MAINTENANCE,
             title=_("Nekompletní sken"),
             message=f"{self.id}: {what}",
             key=f"{self.id}:{part}" if part else self.id,

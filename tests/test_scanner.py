@@ -201,6 +201,10 @@ async def test_network_enrichment_with_forge(
     )
     respx.get(f"{api}/repos/nekdo/proj/dependabot/alerts").respond(json=[{"n": 1}])
     respx.get(f"{api}/repos/nekdo/proj/secret-scanning/alerts").respond(404)
+    respx.get(f"{api}/repos/nekdo/proj/code-scanning/alerts").respond(404)
+    # bezpečnostní nastavení: token bez práv správce vidí jen rulesets
+    respx.get(f"{api}/repos/nekdo/proj/rules/branches/main").respond(json=[])
+    respx.get(f"{api}/repos/nekdo/proj/rulesets").respond(json=[])
     respx.get(f"{api}/repos/nekdo/proj/issues").respond(json=[])
     respx.get(f"{api}/user").respond(json={"id": 7, "login": "nekdo"})  # noreply adresa
     respx.get(f"{api}/user/repos").respond(json=[])  # žádná repa jen na hostingu

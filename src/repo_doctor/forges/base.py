@@ -11,12 +11,106 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from repo_doctor.config import ForgeConfig
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
 from repo_doctor.i18n import _
 
 CIState = Literal["success", "failure", "pending", "none", "unknown"]
+
+
+@dataclass
+class SecurityFeatures:
+    """Bezpečnostní funkce hostingu (GitHub); None = neznámo (token nemá práva správce)."""
+
+    secret_scanning: bool | None = None
+    push_protection: bool | None = None
+    dependabot_alerts: bool | None = None
+
+
+@dataclass
+class BranchRules:
+    """Podrobná ochrana výchozí větve (klasická ochrana i rulesets dohromady); None = neznámo."""
+
+    required_reviews: int | None = None  # počet povinných schválení (0 = PR bez schválení)
+    required_checks: bool | None = None
+    force_push_blocked: bool | None = None
+    deletion_blocked: bool | None = None
+    admins_enforced: bool | None = None  # False = správci pravidla obejdou
+    signatures_required: bool | None = None
+
+
+@dataclass
+class ActionsSettings:
+    """Nastavení CI hostingu (GitHub Actions)."""
+
+    default_write: bool | None = None  # výchozí práva GITHUB_TOKEN na zápis
+    can_approve_prs: bool | None = None  # workflow smí schvalovat PR
+    fork_approval: str | None = None  # politika schvalování běhů z forků (veřejná repa)
+
+
+@dataclass
+class DeployKey:
+    title: str
+    read_only: bool
+
+
+@dataclass
+class Webhook:
+    """Webhook repa – jen schéma a host (cesta a query můžou obsahovat tajemství)."""
+
+    scheme: str
+    host: str
+    ssl_verify: bool | None = None
+    has_secret: bool | None = None  # None = hosting to neprozradí
+    active: bool = True
+
+
+@dataclass
+class Collaborator:
+    login: str
+    permission: str  # admin / maintain / write
+
+
+@dataclass
+class SecuritySettings:
+    """Bezpečnostní nastavení repa na hostingu. `skipped`: část → důvod, proč chybí."""
+
+    rules: BranchRules | None = None
+    tags_protected: bool | None = None
+    features: SecurityFeatures | None = None
+    actions: ActionsSettings | None = None
+    deploy_keys: list[DeployKey] | None = None
+    webhooks: list[Webhook] | None = None
+    collaborators: list[Collaborator] | None = None  # externí spolupracovníci s právem zápisu
+    skipped: dict[str, str] = field(default_factory=dict)
+
+
+# části SecuritySettings (klíče `skipped`)
+PART_RULES = "rules"
+PART_TAGS = "tags"
+PART_FEATURES = "features"
+PART_ACTIONS = "actions"
+PART_KEYS = "deploy_keys"
+PART_HOOKS = "webhooks"
+PART_COLLABORATORS = "collaborators"
+
+
+def no_admin_reason() -> str:
+    return _("token nemá práva správce repa (nastavení vidí jen správce)")
+
+
+def unsupported_reason(kind: str) -> str:
+    return _("API hostingu {kind} tohle nastavení neposkytuje").format(kind=kind)
+
+
+def webhook_from_url(url: object, **kw: Any) -> Webhook | None:
+    """Webhook z URL – uloží se jen schéma a host, nic z cesty ani query."""
+    if not isinstance(url, str) or "://" not in url:
+        return None
+    parts = urlsplit(url)
+    return Webhook(parts.scheme.lower(), parts.hostname or "?", **kw)
 
 
 @dataclass
@@ -39,6 +133,11 @@ class ForgeRepo:
     created_at: datetime | None = None
     merge_methods: tuple[str, ...] = ()  # povolené metody merge (merge, squash, rebase)
     size_kb: int | None = None  # velikost repa podle hostingu (KB), None = neznámá
+    # přihlášený uživatel je správce repa (GitHub/Gitea admin, GitLab maintainer+); None = neznámo
+    admin: bool | None = None
+    # GitHub `security_and_analysis` (jen pro správce), GitLab „merge jen po zelené pipeline“
+    features: SecurityFeatures | None = None
+    pipeline_required: bool | None = None
 
     @property
     def name(self) -> str:
@@ -146,6 +245,7 @@ class ForgeSnapshot:
     protected: bool | None = None
     alerts: dict[str, int] | None = None
     open_items: list[PullRequest] = field(default_factory=list)
+    security: SecuritySettings | None = None  # jen s `deep=True` (zapnuté kontroly nastavení)
     errors: list[str] = field(default_factory=list)
 
 
@@ -224,6 +324,13 @@ class Forge(abc.ABC):
     async def security_alerts(self, repo: ForgeRepo) -> dict[str, int] | None:
         return None  # hosting je neumí zjistit
 
+    async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
+        """Bezpečnostní nastavení repa (ochrana větve, klíče, webhooky…). Chybějící práva tokenu
+        se zapíšou do `skipped`, nejsou chyba."""
+        reason = unsupported_reason(self.kind)
+        parts = (PART_RULES, PART_TAGS, PART_FEATURES, PART_ACTIONS, PART_KEYS, PART_HOOKS)
+        return SecuritySettings(skipped=dict.fromkeys((*parts, PART_COLLABORATORS), reason))
+
     @abc.abstractmethod
     async def open_prs(self, repo: ForgeRepo) -> list[PullRequest]: ...
 
@@ -265,8 +372,11 @@ class Forge(abc.ABC):
     async def _fetch_noreply(self) -> str | None:
         return None
 
-    async def snapshot(self, owner_path: str) -> ForgeSnapshot:
-        """Načte vše potřebné pro kontroly hostingu. Chyby jednotlivých částí jen zaznamená."""
+    async def snapshot(self, owner_path: str, *, deep: bool = False) -> ForgeSnapshot:
+        """Načte vše potřebné pro kontroly hostingu. Chyby jednotlivých částí jen zaznamená.
+
+        `deep` načte i bezpečnostní nastavení repa (víc dotazů na API) – jen když jsou zapnuté
+        kontroly, které je potřebují, a ne u archivovaných rep."""
         snap = ForgeSnapshot(forge=self.name, kind=self.kind, owner_path=owner_path)
         if not valid_owner_path(owner_path):
             snap.missing_reason = _("neplatná cesta repa v URL remote")
@@ -300,6 +410,11 @@ class Forge(abc.ABC):
             snap.open_items = await self.open_prs(repo)
         except HttpError as err:
             snap.errors.append(f"PR: {err}")
+        if deep and not repo.archived:
+            try:
+                snap.security = await self.security_settings(repo, branch)
+            except HttpError as err:
+                snap.errors.append(f"security: {err}")
         return snap
 
 

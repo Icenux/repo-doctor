@@ -4,7 +4,11 @@
 
 ## Co kontrola hledá
 
-Projde `.github/workflows/*.yml`, `.forgejo/workflows/*.yml`, `.gitea/workflows/*.yml`, `.gitlab-ci.yml`, `.woodpecker.yml` / `.woodpecker/` a `.drone.yml` (jen čte přes `yaml.safe_load`, nic z nich nespouští ani nestahuje). GitHub Actions, Forgejo a Gitea:
+Projde `.github/workflows/*.yml`, `.forgejo/workflows/*.yml`, `.gitea/workflows/*.yml`, `.gitlab-ci.yml`, `.woodpecker.yml` / `.woodpecker/` a `.drone.yml` (jen čte přes `yaml.safe_load`, nic z nich nespouští ani nestahuje).
+
+Jsi-li na jiné větvi než výchozí, projde i workflow GitHub Actions, Forgejo a Gitea z výchozí větve (přednostně z remote, např. `origin/main`), která se od pracovního stromu liší: události `pull_request_target`, `workflow_run`, `issue_comment` a `schedule` spouštějí workflow v podobě z výchozí větve, takže riziko tam platí, i když ho tvoje větev už opravila. Takový nález začíná „na výchozí větvi main:“ a automatická oprava se k němu nenabízí. Soubory se čtou z gitu (`git ls-tree`, `git cat-file`), nic se nepřepíná.
+
+GitHub Actions, Forgejo a Gitea:
 
 - **Akce nepřipnutá na commit SHA** – `uses: owner/action@v4` místo `@<40 hex>`. Medium; **high**, jde-li o akci třetí strany (mimo `actions/` a `github/`) ve workflow, které pracuje s tajemstvími. Lokální akce (`./…`) a vlastníci z `[ci] trusted_action_owners` se nehlásí.
 - **Volaný (reusable) workflow nepřipnutý na SHA** – `jobs.<id>.uses: owner/repo/.github/workflows/x.yml@v1`. Stejná pravidla jako u akcí; **high**, pokud mu job předává tajemství (`secrets: inherit`).

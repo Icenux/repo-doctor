@@ -3,16 +3,51 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import PurePosixPath
 
 from repo_doctor import templates
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.ci_security import PIPE_TO_SHELL
+from repo_doctor.eol import image_eol
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 from repo_doctor.secrets_scan import _looks_placeholder, entropy
 
 NOT_SECRET_SUFFIX = re.compile(r"(?i)_(file|url|uri|path|dir|endpoint|host|name|user|username)$")
 SECRET_NAME = re.compile(r"(?i)(pass(word)?|secret|token|api[_-]?key|private[_-]?key|credential)")
+
+
+def looks_secret(name: str, value: str) -> bool:
+    """Vypadá dvojice jméno=hodnota jako natvrdo zapsané tajemství (ne odkaz, cesta, URL)?"""
+    return bool(
+        SECRET_NAME.search(name)
+        and not NOT_SECRET_SUFFIX.search(name)
+        and value
+        and not value.startswith(("$", "/", "./", "{{"))
+        and "://" not in value
+        and not _looks_placeholder(value)
+        and entropy(value) > 2.5
+    )
+
+
+_CHMOD_777 = re.compile(r"\bchmod\s+(-[A-Za-z]+\s+)*(0?777|a\+rwx)\b")
+_INSECURE_FLAGS = ("--no-check-certificate", "--insecure")
+
+
+def _insecure_download(command: str) -> bool:
+    """`curl -k`, `wget --no-check-certificate` apod. – podle tokenů, bez regexu na celý řádek."""
+    for part in re.split(r"&&|\|\||[;|]", command):
+        tokens = part.split()
+        if not tokens:
+            continue
+        if any(t in _INSECURE_FLAGS for t in tokens):
+            return True
+        if PurePosixPath(tokens[0]).name == "curl" and any(
+            t.startswith("-") and not t.startswith("--") and "k" in t[1:] for t in tokens[1:]
+        ):
+            return True
+    return False
 
 
 def is_dockerfile(path: str) -> bool:
@@ -61,7 +96,7 @@ class DockerHygiene(Check):
         for path in dockerfiles:
             text = repo.read_text(path)
             if text is not None:
-                findings.extend(self._analyze(path, text))
+                findings.extend(self._analyze(path, text, repo.now.date()))
         if not repo.exists(".dockerignore"):
             findings.append(
                 self.finding(
@@ -97,7 +132,7 @@ class DockerHygiene(Check):
             ],
         )
 
-    def _analyze(self, path: str, text: str) -> list[Finding]:
+    def _analyze(self, path: str, text: str, today: date) -> list[Finding]:
         findings: list[Finding] = []
         stages: set[str] = set()
         final_user: str | None = None
@@ -119,9 +154,34 @@ class DockerHygiene(Check):
                     continue
                 name = image.split("@", 1)[0]
                 tag = name.rsplit(":", 1)[1] if ":" in name.rsplit("/", 1)[-1] else None
+                if eol := image_eol(image, today):
+                    findings.append(
+                        self.finding(
+                            _(
+                                "FROM {image} – {series} nemá od {date} bezpečnostní aktualizace"
+                            ).format(image=image, series=eol[0], date=eol[1].isoformat()),
+                            title=_("Základní image bez podpory"),
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:eol:{eol[0]}",
+                        )
+                    )
                 if "@" in image:
                     continue
-                if tag is None or tag == "latest":
+                if tag is not None and tag != "latest":
+                    findings.append(
+                        self.finding(
+                            _(
+                                "FROM {image} není připnutý na digest – tag může autor image kdykoli přesunout"
+                            ).format(image=image),
+                            title=_("Základní image bez digestu"),
+                            severity=Severity.LOW,
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:digest:{image}",
+                        )
+                    )
+                elif tag is None or tag == "latest":
                     findings.append(
                         self.finding(
                             _("FROM {image} – {tag}, build není reprodukovatelný").format(
@@ -136,15 +196,7 @@ class DockerHygiene(Check):
                 final_user = rest.split()[0] if rest else None
             elif instr in {"ENV", "ARG"}:
                 for name, value in _assignments(rest):
-                    if (
-                        SECRET_NAME.search(name)
-                        and not NOT_SECRET_SUFFIX.search(name)
-                        and value
-                        and not value.startswith(("$", "/", "./"))
-                        and "://" not in value
-                        and not _looks_placeholder(value)
-                        and entropy(value) > 2.5
-                    ):
+                    if looks_secret(name, value):
                         findings.append(
                             self.finding(
                                 _(
@@ -156,6 +208,51 @@ class DockerHygiene(Check):
                                 key=f"{path}:{instr}:{name}",
                             )
                         )
+            elif instr == "RUN":
+                if _CHMOD_777.search(rest):
+                    findings.append(
+                        self.finding(
+                            _("chmod 777 – soubory může měnit kdokoli v kontejneru"),
+                            severity=Severity.LOW,
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:chmod-777:{lineno}",
+                        )
+                    )
+                if _insecure_download(rest):
+                    findings.append(
+                        self.finding(
+                            _(
+                                "stahování bez ověření certifikátu (curl -k, "
+                                "--no-check-certificate) – obsah jde podvrhnout"
+                            ),
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:insecure-download:{lineno}",
+                        )
+                    )
+                if pipe := PIPE_TO_SHELL.search(rest):
+                    findings.append(
+                        self.finding(
+                            _("RUN stahuje skript a rovnou ho spouští ({cmd})").format(
+                                cmd=pipe.group(0)[:80]
+                            ),
+                            title=_("curl | sh v Dockerfile"),
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:pipe:{lineno}",
+                        )
+                    )
+            elif instr == "EXPOSE" and any(p.split("/")[0] == "22" for p in rest.split()):
+                findings.append(
+                    self.finding(
+                        _("EXPOSE 22 – SSH server v kontejneru; na ladění použij docker exec"),
+                        severity=Severity.LOW,
+                        path=path,
+                        line=lineno,
+                        key=f"{path}:expose-22",
+                    )
+                )
             elif instr == "ADD" and re.search(r"\bhttps?://", rest):
                 findings.append(
                     self.finding(

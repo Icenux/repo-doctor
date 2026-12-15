@@ -1,14 +1,16 @@
 # scan-incomplete – Nekompletní sken
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Kategorie:** Údržba, u bezpečnostních kontrol Bezpečnost · **Severity:** LOW, u bezpečnostních kontrol MEDIUM · **Automatická oprava:** ne
 
 ## Co kontrola hledá
 
 Kontrola historie (tajemství, velké soubory) nestihla doběhnout v časovém limitu `limits.history_timeout_s` a byla korektně přerušena. Skener tajemství tu hlásí i soubory, které prohledat neumí: archivy a balíčky (`.zip`, `.tar.gz`, `.jar`, `.whl`…) a textové soubory větší než `limits.max_file_kb`.
 
+Závažnost závisí na kontrole: u bezpečnostních (tajemství ve stromu i historii, statická analýza) je nález **MEDIUM** v kategorii Bezpečnost a v přehledu je u názvu repa text **neúplný sken**. Repo, kde sken tajemství neprošel celý, tak nikdy nevypadá jako čisté. U ostatních kontrol (velké soubory v historii) zůstává LOW v kategorii Údržba. LOW zůstává i tehdy, když se neúplnost týká jen výpisu – statická analýza ukáže prvních 50 nálezů, `email-exposure` projde jen omezený počet posledních commitů a hlásí to spolu s nálezy.
+
 ## Proč to vadí
 
-Výsledek dané kontroly nemusí být úplný – nález v nedoběhnuté části historie mohl zůstat skrytý.
+Výsledek dané kontroly nemusí být úplný – nález v nedoběhnuté části historie mohl zůstat skrytý. Repo „bez nálezů“ s neúplným bezpečnostním skenem nemusí být čisté.
 
 ## Postup
 

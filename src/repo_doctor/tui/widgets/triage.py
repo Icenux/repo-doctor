@@ -9,9 +9,10 @@ from datetime import UTC, datetime, timedelta
 from rich.style import Style
 from rich.text import Text
 
+from repo_doctor.checks.base import INCOMPLETE_ID
 from repo_doctor.czech import more
 from repo_doctor.i18n import _
-from repo_doctor.models import RepoResult, Severity
+from repo_doctor.models import Category, RepoResult, Severity
 from repo_doctor.scoring import Band, band, gauge, score_label
 from repo_doctor.tui.theme import Palette
 from repo_doctor.tui.triage_model import Group
@@ -112,6 +113,16 @@ def activity_text(repo: RepoResult, p: Palette, now: datetime, stale_days: int) 
     return t
 
 
+def security_incomplete(repo: RepoResult) -> bool:
+    """Bezpečnostní kontrola neprošla celé repo a neprověřená část mohla skrývat nález."""
+    return any(
+        f.check_id == INCOMPLETE_ID
+        and f.category is Category.SECURITY
+        and f.severity.rank >= Severity.MEDIUM.rank
+        for f in repo.findings
+    )
+
+
 def repo_row(
     repo: RepoResult,
     cols: Columns,
@@ -128,7 +139,14 @@ def repo_row(
     t.append(f"{score_label(repo.score):>3} ", style=Style(color=color, bold=True))
     t.append(gauge(repo.score), style=Style(color=color))
     t.append("  ")
-    t.append(pad(repo.name, cols.name_w, Style(color=p.text, bold=repo_band is Band.HIGH)))
+    name_style = Style(color=p.text, bold=repo_band is Band.HIGH)
+    note = " " + _("neúplný sken")
+    if security_incomplete(repo) and cols.name_w >= len(note) + 8:
+        # bezpečnostní sken neprošel celý: „bez nálezů“ by mohlo klamat, proto text u názvu
+        t.append(pad(repo.name, cols.name_w - len(note), name_style))
+        t.append(note, style=Style(color=p.med))
+    else:
+        t.append(pad(repo.name, cols.name_w, name_style))
     t.append(" ")
     counts = repo.counts()
     for sev in Severity:

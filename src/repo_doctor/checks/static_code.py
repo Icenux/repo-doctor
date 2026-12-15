@@ -17,6 +17,8 @@ from typing import Any
 import yaml
 
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.docker import looks_secret
+from repo_doctor.checks.iac import too_deep
 from repo_doctor.checks.quality import _is_test, _is_vendored
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
@@ -71,7 +73,8 @@ def _run(
             findings = findings[:MAX_FINDINGS]
             findings.append(
                 check.incomplete(
-                    _("nálezů je příliš mnoho, vypsáno prvních {n}").format(n=MAX_FINDINGS)
+                    _("nálezů je příliš mnoho, vypsáno prvních {n}").format(n=MAX_FINDINGS),
+                    severity=Severity.LOW,  # repo už nálezy má, nic se neskrývá
                 )
             )
             break
@@ -98,7 +101,65 @@ PY_RULES: dict[str, Rule] = {
     "bare-except": (Severity.LOW, N_("Holé except: schová i KeyboardInterrupt a skutečné chyby.")),
     "debugger": (Severity.LOW, N_("Zapomenuté ladicí volání (breakpoint, pdb.set_trace).")),
     "mktemp": (Severity.LOW, N_("tempfile.mktemp() je náchylné na souběh, použij mkstemp().")),
+    "sql-concat": (
+        Severity.MEDIUM,
+        N_("SQL dotaz pro execute() se skládá z proměnných (f-string, %, +) – vstřikování SQL."),
+    ),
+    "weak-hash": (
+        Severity.MEDIUM,
+        N_("Heslo se hashuje přes MD5/SHA-1, použij bcrypt, scrypt nebo argon2."),
+    ),
+    "insecure-random": (
+        Severity.MEDIUM,
+        N_("Token nebo heslo z modulu random je předvídatelné, použij modul secrets."),
+    ),
+    "tar-extract": (
+        Severity.MEDIUM,
+        N_("tarfile extractall() bez filter= může zapsat soubory mimo cílovou složku."),
+    ),
+    "jinja-autoescape": (
+        Severity.MEDIUM,
+        N_("Jinja2 s autoescape=False vkládá data do HTML bez escapování (XSS)."),
+    ),
+    "ssh-autoadd": (
+        Severity.MEDIUM,
+        N_("paramiko AutoAddPolicy přijme klíč jakéhokoli serveru (útok MITM)."),
+    ),
+    "ssl-unverified": (
+        Severity.MEDIUM,
+        N_("SSL kontext bez ověření certifikátu (_create_unverified_context, CERT_NONE)."),
+    ),
+    "secret-key": (
+        Severity.MEDIUM,
+        N_("SECRET_KEY je natvrdo v kódu, načti ho z proměnné prostředí."),
+    ),
+    "bind-all": (
+        Severity.LOW,
+        N_("Server poslouchá na 0.0.0.0, tedy na všech rozhraních včetně veřejných."),
+    ),
 }
+_SQL_START = re.compile(
+    r"^\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|MERGE|CREATE|DROP|ALTER|TRUNCATE|WITH)\b",
+    re.IGNORECASE,
+)
+_SQL_METHODS = frozenset({"execute", "executemany", "executescript", "raw"})
+_RANDOM_FUNCS = frozenset(
+    {
+        "random.random",
+        "random.randint",
+        "random.randrange",
+        "random.choice",
+        "random.choices",
+        "random.sample",
+        "random.getrandbits",
+        "random.randbytes",
+    }
+)
+_SECRET_NAME = re.compile(r"(?i)token|secret|passw|nonce|salt|otp|api_?key|session_?id")
+_PASSWORD_NAME = re.compile(r"(?i)passw|pwd")
+_SECRET_KEY_NAMES = frozenset({"SECRET_KEY", "JWT_SECRET", "JWT_SECRET_KEY", "SESSION_SECRET"})
+_PLACEHOLDER = re.compile(r"(?i)change|example|dummy|placeholder|your|xxx|todo|test")
+_ANY_HOST = frozenset({"0.0.0.0", "::"})  # noqa: S104 – hledaný vzor, ne bind
 _PICKLE = frozenset(
     {
         "pickle.load",
@@ -134,9 +195,139 @@ def _safe_loader(call: ast.Call) -> bool:
     return loader is not None and _dotted(loader).endswith("SafeLoader")
 
 
+def _str_const(node: ast.expr | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _dynamic_sql(node: ast.expr) -> bool:
+    """SQL text složený z proměnných: f-string, `"…" % x`, `"…" + x`, `"…".format(x)`."""
+    if isinstance(node, ast.JoinedStr):
+        texts = [v.value for v in node.values if isinstance(v, ast.Constant)]
+        has_var = any(isinstance(v, ast.FormattedValue) for v in node.values)
+        return has_var and bool(texts) and bool(_SQL_START.match(str(texts[0])))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mod, ast.Add)):
+        left = node.left
+        while isinstance(left, ast.BinOp) and isinstance(left.op, ast.Add):
+            left = left.left
+        text = _str_const(left)
+        dynamic = not isinstance(node.right, ast.Constant)
+        return dynamic and text is not None and bool(_SQL_START.match(text))
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "format"
+    ):
+        text = _str_const(node.func.value)
+        return text is not None and bool(_SQL_START.match(text))
+    return False
+
+
+def _names_in(node: ast.AST) -> Iterable[str]:
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name):
+            yield sub.id
+        elif isinstance(sub, ast.Attribute):
+            yield sub.attr
+        elif isinstance(sub, ast.arg):
+            yield sub.arg
+
+
+def _target_names(targets: Iterable[ast.expr]) -> list[str]:
+    names: list[str] = []
+    for target in targets:
+        if isinstance(target, ast.Name):
+            names.append(target.id)
+        elif isinstance(target, ast.Attribute):
+            names.append(target.attr)
+        elif isinstance(target, ast.Subscript) and (key := _str_const(target.slice)):
+            names.append(key)
+    return names
+
+
+def _uses_random(node: ast.AST) -> bool:
+    return any(
+        isinstance(sub, ast.Call) and _dotted(sub.func) in _RANDOM_FUNCS for sub in ast.walk(node)
+    )
+
+
+def _imports_tarfile(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name == "tarfile" for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.module == "tarfile":
+            return True
+    return False
+
+
+def _assign_hits(node: ast.Assign | ast.AnnAssign, hits: Hits) -> None:
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    names = _target_names(targets)
+    value = node.value
+    if value is None:
+        return
+    if any(_SECRET_NAME.search(n) for n in names) and _uses_random(value):
+        hits["insecure-random"].append(node.lineno)
+    text = _str_const(value)
+    if (
+        text is not None
+        and len(text) >= 8
+        and not _PLACEHOLDER.search(text)
+        and any(n in _SECRET_KEY_NAMES or n == "secret_key" for n in names)
+    ):
+        hits["secret-key"].append(node.lineno)
+    if _dotted(value).endswith("_create_unverified_context") or _dotted(value) == "ssl.CERT_NONE":
+        hits["ssl-unverified"].append(node.lineno)
+
+
+def _is_zip(func: ast.expr) -> bool:
+    """`zipfile.ZipFile(x).extractall()` / `zf.extractall()` – zipfile cesty mimo cíl ořízne sám."""
+    receiver = func.value if isinstance(func, ast.Attribute) else func
+    if isinstance(receiver, ast.Call):
+        receiver = receiver.func
+    return "zip" in _dotted(receiver).lower()
+
+
+def _call_hits(node: ast.Call, name: str, kw: dict[str, ast.expr], hits: Hits, tar: bool) -> None:
+    line = node.lineno
+    method = node.func.attr if isinstance(node.func, ast.Attribute) else ""
+    if method in _SQL_METHODS and node.args and _dynamic_sql(node.args[0]):
+        hits["sql-concat"].append(line)
+    weak = name in ("hashlib.md5", "hashlib.sha1") or (
+        name == "hashlib.new" and bool(node.args) and _str_const(node.args[0]) in ("md5", "sha1")
+    )
+    if weak and any(_PASSWORD_NAME.search(n) for a in node.args for n in _names_in(a)):
+        hits["weak-hash"].append(line)
+    if tar and method == "extractall" and "filter" not in kw and not _is_zip(node.func):
+        hits["tar-extract"].append(line)
+    if _is_const(kw.get("autoescape"), False) and (
+        name.endswith("Environment") or name.endswith("Template")
+    ):
+        hits["jinja-autoescape"].append(line)
+    if method == "set_missing_host_key_policy" and node.args:
+        policy = node.args[0]
+        target = policy.func if isinstance(policy, ast.Call) else policy
+        if _dotted(target).endswith(("AutoAddPolicy", "WarningPolicy")):
+            hits["ssh-autoadd"].append(line)
+    cert_reqs = kw.get("cert_reqs")
+    if name.endswith("_create_unverified_context") or (
+        cert_reqs is not None and _dotted(cert_reqs) == "ssl.CERT_NONE"
+    ):
+        hits["ssl-unverified"].append(line)
+    host = _str_const(kw.get("host"))
+    if host in _ANY_HOST and method == "run":
+        hits["bind-all"].append(line)
+    if method == "bind" and node.args and isinstance(node.args[0], ast.Tuple):
+        first = node.args[0].elts[0] if node.args[0].elts else None
+        if _str_const(first) in _ANY_HOST:
+            hits["bind-all"].append(line)
+
+
 def python_hits(tree: ast.AST, *, settings: bool) -> Hits:
     hits: Hits = defaultdict(list)
+    tar = _imports_tarfile(tree)
     for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            _assign_hits(node, hits)
         if isinstance(node, ast.Call):
             name = _dotted(node.func)
             kw = {k.arg: k.value for k in node.keywords if k.arg}
@@ -163,6 +354,7 @@ def python_hits(tree: ast.AST, *, settings: bool) -> Hits:
                 hits["debugger"].append(line)
             if name == "tempfile.mktemp":
                 hits["mktemp"].append(line)
+            _call_hits(node, name, kw, hits, tar)
         elif isinstance(node, ast.ExceptHandler) and node.type is None:
             hits["bare-except"].append(node.lineno)
     if settings and isinstance(tree, ast.Module):
@@ -217,7 +409,29 @@ JS_RULES: dict[str, Rule] = {
         N_("Vypnuté ověření TLS certifikátu (rejectUnauthorized: false)."),
     ),
     "debugger": (Severity.LOW, N_("Zapomenutý příkaz debugger.")),
+    "jwt-none": (
+        Severity.MEDIUM,
+        N_("JWT s algoritmem none: podpis se neověřuje, token si kdokoli vyrobí sám."),
+    ),
+    "cors-credentials": (
+        Severity.MEDIUM,
+        N_("CORS povoluje libovolný původ (*) i s přihlašovacími údaji (credentials: true)."),
+    ),
+    "child-shell": (
+        Severity.MEDIUM,
+        N_("child_process s volbou shell: true spouští příkaz přes shell (vstřikování příkazů)."),
+    ),
 }
+_JWT_NONE = re.compile(r"""\balgorithms?\s*:\s*\[?\s*["']none["']""", re.IGNORECASE)
+_CORS_ANY = re.compile(
+    r"""\borigin\s*:\s*(?:["']\*["']|true\b)|Access-Control-Allow-Origin["']\s*,\s*["']\*["']""",
+    re.IGNORECASE,
+)
+_CORS_CREDENTIALS = re.compile(
+    r"""\bcredentials\s*:\s*true\b|Access-Control-Allow-Credentials["']\s*,\s*["']?true""",
+    re.IGNORECASE,
+)
+_SHELL_TRUE = re.compile(r"\bshell\s*:\s*true\b")
 _JS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("eval", re.compile(r"(?<![\w.$])eval\s*\(|\bnew\s+Function\s*\(")),
     (
@@ -249,7 +463,26 @@ def _scan_lines(
 
 
 def _scan_js(path: str, text: str) -> Hits:
-    return _scan_lines(text, _JS_PATTERNS, ("//", "*", "/*"))
+    comment = ("//", "*", "/*")
+    hits = _scan_lines(text, _JS_PATTERNS, comment)
+    extra = _scan_lines(
+        text,
+        (
+            ("jwt-none", _JWT_NONE),
+            ("cors-any", _CORS_ANY),
+            ("cors-cred", _CORS_CREDENTIALS),
+            ("shell", _SHELL_TRUE),
+        ),
+        comment,
+    )
+    if "jwt-none" in extra:
+        hits["jwt-none"] = extra["jwt-none"]
+    # pravidla, která platí jen v kombinaci v rámci souboru
+    if "cors-any" in extra and "cors-cred" in extra:
+        hits["cors-credentials"] = extra["cors-any"]
+    if "shell" in extra and "child_process" in text:
+        hits["child-shell"] = extra["shell"]
+    return hits
 
 
 @register
@@ -305,9 +538,22 @@ _STRICT = re.compile(
 STRICT_MIN_LINES = 15  # krátké skripty nemusí mít ochranu
 
 
+def _shell_file(path: str) -> bool:
+    """`*.sh`/`*.bash`, nebo soubor bez přípony (obsah se pak pozná podle shebangu)."""
+    name = PurePosixPath(path).name
+    return path.endswith((".sh", ".bash")) or ("." not in name and name not in _NOT_SCRIPTS)
+
+
+_NOT_SCRIPTS = frozenset(
+    {"LICENSE", "LICENCE", "COPYING", "NOTICE", "AUTHORS", "Makefile", "Dockerfile", "Gemfile"}
+)
+
+
 def _scan_shell(path: str, text: str) -> Hits:
-    hits = _scan_lines(text, _SH_PATTERNS, ("#",))
     lines = text.splitlines()
+    if not path.endswith((".sh", ".bash")) and not (lines and _SHEBANG.match(lines[0])):
+        return {}
+    hits = _scan_lines(text, _SH_PATTERNS, ("#",))
     code = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
     if (
         lines
@@ -327,8 +573,269 @@ class ShellRisks(Check):
     category = Category.SECURITY
 
     def run(self, repo: RepoContext) -> list[Finding]:
-        files = _files(repo, lambda f: f.endswith((".sh", ".bash")), tests=True)
+        files = _files(repo, _shell_file, tests=True)
         return _run(self, repo, files, _scan_shell, SH_RULES, "sh")
+
+
+# --------------------------------------------------------------------------- Trojan Source
+
+UNICODE_RULES: dict[str, Rule] = {
+    "bidi": (
+        Severity.MEDIUM,
+        N_(
+            "Řídicí znaky směru textu (bidi, U+202A–U+202E, U+2066–U+2069): kód se zobrazí "
+            "jinak, než jak se provede (Trojan Source)."
+        ),
+    ),
+    "invisible": (
+        Severity.LOW,
+        N_(
+            "Neviditelný znak (U+200B, U+2060, U+FEFF uprostřed souboru, Hangul filler): "
+            "identifikátory nebo řetězce, které vypadají stejně, se liší."
+        ),
+    ),
+}
+_BIDI = re.compile("[\u202a-\u202e\u2066-\u2069]")
+_INVISIBLE = re.compile("[\u200b\u2060\ufeff\u115f\u1160\u3164\uffa0]")
+_CODE_EXT = frozenset(
+    {
+        ".py",
+        ".pyi",
+        ".js",
+        ".jsx",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".tsx",
+        ".go",
+        ".rs",
+        ".c",
+        ".h",
+        ".cc",
+        ".cpp",
+        ".hpp",
+        ".java",
+        ".kt",
+        ".kts",
+        ".rb",
+        ".php",
+        ".cs",
+        ".swift",
+        ".scala",
+        ".dart",
+        ".lua",
+        ".pl",
+        ".sh",
+        ".bash",
+        ".zsh",
+        ".ps1",
+    }
+)
+
+
+def _scan_unicode(path: str, text: str) -> Hits:
+    """Hledá i v komentářích a dlouhých řádcích – útok Trojan Source se schovává právě tam;
+    třída znaků je lineární, limit délky řádku tu není potřeba."""
+    hits: Hits = defaultdict(list)
+    for number, line in enumerate(text.splitlines(), start=1):
+        if line.isascii():
+            continue
+        if _BIDI.search(line):
+            hits["bidi"].append(number)
+        body = line[1:] if number == 1 and line.startswith("\ufeff") else line
+        if _INVISIBLE.search(body):
+            hits["invisible"].append(number)
+    return hits
+
+
+@register
+class TrojanSource(Check):
+    id = "trojan-source"
+    title = N_("Skryté Unicode znaky ve zdrojovém kódu")
+    severity = Severity.MEDIUM
+    category = Category.SECURITY
+
+    def run(self, repo: RepoContext) -> list[Finding]:
+        files = _files(repo, lambda f: PurePosixPath(f).suffix.lower() in _CODE_EXT, tests=True)
+        return _run(self, repo, files, _scan_unicode, UNICODE_RULES, "uni")
+
+
+# --------------------------------------------------------------------------- další jazyky
+
+CODE_RULES: dict[str, Rule] = {
+    "php-eval": (Severity.MEDIUM, N_("PHP: eval() spouští řetězec jako kód.")),
+    "php-exec": (
+        Severity.MEDIUM,
+        N_("PHP: system()/exec()/shell_exec() s proměnnou v příkazu (vstřikování příkazů)."),
+    ),
+    "php-unserialize": (
+        Severity.MEDIUM,
+        N_("PHP: unserialize() dat od uživatele umí vytvořit libovolné objekty."),
+    ),
+    "php-tls-off": (
+        Severity.MEDIUM,
+        N_("PHP: CURLOPT_SSL_VERIFYPEER/HOST vypíná ověření TLS certifikátu."),
+    ),
+    "go-tls-off": (
+        Severity.MEDIUM,
+        N_("Go: InsecureSkipVerify: true vypíná ověření TLS certifikátu."),
+    ),
+    "go-shell": (
+        Severity.MEDIUM,
+        N_("Go: exec.Command přes sh -c spouští příkaz v shellu (vstřikování příkazů)."),
+    ),
+    "java-exec": (
+        Severity.MEDIUM,
+        N_("Java/Kotlin: příkaz přes sh -c nebo skládaný řetězec v Runtime.exec()."),
+    ),
+    "java-tls-off": (
+        Severity.MEDIUM,
+        N_("Java/Kotlin: ověření názvu serveru nebo certifikátu je vypnuté."),
+    ),
+    "rb-exec": (
+        Severity.MEDIUM,
+        N_("Ruby: příkaz v system/exec/`…` s interpolací #{} (vstřikování příkazů)."),
+    ),
+    "rb-eval": (Severity.MEDIUM, N_("Ruby: eval s daty z požadavku (params, request).")),
+    "rb-tls-off": (
+        Severity.MEDIUM,
+        N_("Ruby: OpenSSL::SSL::VERIFY_NONE vypíná ověření TLS certifikátu."),
+    ),
+    "cs-exec": (
+        Severity.MEDIUM,
+        N_("C#: Process.Start přes shell se skládaným příkazem (vstřikování příkazů)."),
+    ),
+    "cs-tls-off": (
+        Severity.MEDIUM,
+        N_("C#: ověření certifikátu serveru vždy vrací true."),
+    ),
+}
+_SHELLS = r"(?:/bin/)?(?:ba)?sh"
+_LANG_PATTERNS: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
+    "php": (
+        ("php-eval", re.compile(r"(?<![\w>$:])eval\s*\(")),
+        (
+            "php-exec",
+            re.compile(
+                r"(?<![\w>$:])(?:system|exec|shell_exec|passthru|popen|proc_open)\s*\(\s*\$"
+                r"|(?<![\w>$:])(?:system|exec|shell_exec|passthru|popen|proc_open)\s*\(\s*[\"'][^\"']*[\"']\s*\.\s*\$"
+            ),
+        ),
+        ("php-unserialize", re.compile(r"\bunserialize\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\b")),
+        (
+            "php-tls-off",
+            re.compile(r"CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:false|0)\b", re.IGNORECASE),
+        ),
+    ),
+    "go": (
+        ("go-tls-off", re.compile(r"\bInsecureSkipVerify\s*:\s*true\b")),
+        (
+            "go-shell",
+            re.compile(
+                r"\bexec\.Command(?:Context)?\s*\((?:\s*\w+\s*,)?\s*\""
+                + _SHELLS
+                + r"\"\s*,\s*\"-c\""
+            ),
+        ),
+    ),
+    "java": (
+        (
+            "java-exec",
+            re.compile(
+                r"\bRuntime\.getRuntime\(\)\.exec\s*\(\s*\"[^\"]*\"\s*\+"
+                r"|\"" + _SHELLS + r"\"\s*,\s*\"-c\""
+            ),
+        ),
+        (
+            "java-tls-off",
+            re.compile(
+                r"\b(?:NoopHostnameVerifier|AllowAllHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER"
+                r"|InsecureTrustManagerFactory)\b"
+                r"|\bhostnameVerifier\s*\{\s*_\s*,\s*_\s*->\s*true\s*\}"
+                r"|\bsetHostnameVerifier\s*\(\s*\(\s*\w+\s*,\s*\w+\s*\)\s*->\s*true\b"
+            ),
+        ),
+    ),
+    "rb": (
+        (
+            "rb-exec",
+            re.compile(
+                r"(?<![\w.])(?:system|exec|spawn)\s*\(?\s*\"[^\"]*#\{"
+                r"|\b(?:IO\.popen|Open3\.\w+)\s*\(\s*\"[^\"]*#\{"
+                r"|(?:^|[=(,])\s*`[^`]*#\{"
+            ),
+        ),
+        (
+            "rb-eval",
+            re.compile(
+                r"(?<![\w.])(?:eval|instance_eval|class_eval)\s*\(?\s*(?:params|request|cookies)\b"
+            ),
+        ),
+        ("rb-tls-off", re.compile(r"OpenSSL::SSL::VERIFY_NONE\b")),
+    ),
+    "cs": (
+        (
+            "cs-exec",
+            re.compile(
+                r"\bProcess\.Start\s*\(\s*\"(?:cmd(?:\.exe)?|powershell(?:\.exe)?|"
+                + _SHELLS
+                + r")\"\s*,\s*(?:\"[^\"]*\"\s*\+|\$\")"
+            ),
+        ),
+        (
+            "cs-tls-off",
+            re.compile(
+                r"\bServerCertificate(?:Custom)?ValidationCallback\s*\+?=\s*(?:\([^)]*\)|\w+)\s*=>\s*true\b"
+                r"|\bDangerousAcceptAnyServerCertificateValidator\b"
+            ),
+        ),
+    ),
+}
+_LANG_EXT = {
+    ".php": "php",
+    ".phtml": "php",
+    ".go": "go",
+    ".java": "java",
+    ".kt": "java",
+    ".kts": "java",
+    ".rb": "rb",
+    ".rake": "rb",
+    ".cs": "cs",
+}
+_LANG_COMMENTS = {
+    "php": ("//", "#", "*", "/*"),
+    "go": ("//", "*", "/*"),
+    "java": ("//", "*", "/*"),
+    "rb": ("#",),
+    "cs": ("//", "*", "/*"),
+}
+
+
+def _scan_code(path: str, text: str) -> Hits:
+    lang = _LANG_EXT.get(PurePosixPath(path).suffix.lower())
+    if lang is None:
+        return {}
+    hits = _scan_lines(text, _LANG_PATTERNS[lang], _LANG_COMMENTS[lang])
+    if lang == "php" and "php-exec" in hits:
+        lines = text.splitlines()
+        kept = [n for n in hits["php-exec"] if "escapeshellarg" not in lines[n - 1]]
+        if kept:
+            hits["php-exec"] = kept
+        else:
+            del hits["php-exec"]
+    return hits
+
+
+@register
+class CodeRisks(Check):
+    id = "code-risks"
+    title = N_("Rizikové vzory v PHP, Go, Javě, Kotlinu, Ruby a C#")
+    severity = Severity.MEDIUM
+    category = Category.SECURITY
+
+    def run(self, repo: RepoContext) -> list[Finding]:
+        files = _files(repo, lambda f: PurePosixPath(f).suffix.lower() in _LANG_EXT)
+        return _run(self, repo, files, _scan_code, CODE_RULES, "code")
 
 
 # --------------------------------------------------------------------------- Compose
@@ -350,6 +857,23 @@ COMPOSE_RULES: dict[str, Rule] = {
     "db-exposed": (
         Severity.MEDIUM,
         N_("Port databáze nebo cache je otevřený na všech rozhraních (chybí 127.0.0.1:)."),
+    ),
+    "env-secret": (
+        Severity.HIGH,
+        N_("V environment: je natvrdo zapsané heslo nebo token (patří do .env nebo secrets:)."),
+    ),
+    "pid-host": (Severity.MEDIUM, N_("pid: host – kontejner vidí a ovládá procesy hostitele.")),
+    "seccomp-unconfined": (
+        Severity.MEDIUM,
+        N_("security_opt: …unconfined vypíná seccomp nebo AppArmor, ochranu jádra hostitele."),
+    ),
+    "host-root": (
+        Severity.MEDIUM,
+        N_("Kontejner má připojený kořen hostitele (/), tedy celý jeho disk."),
+    ),
+    "image-unpinned": (
+        Severity.LOW,
+        N_("Image bez tagu nebo s :latest – build ani nasazení nejsou reprodukovatelné."),
     ),
 }
 _DB_PORTS = frozenset({3306, 5432, 6379, 9200, 11211, 27017, 5984, 1433, 9042})
@@ -387,6 +911,24 @@ def _published(port: Any) -> tuple[int | None, bool]:
     return _port_number(parts[-2]), local
 
 
+def _env_secret(env: Any) -> bool:
+    if isinstance(env, dict):
+        pairs = [(_text(k), _text(v)) for k, v in env.items()]
+    else:
+        pairs = [
+            (name, value)
+            for name, _sep, value in (_text(item).partition("=") for item in _items(env))
+        ]
+    return any(looks_secret(name, value.strip("\"'")) for name, value in pairs)
+
+
+def _image_unpinned(image: str) -> bool:
+    if "$" in image or "@" in image:
+        return False
+    last = image.rsplit("/", 1)[-1]
+    return ":" not in last or last.rsplit(":", 1)[1] == "latest"
+
+
 def compose_hits(doc: Any) -> dict[str, dict[str, list[int]]]:
     """{služba: {pravidlo: [1]}} (YAML nenese čísla řádků, `line` se nehlásí)."""
     result: dict[str, dict[str, list[int]]] = {}
@@ -408,9 +950,20 @@ def compose_hits(doc: Any) -> dict[str, dict[str, list[int]]]:
         }:
             hits["cap-add"].append(1)
         for volume in _items(svc.get("volumes")):
-            source = volume.get("source") if isinstance(volume, dict) else volume
-            if "docker.sock" in _text(source):
+            source = _text(volume.get("source") if isinstance(volume, dict) else volume)
+            if "docker.sock" in source:
                 hits["docker-sock"].append(1)
+            if source == "/" or (not isinstance(volume, dict) and source.startswith("/:")):
+                hits["host-root"].append(1)
+        if _text(svc.get("pid")) == "host":
+            hits["pid-host"].append(1)
+        if any("unconfined" in _text(opt) for opt in _items(svc.get("security_opt"))):
+            hits["seccomp-unconfined"].append(1)
+        if _env_secret(svc.get("environment")):
+            hits["env-secret"].append(1)
+        image = _text(svc.get("image"))
+        if image and "build" not in svc and _image_unpinned(image):
+            hits["image-unpinned"].append(1)
         for port in _items(svc.get("ports")):
             host, local = _published(port)
             if host in _DB_PORTS and not local:
@@ -433,7 +986,7 @@ class ComposeRisks(Check):
             repo, lambda f: bool(_COMPOSE_NAME.match(PurePosixPath(f).name)), tests=True
         ):
             text = repo.read_text(path)
-            if text is None:
+            if text is None or too_deep(text):
                 continue
             try:
                 doc = yaml.safe_load(text)
