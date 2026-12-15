@@ -127,7 +127,10 @@ class FindingOut(BaseModel):
     message: str
     location: str | None = None
     snippet: str | None = Field(None, description="Already masked excerpt (never the raw secret).")
-    fixable: bool
+    fixable: bool = Field(
+        description="An automatic fix is offered. For deps-vulnerable the registry may still "
+        "refuse it when the fix is applied (the reason is then shown instead of the fix)."
+    )
     fingerprint: str = Field(description="Stable id of the finding; pass it to `allowlist_add`.")
 
 
@@ -523,7 +526,8 @@ class RepoDoctorTools:
         r = self._write_target("fix_branch", repo)
         ctx = self._repo_context(r)
         try:
-            patches = fixes.plan(ctx, [f for f in r.findings if f.fixable])
+            planned = fixes.plan_all(ctx, [f for f in r.findings if f.fixable])
+            patches = planned.patches
         except (GitError, OSError) as err:
             raise ValueError(f"Fixes cannot be prepared: {_text(str(err), 300)}") from err
         selected: list[Patch] = []
@@ -533,6 +537,13 @@ class RepoDoctorTools:
             ):
                 selected.append(patch)
         if not selected:
+            blocked = [
+                f"{b.check_id}: {'; '.join(b.reasons)}"
+                for b in planned.blocked
+                if not check_ids or b.check_id in check_ids
+            ]
+            if blocked:  # opravitelné nálezy, jejichž oprava nejde udělat (#201)
+                raise ValueError(_text("No fix can be made: " + " | ".join(blocked), 600))
             raise ValueError("No automatically fixable findings match (see `repo_findings`).")
         ids = ", ".join(p.check_id for p in selected)
         preview = _text(_safe_diff("".join(fixes.render_diff(p) for p in selected)), MAX_PREVIEW)

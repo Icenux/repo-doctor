@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from repo_doctor.checks.base import Check, RepoContext, register
-from repo_doctor.guard import HOOK_SCRIPT
+from repo_doctor.guard import HOOK_MARKER, HOOK_SCRIPT
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import (
     Category,
@@ -64,6 +64,13 @@ def precommit_protects(text: str) -> bool:
     return False
 
 
+def _read_hook(path: Path) -> str:
+    try:
+        return path.read_text("utf-8", "replace")
+    except OSError:
+        return ""
+
+
 def _hook_ok(path: Path) -> bool:
     return path.is_file() and os.access(path, os.X_OK)
 
@@ -91,6 +98,8 @@ class PrepushGuard(Check):
                 text = repo.read_text(name) or ""
                 if precommit_protects(text):
                     return []
+        # „opravitelné“ jen tehdy, když léčba opravdu nabídne aspoň jednu variantu (#201)
+        offered = any(pt.changes or pt.local for pt in self.fixes(repo, []))
         return [
             self.finding(
                 _(
@@ -98,6 +107,7 @@ class PrepushGuard(Check):
                     "(ani gitleaks / repo-doctor guard v pre-commitu pro stage pre-push)"
                 ),
                 key="prepush",
+                fixable=offered,
             )
         ]
 
@@ -126,6 +136,14 @@ class PrepushGuard(Check):
         elif text is not None and _repos_is_last_top_level(text):
             new = text + ("" if text.endswith("\n") else "\n") + _precommit_block()
             change = FileChange(path=str(name), action="replace", content=new, old=text)
+        reasons: list[str] = []
+        if new is None:
+            reasons.append(
+                _(
+                    "{name}: repos není poslední klíč souboru – blok s hookem doplň ručně "
+                    "(repo-doctor explain prepush-guard)"
+                ).format(name=name)
+            )
         if new is not None:
             patches.append(
                 Patch(
@@ -145,7 +163,19 @@ class PrepushGuard(Check):
                     ],
                 )
             )
-        if not repo.git.user_hooks_path():
+        hook = repo.git.hooks_dir() / "pre-push"
+        if repo.git.user_hooks_path():
+            reasons.append(
+                _("core.hooksPath je nastavené – lokální hook se do .git/hooks neinstaluje")
+            )
+        elif hook.exists() and HOOK_MARKER not in _read_hook(hook):
+            # apply by vlastní hook nepřepsal a skončil chybou (#201)
+            reasons.append(
+                _(
+                    "{hook} už existuje (vlastní hook) – doplň do něj ručně: repo-doctor guard"
+                ).format(hook=".git/hooks/pre-push")
+            )
+        else:
             patches.append(
                 Patch(
                     check_id=self.id,
@@ -165,6 +195,11 @@ class PrepushGuard(Check):
                     ],
                     notes=[_("Jednorázové obejití: git push --no-verify. Odinstalace: smaž hook.")],
                 )
+            )
+        if not patches:
+            # bez varianty jen nosič důvodů, léčba je ukáže u nálezu (#201)
+            patches.append(
+                Patch(check_id=self.id, title=_("hook pre-push"), summary="", notes=reasons)
             )
         return patches
 

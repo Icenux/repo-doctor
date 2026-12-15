@@ -106,7 +106,17 @@ class DepsVulnerable(Check):
                     FileChange(path=lock, action="replace", content=update.content, old=update.old)
                 )
         if not changes:
-            return None
+            # bez změn jen nosič důvodu – léčba ho ukáže u nálezu místo prázdné obrazovky (#201)
+            return (
+                Patch(
+                    check_id=self.id,
+                    title=_("Aktualizovat zranitelné závislosti"),
+                    summary="",
+                    notes=notes,
+                )
+                if notes
+                else None
+            )
         notes.append(_("Po mergi spusť testy projektu – aktualizace mohou změnit chování."))
         return Patch(
             check_id=self.id,

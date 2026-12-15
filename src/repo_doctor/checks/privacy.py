@@ -127,6 +127,9 @@ class EmailExposure(Check):
                     originals.setdefault(key, email.strip())
         findings: list[Finding] = []
         noreply = repo.noreply_email or ""
+        # noreply už nastavený: oprava by nic nezměnila, zbývá jen ruční přepis historie (#201)
+        current = (repo.git.config_get("user.email") or "") if noreply else ""
+        can_fix = bool(noreply) and current.casefold() != noreply.casefold()
         for key, n in counts.most_common():
             REGISTRY.add(originals[key])  # obrana do hloubky: nikde jinde se neobjeví celý
             masked = mask_email(originals[key])
@@ -136,7 +139,7 @@ class EmailExposure(Check):
                         masked=masked, commits=czech.commits(n)
                     ),
                     key=fingerprint(key),
-                    fixable=bool(noreply),
+                    fixable=can_fix,
                     email=masked,
                     commits=n,
                     noreply=noreply,
@@ -159,7 +162,17 @@ class EmailExposure(Check):
             return None
         current = repo.git.config_get("user.email") or ""
         if current.casefold() == noreply.casefold():
-            return None
+            return Patch(
+                check_id=self.id,
+                title=_("noreply e-mail pro nové commity"),
+                summary="",
+                notes=[
+                    _(
+                        "user.email v tomto repu už je {noreply}, nové commity ho používají. "
+                        "Stará historie se mění jen ručně (repo-doctor explain email-exposure)."
+                    ).format(noreply=noreply)
+                ],
+            )
         return Patch(
             check_id=self.id,
             title=_("noreply e-mail pro nové commity"),

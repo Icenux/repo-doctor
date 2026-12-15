@@ -22,6 +22,8 @@ from repo_doctor.i18n import N_, _
 from repo_doctor.secrets_scan import SecretMatch, parse_log_patch
 
 ZERO = re.compile(r"^0+$")
+# podle něj léčba pozná svůj hook (cizí nepřepíše)
+HOOK_MARKER = "# repo-doctor guard"
 HOOK_SCRIPT = N_("""\
 #!/bin/sh
 # repo-doctor guard – kontrola tajemství před pushem (nainstaloval repo-doctor)

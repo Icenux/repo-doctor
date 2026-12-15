@@ -15,6 +15,7 @@ from datetime import date
 
 from repo_doctor.checks.base import Check, RepoContext, get_check
 from repo_doctor.gitwrap import Git, GitError
+from repo_doctor.guard import HOOK_MARKER
 from repo_doctor.i18n import _
 from repo_doctor.models import Finding, LocalAction, Patch
 
@@ -79,21 +80,53 @@ def render_diff(patch: Patch) -> str:
     return "".join(out)
 
 
-def plan(repo: RepoContext, findings: list[Finding]) -> list[Patch]:
-    """Vygeneruje patche pro opravitelné nálezy. Nic nezapisuje."""
+@dataclass
+class Blocked:
+    """Kontrola má nálezy označené jako opravitelné, ale oprava nejde udělat (#201)."""
+
+    check_id: str
+    reasons: list[str]
+    findings: list[Finding]
+
+
+@dataclass
+class Plan:
+    patches: list[Patch]
+    blocked: list[Blocked] = field(default_factory=list)
+
+
+def plan_all(repo: RepoContext, findings: list[Finding]) -> Plan:
+    """Patche pro opravitelné nálezy a kontroly, u kterých oprava nevznikla (s důvodem).
+
+    Nic nezapisuje. Patch bez změn je jen nosič důvodu (`notes`), proč opravu udělat nejde.
+    """
     grouped: dict[str, list[Finding]] = defaultdict(list)
     for f in findings:
         if f.fixable:
             grouped[f.check_id].append(f)
-    patches: list[Patch] = []
+    result = Plan(patches=[])
     for check_id, items in grouped.items():
         check: Check | None = get_check(check_id)
         if check is None:
             continue
+        reasons: list[str] = []
+        usable = False
         for patch in check.fixes(repo, items):
             if patch.changes or patch.local:
-                patches.append(patch)
-    return patches
+                result.patches.append(patch)
+                usable = True
+            else:
+                reasons.extend(patch.notes)
+        if not usable:
+            result.blocked.append(
+                Blocked(check_id, reasons or [_("oprava se nedala připravit")], items)
+            )
+    return result
+
+
+def plan(repo: RepoContext, findings: list[Finding]) -> list[Patch]:
+    """Vygeneruje patche pro opravitelné nálezy. Nic nezapisuje."""
+    return plan_all(repo, findings).patches
 
 
 def branch_name(git: Git, today: date) -> str:
@@ -123,7 +156,6 @@ def preflight(git: Git) -> str:
 # Lokální změny, které léčba smí provést (nic jiného v `.git/config` nemění).
 LOCAL_CONFIG_KEYS = frozenset({"user.email"})
 LOCAL_HOOKS = frozenset({"pre-push"})
-HOOK_MARKER = "# repo-doctor guard"
 
 
 def apply(git: Git, patches: list[Patch], *, today: date | None = None) -> ApplyResult:
