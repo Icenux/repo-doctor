@@ -388,3 +388,14 @@ async def test_forge_supplied_names_cannot_inject_terminal_escapes(
         await pilot.pause()
         text = screen_text(app)
         assert "\x1b" not in text and "\x07" not in text and "evil?]0;x?job" in text
+
+
+async def test_publish_opens_from_dashboard(tmp_path: Path) -> None:
+    """#219: p vede na Odeslání oprav i z přehledu, ne jen z karty repa."""
+    rb, _bare = fix_repo(tmp_path)
+    app = make_app(tmp_path, result=result_for(rb.path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        await pilot.press("p")
+        await settle(app, pilot)
+        assert isinstance(app.screen, PublishScreen)

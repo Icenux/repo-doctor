@@ -94,3 +94,26 @@ def test_readme_key_tables_match_keymap() -> None:
         assert f"**{en.get(ctx, ctx)}**" in readme
         for key, desc in rows:
             assert f"| `{key}` | {en.get(desc, desc)} |" in readme, (ctx, key)
+
+
+def test_repo_screens_key_has_one_meaning() -> None:
+    """#219: na přehledu, kartě, léčbě a odeslání má klávesa všude stejný význam."""
+    from repo_doctor.keymap import KEY_EXCEPTIONS, REPO_CONTEXTS
+
+    by_key: dict[str, dict[str, set[str]]] = {}
+    for a in ACTIONS:
+        for ctx in a.contexts:
+            if ctx in REPO_CONTEXTS and (a.key, ctx) not in KEY_EXCEPTIONS:
+                by_key.setdefault(a.key, {}).setdefault(a.meaning, set()).add(ctx)
+    clashes = {k: v for k, v in by_key.items() if len(v) > 1}
+    assert not clashes
+
+
+def test_legacy_keys_point_to_real_actions() -> None:
+    from repo_doctor.keymap import BY_ID, LEGACY_KEYS
+
+    for ctx, old, action_id in LEGACY_KEYS:
+        action = BY_ID[action_id]
+        assert ctx in action.contexts and old != action.key
+        # stará klávesa nesmí v kontextu zakrýt jinou akci
+        assert not any(a.key == old and ctx in a.contexts for a in ACTIONS)

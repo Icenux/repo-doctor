@@ -12,6 +12,6 @@ Dependencies and build output of old projects often take tens of GB, yet they ca
 
 ## Steps
 
-1. Open the **Cleanup** screen (`6`): a table of repos with space to free; inactive repos without changes are preselected. Adjust the selection with Space; Enter moves the folders **to the trash** after confirmation (freedesktop Trash – they can be restored). Permanent deletion (`D`) needs two confirmations.
+1. Open the **Cleanup** screen (`6`): a table of repos with space to free; inactive repos without changes are preselected. Adjust the selection with Space; Enter moves the folders **to the trash** after confirmation (freedesktop Trash – they can be restored). Permanent deletion (`X`) needs two confirmations.
 2. Or from the command line: `repo-doctor clean` (preview only) and `repo-doctor clean --apply` (to the trash). `--all` adds active repos, `--include-dirty` repos with uncommitted changes, `--duplicates` whole duplicate clones without changes.
 3. repo-doctor never deletes anything tracked by git, anything outside the repository, a folder a running process uses (Linux `/proc`), or anything in a repo owned by someone else. It checks everything again right before deleting.

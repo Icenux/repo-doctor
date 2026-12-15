@@ -42,6 +42,8 @@ class KeyAction:
     show: bool = True
     label: str = ""  # jak klávesu zobrazit (výchozí: key)
     also: tuple[str, ...] = ()  # další kontexty, kde akce platí (jedna klávesa, jedno přemapování)
+    # význam klávesy (#219): akce se stejným významem smějí sdílet klávesu i napříč obrazovkami
+    meaning: str = ""
 
     @property
     def display(self) -> str:
@@ -62,8 +64,9 @@ def _a(
     show: bool = True,
     label: str = "",
     also: tuple[str, ...] = (),
+    meaning: str = "",
 ) -> KeyAction:
-    return KeyAction(id, key, ctx, desc, action or id, show, label, also)
+    return KeyAction(id, key, ctx, desc, action or id, show, label, also, meaning or id)
 
 
 ACTIONS: tuple[KeyAction, ...] = (
@@ -99,7 +102,7 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("focus_next", "tab", "nav", _("další panel"), show=False),
     _a("focus_previous", "shift+tab", "nav", _("předchozí panel"), show=False),
     # přehled
-    _a("open_card", "enter", "dashboard", _("karta repa"), label="⏎"),
+    _a("open_card", "enter", "dashboard", _("karta repa"), label="⏎", meaning="enter"),
     _a("open_fix", "f", "dashboard", _("léčba (opravy)"), also=("detail",)),
     _a("collapse_band", "z", "dashboard", _("sbalit / rozbalit skupinu")),
     _a("sort_cycle", "S", "dashboard", _("řadit podle sloupce"), show=False),
@@ -107,7 +110,7 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("filter_high", "alt+1", "dashboard", _("filtr ▲ HIGH"), show=False),
     _a("filter_medium", "alt+2", "dashboard", _("filtr ◆ MED"), show=False),
     _a("filter_low", "alt+3", "dashboard", _("filtr ● LOW"), show=False),
-    _a("problems_only", "p", "dashboard", _("jen problémová repa"), show=False),
+    _a("problems_only", "P", "dashboard", _("jen problémová repa"), show=False),
     _a(
         "group_cycle",
         "alt+g",
@@ -119,10 +122,16 @@ ACTIONS: tuple[KeyAction, ...] = (
     # karta repa
     _a("allowlist", "a", "detail", _("skrýt nález (allowlist)")),
     _a("open_editor", "o", "detail", _("otevřít v editoru")),
-    _a("open_web", "w", "detail", _("otevřít na webu")),
+    _a("open_web", "w", "detail", _("otevřít na webu"), meaning="web"),
     _a("copy_path", "y", "detail", _("kopírovat cestu")),
     _a("export_sbom", "b", "detail", _("export SBOM (CycloneDX)"), show=False),
-    _a("publish_open", "p", "detail", _("odeslání oprav: push, PR, merge a stav CI")),
+    _a(
+        "publish_open",
+        "p",
+        "detail",
+        _("odeslání oprav: push, PR, merge a stav CI"),
+        also=("dashboard",),
+    ),
     # odeslání oprav (push, PR/MR, merge, stav CI)
     _a("publish_push", "P", "publish", _("poslat opravnou větev (push)")),
     _a("publish_pr", "C", "publish", _("vytvořit PR/MR z opravné větve")),
@@ -130,25 +139,51 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("publish_merge_local", "L", "publish", _("lokální merge opravy (fast-forward)")),
     _a("publish_push_default", "U", "publish", _("poslat výchozí větev (po lokálním merge)")),
     _a("publish_refresh", "ctrl+r", "publish", _("načíst stav znovu (PR, CI)")),
-    _a("publish_open_web", "w", "publish", _("otevřít PR/MR (v průběhu job) na webu")),
+    _a(
+        "publish_open_web",
+        "w",
+        "publish",
+        _("otevřít PR/MR (v průběhu job) na webu"),
+        meaning="web",
+    ),
     _a(
         "publish_auto",
-        "A",
+        "D",
         "publish",
-        _("dokončit automaticky: push, PR, po zelené CI merge (na pozadí)"),
+        _("dotáhnout automaticky: push, PR, po zelené CI merge (na pozadí)"),
+        meaning="carry",
     ),
-    _a("publish_view", "v", "publish", _("přepnout: tabulka kontrol ↔ průběh CI (graf jobů)")),
-    _a("publish_steps", "enter", "publish", _("v průběhu: rozbalit kroky jobu"), label="⏎"),
+    _a(
+        "publish_view",
+        "v",
+        "publish",
+        _("přepnout: tabulka kontrol ↔ průběh CI (graf jobů)"),
+        meaning="view",
+    ),
+    _a(
+        "publish_steps",
+        "enter",
+        "publish",
+        _("v průběhu: rozbalit kroky jobu"),
+        label="⏎",
+        meaning="enter",
+    ),
     # léčba
     _a("toggle_fix", "space", "fix", _("vybrat opravu"), label="space"),
-    _a("select_all", "A", "fix", _("vybrat vše")),
-    _a("confirm_fix", "enter", "fix", _("provést vybrané"), label="⏎"),
-    _a("fix_publish", "P", "fix", _("vyléčit a dotáhnout: push, PR, po zelené CI merge")),
+    _a("select_all", "A", "fix", _("vybrat vše / nic"), meaning="select_all"),
+    _a("confirm_fix", "enter", "fix", _("provést vybrané"), label="⏎", meaning="enter"),
+    _a(
+        "fix_publish",
+        "D",
+        "fix",
+        _("vyléčit a dotáhnout: push, PR, po zelené CI merge"),
+        meaning="carry",
+    ),
     # úklid
     _a("cleanup_toggle", "space", "cleanup", _("vybrat repo"), label="space"),
-    _a("cleanup_all", "A", "cleanup", _("vybrat vše / nic")),
+    _a("cleanup_all", "A", "cleanup", _("vybrat vše / nic"), meaning="select_all"),
     _a("cleanup_apply", "enter", "cleanup", _("přesunout do koše"), label="⏎"),
-    _a("cleanup_permanent", "D", "cleanup", _("trvale smazat"), show=False),
+    _a("cleanup_permanent", "X", "cleanup", _("trvale smazat"), show=False),
     # synchronizace
     _a("sync_fetch", "f", "sync", _("stáhnout novinky (fetch)")),
     _a("sync_toggle", "space", "sync", _("vybrat repo"), label="space"),
@@ -156,24 +191,31 @@ ACTIONS: tuple[KeyAction, ...] = (
     # složky
     _a("folder_add", "n", "folders", _("přidat složku")),
     _a("folder_edit", "e", "folders", _("upravit složku")),
-    _a("folder_delete", "d", "folders", _("odebrat složku")),
+    _a("folder_delete", "d", "folders", _("odebrat složku"), meaning="remove"),
     _a("folder_toggle", "space", "folders", _("zapnout / vypnout"), label="space"),
     # hostingy
     _a("forge_add", "n", "forges", _("přidat hosting")),
     _a("forge_edit", "e", "forges", _("upravit hosting")),
-    _a("forge_delete", "d", "forges", _("odebrat hosting")),
+    _a("forge_delete", "d", "forges", _("odebrat hosting"), meaning="remove"),
     _a("forge_test", "T", "forges", _("otestovat připojení")),
     # vzdálená repa
     _a("clone", "c", "remote", _("naklonovat repo")),
-    _a("remote_view", "v", "remote", _("přepnout: chybí lokálně ↔ jen lokálně")),
+    _a("remote_view", "v", "remote", _("přepnout: chybí lokálně ↔ jen lokálně"), meaning="view"),
     _a("remote_refresh", "ctrl+r", "remote", _("načíst znovu"), show=False),
     # nastavení
-    _a("settings_allow_remove", "d", "settings", _("odebrat z allowlistu"), show=False),
+    _a(
+        "settings_allow_remove",
+        "d",
+        "settings",
+        _("odebrat z allowlistu"),
+        show=False,
+        meaning="remove",
+    ),
     # nástroje
     _a("tools_install", "i", "tools", _("nainstalovat vybraný")),
     _a("tools_install_all", "I", "tools", _("nainstalovat vše")),
     _a("tools_update", "u", "tools", _("aktualizovat stažené")),
-    _a("tools_remove", "d", "tools", _("odebrat stažený")),
+    _a("tools_remove", "d", "tools", _("odebrat stažený"), meaning="remove"),
     # export
     _a("export", "e", "export", _("exportovat report")),
     # průvodce prvním spuštěním
@@ -184,6 +226,21 @@ ACTIONS: tuple[KeyAction, ...] = (
 )
 
 BY_ID: dict[str, KeyAction] = {a.id: a for a in ACTIONS}
+
+# Obrazovky, kde je vybrané jedno repo: tady musí mít klávesa všude stejný význam (#219).
+REPO_CONTEXTS = ("dashboard", "detail", "fix", "publish")
+# Vědomé výjimky (klávesa, kontext): P je na přehledu filtr „jen problémová“
+# (netýká se vybraného repa), na stránce Odeslání oprav push opravné větve.
+KEY_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({("P", "dashboard"), ("P", "publish")})
+# Mimo obrazovky repa (nehlídá test): f = fetch na Synchronizaci (léčba tam není,
+# F je globální sken + fetch a kolizi s globální klávesou keymap nedovolí).
+# Přechod (#219): staré klávesy jedno vydání fungují a ve stavovém řádku ukážou novou.
+# (kontext, stará klávesa, id akce)
+LEGACY_KEYS: tuple[tuple[str, str, str], ...] = (
+    ("fix", "P", "fix_publish"),
+    ("publish", "A", "publish_auto"),
+    ("cleanup", "D", "cleanup_permanent"),
+)
 
 # Sloučené a odebrané akce (#32) – staré názvy v [keys] dál fungují nebo se tiše ignorují.
 LEGACY_IDS = {

@@ -604,6 +604,13 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         if self.rd.selected_repo is not None:
             self.rd.open_detail(self.rd.selected_repo.path)
 
+    def action_publish_open(self) -> None:
+        repo = self.rd.selected_repo
+        if repo is None:
+            self.notify(_("Nejdřív vyber repo."), severity="warning")
+            return
+        self.rd.open_publish(repo.path)
+
     def action_open_fix(self) -> None:
         repo = self.rd.selected_repo
         if repo is None:

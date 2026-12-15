@@ -94,6 +94,26 @@ class NavMixin:
     def action_half_page_up(self) -> None:
         _jump(self.focused, -self._half())
 
+    async def action_legacy_key(self, action_id: str, old: str) -> None:
+        """Stará klávesa (#219): akci provede a ukáže novou klávesu.
+
+        Upozornění jde do stavového řádku; když tam akce napsala vlastní hlášku
+        (nebo otevřela dialog), ukáže se jako vyskakovací, aby se nepřepsaly."""
+        from textual.app import App
+
+        from repo_doctor.keymap import BY_ID
+
+        app = cast(Any, self).app
+        before = len(app.status_log)
+        await cast(Any, self).run_action(BY_ID[action_id].action)
+        text = _(
+            "{desc}: klávesa {old} je teď {new}, stará přestane fungovat v příštím vydání."
+        ).format(old=old, new=app.key(action_id), desc=BY_ID[action_id].description.split(":")[0])
+        if len(app.status_log) > before:
+            App.notify(app, text, severity="warning", markup=False)
+        else:
+            app.notify(text, severity="warning", markup=False)
+
 
 # obrazovky, které mají vlastní záložku v horní liště; ostatní (karta repa…) patří pod Přehled
 TAB_SCREENS = {"folders", "forges", "remote", "cleanup", "sync", "export", "settings", "tools"}

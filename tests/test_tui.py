@@ -81,9 +81,9 @@ async def test_dashboard_sort_filter_group(tmp_path: Path) -> None:
             d.state.filters.min_severity is not None and d.state.filters.min_severity.value == "low"
         )
         await pilot.press("alt+3")
-        await pilot.press("p")
+        await pilot.press("P")
         assert d.state.filters.problems_only
-        await pilot.press("p")
+        await pilot.press("P")
         await pilot.press("alt+g")
         assert d.state.group_by == "root"
         await pilot.press("alt+g")
