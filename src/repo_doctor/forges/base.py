@@ -194,6 +194,7 @@ class CIStatus:
     url: str = ""
     checks: list[CICheck] = field(default_factory=list)  # vyplňuje jen `pr_ci`
     jobs: list[CIJob] = field(default_factory=list)  # vyplňuje jen `pr_ci` (graf průběhu)
+    note: str = ""  # odkud stav je / proč chybí (např. check-runs bez práva → běhy Actions)
 
 
 @dataclass

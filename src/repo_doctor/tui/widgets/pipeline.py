@@ -76,6 +76,7 @@ class PipelineView(Widget, can_focus=True):
         self.frame = 0
         self.rects: dict[Key, Region] = {}
         self._text = Text("")
+        self.empty = ""
 
     @property
     def rd(self) -> RepoDoctorApp:
@@ -94,8 +95,10 @@ class PipelineView(Widget, can_focus=True):
             self.frame += 1
             self._rebuild()
 
-    def set_jobs(self, jobs: list[CIJob]) -> None:
-        """Nový stav CI; výběr a rozbalené joby se drží podle názvu."""
+    def set_jobs(self, jobs: list[CIJob], empty: str = "") -> None:
+        """Nový stav CI; výběr a rozbalené joby se drží podle názvu. `empty` = text místo
+        prázdného grafu (proč joby chybí, #200)."""
+        self.empty = empty
         keep = self.selected_job
         self.graphs = pipeline.layout(jobs)
         self.selected = None
@@ -170,6 +173,13 @@ class PipelineView(Widget, can_focus=True):
 
     # ------------------------------------------------------------------ kreslení
     def _rebuild(self) -> None:
+        if not self.graphs and self.empty:
+            self._text = Text(self.empty, style=Style(color=self.rd.palette.muted))
+            self.rects = {}
+            self.styles.width = max(1, min(100, len(self.empty)))
+            self.styles.height = 1 + len(self.empty) // 100
+            self.refresh(layout=True)
+            return
         self._text, self.rects, width, height = self._draw()
         self.styles.width = max(1, width)
         self.styles.height = max(1, height)
