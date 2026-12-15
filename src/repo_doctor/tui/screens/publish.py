@@ -292,6 +292,7 @@ CI_MARKS: dict[CIState, str] = {
     "unknown": "?",
 }
 CARD_ROWS = 6  # rámeček, titulek, dva řádky podrobností, klávesa
+TWO_ROWS_BELOW = 130  # užší terminál: karty kroků ve dvou řadách (#220)
 
 
 class PublishScreen(RepoChromeMixin, BaseScreen):
@@ -431,7 +432,6 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
 
     def _render_cards(self, st: publish.PublishStatus) -> None:
         """Pět karet vedle sebe; aktuální krok má zvýrazněný rámeček."""
-        p = self.rd.palette
         items = pv.cards(st) if st.branch else []
         widget = self.query_one("#pub-steps", Static)
         if not items:
@@ -440,9 +440,20 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         now = pv.current(items)
         total = max(50, (widget.size.width or self.app.size.width - 4) - 1)
         gap = 1
-        w = max(10, (total - gap * (len(items) - 1)) // len(items))
+        # užší terminál (#220): karty ve dvou řadách (3 + 2), ať se texty nesekají
+        per_row = len(items) if self.app.size.width > TWO_ROWS_BELOW else 3
+        w = max(10, (total - gap * (per_row - 1)) // per_row)
+        out: list[Text] = []
+        for start in range(0, len(items), per_row):
+            out += self._card_row(items[start : start + per_row], start, now, w, gap)
+        widget.update(Text("\n").join(out))
+
+    def _card_row(
+        self, items: list[pv.Card], start: int, now: int | None, w: int, gap: int
+    ) -> list[Text]:
+        p = self.rd.palette
         rows = [Text() for _ in range(CARD_ROWS)]
-        for i, card in enumerate(items):
+        for i, card in enumerate(items, start):
             color = self._state_color(card.state)
             if i == now:
                 border = Style(color=p.high if card.state == "fail" else p.accent, bold=True)
@@ -467,7 +478,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
                     style=Style(color=p.muted),
                 )
             body.append(hint)
-            sep = " " * gap if i else ""
+            sep = " " * gap if i > start else ""
             rows[0].append(sep + "╭" + "─" * (w - 2) + "╮", style=border)
             for r, line in enumerate(body, 1):
                 rows[r].append(sep + "│ ", style=border)
@@ -475,7 +486,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
                 rows[r].append_text(line)
                 rows[r].append(" │", style=border)
             rows[-1].append(sep + "╰" + "─" * (w - 2) + "╯", style=border)
-        widget.update(Text("\n").join(rows))
+        return rows
 
     def _render_side(self, st: publish.PublishStatus) -> None:
         p = self.rd.palette

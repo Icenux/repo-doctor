@@ -113,7 +113,7 @@ class KeyBar(Static):
         msg = app.status_message()
         t = Text()
         if msg is None:
-            return t
+            return self._with_right(app, t, width)
         colors = {
             "information": p.accent,
             "ok": p.ok,
@@ -124,5 +124,18 @@ class KeyBar(Static):
         color = colors.get(msg.level, p.accent)
         t.append(f"{STATUS_MARKS.get(msg.level, 'i')} ", style=Style(color=color, bold=True))
         t.append(msg.text, style=Style(color=p.text))
-        t.truncate(width, overflow="ellipsis")
-        return t
+        return self._with_right(app, t, width)
+
+    def _with_right(self, app: RepoDoctorApp, left: Text, width: int) -> Text:
+        """Doplní vpravo `status_right()` obrazovky (např. „Běží a čeká“ v úzkém terminálu)."""
+        get = getattr(app.screen, "status_right", None)
+        right = get() if callable(get) else None
+        if not isinstance(right, Text) or not right.cell_len:
+            left.truncate(width, overflow="ellipsis")
+            return left
+        right.truncate(max(10, width * 2 // 3), overflow="ellipsis")
+        room = width - right.cell_len - 2
+        left.truncate(max(0, room), overflow="ellipsis")
+        left.append(" " * max(2, width - left.cell_len - right.cell_len))
+        left.append_text(right)
+        return left

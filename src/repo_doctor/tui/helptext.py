@@ -69,6 +69,11 @@ GENERAL: tuple[tuple[str, tuple[str, ...]], ...] = (
                 "Přehled (triáž) je domovská obrazovka, kam se vrátíš přes 0, q nebo Esc. "
                 "Na každé obrazovce ukáže ? nápovědu jen k ní."
             ),
+            N_(
+                "Do 130 sloupců se záložky zkrátí a sloupec Další krok ukáže jen klávesu a "
+                "první slovo. Pod 100 sloupců zmizí levý panel a náhled ukazuje jen Co s tím; "
+                "pod 80 sloupců repo-doctor požádá o širší okno."
+            ),
         ),
     ),
     (
@@ -149,7 +154,7 @@ PAGES: dict[str, Page] = {
                 "Blok Běží a čeká nahoře v levém panelu ukazuje běžící opravy, selhaná CI, "
                 "větve a PR čekající na další krok a nepřečtené výsledky léčby; ⏎ otevře "
                 "Odeslání oprav daného repa, N označí vše jako přečtené. V užším terminálu "
-                "je jako jeden řádek nad seznamem."
+                "je vpravo ve stavovém řádku."
             ),
         ),
     ),

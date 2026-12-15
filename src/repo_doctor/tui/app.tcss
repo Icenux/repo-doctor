@@ -27,7 +27,6 @@ Screen {
 #body { height: 1fr; }
 #triage-panel { width: 1fr; padding: 0 1; }
 #triage-header { height: 1; }
-#running { height: 1; }
 #preview { height: 7; }
 #search { border: tall $accent; height: 3; margin: 0; }
 

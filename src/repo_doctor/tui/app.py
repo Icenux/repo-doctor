@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from textual import events
 from textual.app import App
 from textual.binding import Binding
 from textual.notifications import SeverityLevel
@@ -247,6 +248,37 @@ class RepoDoctorApp(App[int]):
         return self.repo(self.selected_path)
 
     # ------------------------------------------------------------------ start
+    def on_resize(self, event: events.Resize) -> None:
+        self._check_width(event.size.width)
+
+    def _check_width(self, width: int) -> None:
+        """Pod minimální šířkou překryje aplikaci hláška (#220), po rozšíření zmizí."""
+        from repo_doctor.tui.screens.narrow import MIN_WIDTH, TooNarrowScreen
+
+        try:
+            screen = self.screen
+        except Exception:
+            return
+        if isinstance(screen, TooNarrowScreen):
+            if width >= MIN_WIDTH:
+                self.pop_screen()
+            else:
+                screen.update_width(width)
+        elif width < MIN_WIDTH:
+            self.push_screen(TooNarrowScreen(width))
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Přes hlášku o úzkém terminálu (#220) projde jen ukončení."""
+        from repo_doctor.tui.screens.narrow import TooNarrowScreen
+
+        try:
+            narrow = isinstance(self.screen, TooNarrowScreen)
+        except Exception:
+            narrow = False
+        if narrow and action != "quit":
+            return False
+        return super().check_action(action, parameters)
+
     def on_mount(self) -> None:
         try:
             self.keymap_ids = build_keymap(self.config.keys)

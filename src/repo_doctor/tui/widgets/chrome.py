@@ -40,11 +40,20 @@ def tab_label(tab: str) -> str:
 
 
 def _tabs_text(app: RepoDoctorApp, active: str, width: int) -> Text:
-    """Záložky, které se vejdou: plné názvy → zkrácené → jen čísla (aktivní s názvem)."""
+    """Záložky, které se vejdou: plné názvy → zkrácené (i bez názvu aplikace, #220) → jen
+    čísla (aktivní s názvem)."""
     p = app.palette
-    for mode in ("full", "short", "numbers"):
+    modes = (
+        ("full", True),
+        ("short", True),
+        ("short", False),
+        ("numbers", True),
+        ("numbers", False),
+    )
+    for mode, brand in modes:
         t = Text()
-        t.append(f"{BRAND}  ", style=Style(color=p.accent, bold=True))
+        if brand:
+            t.append(f"{BRAND}  ", style=Style(color=p.accent, bold=True))
         for tab, action, name, short in TABS:
             key = app.key(action)
             on = tab == active
@@ -59,7 +68,7 @@ def _tabs_text(app: RepoDoctorApp, active: str, width: int) -> Text:
                     t.append(f" {label} ", style=Style(color=p.muted))
                 else:
                     t.append(" ")
-        if t.cell_len <= width or mode == "numbers":
+        if t.cell_len <= width or (mode, brand) == modes[-1]:
             return t
     raise AssertionError  # pragma: no cover
 

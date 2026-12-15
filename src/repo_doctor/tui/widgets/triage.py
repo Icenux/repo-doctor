@@ -102,9 +102,14 @@ def step_text(step: Step, p: Palette, key_of: Callable[[str], str], width: int) 
     """„f léčba · 4 opravy“: klávesa zvýrazněná, text v barvě naléhavosti."""
     colors = {"high": p.high, "med": p.med, "ok": p.ok, "accent": p.text, "muted": p.muted}
     t = Text()
-    if step.action:
-        t.append(key_of(step.action) + " ", style=Style(color=p.accent, bold=True))
-    t.append(step.text, style=Style(color=colors[step.level]))
+    key = key_of(step.action) + " " if step.action else ""
+    if key:
+        t.append(key, style=Style(color=p.accent, bold=True))
+    text = step.text
+    if len(key) + len(text) > width:
+        # úzký sloupec (#220): klávesa a první slovo místo useknutého textu
+        text = text.split()[0].rstrip(",.;:") if text.split() else text
+    t.append(text, style=Style(color=colors[step.level]))
     return pad(t, width)
 
 
@@ -255,6 +260,7 @@ def preview_text(
     sent: str | None = None,
     progress: Text | None = None,
     hidden: Sequence[str] = (),
+    compact: bool = False,
 ) -> Text:
     """Náhled vybraného repa (#215): vlevo proč takové skóre, vpravo co s tím.
 
@@ -273,7 +279,7 @@ def preview_text(
         (f for f in repo.findings if f.check_id not in hidden),
         key=lambda f: (-f.severity.rank, not is_secret(f.check_id), f.check_id),
     )
-    right_w = preview_right_w(width)
+    right_w = width - 2 if compact else preview_right_w(width)
     left_w = max(20, width - right_w - 6)
     head = Style(color=p.muted, bold=True)
     low = band(repo) in (Band.HIGH, Band.MEDIUM)
@@ -333,6 +339,11 @@ def preview_text(
     )
     if progress is not None:
         right.append(progress)
+    if compact:  # úzký terminál (#220): jen „Co s tím“
+        for line in right:
+            t.append("\n  ")
+            t.append_text(line)
+        return t
     t.append_text(_columns_side_by_side(left, right, left_w))
     return t
 

@@ -11,7 +11,7 @@ from tests import factory as fx
 from tests.sample import sample_result
 from tests.tui_helpers import make_app
 
-SIZES = [(80, 24), (160, 48)]
+SIZES = [(80, 24), (100, 30), (160, 48)]  # #220: úzký, střední a široký terminál
 
 
 def _fix_app(tmp: Path) -> Any:
@@ -152,3 +152,24 @@ def test_publish_states(
         await pilot.pause()
 
     assert snap_compare(make_app(tmp_path), terminal_size=(160, 40), run_before=run_before)
+
+
+def test_publish_two_rows(snap_compare: Any, tmp_path: Path) -> None:
+    """#220: v užším terminálu jsou karty kroků Odeslání ve dvou řadách."""
+    from repo_doctor.tui.screens.publish import PublishScreen
+    from tests.publish_states import state
+
+    async def run_before(pilot: Any) -> None:
+        app = pilot.app
+        screen = PublishScreen(app.result.repos[0].path)
+        app.push_screen(screen)
+        await _wait(pilot)
+        screen._loaded(state("ready"))
+        await pilot.pause()
+
+    assert snap_compare(make_app(tmp_path), terminal_size=(100, 30), run_before=run_before)
+
+
+def test_too_narrow(snap_compare: Any, tmp_path: Path) -> None:
+    """#220: pod 80 sloupců srozumitelná hláška s minimální šířkou."""
+    assert snap_compare(make_app(tmp_path), terminal_size=(70, 24))
