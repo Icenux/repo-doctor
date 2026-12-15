@@ -120,7 +120,6 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                     id="search",
                     classes="hidden",
                 )
-                yield Static(id="running")
                 yield Static(id="triage-header")
                 yield TriageList(id="triage")
                 yield Static(id="preview")
@@ -375,21 +374,23 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         self._update_preview()
 
     def _render_running(self) -> None:
-        """V užším terminálu (bez levého panelu) je „Běží a čeká“ jeden řádek nad seznamem."""
-        line = self.query_one("#running", Static)
+        """V užším terminálu (bez levého panelu) je „Běží a čeká“ ve stavovém řádku (#220)."""
+        self.rd.refresh_chrome()
+
+    def status_right(self) -> Text | None:
+        """Pravá část stavového řádku: „Běží a čeká“, když je levý panel schovaný."""
         items = [] if self._sidebar_visible() else self._waiting()
-        line.display = bool(items)
         if not items:
-            return
+            return None
         p = self.rd.palette
-        t = Text(_("BĚŽÍ A ČEKÁ: "), style=Style(color=p.accent, bold=True))
+        t = Text(
+            _("BĚŽÍ A ČEKÁ · {n}: ").format(n=len(items)), style=Style(color=p.accent, bold=True)
+        )
         for i, w in enumerate(items):
             if i:
                 t.append(" · ", style=Style(color=p.dim))
-            t.append(f"{w.mark} {w.name} ", style=Style(color=self._level_color(w.level)))
-            t.append(w.text, style=Style(color=p.muted))
-        t.truncate(max(10, self._columns().width), overflow="ellipsis")
-        line.update(t)
+            t.append(f"{w.mark} {w.name}", style=Style(color=self._level_color(w.level)))
+        return t
 
     def _level_color(self, level: str) -> str:
         p = self.rd.palette
@@ -412,10 +413,19 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                     pushed=branch.pushed,
                     remote="?" if branch.pushed is not None else None,
                 )
-            right_w = preview_right_w(width)
+            compact = not self._sidebar_visible()
+            right_w = width - 2 if compact else preview_right_w(width)
             progress = progress_text(app, repo_progress(status), right_w)
         self.query_one("#preview", Static).update(
-            preview_text(repo, width, app.palette, key_of=app.key, sent=sent, progress=progress)
+            preview_text(
+                repo,
+                width,
+                app.palette,
+                key_of=app.key,
+                sent=sent,
+                progress=progress,
+                compact=not self._sidebar_visible(),
+            )
         )
 
     def _render_sidebar(self) -> None:

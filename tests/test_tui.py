@@ -888,10 +888,17 @@ async def test_responsive(tmp_path: Path, size: tuple[int, int]) -> None:
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
         text = screen_text(app)
+        if size[0] < 80:  # #220: místo rozložení hláška, klávesy ji nezavřou
+            from repo_doctor.tui.screens.narrow import TooNarrowScreen
+
+            assert "HOSTING" not in text and "80" in text
+            for key in ("escape", "q", "0", "enter", "f"):
+                await pilot.press(key)
+                await pilot.pause()
+                assert isinstance(app.screen, TooNarrowScreen)
+            return
         d = dash(app)
         assert d.query_one("#sidebar").display == (size[0] >= 100)
-        if size[0] < 80:
-            assert "HOSTING" not in text
         if size[0] >= 80:
             assert "DALŠÍ KROK" in text  # #215: další krok má přednost před aktivitou
         for key in ("enter", "f", "1", "2", "4", "5", "question_mark"):
@@ -1203,18 +1210,20 @@ async def test_next_step_column_and_hidden_by_filter(tmp_path: Path) -> None:
         )
 
 
-async def test_running_line_when_sidebar_hidden(tmp_path: Path) -> None:
+async def test_running_in_status_line_when_sidebar_hidden(tmp_path: Path) -> None:
+    """#220: bez levého panelu je „Běží a čeká“ vpravo ve stavovém řádku."""
     app = make_app(tmp_path)
     async with app.run_test(size=(90, 30)) as pilot:
         await pilot.pause()
         d = dash(app)
-        assert not d.query_one("#running").display
+        assert d.status_right() is None
         repo = app.result.repos[0]
         app.workflows.live[repo.path] = "čeká na CI"
         app._refresh_views()
         await pilot.pause()
-        assert d.query_one("#running").display
-        assert "BĚŽÍ A ČEKÁ:" in screen_text(app)
+        right = d.status_right()
+        assert right is not None and repo.name in right.plain
+        assert "BĚŽÍ A ČEKÁ · " in screen_text(app)
         app.workflows.live.clear()
 
 
@@ -1248,3 +1257,50 @@ async def test_card_groups_by_action_and_toggles(tmp_path: Path) -> None:
         await pilot.pause()
         assert not screen.by_action
         assert "Bezpečnost" in screen_text(app) and "OPRAVÍ LÉČBA" not in screen_text(app)
+
+
+def test_narrow_next_step_is_key_and_first_word() -> None:
+    from repo_doctor.tui.next_step import Step
+    from repo_doctor.tui.theme import PALETTE as p
+    from repo_doctor.tui.widgets.triage import step_text
+
+    step = Step("open_fix", "léčba · 4 opravy, 2 tajemství ručně", "accent")
+    assert step_text(step, p, lambda a: "f", 40).plain.rstrip() == (
+        "f léčba · 4 opravy, 2 tajemství ručně"
+    )
+    assert step_text(step, p, lambda a: "f", 14).plain.rstrip() == "f léčba"
+    plain = Step("", "commitni změny, pak f léčba", "med")
+    assert step_text(plain, p, lambda a: a, 12).plain.rstrip() == "commitni"
+
+
+async def test_too_narrow_terminal_shows_message_and_recovers(tmp_path: Path) -> None:
+    from repo_doctor.tui.screens.narrow import TooNarrowScreen
+
+    app = make_app(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        assert not isinstance(app.screen, TooNarrowScreen)
+        await pilot.resize_terminal(70, 24)
+        await pilot.pause()
+        assert isinstance(app.screen, TooNarrowScreen)
+        assert "aspoň 80 sloupců (teď 70)" in " ".join(screen_text(app).split())
+        await pilot.resize_terminal(75, 24)
+        await pilot.pause()
+        assert "(teď 75)" in screen_text(app)
+        await pilot.resize_terminal(100, 30)
+        await pilot.pause()
+        assert not isinstance(app.screen, TooNarrowScreen)
+
+
+async def test_tabs_shorten_and_drop_brand_before_numbers(tmp_path: Path) -> None:
+    from repo_doctor.tui.widgets.chrome import _tabs_text
+
+    app = make_app(tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        wide = _tabs_text(app, "dashboard", 200).plain
+        mid = _tabs_text(app, "dashboard", 92).plain
+        narrow = _tabs_text(app, "dashboard", 60).plain
+        assert "repo-doctor" in wide and "Nástroje" in wide
+        assert "Host." in mid and "Nástr." in mid
+        assert "Host." not in narrow and "Přehled" in narrow
