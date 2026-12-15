@@ -14,7 +14,7 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-from repo_doctor.i18n import LOCALE_DIR, parse_po
+from repo_doctor.i18n import LOCALE_DIR, malformed_lines, parse_po
 
 PACKAGE = Path(__file__).parent
 FUNCS = {"_", "N_"}
@@ -77,9 +77,19 @@ def missing(lang: str = "en") -> tuple[list[str], list[str]]:
     )
 
 
+class MalformedPo(ValueError):
+    """Soubor .po má řádek, který by se při přepsání zkrátil (#194)."""
+
+
 def update(lang: str = "en") -> Path:
     po = LOCALE_DIR / f"{lang}.po"
-    translations = parse_po(po.read_text("utf-8")) if po.exists() else {}
+    text = po.read_text("utf-8") if po.exists() else ""
+    # přepsání by text za neescapovanou uvozovkou zahodilo – nejdřív oprav ručně
+    if bad := malformed_lines(text):
+        raise MalformedPo(
+            f'{po}: neplatné řádky {", ".join(map(str, bad))} (uvozovku uvnitř textu escapuj \\")'
+        )
+    translations = parse_po(text)
     LOCALE_DIR.mkdir(exist_ok=True)
     po.write_text(render_po(lang, extract(), translations), "utf-8")
     return po
@@ -87,12 +97,15 @@ def update(lang: str = "en") -> Path:
 
 if __name__ == "__main__":  # pragma: no cover
     if "--check" in sys.argv:
+        po_text = (LOCALE_DIR / "en.po").read_text("utf-8")
+        for no in malformed_lines(po_text):
+            print(f"neplatný řádek en.po:{no}")
         todo, obsolete = missing()
         for m in todo:
             print(f"chybí překlad: {m!r}")
         for m in obsolete:
             print(f"nepoužívaný překlad: {m!r}")
-        sys.exit(1 if todo or obsolete else 0)
+        sys.exit(1 if todo or obsolete or malformed_lines(po_text) else 0)
     path = update()
     todo, _obsolete = missing()
     print(f"{path}: {len(todo)} textů bez překladu")

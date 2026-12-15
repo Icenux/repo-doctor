@@ -259,7 +259,7 @@ class LineEndings(Check):
             findings.append(
                 self.finding(
                     _(
-                        "{files} má v gitu CRLF, ostatní LF, a žádné pravidlo "
+                        "Konce řádků CRLF v gitu: {files}, ostatní LF, a žádné pravidlo "
                         "v .gitattributes to nesjednocuje (např. {example})."
                     ).format(
                         files=count(len(crlf), _("soubor"), _("soubory"), _("souborů")),

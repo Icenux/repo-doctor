@@ -59,13 +59,42 @@ def test_catalog_is_complete_and_has_no_obsolete_entries() -> None:
     assert obsolete == []
 
 
+# Proměnné, které angličtina záměrně vynechává: {msgid: {proměnná}}. Jen česká shoda
+# slovesa s číslem („jde/jdou“), anglicky se nemění.
+PLACEHOLDERS_DROPPED = {"\nRychle dohnat {jde} {repos}. Nic se nezměnilo": {"jde"}}
+
+
+def _fields(text: str) -> set[str]:
+    return {f for _, f, _, _ in string.Formatter().parse(text) if f}
+
+
 def test_translations_keep_placeholders() -> None:
-    fields = lambda text: {f for _, f, _, _ in string.Formatter().parse(text) if f}  # noqa: E731
-    for msgid, msgstr in i18n.catalog("en").items():
+    catalog = i18n.catalog("en")
+    for msgid, msgstr in catalog.items():
         if "{" not in msgid:
             continue
-        # překlad smí placeholder vynechat (jiný slovosled), ale ne přidat nový
-        assert fields(msgstr) <= fields(msgid), (msgid, msgstr)
+        # useknutý překlad („The symlink points to “) by tu ztratil {target} (#194)
+        dropped = PLACEHOLDERS_DROPPED.get(msgid, set())
+        assert _fields(msgstr) == _fields(msgid) - dropped, (msgid, msgstr)
+    assert set(PLACEHOLDERS_DROPPED) <= set(catalog)  # výjimka pro neexistující text
+
+
+def test_po_file_has_no_malformed_lines() -> None:
+    po = i18n.LOCALE_DIR / "en.po"
+    assert i18n.malformed_lines(po.read_text("utf-8")) == []
+
+
+def test_malformed_po_line_is_detected_and_not_rewritten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = 'msgid "Odkaz na „{t}“"\nmsgstr "The link to "{t}" here"\n'
+    assert i18n.malformed_lines(text) == [2]
+    assert i18n.malformed_lines('msgid "a \\"b\\""\nmsgstr ""\n"x"\n') == []
+    (tmp_path / "en.po").write_text(text, "utf-8")
+    monkeypatch.setattr(i18n_tools, "LOCALE_DIR", tmp_path)
+    with pytest.raises(i18n_tools.MalformedPo):
+        i18n_tools.update("en")
+    assert (tmp_path / "en.po").read_text("utf-8") == text  # nic se nepřepsalo
 
 
 def test_translated_modules_have_no_untranslated_czech() -> None:
@@ -315,3 +344,17 @@ def test_english_core_messages(tmp_path: Path) -> None:
     i18n.set_language("cs")
     result = discover([RootConfig(path=str(missing))], [])
     assert result.warnings == [f"Složka {missing} neexistuje – přeskočena."]
+
+
+def test_english_counts_without_wrong_plural(tmp_path: Path) -> None:
+    from tests.factory import RepoBuilder
+    from tests.helpers import run
+
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("w.txt", b"a\r\nb\r\n").write("l.txt", "x\n").commit()
+    rb.write("new.txt", "u")
+    i18n.set_language("en")
+    (unc,) = run("uncommitted", rb.path)
+    assert unc.message == "Uncommitted files – untracked: 1"
+    (crlf,) = run("line-endings", rb.path)
+    assert crlf.message.startswith("CRLF line endings in git: 1 file, the rest LF")

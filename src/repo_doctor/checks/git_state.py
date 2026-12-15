@@ -26,16 +26,17 @@ class Uncommitted(Check):
         st = repo.status
         if st.dirty == 0:
             return []
+        # bez shody slov s číslem („1 nesledovaných souborů“ / „1 untracked files“)
         parts = []
         if st.modified or st.staged:
-            parts.append(_("{modified} změněných").format(modified=st.modified + st.staged))
+            parts.append(_("změněné: {modified}").format(modified=st.modified + st.staged))
         if st.untracked:
-            parts.append(_("{untracked} nesledovaných").format(untracked=st.untracked))
+            parts.append(_("nesledované: {untracked}").format(untracked=st.untracked))
         if st.conflicted:
-            parts.append(_("{n} v konfliktu").format(n=st.conflicted))
+            parts.append(_("v konfliktu: {n}").format(n=st.conflicted))
         return [
             self.finding(
-                _("{join} souborů").format(join=", ".join(parts)),
+                _("Necommitnuté soubory – {join}").format(join=", ".join(parts)),
                 key="uncommitted",
                 count=st.dirty,
                 files=list(st.paths[:20]),
