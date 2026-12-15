@@ -10,6 +10,14 @@ Platí pro Python a Node projekty s aspoň 5 zdrojovými soubory. Python: hledá
 
 Bez společného linteru a formátovače se styl liší soubor od souboru, chyby typu nepoužitá proměnná se najdou až při běhu a diffy jsou plné přeformátování.
 
+## Co udělá léčba
+
+1. Přidá konfiguraci linteru a formátovače: pro Python `ruff` v `pyproject.toml`, pro Node `biome.json`.
+
+## Co zbývá na tobě
+
+1. Spouštění nástroje přidej do CI nebo pre-commitu podle zvyklostí projektu.
+
 ## Postup
 
 1. Python: přidej `[tool.ruff]` do `pyproject.toml` (`ruff check` + `ruff format`).

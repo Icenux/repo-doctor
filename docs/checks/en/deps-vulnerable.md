@@ -16,6 +16,15 @@ The rewrite is deliberately careful and changes only the version of one package.
 
 Known vulnerabilities have public exploits; updating is usually the cheapest defence.
 
+## What the treatment does
+
+1. In `uv.lock` and `package-lock.json` it raises vulnerable packages to the nearest fixed version from the registry metadata (without running `uv` or `npm`).
+
+## What is left to you
+
+1. Update the other ecosystems and the packages the treatment does not raise (the fixed version does not match the range in the manifest) by hand, following the steps.
+2. Run the tests after the merge – a new version may change behaviour.
+
 ## Steps
 
 1. Look up the vulnerability ID (GHSA/CVE/PYSEC) and find the fixed version.

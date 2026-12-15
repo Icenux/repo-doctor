@@ -10,6 +10,10 @@ Depending on the ecosystem it verifies (`git check-ignore`) that common entries 
 
 Missing rules lead to accidentally committed secrets and needlessly large repositories.
 
+## What the treatment does
+
+1. Adds the missing rules to `.gitignore` (for example `.env`, tool directories); it does not add what existing rules already cover.
+
 ## Steps
 
 1. The fix (`f`) adds the missing lines in a separate block with the comment `# repo-doctor: added <date>`, without duplicates.

@@ -10,6 +10,11 @@ Looks among tracked files for the directories `node_modules`, `__pycache__`, `.v
 
 Generated files bloat history, cause needless conflicts, can reveal local paths and may contain third-party code without a license. Deleting them does not remove them from history.
 
+## What the treatment does
+
+1. In a new branch it stops tracking build artifacts and caches (`node_modules/`, `__pycache__/`…) and adds general rules to `.gitignore`.
+2. The files stay on disk; after the merge, local merge and Sync bring them back.
+
 ## Steps
 
 1. Add the path to `.gitignore` (the `gitignore-incomplete` check helps).

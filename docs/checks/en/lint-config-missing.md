@@ -10,6 +10,14 @@ Applies to Python and Node projects with at least 5 source files. Python: looks 
 
 Without a shared linter and formatter the style differs from file to file, mistakes such as unused variables are found only at run time and diffs are full of reformatting.
 
+## What the treatment does
+
+1. Adds a linter and formatter configuration: `ruff` in `pyproject.toml` for Python, `biome.json` for Node.
+
+## What is left to you
+
+1. Add running the tool to CI or pre-commit as the project does.
+
 ## Steps
 
 1. Python: add `[tool.ruff]` to `pyproject.toml` (`ruff check` + `ruff format`).

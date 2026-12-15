@@ -10,6 +10,10 @@ Používá `git ls-files --eol` (stav v indexu, tedy to, co se commituje). Hlás
 
 Smíšené konce řádků dělají v diffech šum (celý soubor „změněn“), lámou shell skripty (`\r` za shebangem) a vedou ke zbytečným konfliktům mezi systémy.
 
+## Co udělá léčba
+
+1. Přidá do `.gitattributes` `* text=auto` a převede textové soubory s CRLF nebo smíšenými konci řádků na LF (jako `git add --renormalize`).
+
 ## Postup
 
 1. Přidej do `.gitattributes` pravidlo: `* text=auto` (případně `*.sh text eol=lf`).

@@ -18,6 +18,16 @@ Hledá ve verzovaných souborech v každém repu, veřejném i privátním:
 
 Tyto soubory téměř vždy obsahují hesla, tokeny nebo privátní klíče. Stav Terraformu a kubeconfig mají tajemství v čistém textu vždy, i v privátním repu – stačí jeden klon, záloha nebo změna viditelnosti. Historie shellu bývá plná hesel zadaných na příkazové řádce, dumpy databází obsahují osobní údaje uživatelů. Verzování je rozšíří všude, kam repo putuje.
 
+## Co udělá léčba
+
+1. V nové větvi přestane soubor verzovat (`git rm --cached`) a přidá ho do `.gitignore`.
+2. Soubor na disku zůstane; po lokálním merge nebo synchronizaci ho repo-doctor obnoví ze stejného commitu.
+
+## Co zbývá na tobě
+
+1. Hesla a klíče ze souboru považuj za prozrazená a vyměň je u poskytovatele.
+2. Chceš-li je dostat i z historie, viz `explain secrets-history` (přepis historie repo-doctor nedělá).
+
 ## Postup
 
 1. Oprava (`f`) přidá soubory do `.gitignore` a odebere je z gitu (`git rm --cached`) – na disku zůstanou. U jednoznačných typů (`*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.pfx`, `*.p12`, `*.jks`, `*.keystore`, `.git-credentials`, `.pypirc`, `.netrc`, `.pgpass`, historie shellu) přidá obecný vzor, aby se další takový soubor nedostal do gitu; ostatní soubory přidá jejich cestou.

@@ -1216,3 +1216,35 @@ async def test_running_line_when_sidebar_hidden(tmp_path: Path) -> None:
         assert d.query_one("#running").display
         assert "BĚŽÍ A ČEKÁ:" in screen_text(app)
         app.workflows.live.clear()
+
+
+def test_action_groups_and_short_description() -> None:
+    from repo_doctor.models import Severity
+    from repo_doctor.tui.screens.detail import action_group, short_desc
+    from tests.sample import F
+
+    assert action_group(F("license-missing", "chybí LICENSE", fixable=True)) == "fix"
+    assert action_group(F("forge-branch-rules", "main: merge nevyžaduje CI")) == "forge"
+    assert action_group(F("unsigned-commits", "25 ze 100 commitů bez podpisu")) == "review"
+    assert action_group(F("python-risks", "shell=True", Severity.MEDIUM)) == "manual"
+    tok = F("secrets-tree", "token", kind="GitHub token", path="deploy.sh", line=2)
+    assert short_desc(tok) == "GitHub token · deploy.sh:2"
+    assert short_desc(F("readme-missing", "chybí README")) == "chybí README"
+
+
+async def test_card_groups_by_action_and_toggles(tmp_path: Path) -> None:
+    app = make_app(tmp_path)
+    async with app.run_test(size=(160, 44)) as pilot:
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        screen = app.screen
+        assert isinstance(screen, DetailScreen)
+        text = screen_text(app)
+        assert "OPRAVÍ LÉČBA" in text and "RUČNĚ" in text and "K POSOUZENÍ" in text
+        assert "CO UDĚLÁ LÉČBA" in text and "proč:" in text
+        assert "léčba (3 opravy)" in text.replace("\n", "")
+        await pilot.press("alt+g")
+        await pilot.pause()
+        assert not screen.by_action
+        assert "Bezpečnost" in screen_text(app) and "OPRAVÍ LÉČBA" not in screen_text(app)

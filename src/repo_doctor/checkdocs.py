@@ -38,6 +38,23 @@ class CheckDoc:
             if line.strip()
         ]
 
+    def _numbered(self, heading: str) -> list[str]:
+        return [
+            re.sub(r"^\d+\.\s*", "", line).strip()
+            for line in self.section(heading).splitlines()
+            if line.strip()
+        ]
+
+    @property
+    def treatment(self) -> list[str]:
+        """Co udělá léčba (#216) – jen u kontrol s automatickou opravou."""
+        return self._numbered(_("Co udělá léčba"))
+
+    @property
+    def left(self) -> list[str]:
+        """Co po léčbě zbývá udělat ručně (nepovinné)."""
+        return self._numbered(_("Co zbývá na tobě"))
+
     @property
     def note(self) -> str:
         return self.section(_("Poznámka"))

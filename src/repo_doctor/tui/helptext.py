@@ -154,10 +154,17 @@ PAGES: dict[str, Page] = {
         ),
     ),
     "detail": Page(
-        N_("Karta repa: vlevo nálezy podle kategorií, vpravo vysvětlení vybraného nálezu."),
+        N_("Karta repa: vlevo nálezy podle toho, co s nimi, vpravo diagnóza vybraného nálezu."),
         (
-            N_("j/k vybírají nález; vpravo je proč to vadí a postup, jak ho opravit."),
-            N_("✓ u nálezu znamená, že ho umí opravit léčba (f)."),
+            N_(
+                "Hlavička: skóre a za co body ubyly, větev, remote a viditelnost; CI, ochrana "
+                "větve, alerty a otevřené PR z hostingu."
+            ),
+            N_(
+                "Nálezy jsou ve skupinách Opraví léčba (f), Ručně (o otevře soubor), Nastavení "
+                "hostingu (w otevře web) a K posouzení (a skryje); alt+g je seskupí podle kategorií."
+            ),
+            N_("j/k vybírají nález; vpravo je proč to vadí, co udělá léčba a co zbývá na tobě."),
             N_(
                 "a skryje nález do allowlistu, o otevře soubor v editoru, w repo na webu, y zkopíruje cestu."
             ),

@@ -10,6 +10,10 @@ Repo s remotem nemá žádný hook `pre-push` (v `.git/hooks` ani ve složce `co
 
 Tajemství, které omylem commitneš, se pushem dostane na hosting – a tam ho najdou boti během minut. Kontrola při pushi je poslední chvíle, kdy jde ještě opravit jen lokální commit.
 
+## Co udělá léčba
+
+1. Nabídne dvě varianty: hook `repo-doctor guard` v `.pre-commit-config.yaml` (platí pro všechny, kdo repo používají), nebo jen lokální `.git/hooks/pre-push` (nic se necommituje).
+
 ## Postup
 
 Léčba nabízí dvě varianty (vybereš jednu):

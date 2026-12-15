@@ -10,6 +10,14 @@ Platí pro repa, která mají aspoň jeden remote a manifest závislostí (`pypr
 
 Bez bota se závislosti a základní image aktualizují jen když si někdo vzpomene. Bezpečnostní opravy pak do projektu doputují s měsíčním nebo ročním zpožděním.
 
+## Co udělá léčba
+
+1. Na GitHubu přidá `.github/dependabot.yml` pro nalezené ekosystémy, jinde `renovate.json`.
+
+## Co zbývá na tobě
+
+1. Renovate musí na hostingu běžet (aplikace, runner nebo vlastní instance) – soubor jen určuje pravidla.
+
 ## Postup
 
 1. GitHub: přidej `.github/dependabot.yml` (ekosystémy `pip`/`npm`/`cargo`/`gomod`/`docker`/`github-actions`).

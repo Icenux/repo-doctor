@@ -16,6 +16,15 @@ Přepis je záměrně opatrný, mění jen verzi jednoho balíčku. Nabídka se 
 
 Známé zranitelnosti mají veřejné exploity; aktualizace bývá nejlevnější obrana.
 
+## Co udělá léčba
+
+1. V `uv.lock` a `package-lock.json` zvedne zranitelné balíčky na nejbližší opravenou verzi podle metadat registru (bez spouštění `uv` nebo `npm`).
+
+## Co zbývá na tobě
+
+1. Ostatní ekosystémy a balíčky, které léčba nezvedne (opravená verze nevyhovuje rozsahu v manifestu), aktualizuj ručně podle postupu.
+2. Po merge spusť testy – nová verze může měnit chování.
+
 ## Postup
 
 1. Podívej se na ID zranitelnosti (GHSA/CVE/PYSEC) a zjisti opravenou verzi.

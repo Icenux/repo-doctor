@@ -10,6 +10,16 @@ Checks Dockerfiles for: `FROM` without a tag or with `:latest`, `FROM` with a ta
 
 Floating tags break reproducibility and the image author can move a tag to different content at any time, an unsupported image no longer gets security fixes, root in a container widens the impact of a break-in, an `ENV` with a password stays in the image layers and without `.dockerignore` both `.git` and `.env` end up in the build context. Files with mode 777 can be overwritten by any process in the container, a download without certificate verification can be tampered with on the way, and an SSH server in a container is an unnecessary extra way in.
 
+## What the treatment does
+
+1. Adds a `.dockerignore` with the usual entries (`.git`, `.env`, artifacts).
+2. Puts `USER 65534:65534` (the nobody user) into the final stage before the first `CMD`/`ENTRYPOINT`.
+
+## What is left to you
+
+1. Check that the application needs no port below 1024 and no writes outside its own directories.
+2. Change tags, digests and `ADD` from a URL by hand – the fix would need the network.
+
 ## Steps
 
 1. Pin the image version (`python:3.12-slim`) and its digest: `FROM python:3.12-slim@sha256:…` (get the digest with `docker buildx imagetools inspect python:3.12-slim`); Dependabot / Renovate then keep the digest up to date. Replace an unsupported image with a supported series.

@@ -10,6 +10,10 @@ Podle ekosystému ověří (`git check-ignore`), že jsou ignorované běžné p
 
 Chybějící pravidla vedou k omylem commitnutým tajemstvím a zbytečně velkým repozitářům.
 
+## Co udělá léčba
+
+1. Doplní do `.gitignore` chybějící pravidla (např. `.env`, adresáře nástrojů); co už pravidla pokrývají, nepřidává.
+
 ## Postup
 
 1. Oprava (`f`) doplní chybějící řádky do samostatného bloku s komentářem `# repo-doctor: doplněno <datum>`, bez duplicit.

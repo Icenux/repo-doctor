@@ -12,6 +12,14 @@ Navíc hlásí **připnutou verzi jazyka bez podpory** (MED) – `.python-versio
 
 Bez určené verze jazyka funguje projekt „u mě“, na CI nebo u kolegy se stáhne jiná verze a chování se liší. Instalace na příliš starém interpretu pak končí nesrozumitelnou chybou. Verze bez podpory už nedostává bezpečnostní opravy – známé zranitelnosti interpretu zůstanou otevřené.
 
+## Co udělá léčba
+
+1. Připne verzi jazyka (`.python-version`, `.nvmrc`…) podle Dockerfile, jinak nejnovější řady s podporou.
+
+## Co zbývá na tobě
+
+1. Zkontroluj, že verze odpovídá té, na které projekt vyvíjíš a testuješ.
+
 ## Postup
 
 1. Python: `requires-python = ">=3.12"` v `pyproject.toml`, případně `.python-version`.

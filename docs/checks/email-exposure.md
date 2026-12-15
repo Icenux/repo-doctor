@@ -10,6 +10,14 @@ U repozitářů, které jsou na hostingu **veřejné** (stejné zjištění jako
 
 Adresa v historii veřejného repa je dostupná komukoli (`git log`, API hostingu) – sbírají ji spammeři a dá se spojit s tvými dalšími účty.
 
+## Co udělá léčba
+
+1. Zapíše noreply adresu hostingu do `user.email` v `.git/config` tohoto repa; nic necommituje a historii nemění.
+
+## Co zbývá na tobě
+
+1. Starší commity adresu dál obsahují – přepis historie repo-doctor nedělá (postup je níže).
+
 ## Postup
 
 1. Na hostingu zapni skrývání e-mailu a použij `noreply` adresu: GitHub → Settings → Emails → *Keep my email addresses private* (adresa `ID+login@users.noreply.github.com`), GitLab → Preferences → *Commit email* → private, Gitea/Forgejo → Nastavení → *Skrýt e-mailovou adresu*.

@@ -18,6 +18,16 @@ Looks among versioned files in every repo, public or private, for:
 
 These files almost always contain passwords, tokens or private keys. Terraform state and kubeconfig always hold secrets in plain text, even in a private repo – one clone, backup or visibility change is enough. Shell history tends to be full of passwords typed on the command line, database dumps contain users' personal data. Versioning spreads them everywhere the repo goes.
 
+## What the treatment does
+
+1. In a new branch it stops tracking the file (`git rm --cached`) and adds it to `.gitignore`.
+2. The file stays on disk; after a local merge or sync repo-doctor restores it from the same commit.
+
+## What is left to you
+
+1. Treat the passwords and keys from the file as leaked and replace them with the provider.
+2. To get them out of history too, see `explain secrets-history` (repo-doctor does not rewrite history).
+
 ## Steps
 
 1. The fix (`f`) adds the files to `.gitignore` and removes them from git (`git rm --cached`) – they stay on disk. For unambiguous types (`*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.pfx`, `*.p12`, `*.jks`, `*.keystore`, `.git-credentials`, `.pypirc`, `.netrc`, `.pgpass`, shell history) it adds a general pattern so that another such file does not get into git; other files are added by their path.

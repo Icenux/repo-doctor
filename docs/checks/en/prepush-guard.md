@@ -10,6 +10,10 @@ A repo with a remote has no `pre-push` hook (neither in `.git/hooks` nor in the 
 
 A secret you commit by mistake reaches the hosting with the push – and bots find it there within minutes. The check at push time is the last moment when fixing a purely local commit is enough.
 
+## What the treatment does
+
+1. Offers two variants: a `repo-doctor guard` hook in `.pre-commit-config.yaml` (applies to everyone using the repo), or only a local `.git/hooks/pre-push` (nothing is committed).
+
 ## Steps
 
 The fix offers two variants (you pick one):

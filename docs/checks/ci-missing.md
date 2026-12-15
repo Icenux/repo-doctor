@@ -10,6 +10,14 @@ Hledá `.github/workflows/`, `.gitlab-ci.yml`, `.forgejo/workflows/`, `.gitea/wo
 
 Bez CI se chyby a regresní problémy dostanou do hlavní větve bez povšimnutí.
 
+## Co udělá léčba
+
+1. Přidá `.github/workflows/ci.yml` s lintem a testy pro zjištěný jazyk; akce jsou připnuté na commit SHA.
+
+## Co zbývá na tobě
+
+1. Zkontroluj příkazy lintu a testů – CI se spustí po pushi větve.
+
 ## Postup
 
 1. Oprava (`f`) přidá `.github/workflows/ci.yml` podle ekosystému (lint + testy).
