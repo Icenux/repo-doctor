@@ -1,10 +1,10 @@
 # no-remote – Repo without a remote (no backup)
 
-**Category:** Git state · **Severity:** MED · **Automatic fix:** no
+**Category:** Git state · **Severity:** MED from 20 commits, otherwise LOW · **Automatic fix:** no
 
 ## What the check looks for
 
-A repository with at least one commit has no remote.
+A repository with at least one commit has no remote. A repository with fewer than 20 commits (a new project, an experiment) is reported as LOW, a larger one as MED – the more work, the bigger the loss when the disk fails.
 
 ## Why it matters
 

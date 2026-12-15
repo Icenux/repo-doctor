@@ -65,9 +65,10 @@ def test_scan_formats_and_exit_codes(
 
 
 def test_scan_thresholds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    rb = healthy_python_repo(tmp_path / "r")  # jen no-remote (MED)
+    rb = healthy_python_repo(tmp_path / "r")  # jen no-remote (LOW – málo commitů, #197)
     assert cli.main(["scan", str(rb.path), "--offline"]) == 0
-    assert cli.main(["scan", str(rb.path), "--offline", "--fail-on", "medium"]) == 1
+    assert cli.main(["scan", str(rb.path), "--offline", "--fail-on", "medium"]) == 0
+    assert cli.main(["scan", str(rb.path), "--offline", "--fail-on", "low"]) == 1
     assert (
         cli.main(["scan", str(rb.path), "--offline", "--fail-on", "low", "--skip", "no-remote"])
         == 0

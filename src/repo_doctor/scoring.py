@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -26,13 +27,35 @@ def penalty(findings: Iterable[Finding]) -> int:
     return sum(per_check.values())
 
 
-def score(findings: Iterable[Finding]) -> int:
-    lost = penalty(findings)
+# Skóre odděluje vážné problémy od drobností (#197): repo bez HIGH nálezu má 40–100, repo
+# s HIGH nálezem (tajemství, zranitelnost…) 1–39. Srážky za MED a LOW se sčítají se
+# zpomalením (k MINOR_MAX se jen blíží), takže ani mnoho drobností repo nesrazí pod 40.
+MINOR_MAX = 60
+HIGH_BAND_TOP = 39
+
+
+def _minor(lost: int) -> int:
+    return round(MINOR_MAX * (1 - math.exp(-lost / MINOR_MAX)))
+
+
+def _curve(lost: int) -> int:
     if lost <= 100 - LINEAR_FLOOR:
         return 100 - lost
     # hyperbola 900 / (srážka − 40): v bodě 70 dává 30 se sklonem −1, k nule se jen blíží
     tail = LINEAR_FLOOR**2 / (lost - (100 - 2 * LINEAR_FLOOR))
     return max(1, round(tail))
+
+
+def score(findings: Iterable[Finding]) -> int:
+    items = list(findings)
+    high = penalty(f for f in items if f.severity == Severity.HIGH)
+    minor = _minor(penalty(f for f in items if f.severity != Severity.HIGH))
+    if not high:
+        return 100 - minor
+    # s HIGH nálezem: 100 − srážka (nejvýš 75) lineárně do pásma 1–39
+    raw = _curve(high + minor)
+    top = 100 - PENALTY[Severity.HIGH]
+    return max(1, round(1 + (min(raw, top) - 1) * (HIGH_BAND_TOP - 1) / (top - 1)))
 
 
 class Band(StrEnum):

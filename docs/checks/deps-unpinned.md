@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Hledá závislosti, jejichž verzi nic neupevňuje: v `package.json` hodnoty `*`, `latest`, prázdné, git adresy a GitHub zkratky `uživatel/repo` bez `#ref`; v `requirements*.txt` řádky bez verze a `git+` adresy bez `@ref`; v `pyproject.toml` závislosti `jméno @ git+…` bez `@ref`; v `Cargo.toml` verzi `*` a git závislosti bez `rev` nebo `tag`. Obyčejné rozsahy (`^1.2`, `>=2`) se nehlásí, ty řeší lockfile.
+Hledá závislosti, jejichž verzi nic neupevňuje: v `package.json` hodnoty `*`, `latest`, prázdné, git adresy a GitHub zkratky `uživatel/repo` bez `#ref`; v `requirements*.txt` řádky bez verze a `git+` adresy bez `@ref`; v `pyproject.toml` závislosti `jméno @ git+…` bez `@ref`; v `Cargo.toml` verzi `*` a git závislosti bez `rev` nebo `tag`. Obyčejné rozsahy (`^1.2`, `>=2`) se nehlásí, ty řeší lockfile. Platí to záměrně i pro `requirements*.txt`: rozsah `>=` je tam běžný (knihovny, vývojové nástroje) a hlásit ho by u většiny rep znamenalo šum. Je-li `requirements.txt` jediným zdrojem verzí nasazované aplikace, připni verze přes `==` s hashi – soubor bez hashů hlásí kontrola `supply-chain`, chybějící lockfile `deps-lockfile-missing`.
 
 ## Proč to vadí
 

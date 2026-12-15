@@ -1,10 +1,10 @@
 # gitignore-incomplete – Neúplný .gitignore
 
-**Kategorie:** Údržba · **Severity:** MED (bez `.env`), jinak LOW · **Automatická oprava:** ano
+**Kategorie:** Údržba · **Severity:** MED (chybí `.env` a v repu neignorovaný `.env` leží), jinak LOW · **Automatická oprava:** ano
 
 ## Co kontrola hledá
 
-Podle ekosystému ověří (`git check-ignore`), že jsou ignorované běžné položky: `.env`, `.env.*` a dále `__pycache__/`, `.venv/`, `dist/` (Python), `node_modules/`, `dist/` (Node), `target/` (Rust), `*.test` (Go). Globální excludes uživatele se nepočítají – nesdílí se s ostatními.
+Podle ekosystému ověří (`git check-ignore`), že jsou ignorované běžné položky: `.env`, `.env.*` a dále `__pycache__/`, `.venv/`, `dist/` (Python; `dist/` jen u balíčku s `[build-system]` v `pyproject.toml` nebo se `setup.py`), `node_modules/`, `dist/` (Node), `target/` (Rust), `*.test` (Go). Globální excludes uživatele se nepočítají – nesdílí se s ostatními. Závažnost MED má nález jen tehdy, když chybí pravidlo pro `.env` a v pracovním stromu skutečně leží neignorovaný soubor `.env…` (kromě `.example`, `.sample`, `.template`, `.dist`); jinak jde o prevenci a nález je LOW.
 
 ## Proč to vadí
 

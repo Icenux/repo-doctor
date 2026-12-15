@@ -49,6 +49,9 @@ class Uncommitted(Check):
 NO_REMOTE_KEY = "Repozitář nemá žádný remote – commity existují jen na tomto disku."
 
 
+NO_REMOTE_MEDIUM_FROM = 20  # od tolika commitů je repo bez remote MEDIUM
+
+
 @register
 class NoRemote(Check):
     id = "no-remote"
@@ -62,10 +65,14 @@ class NoRemote(Check):
             return []
         if repo.head is None:
             return []  # prázdné repo nemá co zálohovat
+        # malé začínající repo bez zálohy je drobnost, repo s větší prací už ne (#197)
+        commits = repo.git.commit_count()
         return [
             self.finding(
                 _("Repozitář nemá žádný remote – commity existují jen na tomto disku."),
                 key=NO_REMOTE_KEY,
+                severity=Severity.MEDIUM if commits >= NO_REMOTE_MEDIUM_FROM else Severity.LOW,
+                commits=commits,
             )
         ]
 

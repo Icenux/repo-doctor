@@ -11,7 +11,8 @@ push them, open a PR/MR and merge it.
 📖 **[User guide (wiki)](https://github.com/Icenux/repo-doctor/wiki)**: all screens with screenshots, checks, configuration and FAQ.
 
 - **Triage instead of a list:** all repositories grouped by their most severe finding (HIGH / MED / LOW / NO FINDINGS),
-  a 0–100 score, pulse (commits in the last 30 days), git state and visibility on the host.
+  a 0–100 score (a repository with a HIGH finding scores 1–39, one with only MED/LOW findings 40–100),
+  pulse (commits in the last 30 days), git state and visibility on the host.
 - **Repo card** with a diagnosis of every finding, an explanation and manual fix steps.
 - **Treatment:** colored diff of the proposed fixes, selection with checkboxes and confirmation in a dialog.
 - **Publishing fixes:** a dedicated page (`p` on the repo card) with push of the fix branch, PR/MR on GitHub,

@@ -114,12 +114,43 @@ INSTALL = {
     Ecosystem.GO: "```sh\ngo build ./...\n```",
 }
 
+# příkaz podle souboru, který správce balíčků v repu nechává (první shoda vyhrává, #197)
+_INSTALL_BY_FILE: dict[Ecosystem, tuple[tuple[str, str], ...]] = {
+    Ecosystem.PYTHON: (
+        ("uv.lock", "uv sync"),
+        ("poetry.lock", "poetry install"),
+        ("pdm.lock", "pdm install"),
+        ("Pipfile", "pipenv install"),
+        ("requirements.txt", "python -m pip install -r requirements.txt"),
+        ("pyproject.toml", "python -m pip install -e ."),
+        ("setup.py", "python -m pip install -e ."),
+    ),
+    Ecosystem.NODE: (
+        ("pnpm-lock.yaml", "pnpm install --frozen-lockfile"),
+        ("yarn.lock", "yarn install --frozen-lockfile"),
+        ("bun.lockb", "bun install"),
+        ("package-lock.json", "npm ci"),
+        ("package.json", "npm install"),
+    ),
+}
+
+
+def install_command(eco: Ecosystem | None, top_level: set[str]) -> str:
+    """Instalační blok do README podle souborů v kořeni repa (bez `uv`, když ho repo nepoužívá)."""
+    if eco is None:
+        return "TODO"
+    for name, cmd in _INSTALL_BY_FILE.get(eco, ()):
+        if name in top_level:
+            return f"```sh\n{cmd}\n```"
+    return INSTALL.get(eco, "TODO")
+
+
 PRECOMMIT_BASE = N_(
     """\
 # Vygenerováno repo-doctorem – uprav podle potřeby, pak `pre-commit install`.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: cef0300fd0fc4d2a87a85fa2093c6b283ea36f4b  # frozen: v5.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -128,14 +159,14 @@ repos:
       - id: check-merge-conflict
       - id: detect-private-key
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.21.2
+    rev: 43fae355e6fe4d99d2a7b240a224b85e2903aeb4  # frozen: v8.21.2
     hooks:
       - id: gitleaks
 """
 )
 PRECOMMIT_PYTHON = """\
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.0
+    rev: 0710b94280408eef12748cde4782972942370ad2  # frozen: v0.8.0
     hooks:
       - id: ruff
         args: ["--fix"]
@@ -143,7 +174,7 @@ PRECOMMIT_PYTHON = """\
 """
 PRECOMMIT_NODE = """\
   - repo: https://github.com/pre-commit/mirrors-eslint
-    rev: v9.15.0
+    rev: 0f0aa560c851e4816dc1fa6c5951aba70bc7b780  # frozen: v9.15.0
     hooks:
       - id: eslint
 """
@@ -161,8 +192,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - run: |
@@ -184,8 +215,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -205,9 +236,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: clippy, rustfmt
       - run: cargo fmt --check
       - run: cargo clippy -- -D warnings
@@ -225,8 +257,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: stable
       - run: go vet ./...
@@ -245,7 +277,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - run: echo "Doplň lint a testy projektu."
 """
     ),
