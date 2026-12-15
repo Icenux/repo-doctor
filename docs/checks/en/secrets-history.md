@@ -12,6 +12,8 @@ Goes through the whole history (`git log --all -p`) and scans added lines with t
 
 Stashes, the reflog and unreachable commits only concern a local clone; they are not searched for a repo copied from the hosting only. With `gitleaks` installed it goes through branches and tags, the rest (messages, tags, stashes, commits outside branches) is handled by the built-in scanner; a stash is therefore reported as a stash even with `gitleaks`, not as a commit from a branch. Pull request refs on the hosting (`refs/pull/*`, `refs/merge-requests/*`) are not downloaded; they are searched only if they are already in your clone (`git fetch origin '+refs/pull/*:refs/remotes/origin/pr/*'`). On huge repositories the scan stops after the time limit (`limits.history_timeout_s`) with a `scan-incomplete` finding. Obviously made-up values are hidden the same way as in `secrets-tree` (option `hide_fake_secrets`).
 
+A secret that is also in the current files with the same fingerprint is reported only by `secrets-tree` – its finding has the field `in_history_since` with the commit that added the secret. One secret thus counts once in the report and in the score. The allowlist still applies: if you hide the finding in the tree, the history finding shows up again.
+
 ## Why it matters
 
 The key stays in history even after the file is deleted. Anyone who clones the repo gets the key. It cannot be fixed automatically – rewriting history is always your decision.
