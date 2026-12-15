@@ -3,6 +3,7 @@ bot a funkčnost odkazů v README. Vše se zjišťuje ze souborů, nic se nespou
 
 from __future__ import annotations
 
+import json
 import posixpath
 import re
 from collections.abc import Iterator
@@ -533,6 +534,8 @@ def dependabot_yaml(tracked: list[str]) -> str:
     for path in sorted(tracked, key=lambda p: (p.count("/"), p)):
         if _is_vendored(path) or "/node_modules/" in f"/{path}":
             continue
+        if any(ord(ch) < 0x20 or ch == "\x7f" for ch in path):
+            continue  # název z cizího repa se do YAML nevkládá, nejde-li ho bezpečně zapsat
         for pattern, eco in _DEPENDABOT_ECOSYSTEMS:
             if pattern.search(path):
                 folder = "/" + path.rsplit("/", 1)[0] if "/" in path else "/"
@@ -546,8 +549,10 @@ def dependabot_yaml(tracked: list[str]) -> str:
     lines = [_("# repo-doctor: týdenní aktualizace závislostí"), "version: 2", "updates:"]
     for eco, folder in entries:
         lines += [
-            f'  - package-ecosystem: "{eco}"',
-            f'    directory: "{folder}"',
+            f"  - package-ecosystem: {json.dumps(eco)}",
+            # JSON řetězec je platný YAML skalár v uvozovkách: `"`, `\\` ani `#` z názvu
+            # adresáře nic nevloží
+            f"    directory: {json.dumps(folder, ensure_ascii=False)}",
             "    schedule:",
             '      interval: "weekly"',
         ]

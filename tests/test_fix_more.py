@@ -164,6 +164,17 @@ def test_dependency_bot_dependabot_on_github(tmp_path: Path) -> None:
     assert pairs == {("uv", "/"), ("npm", "/web"), ("github-actions", "/")}
 
 
+def test_dependabot_yaml_escapes_directory_names() -> None:
+    from repo_doctor.checks.quality import dependabot_yaml
+
+    evil = 'a" \n  - package-ecosystem: "npm'
+    text = dependabot_yaml(['x"y #z/package.json', f"{evil}/go.mod", "bad\x01/Cargo.toml"])
+    doc = yaml.safe_load(text)
+    assert doc["updates"] == [
+        {"package-ecosystem": "npm", "directory": '/x"y #z', "schedule": {"interval": "weekly"}}
+    ]
+
+
 def test_dependency_bot_renovate_elsewhere(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("go.mod", "module x\n").commit()
