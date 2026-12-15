@@ -1254,6 +1254,12 @@ class TempIndex:
     def remove(self, path: str) -> None:
         self._run("update-index", "--force-remove", "--", path)
 
+    def remove_many(self, paths: list[str]) -> None:
+        """Odebere víc cest jedním procesem (např. tisíce souborů z `node_modules`)."""
+        if paths:
+            data = b"".join(p.encode() + b"\0" for p in paths)
+            self._run("update-index", "--force-remove", "-z", "--stdin", input=data)
+
     def write_tree(self) -> str:
         return self._run("write-tree")
 

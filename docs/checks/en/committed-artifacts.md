@@ -15,3 +15,4 @@ Generated files bloat history, cause needless conflicts, can reveal local paths 
 1. Add the path to `.gitignore` (the `gitignore-incomplete` check helps).
 2. Stop tracking it but keep it on disk: `git rm -r --cached <path>` and commit.
 3. If the artifact is large, consider cleaning history too (`git filter-repo`) – rewriting history is your call.
+4. The fix (`f`, `repo-doctor fix`) does it for you on a fix branch: it stops tracking the artifact files and adds general rules to `.gitignore` (`node_modules/`, `__pycache__/`, `*.pyc`…). The files stay on disk; local merge and Sync restore them after the merge, elsewhere just regenerate them.

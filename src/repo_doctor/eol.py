@@ -66,3 +66,24 @@ def image_eol(image: str, today: date) -> tuple[str, date] | None:
             end = date.fromisoformat(raw)
             return (f"{base}:{key}", end) if end <= today else None
     return None
+
+
+def suggested_runtime(kind: str, today: date) -> str | None:
+    """Řada jazyka pro nový pin (#196): nejnovější s podporou, která je venku aspoň rok
+    (Python, podpora 5 let) nebo půl roku a je LTS (sudá řada Node, podpora ~3 roky)."""
+    table = _table().get("runtimes", {}).get(kind) or {}
+    best: tuple[tuple[int, ...], str] | None = None
+    for series, raw in table.items():
+        if not isinstance(raw, str):
+            continue
+        end = date.fromisoformat(raw)
+        nums = tuple(int(x) for x in series.split("."))
+        if kind == "python":
+            released, wait = end.replace(year=end.year - 5), 365
+        else:
+            if nums[0] % 2:
+                continue
+            released, wait = end.replace(year=end.year - 3), 182
+        if end > today and (today - released).days >= wait and (best is None or nums > best[0]):
+            best = (nums, series)
+    return best[1] if best else None

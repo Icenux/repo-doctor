@@ -451,7 +451,7 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`autorun-files`](docs/checks/en/autorun-files.md) | Security | MED |  |  |
 | [`ci-security`](docs/checks/en/ci-security.md) | Security | MED | ✓ |  |
 | [`code-risks`](docs/checks/en/code-risks.md) | Security | MED |  |  |
-| [`compose-risks`](docs/checks/en/compose-risks.md) | Security | MED |  |  |
+| [`compose-risks`](docs/checks/en/compose-risks.md) | Security | MED | ✓ |  |
 | [`deps-install-scripts`](docs/checks/en/deps-install-scripts.md) | Security | LOW |  |  |
 | [`deps-lock-drift`](docs/checks/en/deps-lock-drift.md) | Security | MED |  |  |
 | [`deps-lockfile-missing`](docs/checks/en/deps-lockfile-missing.md) | Security | MED |  |  |
@@ -476,9 +476,9 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`broken-symlinks`](docs/checks/en/broken-symlinks.md) | Maintenance | LOW |  |  |
 | [`case-collisions`](docs/checks/en/case-collisions.md) | Maintenance | MED |  |  |
 | [`ci-missing`](docs/checks/en/ci-missing.md) | Maintenance | LOW | ✓ |  |
-| [`committed-artifacts`](docs/checks/en/committed-artifacts.md) | Maintenance | MED |  |  |
+| [`committed-artifacts`](docs/checks/en/committed-artifacts.md) | Maintenance | MED | ✓ |  |
 | [`conflict-markers`](docs/checks/en/conflict-markers.md) | Maintenance | MED |  |  |
-| [`dependency-bot-missing`](docs/checks/en/dependency-bot-missing.md) | Maintenance | LOW |  |  |
+| [`dependency-bot-missing`](docs/checks/en/dependency-bot-missing.md) | Maintenance | LOW | ✓ |  |
 | [`deps-outdated`](docs/checks/en/deps-outdated.md) | Maintenance | LOW |  | network |
 | [`deps-unmaintained`](docs/checks/en/deps-unmaintained.md) | Maintenance | MED |  | network |
 | [`deps-unpinned`](docs/checks/en/deps-unpinned.md) | Maintenance | LOW |  |  |
@@ -489,13 +489,13 @@ The documentation of each check is in `docs/checks/<id>.md` (Czech) and in Engli
 | [`lfs-not-applied`](docs/checks/en/lfs-not-applied.md) | Maintenance | MED |  |  |
 | [`license-compat`](docs/checks/en/license-compat.md) | Maintenance | LOW |  | network |
 | [`license-missing`](docs/checks/en/license-missing.md) | Maintenance | LOW | ✓ |  |
-| [`line-endings`](docs/checks/en/line-endings.md) | Maintenance | LOW |  |  |
-| [`lint-config-missing`](docs/checks/en/lint-config-missing.md) | Maintenance | LOW |  |  |
+| [`line-endings`](docs/checks/en/line-endings.md) | Maintenance | LOW | ✓ |  |
+| [`lint-config-missing`](docs/checks/en/lint-config-missing.md) | Maintenance | LOW | ✓ |  |
 | [`precommit-missing`](docs/checks/en/precommit-missing.md) | Maintenance | LOW | ✓ |  |
 | [`project-docs-missing`](docs/checks/en/project-docs-missing.md) | Maintenance | LOW |  |  |
 | [`readme-links-broken`](docs/checks/en/readme-links-broken.md) | Maintenance | LOW |  |  |
 | [`readme-missing`](docs/checks/en/readme-missing.md) | Maintenance | LOW | ✓ |  |
-| [`runtime-unpinned`](docs/checks/en/runtime-unpinned.md) | Maintenance | LOW |  |  |
+| [`runtime-unpinned`](docs/checks/en/runtime-unpinned.md) | Maintenance | LOW | ✓ |  |
 | [`scan-incomplete`](docs/checks/en/scan-incomplete.md) | Maintenance (Security for security checks) | LOW (MEDIUM for security checks) |  |  |
 | [`tests-missing`](docs/checks/en/tests-missing.md) | Maintenance | LOW |  |  |
 | [`tests-not-in-ci`](docs/checks/en/tests-not-in-ci.md) | Maintenance | LOW |  |  |
@@ -610,7 +610,7 @@ A `.repo-doctor.toml` in the repository root overrides `checks`, `limits`, `allo
 
 ## Publishing fixes (push, PR, merge)
 
-Treatment (`f`) creates a branch `repo-doctor/fixes-<date>`. You then get it out into the world on the
+Treatment (`f`, or `repo-doctor fix [REPO]` from the command line: a preview by default, `--apply` writes) creates a branch `repo-doctor/fixes-<date>`. You then get it out into the world on the
 **Publishing fixes** page (`p` on the repo card), one step at a time (likewise `repo-doctor publish
 push|pr|merge|merge-local`, where a preview is the default and writing happens only with `--apply`).
 
@@ -794,6 +794,7 @@ repo-doctor scan [PATH…] --report md|json|html [--output FILE] [--offline] [--
 repo-doctor explain CHECK_ID
 repo-doctor clean [PATH…] [--apply] [--all] [--include-dirty] [--duplicates]   # cleanup via the trash
 repo-doctor sync [PATH…] [--fetch] [--apply]   # catch up with the remote by fast-forward only
+repo-doctor fix [REPO] [--only CHECKS] [--variant CHECK:VARIANT] [--apply]   # heal: preview, --apply creates the fix branch
 repo-doctor publish push|pr|merge|merge-local [REPO] [--branch B] [--apply]   # publishing fixes
 repo-doctor guard                   # for a pre-push hook: stops a push containing a secret
 repo-doctor sbom REPO [--format cyclonedx-json] [-o FILE]   # SBOM from lockfiles, no network

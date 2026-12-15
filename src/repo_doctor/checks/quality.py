@@ -11,9 +11,9 @@ from urllib.parse import unquote
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.czech import count
 from repo_doctor.ecosystem import Ecosystem
-from repo_doctor.eol import runtime_eol
+from repo_doctor.eol import runtime_eol, suggested_runtime
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Category, Finding, Severity
+from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
 SOURCE_MIN = 5  # pod tímto počtem zdrojáků je repo skript/hračka a kontroly kódu mlčí
 MAX_LINKS = 25
@@ -164,12 +164,64 @@ _NODE_LINT = re.compile(
 _LINT_HOOKS = re.compile(r"\b(ruff|black|flake8|pylint|eslint|prettier|biome)\b")
 
 
+RUFF_TOML = """\
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+"""
+BIOME_JSON = """\
+{
+  "formatter": { "enabled": true, "indentStyle": "space" },
+  "linter": { "enabled": true, "rules": { "recommended": true } }
+}
+"""
+
+
 @register
 class LintConfigMissing(Check):
     id = "lint-config-missing"
     title = N_("Chybí konfigurace linteru nebo formátovače")
     severity = Severity.LOW
     category = Category.MAINTENANCE
+    fixable = True
+
+    def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
+        """Konfigurace bez závislostí v repu: `ruff.toml` (Python) a `biome.json` (Node) –
+        oba nástroje mají výchozí pravidla vestavěná, soubor nic neimportuje."""
+        keys = {f.key for f in findings}
+        changes = []
+        if "python" in keys:
+            changes.append(
+                FileChange(
+                    path="ruff.toml",
+                    action="create",
+                    content=RUFF_TOML,
+                    old=repo.read_text("ruff.toml"),
+                )
+            )
+        if "node" in keys:
+            changes.append(
+                FileChange(
+                    path="biome.json",
+                    action="create",
+                    content=BIOME_JSON,
+                    old=repo.read_text("biome.json"),
+                )
+            )
+        if not changes:
+            return None
+        return Patch(
+            check_id=self.id,
+            title=_("Konfigurace linteru a formátovače"),
+            summary=", ".join(c.path for c in changes),
+            changes=changes,
+            notes=[
+                _(
+                    "Nástroj spustíš jako ruff check / ruff format (Python) a biome check (Node); do CI nebo pre-commitu ho přidej podle zvyklostí projektu."
+                )
+            ],
+        )
 
     def run(self, repo: RepoContext) -> list[Finding]:
         findings: list[Finding] = []
@@ -209,12 +261,64 @@ _PY_PIN_FILES = frozenset({".python-version", "runtime.txt", ".tool-versions", "
 _NODE_PIN_FILES = frozenset({".nvmrc", ".node-version", ".tool-versions", "mise.toml"})
 
 
+_FROM_RUNTIME = {
+    "python": re.compile(
+        r"^\s*FROM\s+(?:--\S+\s+)*(?:docker\.io/)?(?:library/)?python:(\d+\.\d+)", re.I | re.M
+    ),
+    "node": re.compile(
+        r"^\s*FROM\s+(?:--\S+\s+)*(?:docker\.io/)?(?:library/)?node:(\d+)\b", re.I | re.M
+    ),
+}
+
+
+def _runtime_hint(repo: RepoContext, kind: str) -> str | None:
+    """Verze jazyka, kterou projekt už používá v Dockerfile (např. `FROM python:3.12-slim`)."""
+    for path in repo.tracked_files:
+        if path.rsplit("/", 1)[-1].lower().startswith("dockerfile"):
+            m = _FROM_RUNTIME[kind].search(repo.read_text(path) or "")
+            if m:
+                return m.group(1)
+    return None
+
+
 @register
 class RuntimeUnpinned(Check):
     id = "runtime-unpinned"
     title = N_("Nepřipnutá verze jazyka")
     severity = Severity.LOW
     category = Category.MAINTENANCE
+    fixable = True  # jen chybějící pin; verze bez podpory (EOL) je ruční krok
+
+    def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
+        """`.python-version` / `.nvmrc` s verzí z Dockerfile, jinak s doporučenou řadou."""
+        today = repo.now.date()
+        changes = []
+        parts = []
+        for kind, path in (("python", ".python-version"), ("node", ".nvmrc")):
+            if not any(f.key == kind for f in findings):
+                continue
+            version = _runtime_hint(repo, kind) or suggested_runtime(kind, today)
+            if not version:
+                continue
+            changes.append(
+                FileChange(
+                    path=path, action="create", content=version + "\n", old=repo.read_text(path)
+                )
+            )
+            parts.append(f"{path}: {version}")
+        if not changes:
+            return None
+        return Patch(
+            check_id=self.id,
+            title=_("Připnout verzi jazyka"),
+            summary=", ".join(parts),
+            changes=changes,
+            notes=[
+                _(
+                    "Zkontroluj, že verze odpovídá té, na které projekt vyvíjíš a testuješ (verze z Dockerfile, jinak nejnovější řada s podporou, která je venku aspoň rok, u Node LTS)."
+                )
+            ],
+        )
 
     def run(self, repo: RepoContext) -> list[Finding]:
         findings: list[Finding] = []
@@ -234,6 +338,7 @@ class RuntimeUnpinned(Check):
                         "(requires-python, .python-version nebo .tool-versions)."
                     ),
                     key="python",
+                    fixable=True,
                 )
             )
         if Ecosystem.NODE in ecos and not (
@@ -245,6 +350,7 @@ class RuntimeUnpinned(Check):
                         "Není určená verze Node.js (engines v package.json, .nvmrc nebo .tool-versions)."
                     ),
                     key="node",
+                    fixable=True,
                 )
             )
         findings += self._eol(repo)
@@ -268,6 +374,7 @@ class RuntimeUnpinned(Check):
                         severity=Severity.MEDIUM,
                         path=path,
                         key=f"{kind}-eol:{path}",
+                        fixable=False,
                         series=hit[0],
                     )
                 )
@@ -397,12 +504,86 @@ _MANIFESTS = re.compile(
 )
 
 
+_DEPENDABOT_ECOSYSTEMS = (
+    (re.compile(r"(^|/)uv\.lock$"), "uv"),
+    (re.compile(r"(^|/)(pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.py)$"), "pip"),
+    (re.compile(r"(^|/)package\.json$"), "npm"),
+    (re.compile(r"(^|/)Cargo\.toml$"), "cargo"),
+    (re.compile(r"(^|/)go\.mod$"), "gomod"),
+    (re.compile(r"(^|/)Dockerfile$"), "docker"),
+    (re.compile(r"(^|/)composer\.json$"), "composer"),
+    (re.compile(r"(^|/)Gemfile$"), "bundler"),
+    (re.compile(r"(^|/)pom\.xml$"), "maven"),
+    (re.compile(r"(^|/)build\.gradle(\.kts)?$"), "gradle"),
+    (re.compile(r"(^|/)[^/]+\.csproj$"), "nuget"),
+    (re.compile(r"(^|/)pubspec\.yaml$"), "pub"),
+)
+MAX_BOT_DIRS = 10  # víc adresářů s manifesty: jen kořen a nejmělčí, zbytek ručně
+RENOVATE_JSON = """\
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"]
+}
+"""
+
+
+def dependabot_yaml(tracked: list[str]) -> str:
+    """`.github/dependabot.yml` pro manifesty v repu (týdně, i GitHub Actions)."""
+    entries: list[tuple[str, str]] = []
+    for path in sorted(tracked, key=lambda p: (p.count("/"), p)):
+        if _is_vendored(path) or "/node_modules/" in f"/{path}":
+            continue
+        for pattern, eco in _DEPENDABOT_ECOSYSTEMS:
+            if pattern.search(path):
+                folder = "/" + path.rsplit("/", 1)[0] if "/" in path else "/"
+                pair = (eco, folder)
+                if pair not in entries and len(entries) < MAX_BOT_DIRS:
+                    entries.append(pair)
+                break
+    entries = [(e, d) for e, d in entries if not (e == "pip" and ("uv", d) in entries)]
+    if any(p.startswith(".github/workflows/") for p in tracked):
+        entries.append(("github-actions", "/"))
+    lines = [_("# repo-doctor: týdenní aktualizace závislostí"), "version: 2", "updates:"]
+    for eco, folder in entries:
+        lines += [
+            f'  - package-ecosystem: "{eco}"',
+            f'    directory: "{folder}"',
+            "    schedule:",
+            '      interval: "weekly"',
+        ]
+    return "\n".join(lines) + "\n"
+
+
 @register
 class DependencyBotMissing(Check):
     id = "dependency-bot-missing"
     title = N_("Bez automatických aktualizací závislostí")
     severity = Severity.LOW
     category = Category.MAINTENANCE
+    fixable = True
+
+    def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
+        """Dependabot u rep na GitHubu, Renovate jinde (Forgejo, GitLab, vlastní server)."""
+        if not findings:
+            return None
+        github = any("github.com" in url for url in repo.git.remotes().values())
+        if github:
+            path, content = ".github/dependabot.yml", dependabot_yaml(repo.tracked_files)
+            note = _("Dependabot zapne GitHub sám, jakmile soubor dorazí na výchozí větev.")
+        else:
+            path, content = "renovate.json", RENOVATE_JSON
+            note = _(
+                "Renovate musí na hostingu běžet (aplikace Renovate, Forgejo/GitLab runner nebo vlastní instance) – soubor jen určuje pravidla."
+            )
+        return Patch(
+            check_id=self.id,
+            title=_("Automatické aktualizace závislostí"),
+            summary=path,
+            changes=[
+                FileChange(path=path, action="create", content=content, old=repo.read_text(path))
+            ],
+            notes=[note],
+        )
 
     def run(self, repo: RepoContext) -> list[Finding]:
         if not repo.git.remotes():

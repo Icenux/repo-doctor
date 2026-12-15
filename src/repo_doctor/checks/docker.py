@@ -80,6 +80,32 @@ def _logical_lines(text: str) -> list[tuple[int, str]]:
     return out
 
 
+_RUN_INSTR = re.compile(r"^\s*(CMD|ENTRYPOINT)\b", re.IGNORECASE)
+_FROM_INSTR = re.compile(r"^\s*FROM\b", re.IGNORECASE)
+
+
+def add_user(text: str) -> str:
+    """Vloží `USER 65534:65534` před první CMD/ENTRYPOINT finální fáze (jinak na konec).
+
+    Řádek, který je pokračováním předchozího (`\\` na konci), se za začátek instrukce nebere."""
+    lines = text.splitlines(keepends=True)
+    last_from, target = -1, -1
+    continued = False
+    for i, line in enumerate(lines):
+        body = line.rstrip("\r\n")
+        if not continued:
+            if _FROM_INSTR.match(body):
+                last_from, target = i, -1
+            elif _RUN_INSTR.match(body) and last_from >= 0 and target < 0:
+                target = i
+        continued = body.rstrip().endswith("\\") and not body.lstrip().startswith("#")
+    eol = "\r\n" if "\r\n" in text else "\n"
+    user = f"USER 65534:65534{eol}"
+    if target < 0:
+        return text + ("" if not text or text.endswith(("\n", "\r")) else eol) + user
+    return "".join([*lines[:target], user, *lines[target:]])
+
+
 @register
 class DockerHygiene(Check):
     id = "docker-hygiene"
@@ -110,26 +136,56 @@ class DockerHygiene(Check):
         return findings
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        if not any(f.key == "dockerignore" for f in findings):
-            return None
-        content = templates.render(
-            "dockerignore", templates.DOCKERIGNORE, repo.config.templates_dir
-        )
-        return Patch(
-            check_id=self.id,
-            title=_("Přidat .dockerignore"),
-            summary=_(".git, .env, build výstupy"),
-            changes=[
+        """.dockerignore a neprivilegovaný uživatel ve finální fázi (`USER 65534:65534`, #196)
+        v jednom patchi. Tagy, ADD z URL a ENV zůstávají návrhem (oprava by potřebovala síť
+        nebo znalost aplikace)."""
+        changes: list[FileChange] = []
+        parts: list[str] = []
+        notes: list[str] = []
+        if any(f.key == "dockerignore" for f in findings):
+            content = templates.render(
+                "dockerignore", templates.DOCKERIGNORE, repo.config.templates_dir
+            )
+            changes.append(
                 FileChange(
                     path=".dockerignore",
                     action="create",
                     content=content,
                     old=repo.read_text(".dockerignore"),
                 )
-            ],
-            notes=[
-                _("Úpravy Dockerfile (tagy, USER, ENV) jsou jen návrh v reportu – proveď je ručně.")
-            ],
+            )
+            parts.append(_(".dockerignore (.git, .env, build výstupy)"))
+        users = sorted(
+            {f.location.path for f in findings if f.key.endswith(":user") and f.location.path}
+        )
+        for path in users:
+            old = repo.read_text(path)
+            if old is not None:
+                changes.append(
+                    FileChange(path=path, action="replace", content=add_user(old), old=old)
+                )
+                parts.append(_("USER 65534:65534 v {path}").format(path=path))
+        if not changes:
+            return None
+        if users:
+            notes.append(
+                _(
+                    "Ověř build a běh: aplikace pod uživatelem nobody nesmí potřebovat port pod 1024 ani zápis mimo vlastní adresáře (jinak jim nastav vlastníka přes COPY --chown)."
+                )
+            )
+        notes.append(
+            _("Úpravy Dockerfile (tagy, ADD z URL, ENV) jsou jen návrh – proveď je ručně.")
+        )
+        return Patch(
+            check_id=self.id,
+            title=_("Hygiena Dockerfile: .dockerignore a USER")
+            if users and len(parts) > len(users)
+            else _("Spouštět kontejner bez roota (USER)")
+            if users
+            else _("Přidat .dockerignore"),
+            summary=", ".join(parts),
+            changes=changes,
+            notes=notes,
         )
 
     def _analyze(self, path: str, text: str, today: date) -> list[Finding]:
@@ -270,8 +326,8 @@ class DockerHygiene(Check):
                     key=f"{path}:user",
                 )
             )
-        # úpravy Dockerfile jsou jen návrh – automaticky opravitelný je pouze .dockerignore
-        return [f.model_copy(update={"fixable": False}) for f in findings]
+        # z úprav Dockerfile je automatická jen USER (#196); tagy, ADD z URL a ENV jsou návrh
+        return [f.model_copy(update={"fixable": f.key == f"{path}:user"}) for f in findings]
 
 
 def _assignments(rest: str) -> list[tuple[str, str]]:

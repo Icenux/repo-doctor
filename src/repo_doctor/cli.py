@@ -20,10 +20,10 @@ from repo_doctor import __version__, czech, frozen, i18n, netpolicy, paths, publ
 from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.checks import all_checks, check_ids
 from repo_doctor.config import Config, ConfigError, ConfigStore, RootConfig
-from repo_doctor.gitwrap import Git, configure_ssh
+from repo_doctor.gitwrap import Git, GitError, configure_ssh
 from repo_doctor.i18n import _
 from repo_doctor.masking import install_log_redaction, redact
-from repo_doctor.models import ScanResult, Severity
+from repo_doctor.models import Patch, ScanResult, Severity
 from repo_doctor.publish import PublishRefused
 from repo_doctor.reports import FORMATS, ReportFormat, render
 
@@ -484,6 +484,112 @@ def sync_cmd(
 
 # ----------------------------------------------------------------------------- publish
 RepoArg = Annotated[Path, typer.Argument(help=_("Složka repa (výchozí aktuální)."))]
+
+
+@app.command(
+    "fix",
+    help=_(
+        "Léčba z příkazové řádky: naskenuje repo (offline), vypíše náhled oprav a s --apply je zapíše do nové větve repo-doctor/fixes-<datum>. Pracovní strom ani aktuální větev se nemění, nic se nepushuje.\n\nExit: 0 = hotovo (nebo náhled), 1 = žádná oprava nejde udělat, 2 = chyba zadání."
+    ),
+)
+def fix_cmd(
+    path: Annotated[Path, typer.Argument(help=_("Složka repa (výchozí aktuální)."))] = Path(),
+    only: Annotated[
+        list[str] | None, typer.Option("--only", help=_("Jen opravy těchto kontrol (čárkami)."))
+    ] = None,
+    variant: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--variant",
+            help=_("Jiná varianta opravy: kontrola:varianta (výchozí je první varianta)."),
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run/--apply", help=_("Náhled (výchozí), nebo opravdu provést.")),
+    ] = True,
+) -> None:
+    from repo_doctor import fixes
+    from repo_doctor.checks.base import RepoContext
+    from repo_doctor.config import effective_for_repo, load_repo_overrides
+    from repo_doctor.scanner import Scanner, ScanOptions
+
+    config = _load_config()
+    git = _publish_git(path)
+    top = git.path
+    wanted = _split(only)
+    chosen_variants = dict(v.split(":", 1) for v in _split(variant) or [] if ":" in v)
+    result = asyncio.run(
+        Scanner(config, ScanOptions(offline=True, use_forges=False, only=wanted)).run(
+            [RootConfig(path=str(top), depth=0)]
+        )
+    )
+    repo = next((r for r in result.repos if Path(r.path) == top), None)
+    if repo is None:
+        _err(_("{path} se nepodařilo naskenovat.").format(path=path))
+        raise typer.Exit(2)
+    repo_config = config
+    with contextlib.suppress(ConfigError):
+        repo_config = effective_for_repo(config, load_repo_overrides(top))
+    ctx = RepoContext(path=top, name=repo.name, root=repo.root, config=repo_config, git=git)
+    planned = fixes.plan_all(ctx, [f for f in repo.findings if f.fixable])
+    selected: list[Patch] = []
+    for patch in planned.patches:
+        if wanted and patch.check_id not in wanted:
+            continue
+        want = chosen_variants.get(patch.check_id)
+        if any(p.check_id == patch.check_id for p in selected):
+            continue
+        if want is not None and patch.variant != want:
+            continue
+        selected.append(patch)
+    for b in planned.blocked:
+        if not wanted or b.check_id in wanted:
+            typer.echo(
+                _("✗ {check}: oprava nejde udělat – {why}").format(
+                    check=b.check_id, why="; ".join(b.reasons)
+                )
+            )
+    if not selected:
+        typer.echo(_("Žádná automatická oprava (ruční postup: repo-doctor explain <kontrola>)."))
+        raise typer.Exit(1)
+    for patch in selected:
+        others = [
+            p.variant for p in planned.patches if p.check_id == patch.check_id and p is not patch
+        ]
+        line = f"✓ {patch.check_id}: {patch.title}"
+        if others:
+            line += "  " + _("(další varianty: {names})").format(names=", ".join(others))
+        typer.echo(line)
+        for note in patch.notes:
+            typer.echo(f"  ! {note}")
+    typer.echo("")
+    typer.echo(fixes.render_diff_all(selected), nl=False)
+    if dry_run:
+        typer.echo(_("\nNic se nezměnilo – použij --apply."))
+        return
+    try:
+        applied = fixes.apply(git, selected)
+    except fixes.FixRefused as err:
+        _err(str(err))
+        raise typer.Exit(1) from None
+    except GitError as err:
+        _err(_("git selhal: {err}").format(err=err.stderr))
+        raise typer.Exit(2) from None
+    if applied.branch:
+        typer.echo(
+            _(
+                "\nVytvořena větev {branch} ({commits}). Nic se nepushnulo – odešleš ji přes repo-doctor publish push --apply."
+            ).format(branch=applied.branch, commits=czech.commits(len(applied.commits)))
+        )
+    for desc in applied.local:
+        typer.echo(f"✓ {desc}")
+    if same := fixes.unchanged_note(applied):
+        typer.echo(f"· {same}")
+    for note in applied.notes:
+        typer.echo(f"! {note}")
+
+
 BranchOpt = Annotated[
     str | None,
     typer.Option("--branch", help=_("Opravná větev (výchozí nejnovější repo-doctor/fixes-*).")),

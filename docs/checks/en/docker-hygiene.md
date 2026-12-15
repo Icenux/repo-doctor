@@ -17,4 +17,4 @@ Floating tags break reproducibility and the image author can move a tag to diffe
 3. Pass secrets at runtime or via `RUN --mount=type=secret`.
 4. Replace `ADD https://…` and `RUN curl … | sh` with a download to a file and a checksum check (`sha256sum -c`); remove `-k` and `--no-check-certificate` (add your own certificate authority to the image).
 5. Instead of `chmod 777`, set the owner (`COPY --chown=app`) and only the permissions needed; use `docker exec` instead of SSH.
-6. The fix (`f`) only adds `.dockerignore`; Dockerfile changes are suggestions.
+6. The fix (`f`, `repo-doctor fix`) adds `.dockerignore` and `USER 65534:65534` (user nobody) to the final stage before the first `CMD`/`ENTRYPOINT`. Check that the app needs no port below 1024 and no writes outside its own directories. Tags, digests, `ADD` from a URL and secrets stay manual: fixing them would need the network (digest, checksum) or knowledge of the app.

@@ -19,3 +19,4 @@ Privilegovaný kontejner nebo `docker.sock` dávají kontejneru v praxi root na 
 3. `docker.sock` připojuj jen tam, kde je to nezbytné (a raději přes socket-proxy).
 4. Hesla přesuň do `.env` (mimo git) a odkazuj na ně přes `${PROMENNA}`, nebo použij `secrets:`.
 5. Image připni na verzi (`postgres:16`, ideálně s digestem).
+6. Léčba (`f`, `repo-doctor fix`) přepíše krátký zápis portu databáze (`- "5432:5432"`) na `"127.0.0.1:5432:5432"` a ověří, že nový soubor databázi ven nezveřejňuje. Dlouhý zápis a porty z proměnných zůstávají ruční (`host_ip: 127.0.0.1`); ostatní pravidla mění chování služby, proto je oprava nenabízí.

@@ -15,3 +15,5 @@ Rozbitý symlink je nejčastěji pozůstatek po přesunu nebo smazání cíle. A
 1. Oprav cíl: `ln -sfn <správný cíl> <symlink>` a commit.
 2. Nebo symlink smaž (`git rm <symlink>`), pokud už není potřeba.
 3. U symlinků na vygenerované soubory zvaž skutečnou kopii nebo krok v buildu, který je vytvoří.
+
+Automatická oprava není: správný cíl z repa nejde poznat a smazání odkazu by mohlo rozbít build.

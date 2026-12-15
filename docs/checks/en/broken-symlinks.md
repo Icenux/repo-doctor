@@ -15,3 +15,5 @@ A broken symlink is usually left over after a target was moved or deleted. Absol
 1. Fix the target: `ln -sfn <right target> <symlink>` and commit.
 2. Or delete the symlink (`git rm <symlink>`) if it is no longer needed.
 3. For symlinks to generated files, consider a real copy or a build step that creates them.
+
+There is no automatic fix: the right target cannot be told from the repo and deleting the link could break the build.

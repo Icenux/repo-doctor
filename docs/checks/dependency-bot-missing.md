@@ -15,3 +15,4 @@ Bez bota se závislosti a základní image aktualizují jen když si někdo vzpo
 1. GitHub: přidej `.github/dependabot.yml` (ekosystémy `pip`/`npm`/`cargo`/`gomod`/`docker`/`github-actions`).
 2. Forgejo, GitLab a ostatní: nasaď Renovate a přidej `renovate.json`.
 3. Nastav skupiny a týdenní frekvenci, ať PR nezahlcují.
+4. Léčba (`f`, `repo-doctor fix`) přidá u repa na GitHubu `.github/dependabot.yml` s ekosystémy podle manifestů v repu (až 10 adresářů, `uv` místo `pip`, kde je `uv.lock`, a `github-actions`), jinde `renovate.json` s `config:recommended` (Renovate musí na hostingu běžet).
