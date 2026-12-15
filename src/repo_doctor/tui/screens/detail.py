@@ -270,8 +270,12 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
     # název kontroly je msgid – přeloží i nálezy z uloženého skenu v jiném jazyce
     t.append(f"{_(finding.title)}\n\n", style=Style(color=p.text))
 
+    # názvy polí z `data` bývají delší (fixed_in, package) – sloupec podle nejdelšího + mezera
+    shown_keys = [k for k in finding.data if k not in ("count", "rule")]
+    width = max([8, *(len(k) + 1 for k in shown_keys)])
+
     def row(label: str, value: str | Text) -> None:
-        t.append(f"{label:<8}", style=muted)
+        t.append(f"{label:<{width}}", style=muted)
         t.append(value if isinstance(value, Text) else Text(value, style=Style(color=p.text)))
         t.append("\n")
 

@@ -412,7 +412,13 @@ class Scanner:
             forge_name=forge_name,
             hosting_only=res.hosting_only,
         )
-        ctx.forge_status = None if forge_name else _("remote nepatří k připojenému hostingu")
+        ctx.forge_status = (
+            None
+            if forge_name
+            else _("remote nepatří k připojenému hostingu")
+            if remotes
+            else _("repo nemá remote")
+        )
         res.state = self._state(ctx, now)
         res.forge_info["owner_path"] = owner_path or (
             parsed_primary.path if parsed_primary else None

@@ -408,6 +408,10 @@ async def test_fix_cancel_then_apply(tmp_path: Path) -> None:
         await pilot.pause(0.3)
         await app.workers.wait_for_complete()
         await pilot.pause()
+        from repo_doctor.tui.screens.publish import PublishScreen
+
+        # po léčbě rovnou Odeslání oprav, ne přehled, kde `p` znamená filtr (#199)
+        assert isinstance(app.screen, PublishScreen)
     after = fx.RepoBuilder(repo).snapshot()
     assert "refs/heads/repo-doctor/fixes-2026-09-30" in after["refs"]
     for key in ("head", "status", "index", "files"):

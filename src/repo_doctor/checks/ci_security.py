@@ -725,6 +725,7 @@ class CISecurity(Check):
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
         """Připne akce na SHA zjištěné přes API: `@v4` → `@<sha> # v4`. Nic jiného nemění."""
         by_file: dict[str, dict[str, str]] = {}
+        left = 0  # nálezy, které tahle oprava nepřipne
         for f in findings:
             sha, uses, path = (
                 str(f.data.get("sha") or ""),
@@ -732,9 +733,12 @@ class CISecurity(Check):
                 f.location.path,
             )
             if f.data.get("branch"):
-                continue  # nález z výchozí větve: pracovní strom má jinou podobu souboru
+                left += 1  # nález z výchozí větve: pracovní strom má jinou podobu souboru
+                continue
             if f.kind == "unpinned" and SHA_RE.match(sha) and uses and path:
                 by_file.setdefault(path, {})[uses] = sha
+            else:
+                left += 1
         changes: list[FileChange] = []
         for path, pins in sorted(by_file.items()):
             text = repo.read_text(path, limit_kb=512)
@@ -753,9 +757,12 @@ class CISecurity(Check):
                 count=czech.count(n, _("akci"), _("akce"), _("akcí"))
             ),
             changes=changes,
+            # poznámka jen tehdy, když opravitelné nálezy opravdu zbyly (#199)
             notes=[
                 _("Ostatní nálezy ci-security je potřeba opravit ručně – viz explain ci-security.")
-            ],
+            ]
+            if left
+            else [],
         )
 
 

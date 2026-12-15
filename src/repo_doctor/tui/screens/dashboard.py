@@ -554,6 +554,26 @@ class DashboardScreen(NavMixin, Screen[Any]):
         if f"g:{key}" in [o.id for o in lst.options]:
             lst.highlighted = [o.id for o in lst.options].index(f"g:{key}")
 
+    def _jump_repo(self, *, to_end: bool) -> bool:
+        """`g`/`G` v seznamu skočí na první/poslední repo, ne na hlavičku skupiny – `⏎`
+        na hlavičce by skupinu sbalil (#199)."""
+        lst = self.query_one(TriageList)
+        if self.focused is not lst:
+            return False
+        rows = [i for i, path in enumerate(self._row_paths) if path]
+        if not rows:
+            return False
+        lst.highlighted = rows[-1] if to_end else rows[0]
+        return True
+
+    def action_cursor_top(self) -> None:
+        if not self._jump_repo(to_end=False):
+            super().action_cursor_top()
+
+    def action_cursor_bottom(self) -> None:
+        if not self._jump_repo(to_end=True):
+            super().action_cursor_bottom()
+
     def action_collapse_band(self) -> None:
         idx = self.query_one(TriageList).highlighted
         if idx is not None and idx < len(self._row_groups) and self._row_groups[idx]:

@@ -28,6 +28,7 @@ from repo_doctor.fixes import (
     branch_name,
     plan_all,
     unchanged_note,
+    would_commit,
 )
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.i18n import _
@@ -61,6 +62,14 @@ def diff_text(diff: str, p: Palette, width: int) -> Text:
     return t
 
 
+def _head_files(git: Git, patches: list[Patch]) -> dict[str, str | None]:
+    out: dict[str, str | None] = {}
+    for path in {c.path for pt in patches for c in pt.changes}:
+        blob = git.show_file("HEAD", path)
+        out[path] = blob.decode("utf-8", "replace") if blob is not None else None
+    return out
+
+
 def commits_word(n: int) -> str:
     return _("commit") if n == 1 else _("commity") if 1 < n < 5 else _("commitů")
 
@@ -86,6 +95,8 @@ class FixScreen(BaseScreen):
         self.ready = False
         self.current: Patch | None = None
         self.selected: set[str] | None = None
+        # obsah dotčených souborů v HEAD – předpověď počtu commitů (would_commit)
+        self.head_files: dict[str, str | None] = {}
 
     @property
     def rd(self) -> RepoDoctorApp:
@@ -165,6 +176,7 @@ class FixScreen(BaseScreen):
             planned = plan_all(ctx, [f for f in repo.findings if f.fixable])
             dirty = ctx.git.status().dirty
             branch = branch_name(ctx.git, self.rd.now().date())
+            self.head_files = _head_files(ctx.git, planned.patches)
         except (GitError, OSError) as err:
             self.app.call_from_thread(
                 self._header,
@@ -282,11 +294,19 @@ class FixScreen(BaseScreen):
             keys.append("fix_publish")
         bar.set_items([*keys, ("esc", _("zpět")), "help"])
 
+    def commit_count(self, chosen: list[Patch]) -> int:
+        """Kolik commitů léčba opravdu vytvoří – oprava, která nic nezmění, se nepočítá."""
+        return sum(would_commit(chosen, lambda path: self.head_files.get(path)))
+
+    def _chosen(self) -> list[Patch]:
+        return [pt for pt in self.patches if pt.key in (self.selected or set())]
+
     def _summary(self) -> None:
         p = self.rd.palette
         n = len(self.selected or ())
+        c = self.commit_count(self._chosen())
         t = Text(
-            _("vybráno {n} · {n} {commits_word}\n").format(n=n, commits_word=commits_word(n)),
+            _("vybráno {n} · {c} {commits_word}\n").format(n=n, c=c, commits_word=commits_word(c)),
             style=Style(color=p.text),
         )
         t.append(_("větev {branch}").format(branch=self.branch), style=Style(color=p.accent))
@@ -377,14 +397,14 @@ class FixScreen(BaseScreen):
             return
         repo = self.repo
         default = (repo.state.default_branch or repo.state.branch or "main") if repo else "main"
-        n = len([pt for pt in chosen if pt.changes])
+        n = self.commit_count(chosen)
         body = Text()
         if n:
             body.append(_("\nVznikne nová větev\n  "))
             body.append(self.branch, style=Style(color=self.rd.palette.accent, bold=True))
             body.append(
                 _(
-                    "\nse {n} {commits_word}. Nic se nepushne, {default} zůstane\nbeze změny a necommitnuté soubory nedotčené.\n"
+                    "\nPočet commitů: {n}. Nic se nepushne, {default} zůstane\nbeze změny a necommitnuté soubory nedotčené.\n"
                 ).format(n=n, commits_word=commits_word(n), default=default)
             )
         local = [a.description for pt in chosen for a in pt.local]
@@ -440,11 +460,11 @@ class FixScreen(BaseScreen):
             return
         repo = self.repo
         default = (repo.state.default_branch or repo.state.branch or "main") if repo else "main"
-        n = len([pt for pt in chosen if pt.changes])
+        n = self.commit_count(chosen)
         body = Text()
         body.append(_("\nNa pozadí proběhne postupně:\n"))
         body.append(
-            _("  1. nová větev {branch} se {n} {commits_word}\n").format(
+            _("  1. nová větev {branch} ({n} {commits_word})\n").format(
                 branch=self.branch, n=n, commits_word=commits_word(n)
             )
         )
@@ -505,13 +525,8 @@ class FixScreen(BaseScreen):
         if result.branch:
             parts.append(
                 _(
-                    "Vytvořena větev {branch} s {n} {commits_word}. Nic se nepushnulo – zkontroluj ji: git log {branch}. Odeslat ji jde na stránce Odeslání oprav (z karty repa klávesou {key})."
-                ).format(
-                    branch=result.branch,
-                    n=n,
-                    commits_word=commits_word(n),
-                    key=self.rd.key("publish_open"),
-                )
+                    "Vytvořena větev {branch} ({n} {commits_word}). Nic se nepushnulo – tady na stránce Odeslání oprav ji zkontroluješ a odešleš, Esc zpět."
+                ).format(branch=result.branch, n=n, commits_word=commits_word(n))
             )
         parts.extend(f"✓ {desc}" for desc in result.local)
         if note := unchanged_note(result):
@@ -520,4 +535,10 @@ class FixScreen(BaseScreen):
         for note in result.notes:
             msg += f"\n! {note}"
         self.notify(msg, title=_("Léčba hotová"), timeout=15)
-        self.app.pop_screen()
+        if result.branch:
+            # rovnou na Odeslání oprav – z přehledu by `p` znamenalo filtr, ne odeslání (#199)
+            from repo_doctor.tui.screens.publish import PublishScreen
+
+            self.app.switch_screen(PublishScreen(self.path))
+        else:
+            self.app.pop_screen()

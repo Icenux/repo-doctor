@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import os
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -212,6 +213,28 @@ def _apply_local(git: Git, action: LocalAction) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(action.value)
     target.chmod(0o755)
+
+
+def would_commit(patches: list[Patch], read: Callable[[str], str | None]) -> list[bool]:
+    """Pro každý patch, jestli při léčbě vznikne commit (stejné skládání jako `_apply_files`).
+
+    `read(path)` vrací obsah souboru v HEAD (None = neexistuje). Bez zápisu, bez indexu –
+    počet commitů v náhledu a potvrzení tak odpovídá výsledku (#199)."""
+    overlay: dict[str, str | None] = {}
+    created: set[str] = set()
+    out: list[bool] = []
+    for patch in patches:
+        changed = False
+        for change in patch.changes:
+            current = overlay[change.path] if change.path in overlay else read(change.path)
+            new = change.result(current, created_in_batch=change.path in created)
+            if new != current:
+                changed = True
+                if current is None and change.path not in overlay:
+                    created.add(change.path)
+            overlay[change.path] = new
+        out.append(changed)
+    return out
 
 
 def _apply_files(git: Git, patches: list[Patch], result: ApplyResult, today: date) -> None:
