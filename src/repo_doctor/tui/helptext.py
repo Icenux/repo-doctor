@@ -204,6 +204,14 @@ PAGES: dict[str, Page] = {
             N_(
                 "space vybere nebo zruší opravu, A vybere vše nebo nic; vpravo je náhled změn (diff)."
             ),
+            N_(
+                "U každé opravy je, co udělá, kolik commitů a souborů a co zbývá ručně; opravy "
+                "stejného souboru se složí do jednoho. v přepne na jinou variantu opravy."
+            ),
+            N_(
+                "Pod předpisem je „Nejde opravit automaticky“ s důvodem a blok „Co se stane“: "
+                "větev, commity, soubory a dvě cesty dál."
+            ),
             N_("⏎ provede vybrané až po potvrzení. Změny vzniknou jen v nové větvi."),
             N_("Nic se nepushuje – odeslání je samostatný krok na kartě repa."),
             N_(

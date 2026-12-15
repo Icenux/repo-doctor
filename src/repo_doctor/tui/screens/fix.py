@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import textwrap
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +18,7 @@ from textual.events import Resize
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
+from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.checks.base import RepoContext
 from repo_doctor.config import ConfigError, effective_for_repo, load_repo_overrides
 from repo_doctor.czech import count
@@ -32,7 +34,7 @@ from repo_doctor.fixes import (
 )
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Patch, RepoResult
+from repo_doctor.models import Patch, RepoResult, Severity
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
@@ -42,7 +44,9 @@ from repo_doctor.tui.widgets.keybar import KeyBar
 from repo_doctor.tui.widgets.panel import split_title
 
 if TYPE_CHECKING:
-    from repo_doctor.tui.app import RepoDoctorApp
+    from repo_doctor.tui.app import RepoDoctorApp, StatusMessage
+
+FILES_SHOWN = 3
 
 
 def diff_text(diff: str, p: Palette, width: int) -> Text:
@@ -75,6 +79,28 @@ def commits_word(n: int) -> str:
     return _("commit") if n == 1 else _("commity") if 1 < n < 5 else _("commitů")
 
 
+def patch_files(patch: Patch) -> list[str]:
+    """Dotčené soubory opravy; u přestání verzovat „(jen z gitu)“, lokální úpravy v .git/."""
+    out = [c.path + (_(" (jen z gitu)") if c.action == "untrack" else "") for c in patch.changes]
+    out += [f".git/{'config' if a.kind == 'git_config' else 'hooks/' + a.key}" for a in patch.local]
+    return list(dict.fromkeys(out))
+
+
+def files_text(files: list[str]) -> str:
+    shown = " · ".join(files[:FILES_SHOWN])
+    more = len(files) - FILES_SHOWN
+    return shown + (_(" · +{n} dalších").format(n=more) if more > 0 else "")
+
+
+INDENT = "\u00a0" * 4  # nezlomitelné mezery – OptionList běžné mezery na začátku řádku zahodí
+
+
+def wrapped(text: str, width: int, indent: str = INDENT) -> str:
+    """Zalomení bez ořezu (#217), pokračovací řádky odsazené jako první."""
+    lines = textwrap.wrap(text, max(10, width - len(indent))) or [""]
+    return "\n".join(indent + line for line in lines)
+
+
 class FixScreen(RepoChromeMixin, BaseScreen):
     help_context = "fix"
     crumb_label = N_("Léčba")
@@ -97,6 +123,8 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         self.ready = False
         self.current: Patch | None = None
         self.selected: set[str] | None = None
+        self.rows: list[str] = []  # kontroly v předpisu, jedna položka na kontrolu (#217)
+        self.variant: dict[str, int] = {}  # zvolená varianta u kontrol s víc variantami
         # obsah dotčených souborů v HEAD – předpověď počtu commitů (would_commit)
         self.head_files: dict[str, str | None] = {}
 
@@ -121,8 +149,8 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             [
                 ("confirm_fix", _("vytvořit větev")),
                 ("fix_publish", _("dotáhnout až k merge")),
-                "toggle_fix",
-                "select_all",
+                ("toggle_fix", _("vybrat")),
+                ("select_all", _("vše / nic")),
                 ("j/k", _("pohyb")),
             ]
         )
@@ -245,56 +273,145 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             for f in repo.findings
         ]
 
+    def variants(self, check_id: str) -> list[Patch]:
+        return [pt for pt in self.patches if pt.check_id == check_id]
+
+    def patch_for(self, check_id: str) -> Patch:
+        options = self.variants(check_id)
+        return options[min(self.variant.get(check_id, 0), len(options) - 1)]
+
+    def _severity(self, check_id: str) -> Severity | None:
+        repo = self.repo
+        found = [f.severity for f in (repo.findings if repo else []) if f.check_id == check_id]
+        return max(found, key=lambda s: s.rank) if found else None
+
+    def _merged_with(self, patch: Patch) -> list[str]:
+        """Vybrané opravy, které mění stejný soubor – složí se do něj (#217)."""
+        mine = {c.path for c in patch.changes if c.action != "untrack"}
+        return [
+            pt.check_id
+            for pt in self._chosen()
+            if pt.check_id != patch.check_id
+            and mine & {c.path for c in pt.changes if c.action != "untrack"}
+        ]
+
+    def _row(self, check_id: str, width: int, p: Palette) -> Text:
+        """Položka předpisu: zaškrtnutí a kontrola, co oprava udělá a poznámka (#217)."""
+        patch = self.patch_for(check_id)
+        on_ = patch.key in (self.selected or set())
+        t = Text("[x] " if on_ else "[ ] ", style=Style(color=p.ok if on_ else p.muted, bold=on_))
+        sev = self._severity(check_id)
+        if sev is not None:
+            t.append(f"{sev.symbol} ", style=Style(color=p.severity(sev)))
+        t.append(check_id, style=Style(color=p.text, bold=True))
+        t.append("\n" + wrapped(patch.summary or _(patch.title), width), style=Style(color=p.text))
+        notes: list[str] = []
+        files = patch_files(patch)
+        if patch.changes:
+            notes.append(_("1 commit") + (" · " + files_text(files) if files else ""))
+        elif files:
+            notes.append(
+                _("jen lokálně, nic se necommituje · {files}").format(files=files_text(files))
+            )
+        merged = self._merged_with(patch) if on_ else []
+        if merged:
+            notes.append(
+                _("složí se s opravou {other} do jednoho souboru").format(other=", ".join(merged))
+            )
+        options = self.variants(check_id)
+        if len(options) > 1:
+            idx = options.index(patch)
+            nxt = options[(idx + 1) % len(options)]
+            notes.append(
+                _("varianta {i} ze {n} · {key} přepne na „{other}“").format(
+                    i=idx + 1, n=len(options), key=self.rd.key("fix_variant"), other=nxt.title
+                )
+            )
+        if notes:
+            t.append("\n" + wrapped(" · ".join(notes), width), style=Style(color=p.muted))
+        doc = load_doc(check_id)
+        if doc and doc.left:
+            left = _("ručně: {step}").format(step=doc.left[0].replace("`", ""))
+            t.append("\n" + wrapped(left, width), style=Style(color=p.med))
+        t.append("\n")  # mezera mezi položkami
+        return t
+
     def _render_list(self) -> None:
-        """Předpis: zaškrtávací položky o dvou řádcích (ID kontroly + co se změní)."""
+        """Předpis: jedna položka na kontrolu, pod ní sekce „Nejde opravit automaticky“."""
         p = self.rd.palette
         lst = self.query_one("#rx", OptionList)
+        self.rows = list(dict.fromkeys(pt.check_id for pt in self.patches))
         if self.selected is None:
             # na repu s necommitnutými změnami nic nepředvybíráme – oprava se stejně nespustí
-            chosen: dict[str, str] = {}
-            if not self.dirty:
-                for pt in self.patches:
-                    if self.focus_check in (None, pt.check_id):
-                        chosen.setdefault(pt.check_id, pt.key)  # první varianta
-            self.selected = set(chosen.values())
+            self.selected = (
+                set()
+                if self.dirty
+                else {
+                    self.patch_for(cid).key for cid in self.rows if self.focus_check in (None, cid)
+                }
+            )
         highlighted = lst.highlighted
         lst.clear_options()
-        width = max(20, lst.size.width - 6) if lst.size.width else 60
-        for patch in self.patches:
-            on_ = patch.key in self.selected
-            variant = any(o.check_id == patch.check_id and o is not patch for o in self.patches)
-            box = Text(
-                ("(•) " if on_ else "( ) ") if variant else ("[x] " if on_ else "[ ] "),
-                style=Style(color=p.ok if on_ else p.muted, bold=on_),
+        width = max(24, lst.size.width - 2) if lst.size.width else 60
+        for cid in self.rows:
+            lst.add_option(Option(self._row(cid, width, p), id=cid))
+        if self.blocked:
+            # za opravami, aby index v seznamu dál odpovídal self.rows
+            head = Text(
+                _("NEJDE OPRAVIT AUTOMATICKY · {n}").format(n=len(self.blocked)),
+                style=Style(color=p.accent, bold=True),
             )
-            box.append(patch.check_id, style=Style(color=p.text, bold=True))
-            if patch.variant:
-                box.append(f" · {patch.title}", style=Style(color=p.accent))
-            box.append("\n    " + patch.summary[:width], style=Style(color=p.muted))
-            lst.add_option(Option(box, id=patch.key))
+            lst.add_option(Option(head, id="blocked-head", disabled=True))
         for item in self.blocked:
-            # za opravami, aby index v seznamu dál odpovídal self.patches
-            line = Text("✗ ", style=Style(color=p.med, bold=True))
+            line = Text(" –  ", style=Style(color=p.muted))
+            sev = self._severity(item.check_id)
+            if sev is not None:
+                line.append(f"{sev.symbol} ", style=Style(color=p.severity(sev)))
             line.append(item.check_id, style=Style(color=p.text, bold=True))
-            line.append(_(" · nejde opravit"), style=Style(color=p.med))
             for reason in item.reasons:
-                line.append("\n    " + reason, style=Style(color=p.muted))
+                line.append("\n" + wrapped(reason, width), style=Style(color=p.med))
             lst.add_option(Option(line, id=f"blocked:{item.check_id}", disabled=True))
-        if highlighted is not None and highlighted < len(self.patches):
+        if highlighted is not None and highlighted < len(self.rows):
             lst.highlighted = highlighted
-        elif self.focus_check and self.focus_check in [pt.check_id for pt in self.patches]:
-            lst.highlighted = [pt.check_id for pt in self.patches].index(self.focus_check)
-        elif self.patches:
+        elif self.focus_check and self.focus_check in self.rows:
+            lst.highlighted = self.rows.index(self.focus_check)
+        elif self.rows:
             lst.highlighted = 0
         self._summary()
         self._render_diff()
-        bar = self.query_one(KeyBar)
-        keys: list[str | tuple[str, str]] = ["toggle_fix", "select_all", ("j/k", _("pohyb"))]
+        self._keys()
+
+    def _keys(self) -> None:
+        n = self.commit_count(self._chosen())
+        keys: list[str | tuple[str, str]] = []
         if self.patches and (not self.dirty or any(pt.local_only for pt in self.patches)):
-            keys.append("confirm_fix")
+            label = (
+                _("vytvořit větev ({n} {commits_word})").format(n=n, commits_word=commits_word(n))
+                if n
+                else _("provést vybrané")
+            )
+            keys.append(("confirm_fix", label))
         if self.patches and not self.dirty:
-            keys.append("fix_publish")
-        bar.set_items([*keys])
+            keys.append(("fix_publish", _("dotáhnout až k merge")))
+        keys += [("toggle_fix", _("vybrat")), ("select_all", _("vše / nic"))]
+        if any(len(self.variants(cid)) > 1 for cid in self.rows):
+            keys.append(("fix_variant", _("jiná varianta")))
+        keys.append(("j/k", _("pohyb")))
+        self.query_one(KeyBar).set_items(keys)
+
+    def status_default(self) -> StatusMessage | None:
+        from repo_doctor.tui.app import StatusMessage
+
+        if not self.ready or not self.patches:
+            return None
+        repo = self.repo
+        default = (repo.state.default_branch or repo.state.branch or "main") if repo else "main"
+        return StatusMessage(
+            _(
+                "Nic se nezmění, dokud nepotvrdíš. Pracovní strom ani větev {default} se nedotkne, nic se nepushne."
+            ).format(default=default),
+            "information",
+        )
 
     def commit_count(self, chosen: list[Patch]) -> int:
         """Kolik commitů léčba opravdu vytvoří – oprava, která nic nezmění, se nepočítá."""
@@ -304,14 +421,37 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         return [pt for pt in self.patches if pt.key in (self.selected or set())]
 
     def _summary(self) -> None:
+        """Blok „Co se stane“: větev, commity, soubory a dvě cesty dál (#217)."""
         p = self.rd.palette
-        n = len(self.selected or ())
-        c = self.commit_count(self._chosen())
-        t = Text(
-            _("vybráno {n} · {c} {commits_word}\n").format(n=n, c=c, commits_word=commits_word(c)),
-            style=Style(color=p.text),
-        )
-        t.append(_("větev {branch}").format(branch=self.branch), style=Style(color=p.accent))
+        muted, text = Style(color=p.muted), Style(color=p.text)
+        chosen = self._chosen()
+        c = self.commit_count(chosen)
+        t = Text(_("CO SE STANE\n"), style=Style(color=p.accent, bold=True))
+        if not chosen:
+            t.append(
+                _("nic není vybráno – {key} vybere opravu").format(key=self.rd.key("toggle_fix")),
+                style=muted,
+            )
+            self.query_one("#rx-summary", Static).update(t)
+            return
+        label_w = max(len(_("větev")), len(_("soubory")), len(_("potom"))) + 1
+        t.append(f"{_('větev'):<{label_w}}", style=muted)
+        if c:
+            t.append(self.branch, style=Style(color=p.accent, bold=True))
+            t.append(f"  ·  {c} {commits_word(c)}\n", style=text)
+        else:
+            t.append(_("žádná – vybrané opravy mění jen .git/\n"), style=text)
+        files = list(dict.fromkeys(f for pt in chosen for f in patch_files(pt)))
+        t.append(f"{_('soubory'):<{label_w}}", style=muted)
+        t.append(files_text(files) + "\n", style=text)
+        t.append(f"{_('potom'):<{label_w}}", style=muted)
+        key = Style(color=p.accent, bold=True)
+        t.append(self.rd.key("confirm_fix").replace("enter", "⏎"), style=key)
+        t.append(_(" jen větev, odešleš ji sám na další stránce\n"), style=text)
+        if c and not self.dirty:
+            t.append(" " * label_w)
+            t.append(self.rd.key("fix_publish"), style=key)
+            t.append(_(" větev → push → PR → merge až po zelené CI"), style=text)
         self.query_one("#rx-summary", Static).update(t)
 
     def _render_diff(self) -> None:
@@ -331,26 +471,27 @@ class FixScreen(RepoChromeMixin, BaseScreen):
                 text.append("\n")
             self.query_one("#diff", Static).update(text)
             return
-        files = ", ".join(
-            [c.path for c in patch.changes[:3]]
-            + [
-                f".git/{'config' if a.kind == 'git_config' else 'hooks/' + a.key}"
-                for a in patch.local
-            ]
+        n_files = len(patch_files(patch))
+        panel.border_title = _(" NÁHLED ZMĚN · {check} · {files} ").format(
+            check=patch.check_id,
+            files=count(n_files, _("soubor"), _("soubory"), _("souborů")),
         )
-        panel.border_title = _(" NÁHLED ZMĚN · {files} ").format(files=files)
         width = max(20, panel.size.width - 4)
         text = diff_text(patch.diff(), self.rd.palette, width)
         if patch.notes:
+            # upozornění hned pod diffem, ne až ve výsledné hlášce (#217)
             text.append("\n")
             for note in patch.notes:
-                text.append(f"! {note}\n", style=Style(color=self.rd.palette.med))
+                text.append(
+                    wrapped(f"! {note}", width, indent="") + "\n",
+                    style=Style(color=self.rd.palette.med),
+                )
         self.query_one("#diff", Static).update(text)
 
     @on(OptionList.OptionHighlighted, "#rx")
     def _highlighted(self, event: OptionList.OptionHighlighted) -> None:
-        key = event.option.id
-        self.current = next((pt for pt in self.patches if pt.key == key), None)
+        cid = event.option.id
+        self.current = self.patch_for(cid) if cid in self.rows else None
         self._render_diff()
 
     @on(OptionList.OptionSelected, "#rx")
@@ -361,22 +502,40 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         lst = self.query_one("#rx", OptionList)
         if lst.highlighted is None or self.selected is None or not self.patches:
             return
-        patch = self.patches[lst.highlighted]
+        if lst.highlighted >= len(self.rows):
+            return
+        patch = self.patch_for(self.rows[lst.highlighted])
         if patch.key in self.selected:
             self.selected.discard(patch.key)
         else:
             # varianty jedné kontroly se vylučují
-            self.selected -= {o.key for o in self.patches if o.check_id == patch.check_id}
+            self.selected -= {o.key for o in self.variants(patch.check_id)}
             self.selected.add(patch.key)
+        self._render_list()
+
+    def action_fix_variant(self) -> None:
+        """Přepne položku na další variantu opravy; vybraná zůstane vybraná (#217)."""
+        lst = self.query_one("#rx", OptionList)
+        if lst.highlighted is None or lst.highlighted >= len(self.rows) or self.selected is None:
+            return
+        cid = self.rows[lst.highlighted]
+        options = self.variants(cid)
+        if len(options) < 2:
+            self.notify(_("Tahle oprava má jen jednu variantu."))
+            return
+        old = self.patch_for(cid)
+        self.variant[cid] = (options.index(old) + 1) % len(options)
+        new = self.patch_for(cid)
+        if old.key in self.selected:
+            self.selected.discard(old.key)
+            self.selected.add(new.key)
+        self.current = new
         self._render_list()
 
     def action_select_all(self) -> None:
         if self.selected is None:
             return
-        firsts: dict[str, str] = {}
-        for pt in self.patches:
-            firsts.setdefault(pt.check_id, pt.key)
-        ids = set(firsts.values())
+        ids = {self.patch_for(cid).key for cid in self.rows}
         self.selected = set() if self.selected >= ids else ids
         self._render_list()
 

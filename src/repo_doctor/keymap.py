@@ -173,6 +173,8 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("toggle_fix", "space", "fix", _("vybrat opravu"), label="space"),
     _a("select_all", "A", "fix", _("vybrat vše / nic"), meaning="select_all"),
     _a("confirm_fix", "enter", "fix", _("provést vybrané"), label="⏎", meaning="enter"),
+    # v = přepnout na jinou podobu, jako v Odeslání oprav (#217: jiná varianta opravy)
+    _a("fix_variant", "v", "fix", _("jiná varianta opravy"), meaning="view"),
     _a(
         "fix_publish",
         "D",
