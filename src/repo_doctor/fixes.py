@@ -112,6 +112,9 @@ class Plan:
     blocked: list[Blocked] = field(default_factory=list)
 
 
+GITIGNORE_FIRST = frozenset({"gitignore-missing", "gitignore-incomplete"})
+
+
 def plan_all(repo: RepoContext, findings: list[Finding]) -> Plan:
     """Patche pro opravitelné nálezy a kontroly, u kterých oprava nevznikla (s důvodem).
 
@@ -122,7 +125,11 @@ def plan_all(repo: RepoContext, findings: list[Finding]) -> Plan:
         if f.fixable:
             grouped[f.check_id].append(f)
     result = Plan(patches=[])
-    for check_id, items in grouped.items():
+    # základní .gitignore napřed: obecné vzory (`.env`) pak pokryjí konkrétní cesty
+    # z dalších oprav (`/.env`) a ty se do souboru nepřidají (#213)
+    order = sorted(grouped, key=lambda cid: cid not in GITIGNORE_FIRST)
+    for check_id in order:
+        items = grouped[check_id]
         check: Check | None = get_check(check_id)
         if check is None:
             continue

@@ -565,10 +565,18 @@ def _first_match(rule: Rule, line: str) -> str | None:
     return None
 
 
-def scan_line(line: str, path: str, lineno: int, *, fixture: bool = False) -> Iterator[SecretMatch]:
+def scan_line(
+    line: str,
+    path: str,
+    lineno: int,
+    *,
+    fixture: bool = False,
+    only: frozenset[str] | None = None,
+) -> Iterator[SecretMatch]:
     """Nejvýš jeden nález na řádek; specifická pravidla mají přednost před obecným.
 
     `fixture=True` (testovací data): obecná pravidla se vynechají, jednoznačné formáty platí dál.
+    `only`: projdou se jen vyjmenovaná pravidla (doplněk k výsledkům gitleaks).
     """
     if any(marker in line for marker in ALLOW_MARKERS):
         return
@@ -577,6 +585,8 @@ def scan_line(line: str, path: str, lineno: int, *, fixture: bool = False) -> It
         return
     is_config = bool(CONFIG_FILE.search(path))
     for rule, keywords in RULE_KEYWORDS:
+        if only is not None and rule.id not in only:
+            continue
         if rule.config_only and not is_config:
             continue
         if rule.paths is not None and not rule.paths.search(path):
@@ -598,14 +608,15 @@ def scan_line(line: str, path: str, lineno: int, *, fixture: bool = False) -> It
             return
 
 
-def scan_text(text: str, path: str) -> list[SecretMatch]:
+def scan_text(text: str, path: str, *, only: frozenset[str] | None = None) -> list[SecretMatch]:
     if is_skipped_path(path):
         return []
     lowered = path.lower()
     found: list[SecretMatch] = []
-    if lowered.endswith(".ipynb"):
+    # s `only` prochází notebooky a HAR volající zvlášť
+    if only is None and lowered.endswith(".ipynb"):
         found.extend(scan_notebook(text, path))
-    elif lowered.endswith(".har"):
+    elif only is None and lowered.endswith(".har"):
         found.extend(scan_har(text, path))
     fixture = is_fixture_path(path)
     # surové řádky vždy – i notebook, kdyby se JSON četl jinak než v Jupyteru (nebo vůbec)
@@ -613,7 +624,7 @@ def scan_text(text: str, path: str) -> list[SecretMatch]:
     for i, line in enumerate(text.splitlines(), start=1):
         if len(line) > 4000:  # minifikované řádky
             continue
-        for m in scan_line(line, path, i, fixture=fixture):
+        for m in scan_line(line, path, i, fixture=fixture, only=only):
             if m.fingerprint not in seen:
                 seen.add(m.fingerprint)
                 found.append(m)
@@ -897,29 +908,67 @@ def _exec(cmd: list[str], timeout: float, env: dict[str, str] | None = None) -> 
 
 
 # gitleaks pojmenuje pravidla anglicky (aws-access-token, gcp-api-key…); v nálezu chceme
-# stejný přeložený název jako u vestavěného skeneru (#199). Klíč = první část RuleID.
-_GITLEAKS_PREFIX = {
-    "gcp": "google-api-key",
-    "github": "github-token",
-    "gitlab": "gitlab-token",
-    "private": "private-key",
-    "generic": "generic-secret",
-    "telegram": "telegram-bot-token",
-    "hashicorp": "generic-secret",
+# stejný přeložený název jako u vestavěného skeneru (#199). Výslovná tabulka RuleID → vlastní
+# pravidlo: shoda ID nestačí, `github-pat` v gitleaks je klasický `ghp_…`, u nás `github_pat_…`
+# (#213).
+GITLEAKS_RULES = {
+    "github-pat": "github-token",
+    "github-oauth": "github-token",
+    "github-app-token": "github-token",
+    "github-refresh-token": "github-token",
+    "github-fine-grained-pat": "github-pat",
+    "aws-access-token": "aws-access-key",
+    "gcp-api-key": "google-api-key",
+    "slack-bot-token": "slack-token",
+    "slack-user-token": "slack-token",
+    "slack-app-token": "slack-token",
+    "slack-config-access-token": "slack-token",
+    "slack-config-refresh-token": "slack-token",
+    "slack-legacy-token": "slack-token",
+    "slack-legacy-bot-token": "slack-token",
+    "slack-legacy-workspace-token": "slack-token",
+    "slack-webhook-url": "slack-webhook",
+    "anthropic-api-key": "anthropic-key",
+    "anthropic-admin-api-key": "anthropic-key",
+    "openai-api-key": "openai-key",
+    "stripe-access-token": "stripe-key",
+    "npm-access-token": "npm-token",
+    "pypi-upload-token": "pypi-token",
+    "discord-api-token": "discord-token",
+    "discord-client-secret": "discord-token",
+    "telegram-bot-api-token": "telegram-bot-token",
+    "sendgrid-api-token": "sendgrid-key",
+    "twilio-api-key": "twilio-key",
+    "age-secret-key": "age-secret-key",
+    "private-key": "private-key",
+    "jwt": "jwt",
+    "jwt-base64": "jwt",
+    "generic-api-key": "generic-secret",
+    "hashicorp-tf-api-token": "generic-secret",
 }
+# celé rodiny pravidel gitleaks se stejným významem (gitlab-pat, gitlab-ptt…)
+GITLEAKS_FAMILIES = {
+    "gitlab-": "gitlab-token",
+    "digitalocean-": "digitalocean-token",
+    "huggingface-": "huggingface-token",
+    "mailgun-": "mailgun-key",
+}
+# Vestavěná pravidla, která gitleaks ve výchozí konfiguraci nemá; projdou se i s gitleaksem.
+GITLEAKS_SUPPLEMENT = frozenset({"connection-string", "npmrc-auth", "docker-auth"})
+
+
+def gitleaks_rule(rule_id: str) -> str | None:
+    """Vlastní pravidlo odpovídající RuleID z gitleaks, None pro neznámé."""
+    if rule_id in GITLEAKS_RULES:
+        return GITLEAKS_RULES[rule_id]
+    return next((own for pre, own in GITLEAKS_FAMILIES.items() if rule_id.startswith(pre)), None)
 
 
 def gitleaks_kind(rule_id: str) -> str:
     """Přeložený druh tajemství pro RuleID z gitleaks."""
-    own = {r.id: r.kind for r in RULES}
-    if rule_id in own:
-        return _(own[rule_id])
-    prefix = rule_id.split("-", 1)[0]
-    target = _GITLEAKS_PREFIX.get(prefix)
-    if target is None:
-        target = next((r.id for r in RULES if r.id.split("-", 1)[0] == prefix), None)
+    target = gitleaks_rule(rule_id)
     if target is not None:
-        return _(own[target])
+        return _(next(r.kind for r in RULES if r.id == target))
     return _("Tajemství (pravidlo gitleaks {rule})").format(rule=rule_id)
 
 

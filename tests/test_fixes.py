@@ -77,7 +77,7 @@ def test_apply_creates_branch_and_commits(tmp_path: Path) -> None:
     gi = git(rb.path, "show", f"{branch}:.gitignore")
     assert gi.startswith("node_modules/\n")
     assert "# repo-doctor: doplněno 2026-09-30\n.env\n" in gi
-    assert "/.env" in gi
+    assert "/.env" not in gi  # `.env` už pokrývá i kořenový soubor (#213)
     assert gi.count("\n.env\n") == 1  # bez duplicit
     files = git(rb.path, "ls-tree", "-r", "--name-only", branch).split()
     assert ".env" not in files
