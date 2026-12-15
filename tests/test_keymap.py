@@ -38,11 +38,12 @@ def test_every_function_has_one_action() -> None:
 
 
 def test_legacy_ids_still_work() -> None:
-    assert migrate_overrides({"dash_fix": "F3", "screen_overview": "F1"}) == {"open_fix": "F3"}
+    assert migrate_overrides({"dash_fix": "F3"}) == {"open_fix": "F3"}
     assert migrate_overrides({"detail_fix": "F3", "open_fix": "F4"}) == {"open_fix": "F4"}
     assert migrate_overrides({"screen_detail": "F2"}) == {"open_card": "F2"}
     km = build_keymap({"detail_fix": "ctrl+f", "screen_overview": "F1"})
     assert km["open_fix"] == "ctrl+f"
+    assert km["screen_overview"] == "f1"  # od #214 zase platná akce (záložka 0 Přehled)
 
 
 def test_open_fix_conflicts_in_both_contexts() -> None:

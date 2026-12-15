@@ -17,7 +17,7 @@ from packaging.version import Version
 from repo_doctor import __version__, cli, schedule, update
 from repo_doctor.config import Config
 from repo_doctor.update import InstallKind, Release, UpdateError
-from tests.tui_helpers import make_app
+from tests.tui_helpers import make_app, notes
 
 NEWER = Version(__version__).major + 1
 NEWER_TAG = f"v{NEWER}.0.0"
@@ -403,7 +403,7 @@ async def test_tui_shows_update_notice(tmp_path: Path) -> None:
     async with app.run_test(size=(100, 31)) as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
-        assert any("9.0.0" in str(n.message) for n in app._notifications)
+        assert any("9.0.0" in str(n.message) for n in notes(app))
 
 
 async def test_tui_update_check_respects_config_and_offline(tmp_path: Path) -> None:

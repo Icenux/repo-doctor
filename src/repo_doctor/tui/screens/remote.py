@@ -23,6 +23,7 @@ from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.forms import CloneDialog, CloneRequest
 from repo_doctor.tui.util import git_state, home_path
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 
 if TYPE_CHECKING:
@@ -46,10 +47,11 @@ class RemoteScreen(BaseScreen):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         with Vertical(classes="page panel", id="remote-page"):
             yield Static(id="remote-note", classes="page-header")
             yield DataTable(id="remote", cursor_type="row")
-        yield KeyBar(["clone", "remote_view", "remote_refresh", ("esc", _("zpět")), "help"])
+        yield KeyBar(["clone", "remote_view", "remote_refresh"])
 
     def on_mount(self) -> None:
         self.render_view()

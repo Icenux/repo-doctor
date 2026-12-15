@@ -22,6 +22,7 @@ from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.util import home_path
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 
 if TYPE_CHECKING:
@@ -42,6 +43,7 @@ class ToolsScreen(BaseScreen):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         with Vertical(classes="page panel") as page:
             page.border_title = _(" nástroje ")
             yield Static(id="tools-note", classes="page-header")
@@ -53,8 +55,6 @@ class ToolsScreen(BaseScreen):
                 "tools_install_all",
                 "tools_update",
                 "tools_remove",
-                ("esc", _("zpět")),
-                "help",
             ]
         )
 

@@ -16,12 +16,12 @@ from textual.screen import Screen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from repo_doctor.czech import plural
+from repo_doctor.czech import repositories
 from repo_doctor.i18n import _
 from repo_doctor.models import Category, RepoResult, Severity
 from repo_doctor.scoring import Band
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import NavMixin
+from repo_doctor.tui.screens.base import ChromeMixin, NavMixin
 from repo_doctor.tui.triage_model import (
     GROUP_LABELS,
     SORT_COLUMNS,
@@ -31,6 +31,7 @@ from repo_doctor.tui.triage_model import (
     forge_key,
 )
 from repo_doctor.tui.util import home_path, pad
+from repo_doctor.tui.widgets.chrome import TopBar, now_text
 from repo_doctor.tui.widgets.keybar import KeyBar
 from repo_doctor.tui.widgets.panel import split_title
 from repo_doctor.tui.widgets.triage import (
@@ -43,7 +44,7 @@ from repo_doctor.tui.widgets.triage import (
 from repo_doctor.tui.widgets.vitals import Vitals, vitals_text
 
 if TYPE_CHECKING:
-    from repo_doctor.tui.app import RepoDoctorApp
+    from repo_doctor.tui.app import RepoDoctorApp, StatusMessage
 
 SIDEBAR_W = 22
 SCROLLBAR_GAP = 2  # posuvník seznamu triáže + jedna mezera před ním
@@ -52,19 +53,15 @@ NOTIFICATIONS_SHOWN = 5  # kolik posledních událostí léčby ukáže levý pa
 MIN_NAME_W = 13  # nejdelší názvy ve wireframu („thesis-2019“, „infra-notes“) se vejdou celé
 SCAN_ANIMATION_INTERVAL = 0.12  # s mezi snímky animace pruhu skenu
 # krátké tvary pro lištu; plné popisky jsou v nápovědě a paletě
+# obrazovky jsou v horní liště (#214); lišta vypouští položky zprava, méně důležité jsou na konci
 DASH_KEYS: list[str | tuple[str, str]] = [
-    ("scan_all", _("sken všech rep")),
-    ("search", _("hledat")),
-    ("open_card", _("karta")),
+    ("open_card", _("karta repa")),
     ("open_fix", _("léčba")),
-    ("screen_folders", _("složky")),
-    ("screen_forges", "hostingy"),
-    ("screen_settings", _("nastavení")),
-    # lišta vypouští položky zprava: méně důležité jsou na konci, aby se Nastavení vešlo i na 120 sloupců
+    ("scan_all", _("sken všech")),
     ("scan_repo", _("sken repa")),
+    ("search", _("hledat")),
     ("collapse_band", _("sbalit")),
-    "help",
-    ("quit", _("konec")),
+    ("toggle_offline", "offline"),
 ]
 
 
@@ -82,7 +79,7 @@ class TriageList(OptionList):
     """
 
 
-class DashboardScreen(NavMixin, Screen[Any]):
+class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
     help_context = "dashboard"
     BINDINGS = [
         *bindings("nav"),
@@ -102,6 +99,7 @@ class DashboardScreen(NavMixin, Screen[Any]):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         yield Vitals(id="vitals")
         with Horizontal(id="body"):
             yield SideBar(id="sidebar")
@@ -136,6 +134,36 @@ class DashboardScreen(NavMixin, Screen[Any]):
 
     def on_screen_resume(self) -> None:
         self.refresh_data()
+        self.rd.refresh_chrome()
+
+    # ------------------------------------------------------------------ kostra (#214)
+    def crumbs(self) -> list[str]:
+        from repo_doctor.tui.widgets.chrome import tab_label
+
+        return [tab_label("dashboard"), repositories(len(self.rd.result.repos))]
+
+    def chrome_right(self, width: int) -> Text | None:
+        return now_text(self.rd, width)
+
+    def status_default(self) -> StatusMessage | None:
+        """Bez novější hlášky: výsledek posledního skenu a změna od včerejška."""
+        from repo_doctor.tui.app import StatusMessage
+
+        result = self.rd.result
+        if result.finished_at is None:
+            return None
+        text = _("Sken dokončen {time:%H:%M} · {repos}").format(
+            time=result.finished_at.astimezone(), repos=repositories(len(result.repos))
+        )
+        labels = {"high": "▲ HIGH", "medium": "◆ MED", "low": "● LOW"}
+        delta = [
+            f"{'+' if v > 0 else '−'}{abs(v)} {labels[k]}"
+            for k in ("high", "medium", "low")
+            if (v := self.rd.history_delta.get(k))
+        ]
+        if delta:
+            text += " · " + _("od včerejška: {delta}").format(delta="  ".join(delta))
+        return StatusMessage(text, "ok")
 
     # ------------------------------------------------------------------ vykreslení
     @property
@@ -152,16 +180,7 @@ class DashboardScreen(NavMixin, Screen[Any]):
         p = app.palette
         limits = app.config.limits
         vitals = self.query_one(Vitals)
-        forges = len(app.config.forges)
-        mode = _("○ offline") if app.offline else _("● online")
-        when = app.result.finished_at
-        right = (
-            _("{mode} · sken {astimezone:%H:%M}").format(mode=mode, astimezone=when.astimezone())
-            if when
-            else mode
-        )
-        right += f" · {forges} {plural(forges, _('hosting'), _('hostingy'), _('hostingů'))}"
-        split_title(vitals, _("repo-doctor · triáž"), right)
+        split_title(vitals, _("souhrn"))
         vitals.update(
             vitals_text(
                 app.result,

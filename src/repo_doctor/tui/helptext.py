@@ -50,10 +50,23 @@ GENERAL: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         N_("Obrazovky"),
         (
-            N_("1 složky s repy · 2 hostingy (GitHub, Forgejo…) · 3 vzdálená repa"),
-            N_("4 nastavení · 5 export reportu · 6 úklid místa · 7 synchronizace · 8 nástroje"),
             N_(
-                "Přehled (triáž) je domovská obrazovka, kam se vrátíš přes q nebo Esc. "
+                "Horní lišta ukazuje záložky s čísly: 0 přehled · 1 složky · 2 hostingy · "
+                "3 vzdálená repa · 6 úklid · 7 synchronizace · 5 export · 4 nastavení · "
+                "8 nástroje. Aktivní je zvýrazněná, vpravo je stav připojení a čas skenu."
+            ),
+            N_(
+                "Pod ní jsou drobečky (Přehled › repo › Léčba) a u repa jeho postup "
+                "sken → léčba → push → PR → CI → merge; na přehledu místo postupu řádek "
+                "„Co teď“."
+            ),
+            N_(
+                "Nad klávesami je stavový řádek s výsledkem poslední akce a průběhem skenu; "
+                "vyskakovací hláška zůstává jen u chyb. Vlevo dole jsou akce obrazovky "
+                "(hlavní zvýrazněná), vpravo vždy esc zpět, ? nápověda a ctrl+p příkazy."
+            ),
+            N_(
+                "Přehled (triáž) je domovská obrazovka, kam se vrátíš přes 0, q nebo Esc. "
                 "Na každé obrazovce ukáže ? nápovědu jen k ní."
             ),
         ),

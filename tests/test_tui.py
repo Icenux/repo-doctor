@@ -1138,9 +1138,13 @@ def test_scan_bar_is_green_where_filled() -> None:
     assert any(scan_bar(10, 5, 10, f, PALETTE).plain[5:].strip() for f in range(40))
 
 
-async def test_dashboard_keybar_shows_settings(tmp_path: Path) -> None:
-    """Nastavení je ve spodní liště přehledu (#89), i na 120 sloupcích."""
+async def test_dashboard_tabs_show_settings(tmp_path: Path) -> None:
+    """Nastavení je v liště záložek (#89, #214): na 160 sloupcích celé, na 120 zkrácené."""
+    app = make_app(tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        assert "Nastavení" in screen_text(app)
     app = make_app(tmp_path)
     async with app.run_test(size=(120, 32)) as pilot:
         await pilot.pause()
-        assert "nastavení" in screen_text(app)
+        assert "Nast." in screen_text(app)

@@ -265,11 +265,12 @@ asyncio.run(main())
     out = _run_en(code, tmp_path)
     for needle in (
         "TRIAGE",
-        "scan all repos",
+        "scan all",
+        "Overview",
         "repositories",
         "HIGH",
         "sorted by finding severity",
-        "quit",
+        "commands",
     ):
         assert needle in out, needle
     assert "skenovat" not in out and "Nastavení" not in out

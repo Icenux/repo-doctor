@@ -36,6 +36,7 @@ from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.util import home_path
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 
 if TYPE_CHECKING:
@@ -91,13 +92,14 @@ class CleanupScreen(BaseScreen):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         with Vertical(classes="page panel") as page:
             page.border_title = _(" úklid místa ")
             yield Static(id="cleanup-note", classes="page-header")
             table: DataTable[str | Text] = DataTable(id="cleanup", cursor_type="row")
             yield table
             yield Static(id="cleanup-summary")
-        yield KeyBar(["cleanup_toggle", "cleanup_all", "cleanup_apply", ("esc", _("zpět")), "help"])
+        yield KeyBar(["cleanup_toggle", "cleanup_all", "cleanup_apply"])
 
     def on_mount(self) -> None:
         p = self.rd.palette

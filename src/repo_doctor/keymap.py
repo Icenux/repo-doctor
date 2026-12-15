@@ -71,7 +71,8 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("help", "question_mark", "global", _("nápověda"), label="?"),
     _a("help_all", "H", "global", _("úplná nápověda (vše)"), show=False),
     _a("command_palette", "ctrl+p", "global", _("příkazová paleta"), show=False),
-    # přehled, karta repa a léčba nemají číslo: ⏎ a f na přehledu, zpět q / esc (#32)
+    # záložky v horní liště (#214); karta repa, léčba a odeslání jsou pod Přehledem
+    _a("screen_overview", "0", "global", _("přehled (triáž)"), "go_home_screen", show=False),
     _a("screen_folders", "1", "global", _("složky s repy"), "open_screen('folders')"),
     _a("screen_forges", "2", "global", _("hostingy (GitHub, Forgejo…)"), "open_screen('forges')"),
     _a("screen_remote", "3", "global", _("vzdálená repa"), "open_screen('remote')", show=False),
@@ -191,7 +192,7 @@ LEGACY_IDS = {
     "screen_fix": "open_fix",
     "screen_detail": "open_card",
 }
-REMOVED_IDS = {"screen_overview"}  # na přehled vede q / esc
+REMOVED_IDS: set[str] = set()
 
 _SYMBOLS = {
     "?": "question_mark",
