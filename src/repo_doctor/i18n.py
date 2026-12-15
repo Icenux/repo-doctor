@@ -156,6 +156,23 @@ def parse_po(text: str) -> dict[str, str]:
     return result
 
 
+_LINE = re.compile(r'^(?:msgid |msgstr )?"(?:[^"\\]|\\.)*"$')
+
+
+def malformed_lines(text: str) -> list[int]:
+    """Čísla řádků s textem, který parser .po neumí přečíst celý.
+
+    Typicky neescapovaná uvozovka uprostřed (`msgstr "Odkaz na "x", …"`): parser vezme jen
+    úsek do ní a zbytek překladu by tiše zahodil.
+    """
+    bad = []
+    for no, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if line.startswith(("msgid ", "msgstr ", '"')) and not _LINE.match(line):
+            bad.append(no)
+    return bad
+
+
 @cache
 def catalog(lang: Language) -> dict[str, str]:
     try:

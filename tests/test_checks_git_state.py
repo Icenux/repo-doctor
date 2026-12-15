@@ -45,7 +45,7 @@ def test_uncommitted(tmp_path: Path) -> None:
     rb.write("a", "b").write("n", "n")
     (f,) = run("uncommitted", rb.path)
     assert f.data["count"] == 2
-    assert "1 změněných" in f.message and "1 nesledovaných" in f.message
+    assert "změněné: 1" in f.message and "nesledované: 1" in f.message
 
 
 def test_no_remote(tmp_path: Path) -> None:
