@@ -211,7 +211,7 @@ async def test_page_shows_pr_ci_checks_and_why_merge_is_blocked(
         await open_detail(app, pilot)
         text = screen_text(app)
         assert BRANCH in text and "#7 otevřený" in text
-        assert "selhala – 1 z 2 kontrol" in text
+        assert "selhala 1 z 2 kontrol" in text
         assert "test" in text and "lint" in text
         assert "CI selhala" in text  # důvod, proč merge nejde
         # klávesa M dá jen upozornění, žádný dialog
@@ -230,7 +230,7 @@ async def test_page_refreshes_itself_while_ci_runs(
         page = await open_detail(app, pilot)
         assert page.status is not None and page.status.ci is not None
         assert page.status.ci.state == "pending" and page._timer is not None
-        assert "běží – 1 z 2 kontrol ještě neskončilo" in screen_text(app)
+        assert "běží 1 z 2 kontrol" in screen_text(app)
         mock_pr_state(sha, checks=GREEN)
         await pilot.press("ctrl+r")  # ruční obnovení, bez čekání na časovač
         await settle(app, pilot)
@@ -300,7 +300,7 @@ async def test_pipeline_view_shows_jobs_dependencies_and_steps(
         await settle(app, pilot)
         text = screen_text(app)
         assert page.show_pipeline and "lint" in text and "build" in text and "▶" in text
-        assert "odkaz" not in text and "Kontroly CI" not in text  # tabulka je schovaná
+        assert "KONTROLY CI" not in text  # tabulka je schovaná
         view = page.query_one(PipelineView)
         graph = view.graphs[0]
         assert graph.title == "CI" and [[graph.jobs[i].name for i in c] for c in graph.columns] == [
@@ -316,7 +316,7 @@ async def test_pipeline_view_shows_jobs_dependencies_and_steps(
         await pilot.press("w")
         assert opened == ["https://github.com/nekdo/proj/job/2"]
         await pilot.press("v")
-        assert not page.show_pipeline and "odkaz" in screen_text(app)
+        assert not page.show_pipeline and "KONTROLY CI" in screen_text(app)
 
 
 def test_duration_and_fit_helpers() -> None:

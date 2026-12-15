@@ -124,3 +124,31 @@ def test_chrome_statusline(snap_compare: Any, tmp_path: Path) -> None:
         await pilot.pause()
 
     assert snap_compare(make_app(tmp_path), terminal_size=(100, 31), run_before=run_before)
+
+
+@pytest.mark.parametrize("kind", ["before", "pending", "failure", "ready", "merged"])
+def test_publish_states(
+    snap_compare: Any, tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Odeslání oprav (#218): před pushem, čeká na CI, CI selhala, připraveno, po merge."""
+    import time
+
+    from repo_doctor.tui.screens.publish import PublishScreen
+    from tests.publish_states import state
+
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+
+    async def run_before(pilot: Any) -> None:
+        app = pilot.app
+        screen = PublishScreen(app.result.repos[0].path)
+        app.push_screen(screen)
+        await _wait(pilot)
+        screen._loaded(state(kind))
+        if screen._timer is not None:
+            screen._timer.stop()
+        if kind == "failure":
+            await pilot.press("down", "down", "enter")  # rozbalí kroky selhaného jobu
+        await pilot.pause()
+
+    assert snap_compare(make_app(tmp_path), terminal_size=(160, 40), run_before=run_before)
