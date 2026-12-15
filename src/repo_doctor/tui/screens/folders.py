@@ -19,6 +19,7 @@ from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.screens.forms import RootDialog
 from repo_doctor.tui.util import home_path
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 
 if TYPE_CHECKING:
@@ -38,6 +39,7 @@ class FoldersScreen(BaseScreen):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         with Vertical(classes="page panel") as page:
             page.border_title = _(" složky ")
             yield Static(id="folders-note", classes="page-header")
@@ -52,8 +54,6 @@ class FoldersScreen(BaseScreen):
                 "folder_delete",
                 "folder_toggle",
                 "scan_all",
-                ("esc", _("zpět")),
-                "help",
             ]
         )
 

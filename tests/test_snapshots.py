@@ -109,3 +109,18 @@ def test_detail_unchecked_repo(snap_compare: Any, tmp_path: Path) -> None:
     ]
     app = make_app(tmp_path, result=result)
     assert snap_compare(app, terminal_size=(80, 24), press=["enter"])
+
+
+def test_chrome_tab_screen(snap_compare: Any, tmp_path: Path) -> None:
+    """Společná kostra (#214) na obrazovce se záložkou: aktivní záložka, drobečky, patička."""
+    assert snap_compare(make_app(tmp_path), terminal_size=(120, 30), press=["2"])
+
+
+def test_chrome_statusline(snap_compare: Any, tmp_path: Path) -> None:
+    """Hláška akce jde do stavového řádku, ne do vyskakovací (#214)."""
+
+    async def run_before(pilot: Any) -> None:
+        pilot.app.notify("Ukázková hláška ve stavovém řádku.")
+        await pilot.pause()
+
+    assert snap_compare(make_app(tmp_path), terminal_size=(100, 31), run_before=run_before)

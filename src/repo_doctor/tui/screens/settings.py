@@ -20,6 +20,7 @@ from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.util import available_editors, editor_installed, home_path, resolve_editor
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.forms import IntRange, PositiveNumber, split_list
 from repo_doctor.tui.widgets.keybar import KeyBar
 
@@ -67,6 +68,7 @@ class SettingsScreen(BaseScreen):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         cfg = self.rd.config
         with VerticalScroll(classes="page panel form", id="settings") as page:
             page.border_title = _(" nastavení ")
@@ -297,8 +299,6 @@ class SettingsScreen(BaseScreen):
                 ("space", _("přepnout")),
                 ("tab", _("další pole")),
                 "settings_allow_remove",
-                ("esc", _("zpět")),
-                "help",
             ]
         )
 

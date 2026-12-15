@@ -18,7 +18,7 @@ from tests.test_publish import BRANCH, TOKEN, fix_repo
 from tests.test_publish_tui import confirm, press_ok, result_for, settle
 from tests.test_tui import _messy, _result_for
 from tests.test_workflow import OK, RUNNING, FakeGitHub, no_sleep
-from tests.tui_helpers import CONFIG, make_app, screen_text
+from tests.tui_helpers import CONFIG, make_app, notes, screen_text
 
 pytestmark = pytest.mark.usefixtures("allow_file")
 
@@ -83,10 +83,10 @@ async def test_fix_publish_needs_a_selection_and_online_mode(tmp_path: Path) -> 
         await settle(app, pilot)
         await pilot.press("A", "P")  # A odznačí vše → nic nevybráno
         assert isinstance(app.screen, FixScreen)
-        assert any("Nic není vybráno" in n.message for n in app._notifications)
+        assert any("Nic není vybráno" in n.message for n in notes(app))
         await pilot.press("A", "P")  # offline
         assert isinstance(app.screen, FixScreen)
-        assert any("offline" in n.message for n in app._notifications)
+        assert any("offline" in n.message for n in notes(app))
 
 
 async def test_clicking_a_notification_opens_its_page_and_marks_it_read(tmp_path: Path) -> None:
@@ -122,7 +122,7 @@ async def test_notification_of_a_repo_that_is_gone_only_warns(tmp_path: Path) ->
         dash(app)._open_notification(f"n:{entry.id}")
         await pilot.pause()
         assert isinstance(app.screen, DashboardScreen)
-        assert any("už není ve výsledcích" in n.message for n in app._notifications)
+        assert any("už není ve výsledcích" in n.message for n in notes(app))
 
 
 async def test_mark_all_read_by_key_and_by_item(tmp_path: Path) -> None:
@@ -185,7 +185,7 @@ async def test_only_one_workflow_per_repo(tmp_path: Path) -> None:
         app.workflows.live[path] = "čekám na CI"
         assert app.workflows.start_publish(path) is False
         await pilot.pause()
-        assert any("už běží" in n.message for n in app._notifications)
+        assert any("už běží" in n.message for n in notes(app))
         app.on_inbox_changed()
         await pilot.pause()
         assert "NOTIFIKACE" in screen_text(app) and "⟳" in screen_text(app)

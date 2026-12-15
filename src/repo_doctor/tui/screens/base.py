@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
+from rich.text import Text
 from textual.binding import Binding
 from textual.screen import ModalScreen, Screen
 from textual.widget import Widget
@@ -94,7 +95,89 @@ class NavMixin:
         _jump(self.focused, -self._half())
 
 
-class BaseScreen(NavMixin, Screen[Any]):
+# obrazovky, které mají vlastní záložku v horní liště; ostatní (karta repa…) patří pod Přehled
+TAB_SCREENS = {"folders", "forges", "remote", "cleanup", "sync", "export", "settings", "tools"}
+
+
+class ChromeMixin:
+    """Co ukáže společná kostra (#214): aktivní záložka, drobečky a pravá část pod lištou."""
+
+    help_context: str = "global"
+
+    @property
+    def _app(self) -> Any:
+        return cast(Any, self).app
+
+    @property
+    def tab(self) -> str:
+        return self.help_context if self.help_context in TAB_SCREENS else "dashboard"
+
+    def crumbs(self) -> list[str]:
+        from repo_doctor.keymap import CONTEXTS
+        from repo_doctor.tui.widgets.chrome import tab_label
+
+        if self.tab != "dashboard":
+            return [tab_label(self.tab)]
+        return [tab_label("dashboard"), CONTEXTS.get(self.help_context, "")]
+
+    def chrome_right(self, width: int) -> Text | None:
+        return None
+
+    def on_screen_resume(self) -> None:
+        refresh = getattr(self._app, "refresh_chrome", None)
+        if callable(refresh):
+            refresh()
+
+
+class RepoChromeMixin(ChromeMixin):
+    """Obrazovka jednoho repa: drobečky `Přehled › repo › …` a vpravo postup repa."""
+
+    path: str
+    crumb_label: str = ""  # poslední drobeček (Léčba, Odeslání oprav); karta repa nemá
+    progress_status: Any = None  # PublishStatus po načtení
+    progress_loaded: bool = False
+
+    def crumbs(self) -> list[str]:
+        from repo_doctor.tui.widgets.chrome import tab_label
+
+        repo = self._app.repo(self.path)
+        name = repo.name if repo is not None else self.path.rstrip("/").rsplit("/", 1)[-1]
+        return [tab_label("dashboard"), name, *([_(self.crumb_label)] if self.crumb_label else [])]
+
+    def chrome_right(self, width: int) -> Text | None:
+        from repo_doctor.tui.progress import repo_progress
+        from repo_doctor.tui.widgets.chrome import progress_text
+
+        if not self.progress_loaded:
+            return None
+        scanned = self._app.repo(self.path) is not None
+        steps = repo_progress(self.progress_status, scanned=scanned)
+        return progress_text(self._app, steps, width)
+
+    def set_progress(self, status: Any) -> None:
+        self.progress_status, self.progress_loaded = status, True
+        self._app.refresh_chrome()
+
+    def load_progress(self) -> None:
+        """Místní stav opravné větve (bez hostingu) pro postup v řádku s drobečky."""
+        from pathlib import Path
+
+        from repo_doctor import publish
+        from repo_doctor.gitwrap import Git, GitError
+
+        app = self._app
+
+        def work() -> None:
+            try:
+                status = publish.local_status(Git(Path(self.path)), app.config)
+            except (GitError, OSError):
+                status = None
+            app.call_from_thread(self.set_progress, status)
+
+        cast(Any, self).run_worker(work, thread=True, group="chrome-progress", exit_on_error=False)
+
+
+class BaseScreen(ChromeMixin, NavMixin, Screen[Any]):
     """Obrazovka, kterou jde zavřít Esc (a globálně `q`)."""
 
     BINDINGS = [
@@ -113,4 +196,4 @@ class BaseModal(NavMixin, ModalScreen[Any]):
         self.dismiss(None)
 
 
-__all__ = ["BaseModal", "BaseScreen", "NavMixin", "SelectionList"]
+__all__ = ["BaseModal", "BaseScreen", "ChromeMixin", "NavMixin", "RepoChromeMixin", "SelectionList"]

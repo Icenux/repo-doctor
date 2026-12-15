@@ -1,0 +1,56 @@
+"""Postup repa na cestě sken → léčba → push → PR → CI → merge (řádek s drobečky, #214)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from repo_doctor.i18n import N_, _
+from repo_doctor.publish import PublishStatus
+
+StepState = Literal["done", "current", "running", "failed", "todo"]
+STEP_LABELS = (N_("sken"), N_("léčba"), N_("push"), "PR", "CI", "merge")
+MARKS: dict[StepState, str] = {
+    "done": "✓",
+    "current": "●",
+    "running": "◌",
+    "failed": "✗",
+    "todo": "○",
+}
+
+
+@dataclass(frozen=True)
+class Step:
+    label: str
+    state: StepState
+
+    @property
+    def mark(self) -> str:
+        return MARKS[self.state]
+
+
+def repo_progress(status: PublishStatus | None, *, scanned: bool = True) -> list[Step]:
+    """Kroky s jejich stavem. Bez `status` (zatím nenačtený) je na řadě léčba."""
+    first: StepState = "done" if scanned else "current"
+    states: list[StepState] = [first, "todo", "todo", "todo", "todo", "todo"]
+    if scanned:
+        states[1] = "current"
+    if status is not None and status.branch is not None:
+        states[1] = "done"
+        states[2] = "done" if status.pushed else "current"
+        if status.pushed:
+            pr = status.pr
+            states[3] = "done" if pr is not None else "current"
+            if pr is not None and pr.state == "merged":
+                states[4] = states[5] = "done"
+            elif pr is not None:
+                ci = status.ci.state if status.ci is not None else "none"
+                if ci == "pending":
+                    states[4] = "running"
+                elif ci == "failure":
+                    states[4] = "failed"
+                else:  # success, none (bez CI), unknown
+                    states[4] = "done" if ci in {"success", "none"} else "current"
+                    if states[4] == "done":
+                        states[5] = "current"
+    return [Step(_(label), state) for label, state in zip(STEP_LABELS, states, strict=True)]

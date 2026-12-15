@@ -14,7 +14,7 @@ import respx
 
 from repo_doctor import cli, paths, secrets_scan, tools
 from repo_doctor.tools import Download, InstallPlan, PackageManager, ToolsError
-from tests.tui_helpers import FakeTools, make_app, screen_text
+from tests.tui_helpers import FakeTools, make_app, notes, screen_text
 
 APT_HAS = "repo:\n  Installed: (none)\n  Candidate: 8.16.0-1\n"
 APT_NONE = "repo:\n  Installed: (none)\n  Candidate: (none)\n"
@@ -473,7 +473,7 @@ async def test_tui_install_all_missing(tmp_path: Path) -> None:
         await pilot.pause()
         assert fake.downloads == ["gitleaks"]
         # headless terminál pozastavit nejde → příkaz se jen ukáže k ručnímu spuštění
-        assert any("apt-get install wl-clipboard" in str(n.message) for n in app._notifications)
+        assert any("apt-get install wl-clipboard" in str(n.message) for n in notes(app))
 
 
 async def test_tui_install_only_selected_tool(tmp_path: Path) -> None:
@@ -493,7 +493,7 @@ async def test_tui_install_only_selected_tool(tmp_path: Path) -> None:
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert fake.downloads == []
-        assert any("apt-get install wl-clipboard" in str(n.message) for n in app._notifications)
+        assert any("apt-get install wl-clipboard" in str(n.message) for n in notes(app))
 
 
 async def test_tui_install_selected_already_installed(tmp_path: Path) -> None:
@@ -506,7 +506,7 @@ async def test_tui_install_selected_already_installed(tmp_path: Path) -> None:
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert not isinstance(app.screen, ConfirmDialog)
-        assert any("už je nainstalovaný" in str(n.message) for n in app._notifications)
+        assert any("už je nainstalovaný" in str(n.message) for n in notes(app))
 
 
 async def test_tui_install_nothing_missing(tmp_path: Path) -> None:
@@ -516,7 +516,7 @@ async def test_tui_install_nothing_missing(tmp_path: Path) -> None:
         await pilot.press("I")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        assert any("Všechny" in str(n.message) for n in app._notifications)
+        assert any("Všechny" in str(n.message) for n in notes(app))
 
 
 async def test_tui_install_unknown_distro_only_advises(tmp_path: Path) -> None:
@@ -529,7 +529,7 @@ async def test_tui_install_unknown_distro_only_advises(tmp_path: Path) -> None:
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert not isinstance(app.screen, ConfirmDialog)
-        assert any("ručně" in str(n.message) for n in app._notifications)
+        assert any("ručně" in str(n.message) for n in notes(app))
 
 
 async def test_tui_update_downloaded_tool(tmp_path: Path) -> None:
@@ -549,7 +549,7 @@ async def test_tui_update_downloaded_tool(tmp_path: Path) -> None:
         assert fake.downloaded["gitleaks"] == tools.GITLEAKS_VERSION
         await pilot.press("u")  # už aktuální
         await pilot.pause()
-        assert any("aktuální" in str(n.message) for n in app._notifications)
+        assert any("aktuální" in str(n.message) for n in notes(app))
 
 
 async def test_tui_remove_only_downloaded(tmp_path: Path) -> None:
@@ -562,7 +562,7 @@ async def test_tui_remove_only_downloaded(tmp_path: Path) -> None:
         await pilot.press("j", "d")  # wl-clipboard je ze systému
         await pilot.pause()
         assert not isinstance(app.screen, ConfirmDialog)
-        assert any("správcem balíčků" in str(n.message) for n in app._notifications)
+        assert any("správcem balíčků" in str(n.message) for n in notes(app))
         await pilot.press("k", "d")  # gitleaks je stažený
         await pilot.pause()
         assert isinstance(app.screen, ConfirmDialog)
@@ -580,7 +580,7 @@ async def test_tui_remove_only_downloaded(tmp_path: Path) -> None:
 
 async def test_tui_gitleaks_hint_once(tmp_path: Path) -> None:
     def hints(app: object) -> int:
-        return sum("gitleaks" in str(n.message) for n in app._notifications)  # type: ignore[attr-defined]
+        return sum("gitleaks" in str(n.message) for n in notes(app))  # type: ignore[arg-type]
 
     for expected in (1, 0):
         app = make_app(tmp_path, tools_backend=FakeTools(missing=("gitleaks",)), tools_hint=True)

@@ -17,7 +17,7 @@ from repo_doctor.scanner import NetServices, ScanEvent, Scanner, ScanOptions
 from tests import factory as fx
 from tests.factory import RepoBuilder, git
 from tests.helpers import NOW
-from tests.tui_helpers import make_app
+from tests.tui_helpers import make_app, notes
 
 API = "https://api.github.com"
 
@@ -226,7 +226,7 @@ async def test_tui_refuses_writes_to_hosting_only_repo(tmp_path: Path) -> None:
         app.open_publish(repo.path)
         await pilot.pause()
         assert len(app.screen_stack) == screens
-        assert any("jen na hostingu" in str(n.message) for n in app._notifications)
+        assert any("jen na hostingu" in str(n.message) for n in notes(app))
 
 
 async def test_tui_shows_hosting_issues(tmp_path: Path) -> None:

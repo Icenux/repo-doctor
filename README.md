@@ -282,6 +282,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `?` | help |
 | `H` | full help (everything) |
 | `ctrl+p` | command palette |
+| `0` | overview (triage) |
 | `1` | repo folders |
 | `2` | hostings (GitHub, Forgejo…) |
 | `3` | remote repos |

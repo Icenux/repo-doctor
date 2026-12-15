@@ -118,6 +118,13 @@ class FakeTools:
         return Path("/tmp/tools") / d.name
 
 
+def notes(app: RepoDoctorApp) -> list[Any]:
+    """Všechny hlášky aplikace: stavový řádek (#214) i vyskakovací (chyby, dlouhé texty)."""
+    shown = {m.text for m in app.status_log}
+    # dlouhá hláška jde do stavového řádku i do vyskakovací – počítá se jednou
+    return [*app.status_log, *(n for n in app._notifications if n.message not in shown)]
+
+
 def make_app(
     tmp: Path,
     *,

@@ -32,6 +32,7 @@ from repo_doctor.sync import (
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 
 if TYPE_CHECKING:
@@ -68,13 +69,14 @@ class SyncScreen(BaseScreen):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         with Vertical(classes="page panel") as page:
             page.border_title = _(" synchronizace ")
             yield Static(id="sync-note", classes="page-header")
             table: DataTable[str | Text] = DataTable(id="sync", cursor_type="row")
             yield table
             yield Static(id="sync-summary")
-        yield KeyBar(["sync_fetch", "sync_toggle", "sync_apply", ("esc", _("zpět")), "help"])
+        yield KeyBar(["sync_fetch", "sync_toggle", "sync_apply"])
 
     def on_mount(self) -> None:
         p = self.rd.palette

@@ -22,6 +22,8 @@ from repo_doctor.inbox import Entry, Inbox
 from repo_doctor.models import Patch
 
 if TYPE_CHECKING:
+    from textual.notifications import SeverityLevel
+
     from repo_doctor.tui.app import RepoDoctorApp
 
 
@@ -149,11 +151,17 @@ class WorkflowRunner:
         else:
             self.live[path] = event.text
         if entry is not None:
-            severity = {"error": "error", "warn": "warning"}.get(event.level, "information")
+            severity: SeverityLevel = (
+                "error"
+                if event.level == "error"
+                else "warning"
+                if event.level == "warn"
+                else "information"
+            )
             self.app.notify(
                 event.text,
                 title=name,
-                severity=severity,  # type: ignore[arg-type]
+                severity=severity,
                 timeout=20 if event.final else 8,
             )
         self.app.on_inbox_changed()

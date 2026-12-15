@@ -25,7 +25,7 @@ from repo_doctor.i18n import _
 from repo_doctor.models import Category, Finding, RepoResult
 from repo_doctor.scoring import gauge, score_label
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
 from repo_doctor.tui.screens.dialogs import InputDialog
 from repo_doctor.tui.util import (
     editor_command,
@@ -37,6 +37,7 @@ from repo_doctor.tui.util import (
     relative_time,
     wl_copy,
 )
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 from repo_doctor.tui.widgets.panel import split_title
 
@@ -320,7 +321,7 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
     return t
 
 
-class DetailScreen(BaseScreen):
+class DetailScreen(RepoChromeMixin, BaseScreen):
     help_context = "detail"
     BINDINGS = [*BaseScreen.BINDINGS, *bindings("detail")]
 
@@ -338,6 +339,7 @@ class DetailScreen(BaseScreen):
         return self.rd.repo(self.path)
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         yield Static(id="card-header")
         with Horizontal(id="card-body"):
             with Vertical(id="findings-panel"):
@@ -350,20 +352,19 @@ class DetailScreen(BaseScreen):
                 yield Static(id="diag")
         yield KeyBar(
             [
-                ("esc", _("zpět")),
-                ("j/k", _("nález")),
                 "open_fix",
-                "publish_open",
+                ("publish_open", _("odeslání oprav")),
                 "allowlist",
                 "open_editor",
                 "open_web",
                 "copy_path",
-                "help",
+                ("j/k", _("nález")),
             ]
         )
 
     def on_mount(self) -> None:
         self.render_all()
+        self.load_progress()
         self.query_one(Tree).focus()
 
     def on_resize(self, event: Resize) -> None:

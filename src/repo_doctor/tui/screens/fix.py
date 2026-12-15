@@ -31,12 +31,13 @@ from repo_doctor.fixes import (
     would_commit,
 )
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.i18n import _
+from repo_doctor.i18n import N_, _
 from repo_doctor.models import Patch, RepoResult
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.theme import Palette
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 from repo_doctor.tui.widgets.panel import split_title
 
@@ -74,8 +75,9 @@ def commits_word(n: int) -> str:
     return _("commit") if n == 1 else _("commity") if 1 < n < 5 else _("commitů")
 
 
-class FixScreen(BaseScreen):
+class FixScreen(RepoChromeMixin, BaseScreen):
     help_context = "fix"
+    crumb_label = N_("Léčba")
     BINDINGS = [
         *BaseScreen.BINDINGS,
         *[b for b in bindings("fix") if b.id != "confirm_fix"],
@@ -107,6 +109,7 @@ class FixScreen(BaseScreen):
         return self.rd.repo(self.path)
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         yield Static(id="fix-header")
         with Horizontal(id="fix-body"):
             with Vertical(id="rx-panel"):
@@ -116,17 +119,16 @@ class FixScreen(BaseScreen):
                 yield Static(id="diff")
         yield KeyBar(
             [
+                ("confirm_fix", _("vytvořit větev")),
+                ("fix_publish", _("dotáhnout až k merge")),
                 "toggle_fix",
                 "select_all",
                 ("j/k", _("pohyb")),
-                "confirm_fix",
-                "fix_publish",
-                ("esc", _("zpět")),
-                "help",
             ]
         )
 
     def on_mount(self) -> None:
+        self.load_progress()
         self.query_one("#rx-panel").border_title = _(" PŘEDPIS ")
         self.query_one("#diff-panel").border_title = _(" NÁHLED ZMĚN ")
         self._header(_("připravuji opravy…"))
@@ -292,7 +294,7 @@ class FixScreen(BaseScreen):
             keys.append("confirm_fix")
         if self.patches and not self.dirty:
             keys.append("fix_publish")
-        bar.set_items([*keys, ("esc", _("zpět")), "help"])
+        bar.set_items([*keys])
 
     def commit_count(self, chosen: list[Patch]) -> int:
         """Kolik commitů léčba opravdu vytvoří – oprava, která nic nezmění, se nepočítá."""

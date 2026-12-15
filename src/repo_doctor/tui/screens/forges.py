@@ -31,6 +31,7 @@ from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.screens.forms import ForgeDialog, ForgeFormResult
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 
 if TYPE_CHECKING:
@@ -87,14 +88,13 @@ class ForgesScreen(BaseScreen):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         with Vertical(classes="page panel") as page:
             page.border_title = " hostingy "
             yield Static(id="forges-note", classes="page-header")
             yield DataTable(id="forges", cursor_type="row")
             yield Static(id="forge-detail", classes="page-header")
-        yield KeyBar(
-            ["forge_add", "forge_edit", "forge_delete", "forge_test", ("esc", _("zpět")), "help"]
-        )
+        yield KeyBar(["forge_add", "forge_edit", "forge_delete", "forge_test"])
 
     def on_mount(self) -> None:
         self.refresh_table()

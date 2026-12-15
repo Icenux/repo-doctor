@@ -17,6 +17,7 @@ from repo_doctor.reports import FORMATS, ReportFormat, render
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 
 if TYPE_CHECKING:
@@ -46,6 +47,7 @@ class ExportScreen(BaseScreen):
         return f"~/repo-doctor-report-{self.rd.now():%Y-%m-%d}.{self.fmt}"
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         with Vertical(classes="page panel form") as page:
             page.border_title = _(" export reportu ")
             yield Label(_("Formát"))
@@ -57,7 +59,7 @@ class ExportScreen(BaseScreen):
             yield Static(_("Tajemství jsou v reportu vždy maskovaná."), classes="hint")
             yield Button(_("Exportovat"), id="do-export", variant="primary")
             yield Static(id="export-result")
-        yield KeyBar(["export", ("esc", _("zpět")), "help"])
+        yield KeyBar(["export"])
 
     def on_mount(self) -> None:
         self.query_one("#path", Input).value = self._default_path()

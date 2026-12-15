@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from textual.app import App
 from textual.binding import Binding
+from textual.notifications import SeverityLevel
 from textual.worker import Worker, WorkerState
 
 from repo_doctor import gitwrap, history, netpolicy, paths
@@ -28,6 +30,20 @@ if TYPE_CHECKING:
     from rich.console import RenderableType
 
     from repo_doctor.tui.screens.dashboard import DashboardScreen
+
+
+@dataclass(frozen=True)
+class StatusMessage:
+    """Řádek ve stavovém řádku nad klávesami (#214) – výsledek poslední akce."""
+
+    text: str
+    level: str = "information"  # information, ok, warning, error, progress
+    title: str = ""
+
+    @property
+    def message(self) -> str:  # stejné jméno jako u Textual Notification (testy, výpisy)
+        return self.text
+
 
 ScannerFactory = Callable[[Config, ScanOptions, Callable[[ScanEvent], None]], Scanner]
 TERMINAL_WORKER_STATES = {WorkerState.SUCCESS, WorkerState.ERROR, WorkerState.CANCELLED}
@@ -127,6 +143,72 @@ class RepoDoctorApp(App[int]):
         self.register_theme(THEME)
         self.theme = THEME_NAME
         self._dashboard: DashboardScreen | None = None
+        # stavový řádek (#214): výsledky akcí místo vyskakovacích hlášek
+        self.status_log: list[StatusMessage] = []
+
+    # ------------------------------------------------------------------ stavový řádek
+    def notify(
+        self,
+        message: str,
+        *,
+        title: str = "",
+        severity: SeverityLevel = "information",
+        timeout: float | None = None,
+        markup: bool = True,
+    ) -> None:
+        """Hlášky jdou do stavového řádku; vyskakovací zůstává jen chyba (a dlouhý text).
+
+        Bez stavového řádku (dialog, start) se ukáže klasická vyskakovací hláška."""
+        bar = self._status_bar()
+        plain = _plain(message, markup)
+        if severity != "error" and bar is not None:
+            self.status_log.append(StatusMessage(plain, severity, title))
+            del self.status_log[:-50]
+            bar.render_bar()
+            # víceřádkový nebo příliš dlouhý text by se v jednom řádku ztratil
+            if "\n" not in plain and len(plain) + 4 <= max(20, bar.size.width or self.size.width):
+                return
+        super().notify(
+            message,
+            title=title,
+            severity=severity,
+            timeout=timeout,
+            markup=markup,
+        )
+
+    def _status_bar(self) -> Any:
+        from repo_doctor.tui.widgets.keybar import KeyBar
+
+        try:
+            return self.screen.query_one(KeyBar)
+        except Exception:
+            return None
+
+    def status_message(self) -> StatusMessage | None:
+        """Co ukázat ve stavovém řádku: průběh skenu, jinak poslední hláška."""
+        if self.scanning:
+            done = _("Skenuji {done}/{total}").format(done=self.scan_done, total=self.scan_total)
+            return StatusMessage(
+                f"{done} · {self.scan_current}" if self.scan_current else done, "progress"
+            )
+        if self.status_log:
+            return self.status_log[-1]
+        default = getattr(self.screen, "status_default", None)
+        return default() if callable(default) else None
+
+    def refresh_chrome(self) -> None:
+        """Překreslí horní lištu a stavový řádek aktuální obrazovky."""
+        from repo_doctor.tui.widgets.chrome import TopBar
+        from repo_doctor.tui.widgets.keybar import KeyBar
+
+        try:
+            screen = self.screen
+        except Exception:
+            return
+        for bar in screen.query(TopBar):
+            bar.refresh_bar()
+        for keys in screen.query(KeyBar):
+            keys.render_bar()
 
     # ------------------------------------------------------------------ vlastnosti
     def key(self, action_id: str) -> str:
@@ -380,6 +462,7 @@ class RepoDoctorApp(App[int]):
     def _refresh_views(self, *, throttle: bool = False) -> None:
         if self._dashboard is not None and self._dashboard.is_attached:
             self._dashboard.refresh_data(light=throttle)
+        self.refresh_chrome()
 
     def exit(
         self,
@@ -483,6 +566,9 @@ class RepoDoctorApp(App[int]):
         elif len(self.screen_stack) > 1:
             self.pop_screen()
 
+    def action_go_home_screen(self) -> None:
+        self.go_home()
+
     def _pop_to_dashboard(self) -> None:
         from repo_doctor.tui.screens.dashboard import DashboardScreen
 
@@ -558,6 +644,19 @@ class RepoDoctorApp(App[int]):
             return
         self.selected_path = path
         self.push_screen(FixScreen(path, focus_check))
+
+
+def _plain(message: str, markup: bool) -> str:
+    """Text hlášky bez Rich značek (stavový řádek je obyčejný text)."""
+    if not markup:
+        return str(message)
+    from rich.errors import MarkupError
+    from rich.text import Text
+
+    try:
+        return Text.from_markup(str(message)).plain
+    except MarkupError:
+        return str(message)
 
 
 def run(roots_override: list[str] | None) -> int:

@@ -29,7 +29,7 @@ from tests.test_publish import (
     remote_branches,
     repo_json,
 )
-from tests.tui_helpers import CONFIG, make_app, screen_text
+from tests.tui_helpers import CONFIG, make_app, notes, screen_text
 
 pytestmark = pytest.mark.usefixtures("allow_file")
 
@@ -98,7 +98,7 @@ async def test_refusal_is_only_a_notification(tmp_path: Path) -> None:
         await pilot.press("P")
         await settle(app, pilot)
         assert isinstance(app.screen, PublishScreen)  # žádný dialog
-        assert any("nemá žádnou opravnou větev" in n.message for n in app._notifications)
+        assert any("nemá žádnou opravnou větev" in n.message for n in notes(app))
 
 
 def with_no_fix_branch(tmp_path: Path) -> tuple[RepoBuilder, Path]:
@@ -151,7 +151,7 @@ async def test_create_pr_and_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         await pilot.press("M")
         await settle(app, pilot)
         assert isinstance(app.screen, PublishScreen)
-        assert any("CI ještě běží" in n.message for n in app._notifications)
+        assert any("CI ještě běží" in n.message for n in notes(app))
         assert not merged.called
         detail = mock_pr_state(sha, checks=GREEN)
         # náhled a kontrola před zápisem vidí otevřený PR, teprve po merge je mergnutý

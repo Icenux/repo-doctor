@@ -28,12 +28,13 @@ from repo_doctor import czech, publish
 from repo_doctor.config import Config
 from repo_doctor.forges.base import CIState, PullRequestInfo
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.i18n import _
+from repo_doctor.i18n import N_, _
 from repo_doctor.sync import kept_note, restored_note
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.util import open_url, printable
+from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 from repo_doctor.tui.widgets.pipeline import PipelineView
 
@@ -289,10 +290,11 @@ CI_MARKS: dict[CIState, str] = {
 }
 
 
-class PublishScreen(BaseScreen):
+class PublishScreen(RepoChromeMixin, BaseScreen):
     """Přehled cesty opravné větve ven (push → PR → CI → merge) a klávesy pro jednotlivé kroky."""
 
     help_context = "publish"
+    crumb_label = N_("Odeslání oprav")
     BINDINGS = [*BaseScreen.BINDINGS, *bindings("publish")]
 
     def __init__(self, path: str) -> None:
@@ -308,6 +310,7 @@ class PublishScreen(BaseScreen):
         return self.app  # type: ignore[return-value]
 
     def compose(self) -> ComposeResult:
+        yield TopBar()
         with Vertical(classes="page panel") as page:
             page.border_title = _(" odeslání oprav ")
             yield Static(id="pub-head", classes="page-header")
@@ -329,8 +332,6 @@ class PublishScreen(BaseScreen):
                 ("publish_refresh", _("obnovit")),
                 ("publish_view", _("průběh")),
                 ("publish_open_web", _("web")),
-                ("esc", _("zpět")),
-                "help",
             ]
         )
 
@@ -373,6 +374,7 @@ class PublishScreen(BaseScreen):
 
     def _loaded(self, status: publish.PublishStatus) -> None:
         self.status = status
+        self.set_progress(status)
         self.render_status()
         if status.ci is not None and status.ci.state == "pending":
             self._timer = self.set_timer(REFRESH_SECONDS, self.refresh_status)
