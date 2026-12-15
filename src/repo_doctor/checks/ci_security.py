@@ -156,8 +156,13 @@ def _is_workflow(path: str) -> bool:
     return path.startswith(WORKFLOW_DIRS) and PurePosixPath(path).suffix in (".yml", ".yaml")
 
 
-def load_workflows(repo: RepoContext, ref: str | None = None) -> list[Workflow]:
-    """Workflow z pracovního stromu, nebo s `ref` z jiného commitu (bez checkoutu)."""
+def load_workflows(
+    repo: RepoContext, ref: str | None = None, failed: list[str] | None = None
+) -> list[Workflow]:
+    """Workflow z pracovního stromu, nebo s `ref` z jiného commitu (bez checkoutu).
+
+    Cesty workflow, které nejdou naparsovat, přidá do `failed`.
+    """
     out: list[Workflow] = []
     if ref is None:
         paths = [p for p in repo.tracked_files if _is_workflow(p)]
@@ -173,7 +178,9 @@ def load_workflows(repo: RepoContext, ref: str | None = None) -> list[Workflow]:
             continue
         try:
             data = yaml.safe_load(text)
-        except yaml.YAMLError:
+        except (yaml.YAMLError, RecursionError, MemoryError, ValueError):
+            if failed is not None:
+                failed.append(path)
             continue
         if isinstance(data, dict):
             out.append(Workflow(path, text, data, _events(data)))
@@ -298,19 +305,23 @@ class CISecurity(Check):
     fixable = True
 
     def run(self, repo: RepoContext) -> list[Finding]:
-        workflows = load_workflows(repo)
+        unparsable: list[str] = []
+        workflows = load_workflows(repo, failed=unparsable)
         findings: list[Finding] = []
         trusted = trusted_owners(repo)
         for wf in workflows:
             findings += self._workflow(repo, wf, trusted)
         findings += self._dependabot(repo, workflows)
         try:
-            findings += gitlab_findings(self, repo)
-            findings += pipeline_findings(self, repo)
+            findings += gitlab_findings(self, repo, unparsable)
+            findings += pipeline_findings(self, repo, unparsable)
         except (RecursionError, MemoryError):  # patologicky vnořený YAML – raději nic než pád skenu
             pass
         findings += self._default_branch(repo, workflows, trusted)
-        return findings[:50]
+        findings = findings[:50]
+        if unparsable:
+            findings.append(self.unparsable(sorted(set(unparsable))))
+        return findings
 
     def _default_branch(
         self, repo: RepoContext, current: list[Workflow], trusted: set[str]

@@ -12,6 +12,8 @@
 
 The files are only read; nothing is deployed. YAML is read with `yaml.safe_load_all` (custom tags are not constructed), traversal is limited in nodes and depth, and deeply nested files are skipped, so malicious YAML cannot overwhelm the scan. CI workflows (`.github/` etc.) are covered by `ci-security`, Compose by `compose-risks` and Dockerfiles by `docker-hygiene`.
 
+A Kubernetes manifest (by `apiVersion` and `kind`) or an Ansible file that is not valid YAML is reported as `scan-incomplete`. Other invalid YAML files and templates with `{{ … }}` are not reported, the check does not look at them.
+
 ## Why it matters
 
 A privileged pod, `hostPath` or `hostNetwork` give the container access to the cluster node; whoever breaks the application controls the node and often the whole cluster. A container without limits can exhaust the node's memory. A security group open to `0.0.0.0/0` exposes the service (often SSH or a database) to the whole internet, and a public bucket is a common source of data leaks. A variable default with a password lies in the repository and in the Terraform state. A password in Ansible variables is in plain text in git, and a task without `no_log` prints it to the CI log.

@@ -209,6 +209,23 @@ class Check:
             key=f"{self.id}:{part}" if part else self.id,
         )
 
+    def unparsable(self, paths: list[str], *, severity: Severity | None = None) -> Finding:
+        """`scan-incomplete` pro soubory, které nejde naparsovat (#191).
+
+        Soubor s konfliktními značkami nebo překlepem by jinak vypadal čistě, i když kontrola
+        jeho obsah vůbec neviděla.
+        """
+        shown = ", ".join(paths[:5]) + (" …" if len(paths) > 5 else "")
+        finding = self.incomplete(
+            _("nejde naparsovat ({count}), obsah se nezkontroloval celý: {files}").format(
+                count=len(paths), files=shown
+            ),
+            part="unparsable",
+            severity=severity,
+        )
+        finding.data["files"] = paths[:50]
+        return finding
+
 
 INCOMPLETE_ID = "scan-incomplete"
 UNSAFE_OWNERSHIP_ID = "unsafe-ownership"
