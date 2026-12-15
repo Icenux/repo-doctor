@@ -65,8 +65,13 @@ def precommit_protects(text: str) -> bool:
 
 
 def _read_hook(path: Path) -> str:
+    """Začátek hooku. Symlink nebo jiný než běžný soubor se nečte (cizí .git ho může
+    podstrčit, např. na /dev/zero) – vrátí "", takže se bere jako cizí hook."""
     try:
-        return path.read_text("utf-8", "replace")
+        if path.is_symlink() or not path.is_file():
+            return ""
+        with path.open("rb") as fh:
+            return fh.read(65536).decode("utf-8", "replace")
     except OSError:
         return ""
 
@@ -168,7 +173,7 @@ class PrepushGuard(Check):
             reasons.append(
                 _("core.hooksPath je nastavené – lokální hook se do .git/hooks neinstaluje")
             )
-        elif hook.exists() and HOOK_MARKER not in _read_hook(hook):
+        elif (hook.exists() or hook.is_symlink()) and HOOK_MARKER not in _read_hook(hook):
             # apply by vlastní hook nepřepsal a skončil chybou (#201)
             reasons.append(
                 _(

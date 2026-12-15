@@ -86,3 +86,12 @@ async def test_fix_screen_shows_blocked_reason(tmp_path: Path) -> None:
         )
         assert reason in text and "nejde opravit" in text and "Opravu teď nejde udělat" in text
         assert not any(f.fixable for f in repo.findings if f.check_id == target.check_id)
+
+
+def test_prepush_hook_symlink_is_not_read(tmp_path: Path) -> None:
+    rb = _repo_with_remote(tmp_path)
+    rb.write(".pre-commit-config.yaml", "repos: []\nci:\n  skip: []\n").commit()
+    hook = rb.path / ".git" / "hooks" / "pre-push"
+    hook.symlink_to("/dev/zero")  # čtení by nikdy neskončilo
+    (f,) = run("prepush-guard", rb.path)
+    assert not f.fixable
