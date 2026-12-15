@@ -170,9 +170,11 @@ confirmation; if you don't use it, keep the token read-only. Minimum permissions
 
 | host | scan only (read) | additionally for PR/MR and merge |
 |---|---|---|
-| GitHub | fine-grained token, read-only: *Metadata*, *Contents*, *Actions*, *Dependabot alerts*, *Secret scanning alerts*, *Code scanning alerts* | *Contents* and *Pull requests*: read & write (classic token: `repo`; `forges test` warns about needlessly broad permissions) |
+| GitHub | fine-grained token, read-only: *Metadata*, *Contents*, *Actions*, *Commit statuses*, *Dependabot alerts*, *Secret scanning alerts*, *Code scanning alerts* | *Contents* and *Pull requests*: read & write (classic token: `repo`; `forges test` warns about needlessly broad permissions) |
 | Gitea / Forgejo | scopes `read:repository`, `read:user`, `read:issue` | `write:repository` and `write:issue` |
 | GitLab | `read_api` (+ `read_repository` for HTTPS clone) | `api` |
+
+CI status on GitHub: a fine-grained token can never read the check-runs API (GitHub allows it only to GitHub Apps), so repo-doctor reads the CI status of a PR from the Actions runs (*Actions*: read-only) and from commit statuses of other CI services (*Commit statuses*: read-only). Without *Actions* the status stays unknown and Publishing fixes offers no merge; `forges test` warns about it.
 
 The repo security settings (`forge-branch-rules`, `forge-security-features`, `forge-actions-settings`,
 `forge-access`) are visible only to a repo admin. Without these rights the checks are skipped with a

@@ -407,7 +407,8 @@ def _ci_blocker(ci: CIStatus) -> str | None:
         return _("CI ještě běží – počkej, až doběhne.")
     if ci.state == "failure":
         return _("CI selhala – oprav ji, než PR mergneš.")
-    return _("Stav CI nejde zjistit (token nemá právo ho číst) – merge se nenabízí.")
+    why = ci.note or _("token nemá právo ho číst")
+    return _("Stav CI nejde zjistit ({why}) – merge se nenabízí.").format(why=why)
 
 
 async def plan_merge(

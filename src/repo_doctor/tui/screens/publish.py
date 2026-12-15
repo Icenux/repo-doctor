@@ -498,9 +498,14 @@ class PublishScreen(BaseScreen):
             if total
             else _("běží"),
             "none": _("žádná CI se nespustila"),
-            "unknown": _("stav nejde zjistit (token nemá právo ho číst)"),
+            "unknown": _("stav nejde zjistit: {why}").format(
+                why=ci.note or _("token nemá právo ho číst")
+            ),
         }
-        return self._line(CI_MARKS[ci.state], self._ci_color(ci.state), label, texts[ci.state])
+        text = texts[ci.state]
+        if ci.note and ci.state != "unknown":
+            text += f" · {ci.note}"  # např. stav z běhů Actions místo check-runs (#200)
+        return self._line(CI_MARKS[ci.state], self._ci_color(ci.state), label, text)
 
     def _merge_lines(self, st: publish.PublishStatus) -> list[Text]:
         p, label = self.rd.palette, _("4 merge")
@@ -551,7 +556,17 @@ class PublishScreen(BaseScreen):
         title = self.query_one("#pub-ci-title", Static)
         table = self.query_one(DataTable)
         table.clear(columns=True)
-        self.query_one(PipelineView).set_jobs(st.ci.jobs if st is not None and st.ci else [])
+        ci = st.ci if st is not None else None
+        empty = ""
+        if ci is None:
+            empty = _("Bez PR/MR není co sledovat.")
+        elif not ci.jobs:
+            empty = (
+                _("Průběh CI nejde zobrazit: {why}").format(why=ci.note)
+                if ci.note
+                else _("CI pro tento commit nemá žádné joby Actions.")
+            )
+        self.query_one(PipelineView).set_jobs(ci.jobs if ci else [], empty)
         checks = st.ci.checks if st is not None and st.ci is not None else []
         if st is None or st.ci is None:
             title.update("")

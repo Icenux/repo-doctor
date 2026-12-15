@@ -316,8 +316,8 @@ async def _wait_and_merge(
                     "blocked",
                     "warn",
                     _(
-                        "Stav CI u PR #{number} nejde zjistit (token nemá právo ho číst) – mergni ručně, pokud je to v pořádku."
-                    ).format(number=pr.number),
+                        "Stav CI u PR #{number} nejde zjistit ({why}) – mergni ručně, pokud je to v pořádku."
+                    ).format(number=pr.number, why=ci.note or _("token nemá právo ho číst")),
                     pr.url,
                 )
             )

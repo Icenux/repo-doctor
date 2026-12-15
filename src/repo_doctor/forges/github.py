@@ -357,23 +357,54 @@ class GitHubForge(Forge):
         )
         return _pr(data)
 
+    async def _optional(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        """GET, který tokenu bez práva vrátí None místo chyby (403)."""
+        try:
+            return await self.client.get_json(path, params=params, ttl=0)
+        except ForbiddenError:
+            return None
+
     async def pr_ci(self, repo: ForgeRepo, pr: PullRequestInfo) -> CIStatus:
-        """Check runs (Actions) i klasické commit statusy posledního commitu PR."""
+        """Check runs (Actions) i klasické commit statusy posledního commitu PR.
+
+        Fine-grained token check-runs číst nesmí vůbec (jen GitHub App) – pak se stav vezme
+        z běhů Actions (`actions/runs?head_sha=`), které token s právem *Actions* čte (#200).
+        „Neznámý“ je stav až tehdy, když nejde přečíst nic z toho."""
         sha = pr.head_sha
         if not sha:
             return CIStatus("unknown", pr.head_branch)
+        base = f"/repos/{repo.full_name}/commits/{sha}"
         try:
-            runs = await self.client.get_json(
-                f"/repos/{repo.full_name}/commits/{sha}/check-runs",
-                params={"per_page": 100},
-                ttl=0,
-            )
-            statuses = await self.client.get_json(
-                f"/repos/{repo.full_name}/commits/{sha}/status", ttl=0
-            )
-        except (NotFoundError, ForbiddenError):
+            runs = await self._optional(f"{base}/check-runs", {"per_page": 100})
+            statuses = await self._optional(f"{base}/status")
+            actions = None
+            if runs is None:
+                actions = await self._optional(
+                    f"/repos/{repo.full_name}/actions/runs", {"head_sha": sha, "per_page": 30}
+                )
+        except NotFoundError:
             return CIStatus("unknown", pr.head_branch)
-        items = runs.get("check_runs") or []
+        note = ""
+        if runs is not None:
+            items = runs.get("check_runs") or []
+        elif actions is not None:
+            items = actions.get("workflow_runs") or []
+            note = _(
+                "stav z běhů Actions – check-runs token číst nesmí (fine-grained token je nečte vůbec)"
+            )
+        else:
+            items = []
+        if runs is None and actions is None and statuses is None:
+            return CIStatus(
+                "unknown",
+                pr.head_branch,
+                "",
+                pr.url,
+                note=_(
+                    "token nesmí číst check-runs, běhy Actions ani commit statusy – přidej mu oprávnění Actions a Commit statuses (čtení)"
+                ),
+            )
+        statuses = statuses or {}
         failed = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
         done = {"success", "neutral", "skipped"}
         states = [str(r.get("conclusion")) if r.get("status") == "completed" else "pending"
@@ -386,7 +417,8 @@ class GitHubForge(Forge):
         elif (states and all(x in done for x in states)) or legacy == "success":
             state = "success"
         elif not states and not legacy:
-            state = "none"
+            # bez check-runs i bez Actions nevíme, jestli CI vůbec neběží – ne „žádné CI“
+            state = "none" if runs is not None or actions is not None else "unknown"
         else:
             state = "unknown"
         return CIStatus(
@@ -395,7 +427,8 @@ class GitHubForge(Forge):
             "",
             pr.url,
             [*map(_run_check, items), *_status_checks(statuses)],
-            await self._jobs(repo, sha),
+            await self._jobs(repo, sha) if actions is None or items else [],
+            note,
         )
 
     async def _jobs(self, repo: ForgeRepo, sha: str) -> list[CIJob]:
@@ -618,6 +651,8 @@ class GitHubForge(Forge):
             repos = await self.list_repos()
         except HttpError as err:
             return ConnectionReport(False, error=str(err))
+        if self.authenticated and (warn := await self._ci_probe(repos)):
+            warnings.append(warn)
         scopes = [s.strip() for s in (scopes_header or "").split(",") if s.strip()]
         broad = sorted(set(scopes) & BROAD_SCOPES)
         if broad:
@@ -631,6 +666,25 @@ class GitHubForge(Forge):
         return ConnectionReport(
             True, user=login, repo_count=len(repos), scopes=scopes, warnings=warnings
         )
+
+    async def _ci_probe(self, repos: list[ForgeRepo]) -> str | None:
+        """Smí token číst stav CI? Zkusí běhy Actions u prvního soukromého repa (u veřejného
+        projde i bez práva, nic by to neřeklo). Check-runs fine-grained token nečte nikdy –
+        stav CI se pak bere z Actions (#200), takže varovat má smysl jen bez Actions."""
+        target = next((r for r in repos if r.private and not r.archived), None)
+        if target is None:
+            return None
+        try:
+            await self.client.get_json(
+                f"/repos/{target.full_name}/actions/runs", params={"per_page": 1}, ttl=0
+            )
+        except ForbiddenError:
+            return _(
+                "token nesmí číst běhy Actions (např. u {repo}) – stav CI u PR nepůjde zjistit a merge z Odeslání oprav se nenabídne; přidej tokenu oprávnění Actions a Commit statuses: read-only"
+            ).format(repo=target.full_name)
+        except HttpError:
+            return None
+        return None
 
     async def public_visibility(self, owner_path: str) -> str:
         """Neautentizovaný dotaz: 200 → veřejné; 404 → privátní nebo neexistuje (neznámo)."""
