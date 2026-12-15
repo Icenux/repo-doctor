@@ -608,6 +608,20 @@ def _fp(f: Finding) -> str | None:
     return key.split(":", 1)[1] if ":" in key else None
 
 
+# nálezy jiných kontrol, které popisují samotné tajemství na řádku (ne jiný problém téhož
+# řádku jako `curl -k` nebo `chmod 777`) – jen ty jde sloučit s nálezem secrets-tree
+_SECRET_KEY_PARTS = {
+    "docker-hygiene": (":ENV:", ":ARG:"),
+    "iac-risks": (":var-secret:", ":plain-secret:"),
+    "python-risks": (":secret-key:",),
+}
+
+
+def _same_secret(f: Finding) -> bool:
+    parts = _SECRET_KEY_PARTS.get(f.check_id, ())
+    return any(p in (f.key or "") for p in parts)
+
+
 def merge_duplicates(findings: list[Finding]) -> list[Finding]:
     """Jedno tajemství = jeden nález (#195). Volá se po allowlistu, takže klíče i otisky
     nálezů zůstávají stejné a záznamy v allowlistu platí dál.
@@ -638,10 +652,10 @@ def merge_duplicates(findings: list[Finding]) -> list[Finding]:
             else:
                 data.setdefault("in_history_since", str(f.data.get("source") or "?"))
         elif (
-            f.check_id not in ("secrets-tree", "secrets-history")
-            and f.category == Category.SECURITY
+            _same_secret(f)
             and f.location.line
             and (t := by_line.get((f.location.path, f.location.line))) is not None
+            and f.severity.rank <= t.severity.rank
         ):
             drop.add(i)
             also.setdefault(id(t), []).append(f"{f.check_id}: {f.message}")

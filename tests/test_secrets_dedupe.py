@@ -76,3 +76,17 @@ async def test_dockerfile_env_secret_counts_once(tmp_path: Path) -> None:
     assert [f.check_id for f in on_line] == ["secrets-tree"]
     also = on_line[0].data["also_reported_by"]
     assert isinstance(also, list) and also[0].startswith("docker-hygiene: ENV API_KEY")
+
+
+async def test_other_issue_on_the_same_line_stays_separate(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "projekty" / "r")
+    rb.write(
+        "Dockerfile",
+        f"FROM python:3.12@sha256:{'a' * 64}\n"
+        f'RUN curl -k -H "Authorization: token {fake_github_token()}" https://example.com/x\n'
+        "USER app\n",
+    )
+    rb.commit("docker")
+    repo = await _scan(tmp_path)
+    on_line = {f.check_id for f in repo.findings if f.location.line == 2}
+    assert on_line == {"secrets-tree", "docker-hygiene"}  # curl -k je jiný problém
