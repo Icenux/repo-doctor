@@ -17,6 +17,8 @@ from typing import Any
 import yaml
 
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.docker import looks_secret
+from repo_doctor.checks.iac import too_deep
 from repo_doctor.checks.quality import _is_test, _is_vendored
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
@@ -855,6 +857,23 @@ COMPOSE_RULES: dict[str, Rule] = {
         Severity.MEDIUM,
         N_("Port databáze nebo cache je otevřený na všech rozhraních (chybí 127.0.0.1:)."),
     ),
+    "env-secret": (
+        Severity.HIGH,
+        N_("V environment: je natvrdo zapsané heslo nebo token (patří do .env nebo secrets:)."),
+    ),
+    "pid-host": (Severity.MEDIUM, N_("pid: host – kontejner vidí a ovládá procesy hostitele.")),
+    "seccomp-unconfined": (
+        Severity.MEDIUM,
+        N_("security_opt: …unconfined vypíná seccomp nebo AppArmor, ochranu jádra hostitele."),
+    ),
+    "host-root": (
+        Severity.MEDIUM,
+        N_("Kontejner má připojený kořen hostitele (/), tedy celý jeho disk."),
+    ),
+    "image-unpinned": (
+        Severity.LOW,
+        N_("Image bez tagu nebo s :latest – build ani nasazení nejsou reprodukovatelné."),
+    ),
 }
 _DB_PORTS = frozenset({3306, 5432, 6379, 9200, 11211, 27017, 5984, 1433, 9042})
 _COMPOSE_NAME = re.compile(r"^(docker-)?compose(\..+)?\.ya?ml$", re.IGNORECASE)
@@ -891,6 +910,24 @@ def _published(port: Any) -> tuple[int | None, bool]:
     return _port_number(parts[-2]), local
 
 
+def _env_secret(env: Any) -> bool:
+    if isinstance(env, dict):
+        pairs = [(_text(k), _text(v)) for k, v in env.items()]
+    else:
+        pairs = [
+            (name, value)
+            for name, _sep, value in (_text(item).partition("=") for item in _items(env))
+        ]
+    return any(looks_secret(name, value.strip("\"'")) for name, value in pairs)
+
+
+def _image_unpinned(image: str) -> bool:
+    if "$" in image or "@" in image:
+        return False
+    last = image.rsplit("/", 1)[-1]
+    return ":" not in last or last.rsplit(":", 1)[1] == "latest"
+
+
 def compose_hits(doc: Any) -> dict[str, dict[str, list[int]]]:
     """{služba: {pravidlo: [1]}} (YAML nenese čísla řádků, `line` se nehlásí)."""
     result: dict[str, dict[str, list[int]]] = {}
@@ -912,9 +949,20 @@ def compose_hits(doc: Any) -> dict[str, dict[str, list[int]]]:
         }:
             hits["cap-add"].append(1)
         for volume in _items(svc.get("volumes")):
-            source = volume.get("source") if isinstance(volume, dict) else volume
-            if "docker.sock" in _text(source):
+            source = _text(volume.get("source") if isinstance(volume, dict) else volume)
+            if "docker.sock" in source:
                 hits["docker-sock"].append(1)
+            if source == "/" or (not isinstance(volume, dict) and source.startswith("/:")):
+                hits["host-root"].append(1)
+        if _text(svc.get("pid")) == "host":
+            hits["pid-host"].append(1)
+        if any("unconfined" in _text(opt) for opt in _items(svc.get("security_opt"))):
+            hits["seccomp-unconfined"].append(1)
+        if _env_secret(svc.get("environment")):
+            hits["env-secret"].append(1)
+        image = _text(svc.get("image"))
+        if image and "build" not in svc and _image_unpinned(image):
+            hits["image-unpinned"].append(1)
         for port in _items(svc.get("ports")):
             host, local = _published(port)
             if host in _DB_PORTS and not local:
@@ -937,7 +985,7 @@ class ComposeRisks(Check):
             repo, lambda f: bool(_COMPOSE_NAME.match(PurePosixPath(f).name)), tests=True
         ):
             text = repo.read_text(path)
-            if text is None:
+            if text is None or too_deep(text):
                 continue
             try:
                 doc = yaml.safe_load(text)

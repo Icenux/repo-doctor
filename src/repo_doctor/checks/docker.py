@@ -15,6 +15,38 @@ NOT_SECRET_SUFFIX = re.compile(r"(?i)_(file|url|uri|path|dir|endpoint|host|name|
 SECRET_NAME = re.compile(r"(?i)(pass(word)?|secret|token|api[_-]?key|private[_-]?key|credential)")
 
 
+def looks_secret(name: str, value: str) -> bool:
+    """Vypadá dvojice jméno=hodnota jako natvrdo zapsané tajemství (ne odkaz, cesta, URL)?"""
+    return bool(
+        SECRET_NAME.search(name)
+        and not NOT_SECRET_SUFFIX.search(name)
+        and value
+        and not value.startswith(("$", "/", "./", "{{"))
+        and "://" not in value
+        and not _looks_placeholder(value)
+        and entropy(value) > 2.5
+    )
+
+
+_CHMOD_777 = re.compile(r"\bchmod\s+(-[A-Za-z]+\s+)*(0?777|a\+rwx)\b")
+_INSECURE_FLAGS = ("--no-check-certificate", "--insecure")
+
+
+def _insecure_download(command: str) -> bool:
+    """`curl -k`, `wget --no-check-certificate` apod. – podle tokenů, bez regexu na celý řádek."""
+    for part in re.split(r"&&|\|\||[;|]", command):
+        tokens = part.split()
+        if not tokens:
+            continue
+        if any(t in _INSECURE_FLAGS for t in tokens):
+            return True
+        if PurePosixPath(tokens[0]).name == "curl" and any(
+            t.startswith("-") and not t.startswith("--") and "k" in t[1:] for t in tokens[1:]
+        ):
+            return True
+    return False
+
+
 def is_dockerfile(path: str) -> bool:
     name = PurePosixPath(path).name.lower()
     return (
@@ -136,15 +168,7 @@ class DockerHygiene(Check):
                 final_user = rest.split()[0] if rest else None
             elif instr in {"ENV", "ARG"}:
                 for name, value in _assignments(rest):
-                    if (
-                        SECRET_NAME.search(name)
-                        and not NOT_SECRET_SUFFIX.search(name)
-                        and value
-                        and not value.startswith(("$", "/", "./"))
-                        and "://" not in value
-                        and not _looks_placeholder(value)
-                        and entropy(value) > 2.5
-                    ):
+                    if looks_secret(name, value):
                         findings.append(
                             self.finding(
                                 _(
@@ -156,6 +180,39 @@ class DockerHygiene(Check):
                                 key=f"{path}:{instr}:{name}",
                             )
                         )
+            elif instr == "RUN":
+                if _CHMOD_777.search(rest):
+                    findings.append(
+                        self.finding(
+                            _("chmod 777 – soubory může měnit kdokoli v kontejneru"),
+                            severity=Severity.LOW,
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:chmod-777:{lineno}",
+                        )
+                    )
+                if _insecure_download(rest):
+                    findings.append(
+                        self.finding(
+                            _(
+                                "stahování bez ověření certifikátu (curl -k, "
+                                "--no-check-certificate) – obsah jde podvrhnout"
+                            ),
+                            path=path,
+                            line=lineno,
+                            key=f"{path}:insecure-download:{lineno}",
+                        )
+                    )
+            elif instr == "EXPOSE" and any(p.split("/")[0] == "22" for p in rest.split()):
+                findings.append(
+                    self.finding(
+                        _("EXPOSE 22 – SSH server v kontejneru; na ladění použij docker exec"),
+                        severity=Severity.LOW,
+                        path=path,
+                        line=lineno,
+                        key=f"{path}:expose-22",
+                    )
+                )
             elif instr == "ADD" and re.search(r"\bhttps?://", rest):
                 findings.append(
                     self.finding(

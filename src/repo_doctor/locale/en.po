@@ -1436,6 +1436,10 @@ msgstr "Complete .gitignore"
 msgid "Duplicitní klon"
 msgstr "Duplicate clone"
 
+#: repo_doctor/checks/docker.py:209
+msgid "EXPOSE 22 – SSH server v kontejneru; na ladění použij docker exec"
+msgstr "EXPOSE 22 – an SSH server in the container; use docker exec for debugging"
+
 #: repo_doctor/tui/screens/settings.py:116
 msgid "Editor"
 msgstr "Editor"
@@ -1708,6 +1712,10 @@ msgstr "Ignored repositories (name or glob, comma-separated)"
 msgid "Image bez digestu v CI"
 msgstr "Image without a digest in CI"
 
+#: repo_doctor/checks/static_code.py:371
+msgid "Image bez tagu nebo s :latest – build ani nasazení nejsou reprodukovatelné."
+msgstr "Image without a tag or with :latest – neither the build nor the deployment is reproducible."
+
 #: repo_doctor/checks/ci_security.py:426
 msgid "Injekce výrazu do run:"
 msgstr "Expression injection into run:"
@@ -1840,6 +1848,10 @@ msgstr "The container runs with privileged: true (almost root on the host)."
 #: repo_doctor/checks/static_code.py:343
 msgid "Kontejner má připojený docker.sock, kdo ho ovládne, ovládne hostitele."
 msgstr "The container has docker.sock mounted; whoever controls it controls the host."
+
+#: repo_doctor/checks/static_code.py:367
+msgid "Kontejner má připojený kořen hostitele (/), tedy celý jeho disk."
+msgstr "The container has the host root (/) mounted, i.e. its whole disk."
 
 #: repo_doctor/cli.py:673
 msgid ""
@@ -3167,6 +3179,9 @@ msgstr "Risky Docker Compose settings"
 #: repo_doctor/checks/git_config.py:73
 msgid "Rizikové nastavení lokálního gitu"
 msgstr "Risky local git settings"
+#: repo_doctor/checks/iac.py:447
+msgid "Rizikové nastavení infrastruktury (Kubernetes, Terraform, Ansible)"
+msgstr "Risky infrastructure settings (Kubernetes, Terraform, Ansible)"
 
 #: repo_doctor/checks/static_code.py:258
 msgid "Rizikové vzory v JavaScriptu a TypeScriptu"
@@ -3746,6 +3761,10 @@ msgid ""
 msgstr ""
 "User systemd is not available here – scheduling will not be installed. You can add this to crontab -e:\n"
 "  {line}"
+
+#: repo_doctor/checks/static_code.py:358
+msgid "V environment: je natvrdo zapsané heslo nebo token (patří do .env nebo secrets:)."
+msgstr "A password or token is hard-coded in environment: (it belongs in .env or secrets:)."
 
 #: repo_doctor/checks/hygiene.py:75
 msgid "V kořeni repozitáře není LICENSE (ani COPYING)."
@@ -4445,6 +4464,9 @@ msgstr "branch {name}: {commits} {where}"
 #: repo_doctor/checks/forge_security.py:197
 msgid "běhy z forků se schvalují jen u úplně nových účtů – cizí kód z PR spustí workflow bez schválení"
 msgstr "fork runs need approval only for brand new accounts – foreign code from a PR runs workflows without approval"
+#: repo_doctor/checks/iac.py:51
+msgid "bucket nebo objekt je veřejný (public-read, allUsers, vypnutý public access block)"
+msgstr "the bucket or object is public (public-read, allUsers, public access block turned off)"
 
 #: repo_doctor/tui/screens/publish.py:496
 msgid "běží"
@@ -4504,6 +4526,10 @@ msgstr "child_process with shell: true runs the command through a shell (command
 #: repo_doctor/checks/static_code.py:276
 msgid "chmod 777 dává zápis úplně všem."
 msgstr "chmod 777 gives everyone write access."
+
+#: repo_doctor/checks/docker.py:187
+msgid "chmod 777 – soubory může měnit kdokoli v kontejneru"
+msgstr "chmod 777 – anyone in the container can change the files"
 
 #: repo_doctor/publish.py:317
 msgid "chore(repo-doctor): automatické opravy ({n})"
@@ -4811,6 +4837,10 @@ msgstr "gitleaks did not get through the history within the time limit"
 msgid "gitleaks, schránka, prohlížeč a upozornění spravuješ na obrazovce Nástroje (klávesa {key})."
 msgstr "Manage gitleaks, clipboard, browser and notifications on the Tools screen (key {key})."
 
+#: repo_doctor/checks/iac.py:61
+msgid "heslo nebo token v čistém textu – patří do ansible-vault"
+msgstr "a password or token in plain text – it belongs in ansible-vault"
+
 #: repo_doctor/checks/hygiene.py:359
 msgid "historie je příliš velká, velké soubory v ní nebyly prověřeny celé"
 msgstr "the history is too large, it was not fully checked for large files"
@@ -4858,6 +4888,14 @@ msgstr "Claude Code hooks ({events}) run commands: {cmd}"
 #: repo_doctor/netpolicy.py:208
 msgid "host {host}"
 msgstr "host {host}"
+
+#: repo_doctor/checks/iac.py:36
+msgid "hostNetwork: true obchází izolaci sítě podu"
+msgstr "hostNetwork: true bypasses the pod's network isolation"
+
+#: repo_doctor/checks/iac.py:37
+msgid "hostPID / hostIPC: true – pod vidí procesy uzlu"
+msgstr "hostPID / hostIPC: true – the pod sees the node's processes"
 
 #: repo_doctor/tui/screens/dashboard.py:163
 msgid "hosting"
@@ -5138,6 +5176,18 @@ msgstr "end of list"
 #: repo_doctor/checks/docker.py:171
 msgid "kontejner běží pod rootem (ve finální fázi chybí USER)"
 msgstr "the container runs as root (no USER in the final stage)"
+
+#: repo_doctor/checks/iac.py:34
+msgid "kontejner běží s privileged: true (skoro root na uzlu)"
+msgstr "the container runs with privileged: true (nearly root on the node)"
+
+#: repo_doctor/checks/iac.py:40
+msgid "kontejner může běžet pod rootem (chybí runAsNonRoot: true nebo runAsUser > 0)"
+msgstr "the container may run as root (runAsNonRoot: true or runAsUser > 0 is missing)"
+
+#: repo_doctor/checks/iac.py:42
+msgid "kontejner nemá resources.limits (může vyčerpat uzel)"
+msgstr "the container has no resources.limits (it can exhaust the node)"
 
 #: repo_doctor/czech.py:43
 msgid "kontrol"
@@ -5865,6 +5915,10 @@ msgstr "permissions: write-all – the workflow token may write absolutely every
 msgid "pickle/marshal.load() z nedůvěryhodných dat spustí kód."
 msgstr "pickle/marshal.load() on untrusted data runs code."
 
+#: repo_doctor/checks/static_code.py:360
+msgid "pid: host – kontejner vidí a ovládá procesy hostitele."
+msgstr "pid: host – the container sees and controls the host's processes."
+
 #: repo_doctor/checks/duplicates.py:111
 msgid "po kontrole ho lze smazat (hlavní je {path})"
 msgstr "can be deleted after a check (the main one is {path})"
@@ -6329,6 +6383,10 @@ msgstr "secret scanning is disabled (free for a public repo)"
 msgid "secrets: inherit u cizího workflow"
 msgstr "secrets: inherit for a foreign workflow"
 
+#: repo_doctor/checks/static_code.py:363
+msgid "security_opt: …unconfined vypíná seccomp nebo AppArmor, ochranu jádra hostitele."
+msgstr "security_opt: …unconfined turns off seccomp or AppArmor, the protection of the host kernel."
+
 #: repo_doctor/tui/screens/publish.py:491
 msgid "selhala"
 msgstr "failed"
@@ -6481,6 +6539,10 @@ msgstr "space selects a repo, ⏎ catches up the selected ones after confirmatio
 msgid "spusť repo-doctor update"
 msgstr "run repo-doctor update"
 
+#: repo_doctor/checks/docker.py:197
+msgid "stahování bez ověření certifikátu (curl -k, --no-check-certificate) – obsah jde podvrhnout"
+msgstr "download without certificate verification (curl -k, --no-check-certificate) – the content can be tampered with"
+
 #: repo_doctor/cli.py:214 repo_doctor/tui/app.py:369
 msgid "stahuji z hostingu: {repo}"
 msgstr "downloading from the hosting: {repo}"
@@ -6532,6 +6594,10 @@ msgstr "the same remote {key}"
 #: repo_doctor/keymap.py:152
 msgid "stáhnout novinky (fetch)"
 msgstr "fetch news (fetch)"
+
+#: repo_doctor/checks/iac.py:35
+msgid "svazek hostPath zpřístupní soubory uzlu"
+msgstr "a hostPath volume exposes the node's files"
 
 #: repo_doctor/tui/screens/folders.py:88
 msgid "symlinky"
@@ -6834,6 +6900,10 @@ msgstr "paste the token – saved to a file with 600 permissions (empty = unchan
 msgid "volaný workflow {uses} není připnutý na commit SHA"
 msgstr "called workflow {uses} is not pinned to a commit SHA"
 
+#: repo_doctor/checks/iac.py:47
+msgid "vstupní pravidlo povoluje celý internet (0.0.0.0/0 nebo ::/0)"
+msgstr "an ingress rule allows the whole internet (0.0.0.0/0 or ::/0)"
+
 #: repo_doctor/keymap.py:142
 msgid "vybrat opravu"
 msgstr "select fix"
@@ -6923,6 +6993,10 @@ msgstr "default branch: {local_default} locally, {remote_default} on the hosting
 #: repo_doctor/checks/forge.py:113
 msgid "výchozí branchi"
 msgstr "the default branch"
+
+#: repo_doctor/checks/iac.py:55
+msgid "výchozí hodnota proměnné obsahuje tajemství (zůstane v repu i ve stavu)"
+msgstr "a variable default contains a secret (it stays in the repository and in the state)"
 
 #: repo_doctor/cli.py:606 repo_doctor/tui/screens/publish.py:224
 msgid "výchozí hostingu"
@@ -7660,6 +7734,10 @@ msgstr "Dockerfile changes (tags, USER, ENV) are only suggested in the report �
 #: repo_doctor/keymap.py:80
 msgid "úklid místa"
 msgstr "disk cleanup"
+
+#: repo_doctor/checks/iac.py:65
+msgid "úloha pracuje s heslem bez no_log: true – hodnota se vypíše do logu"
+msgstr "a task handles a password without no_log: true – the value is printed to the log"
 
 #: repo_doctor/checks/autorun.py:221
 msgid "úloha „{label}“ se spustí sama při otevření složky (runOn: folderOpen)"

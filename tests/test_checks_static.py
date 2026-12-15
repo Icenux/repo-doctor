@@ -147,24 +147,24 @@ def test_shell_risks(tmp_path: Path) -> None:
 COMPOSE_RISKY = """\
 services:
   db:
-    image: postgres
+    image: postgres:16
     ports:
       - "5432:5432"
       - "127.0.0.1:5433:5432"
   cache:
-    image: redis
+    image: redis:7
     ports:
       - target: 6379
         published: 6379
   agent:
-    image: x
+    image: x:1
     privileged: true
     network_mode: host
     cap_add: [SYS_ADMIN]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
   web:
-    image: nginx
+    image: nginx:1
     ports:
       - "8080:80"
       - "127.0.0.1:6379:6379"
@@ -174,7 +174,7 @@ services:
 def test_compose_risks(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("deploy/docker-compose.prod.yml", COMPOSE_RISKY)
-    rb.write("compose.yaml", "services:\n  app:\n    image: x\n")
+    rb.write("compose.yaml", "services:\n  app:\n    image: x:1\n")
     rb.write("broken-compose.yml", "services: [\n")
     rb.write("docker-compose.override.yml", "services:\n  a: not-a-dict\n").commit()
     findings = run("compose-risks", rb.path)
