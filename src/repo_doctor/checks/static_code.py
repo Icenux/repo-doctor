@@ -481,7 +481,11 @@ _JS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("eval", re.compile(r"(?<![\w.$])eval\s*\(|\bnew\s+Function\s*\(")),
     (
         "exec-concat",
-        re.compile(r"\b(?:exec|execSync)\s*\(\s*(?:`[^`]*\$\{|[\w.$\"']+\s*\+)"),
+        # exec(`…${x}`), exec("ls " + x), exec(cmd + x), exec("ls ".concat(x)) – #197
+        re.compile(
+            r"\b(?:exec|execSync)\s*\(\s*(?:`[^`]*\$\{"
+            r"|(?:\"[^\"\n]*\"|'[^'\n]*'|[\w.$]+)\s*(?:\+|\.concat\s*\())"
+        ),
     ),
     ("xss", re.compile(r"\.innerHTML\s*\+?=(?!=)|\bdocument\.write(?:ln)?\s*\(")),
     ("react-html", re.compile(r"dangerouslySetInnerHTML")),

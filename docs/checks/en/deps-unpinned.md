@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Looks for dependencies whose version nothing fixes: in `package.json` the values `*`, `latest`, empty, git URLs and GitHub `user/repo` shorthands without `#ref`; in `requirements*.txt` lines without a version and `git+` URLs without `@ref`; in `pyproject.toml` dependencies `name @ git+...` without `@ref`; in `Cargo.toml` the version `*` and git dependencies without `rev` or `tag`. Ordinary ranges (`^1.2`, `>=2`) are not reported; the lockfile handles them.
+Looks for dependencies whose version nothing fixes: in `package.json` the values `*`, `latest`, empty, git URLs and GitHub `user/repo` shorthands without `#ref`; in `requirements*.txt` lines without a version and `git+` URLs without `@ref`; in `pyproject.toml` dependencies `name @ git+...` without `@ref`; in `Cargo.toml` the version `*` and git dependencies without `rev` or `tag`. Ordinary ranges (`^1.2`, `>=2`) are not reported; the lockfile handles them. This is deliberate for `requirements*.txt` too: a `>=` range is common there (libraries, development tools) and reporting it would mean noise in most repositories. If `requirements.txt` is the only source of versions of a deployed application, pin versions with `==` and hashes – a file without hashes is reported by the `supply-chain` check, a missing lockfile by `deps-lockfile-missing`.
 
 ## Why it matters
 

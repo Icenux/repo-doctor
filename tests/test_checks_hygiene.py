@@ -64,7 +64,10 @@ def test_gitignore_incomplete_by_ecosystem(tmp_path: Path) -> None:
     assert isinstance(missing, list)
     assert ".env" in missing and "__pycache__/" in missing and ".venv/" in missing
     assert "node_modules/" not in missing
-    assert f.severity is Severity.MEDIUM
+    assert f.severity is Severity.LOW  # .env v repu neleží – jen prevence (#197)
+    (rb.path / ".env").write_text("A=1\n")
+    (f,) = run("gitignore-incomplete", rb.path)
+    assert f.severity is Severity.MEDIUM  # neignorovaný .env opravdu leží v pracovním stromu
 
 
 def test_gitignore_incomplete_low_when_env_present(tmp_path: Path) -> None:

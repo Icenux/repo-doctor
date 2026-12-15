@@ -1,10 +1,10 @@
 # no-remote – Repo bez remote (bez zálohy)
 
-**Kategorie:** Stav gitu · **Severity:** MED · **Automatická oprava:** ne
+**Kategorie:** Stav gitu · **Severity:** MED od 20 commitů, jinak LOW · **Automatická oprava:** ne
 
 ## Co kontrola hledá
 
-Repozitář s alespoň jedním commitem nemá žádný remote.
+Repozitář s alespoň jedním commitem nemá žádný remote. Repo s méně než 20 commity (začínající projekt, pokus) se hlásí jako LOW, větší jako MED – čím víc práce, tím větší ztráta při výpadku disku.
 
 ## Proč to vadí
 

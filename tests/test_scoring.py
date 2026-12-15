@@ -31,36 +31,33 @@ H, M, L = Severity.HIGH, Severity.MEDIUM, Severity.LOW
         ([], 100),
         (_f("a", L), 97),
         (_f("a", L, 5), 94),  # strop kontroly 6
-        (_f("a", M) + _f("b", M), 82),
-        (_f("a", H), 75),
-        (_f("a", H, 3), 50),  # strop kontroly 50
-        (_f("a", H) + _f("b", M) + _f("c", M, 2), 48),
-        (_f("a", H) + _f("b", M, 2) + _f("c", M), 48),
-        (_f("a", H, 2) + _f("b", M, 2) + _f("c", L), 29),  # srážka 71 → už pod lineární částí
+        (_f("a", M) + _f("b", M), 84),  # drobnosti se sčítají se zpomalením
+        (_f("a", H), 39),  # HIGH = pásmo 1–39 (#197)
+        (_f("a", H, 3), 26),  # strop kontroly 50
+        (_f("a", H) + _f("b", M) + _f("c", M, 2), 28),
+        (_f("a", H, 2) + _f("b", M, 2) + _f("c", L), 17),
     ],
 )
-def test_score_is_linear_above_thirty(findings: list[Finding], expected: int) -> None:
+def test_score_values(findings: list[Finding], expected: int) -> None:
     assert score(findings) == expected
+
+
+def test_without_high_score_stays_at_least_forty() -> None:
+    many = [x for i in range(60) for x in _f(f"m{i}", M, 2) + _f(f"l{i}", L, 2)]
+    assert score(many) == 40
+    assert score(_f("a", H)) < score(many)
 
 
 def test_score_never_reaches_zero_and_keeps_order() -> None:
     """Dřív stačily HIGH nálezy dvou kontrol a skóre bylo 0 (#37)."""
     two_high = _f("a", H, 2) + _f("b", H, 2)
     assert penalty(two_high) == 100
-    assert score(two_high) == 15
+    assert score(two_high) == 8
     worse = [*two_high, *_f("c", H, 2)]
     worst = [*worse, *_f("d", H, 2), *_f("e", M, 2), *_f("f", M, 2)]
     assert score(two_high) > score(worse) > score(worst) >= 1
     huge = [x for i in range(40) for x in _f(f"k{i}", H, 2)]
     assert score(huge) == 1
-
-
-def test_scores_are_continuous_at_floor() -> None:
-    # srážka 70 → 30, 71 → 29: žádný skok na hranici
-    seventy = _f("a", H, 2) + _f("b", M, 2) + _f("c", L)
-    assert penalty(seventy) == 71
-    assert score(seventy) == 29
-    assert score(_f("a", H, 2) + _f("b", M, 2)) == 32
 
 
 def test_same_score_sorted_by_severity() -> None:

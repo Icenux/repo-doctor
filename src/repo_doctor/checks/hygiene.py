@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 
 from repo_doctor import templates
 from repo_doctor.checks.base import Check, RepoContext, register
@@ -62,7 +63,8 @@ class ReadmeMissing(Check):
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
         eco = _primary_ecosystem(repo)
-        install = templates.INSTALL.get(eco, "TODO") if eco else "TODO"
+        top = {f for f in repo.all_files if "/" not in f}
+        install = templates.install_command(eco, top)
         content = templates.render(
             "README.md",
             templates.README,
@@ -215,10 +217,24 @@ ECOSYSTEM_IGNORES: dict[Ecosystem, list[tuple[str, str]]] = {
 }
 
 
+def _env_template(path: str) -> bool:
+    return PurePosixPath(path).name.endswith((".example", ".sample", ".template", ".dist"))
+
+
+def _builds_python_package(repo: RepoContext) -> bool:
+    """`dist/` dává smysl jen u balíčku (build-system v pyproject.toml nebo setup.py)."""
+    if repo.exists("setup.py"):
+        return True
+    text = repo.read_text("pyproject.toml") or ""
+    return "[build-system]" in text
+
+
 def required_ignores(repo: RepoContext) -> list[tuple[str, str]]:
     result = list(COMMON_IGNORES)
     for eco in sorted(repo.ecosystems):
         for item in ECOSYSTEM_IGNORES.get(eco, []):
+            if eco == Ecosystem.PYTHON and item[0] == "dist/" and not _builds_python_package(repo):
+                continue  # skript nebo aplikace bez balíčku dist/ nevytváří (#197)
             if item[0] not in {r[0] for r in result}:
                 result.append(item)
     return result
@@ -277,7 +293,18 @@ class GitignoreIncomplete(Check):
         missing = missing_ignores(repo)
         if not missing:
             return []
-        severity = Severity.MEDIUM if any(m.startswith(".env") for m in missing) else Severity.LOW
+        # MEDIUM jen tehdy, když v pracovním stromu opravdu leží neignorovaný .env (#197);
+        # chybějící vzor bez takového souboru je prevence, ne problém
+        env_files = [
+            f
+            for f in repo.all_files
+            if PurePosixPath(f).name.startswith(".env") and not _env_template(f)
+        ]
+        severity = (
+            Severity.MEDIUM
+            if any(m.startswith(".env") for m in missing) and env_files
+            else Severity.LOW
+        )
         return [
             self.finding(
                 _("chybí {join}").format(join=", ".join(missing)),
