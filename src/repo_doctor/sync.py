@@ -88,6 +88,24 @@ def kept_files(git: Git, old: str, new: str, *, after: bool = False) -> list[str
     return [p for p in deleted if p in ignored]
 
 
+def _safe_parent(root: Path, target: Path) -> bool:
+    """Vytvoří chybějící složky k `target` po jedné úrovni; žádná nesmí být symlink ani vést
+    mimo `root` (jinak se nic nevytvoří a vrátí False)."""
+    rel = target.relative_to(root)
+    if ".." in rel.parts:
+        return False
+    current = root
+    for part in rel.parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            return False
+        if not current.exists():
+            current.mkdir()
+        elif not current.is_dir():
+            return False
+    return True
+
+
 def restore_files(git: Git, old: str, paths: list[str]) -> list[str]:
     """Vrátí na disk soubory z commitu `old`, které po fast-forwardu chybí. Nic nepřepíše:
     existující soubor (i symlink) zůstane. Obnoví se jen běžné soubory, s právy jen pro
@@ -108,9 +126,8 @@ def restore_files(git: Git, old: str, paths: list[str]) -> list[str]:
         if mode not in ("100644", "100755"):
             continue
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if not target.parent.resolve().is_relative_to(root):
-                continue  # symlinkovaná složka mimo repo
+            if not _safe_parent(root, target):
+                continue  # složka je symlink nebo vede mimo repo
             blob = git.show_file(old, rel)
             if blob is None:
                 continue

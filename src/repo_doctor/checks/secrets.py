@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import re
+import shlex
 import subprocess
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -579,7 +580,11 @@ class EnvCommitted(Check):
         # smaže – lokální merge a Synchronizace repo-doctoru ho vrátí, jinak to řekneme (#198)
         restore = _(
             "Po merge opravné větve git soubory z disku smaže. Lokální merge a Synchronizace v repo-doctoru je vrátí samy, po git pull, merge nebo checkoutu jinde je obnov: {cmds}"
-        ).format(cmds="; ".join(f"git show {head}:{p} > {p}" for p in paths))
+        ).format(
+            cmds="; ".join(
+                f"git show {shlex.quote(head + ':' + p)} > {shlex.quote(p)}" for p in paths
+            )
+        )
         return Patch(
             check_id=self.id,
             title=_("Přestat verzovat citlivé soubory"),

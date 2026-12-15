@@ -97,3 +97,26 @@ def test_fix_text_tells_what_happens_after_merge(tmp_path: Path) -> None:
     assert "git show" in patch.details and ":.env > .env" in patch.details
     assert patch.details in patch.commit_message  # dostane se i do popisu PR
     assert any("Synchronizace" in n for n in patch.notes)
+
+
+def test_restore_does_not_follow_symlinked_dir(tmp_path: Path) -> None:
+    rb, _bare = with_remote(tmp_path)
+    rb.write("conf/.env", ENV).commit("add")
+    old = Git(rb.path).rev_parse("HEAD")
+    assert old
+    git(rb.path, "rm", "-rq", "--cached", "conf")
+    import shutil
+
+    shutil.rmtree(rb.path / "conf")
+    outside = tmp_path / "mimo"
+    outside.mkdir()
+    (rb.path / "conf").symlink_to(outside)
+    assert sync.restore_files(Git(rb.path), old, ["conf/.env"]) == []
+    assert not (outside / ".env").exists()
+
+
+def test_restore_command_is_shell_quoted(tmp_path: Path) -> None:
+    rb, _bare = with_remote(tmp_path)
+    rb.write(".env.a;touch x", ENV).write("main.py", "print(1)\n").commit("add env")
+    (patch,) = [p for p in plan(ctx(rb.path), _findings(rb.path)) if p.check_id == "env-committed"]
+    assert "> '.env.a;touch x'" in patch.details
