@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -261,11 +262,11 @@ class FileChange(BaseModel):
             if not created_in_batch:
                 return current  # existující soubor nepřepisujeme
             if is_line_list(self.path):
-                return _merge_lines(current, self.content, "")
+                return _merge_lines(current, self.content, "", ignore=True)
             if self.extend and last_top_level_key(current) == self.extend_after_key:
                 return current + ("" if current.endswith("\n") else "\n") + self.extend
             return current
-        return _merge_lines(current, self.content, self.header)
+        return _merge_lines(current, self.content, self.header, ignore=is_line_list(self.path))
 
 
 def is_line_list(path: str) -> bool:
@@ -283,12 +284,46 @@ def last_top_level_key(text: str) -> str:
     return top[-1] if top else ""
 
 
-def _merge_lines(current: str | None, content: str, header: str) -> str:
-    """Doplní řádky z `content`, které v souboru ještě nejsou (pod komentář `header`)."""
-    existing = {line.strip() for line in (current or "").splitlines()}
-    additions = [
-        line for line in content.splitlines() if line.strip() and line.strip() not in existing
-    ]
+def ignore_covers(have: str, new: str) -> bool:
+    """Pravidlo `have` v ignore souboru pokrývá `new` (`.env` pokrývá `/.env` i `.env/`).
+
+    Jen jisté případy: stejný vzor, nebo `have` bez lomítka uvnitř (platí v každé složce),
+    jehož jméno nebo jednoduchý vzor s `*` odpovídá poslední části `new`. Pravidlo jen pro
+    složky (`x/`) nepokrývá `x`.
+    """
+    have, new = have.strip(), new.strip()
+    if have == new:
+        return True
+    if not have or not new or have.startswith(("!", "#")) or new.startswith(("!", "#")):
+        return False
+    if have.endswith("/") and not new.endswith("/"):
+        return False
+    have_name, new_name = have.rstrip("/"), new.rstrip("/")
+    if new_name == have_name:  # `x` pokrývá `x/`
+        return True
+    if "/" in have_name or any(c in have_name for c in "[?\\") or "**" in have_name:
+        return False
+    # vzor bez lomítka platí v každé složce: `.env` pokrývá `/config/.env`, `.env.*` i
+    # `/.env.production` (`*` uvnitř jedné části cesty znamená totéž co ve fnmatch)
+    return fnmatch.fnmatchcase(new_name.rsplit("/", 1)[-1], have_name)
+
+
+def _merge_lines(current: str | None, content: str, header: str, *, ignore: bool = False) -> str:
+    """Doplní řádky z `content`, které v souboru ještě nejsou (pod komentář `header`).
+
+    `ignore`: soubor je seznam vzorů (`.gitignore`); vynechá se i vzor, který už pokrývá
+    jiný řádek (#213: `.env` z jedné opravy a `/.env` z druhé)."""
+    lines = [line.strip() for line in (current or "").splitlines()]
+    existing = set(lines)
+    additions: list[str] = []
+    for line in content.splitlines():
+        key = line.strip()
+        if not key or key in existing:
+            continue
+        if ignore and any(ignore_covers(have, key) for have in existing):
+            continue
+        existing.add(key)
+        additions.append(line)
     if not additions:
         return current if current is not None else ""
     base = current or ""

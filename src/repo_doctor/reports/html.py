@@ -9,6 +9,7 @@ from repo_doctor.czech import repositories
 from repo_doctor.i18n import _, language
 from repo_doctor.models import Category, RepoResult, ScanResult, Severity
 from repo_doctor.reports import local_time, visibility_label
+from repo_doctor.reports.markdown import fix_legend
 from repo_doctor.scoring import band, gauge, score_label, sort_score
 
 CSS = """
@@ -20,7 +21,7 @@ CSS = """
 --high:#ff5f6d;--med:#f5b642;--low:#6fa8ff;--ok:#7bd88f;--sel:#223047}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);
 font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-header,main{max-width:1200px;margin:0 auto;padding:16px}
+header,main,footer{max-width:1200px;margin:0 auto;padding:16px}
 h1{font-size:18px;margin:0 0 4px;color:var(--accent)}h2{font-size:15px;margin:0}
 .muted{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;
 padding:12px 14px;margin:12px 0}
@@ -190,6 +191,7 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
 <main>
 {"".join(_repo(r) for r in repos)}
 </main>
+<footer class=muted>{fix_legend(lambda cmd: f"<code>{escape(cmd)}</code>", escape)}</footer>
 <script>{JS}</script>
 </body>
 </html>

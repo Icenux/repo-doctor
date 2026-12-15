@@ -19,6 +19,7 @@ from repo_doctor.gitwrap import GitError, GitTimeout
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 from repo_doctor.secrets_scan import (
+    GITLEAKS_SUPPLEMENT,
     SecretMatch,
     gitleaks_available,
     is_skipped_path,
@@ -127,12 +128,14 @@ class SecretsTree(Check):
                         matches.extend(scan(text, rel))
                     elif _binary(repo, rel) is False:
                         too_large.append(rel)
-                elif (
-                    not is_skipped_path(rel)
-                    and _size(repo, rel) > max_mb * 1024 * 1024
-                    and _binary(repo, rel) is False
-                ):
-                    too_large.append(rel)
+                elif is_skipped_path(rel):
+                    continue
+                elif _size(repo, rel) > max_mb * 1024 * 1024:
+                    if _binary(repo, rel) is False:
+                        too_large.append(rel)
+                elif (text := self._read(repo, rel)) is not None:
+                    # pravidla, která gitleaks nemá (heslo v connection stringu…)
+                    matches.extend(scan_text(text, rel, only=GITLEAKS_SUPPLEMENT))
         else:
             matches = []
             for rel in repo.all_files:

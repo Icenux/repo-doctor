@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import datetime
 
 from repo_doctor.i18n import _
 from repo_doctor.models import RepoResult, ScanResult, Severity
 from repo_doctor.reports import local_time, visibility_label
 from repo_doctor.scoring import band, gauge, score_label, sort_score
+
+
+def fix_legend(code: Callable[[str], str], text: Callable[[str], str] = str) -> str:
+    """Vysvětlivka značky ✓ v patičce reportu; `code` obalí příkaz, `text` ošetří zbytek."""
+    legend = _(
+        "✓ = opravitelné automaticky: {cli} v příkazové řádce nebo obrazovka Léčba v TUI ({tui})."
+    )
+    return text(legend).format(cli=code("repo-doctor fix"), tui=code("repo-doctor"))
 
 
 def _code(text: str) -> str:
@@ -107,5 +116,5 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
             lines += [_("Skryto jako zjevně vymyšlené hodnoty: {n}").format(n=r.hidden_fakes), ""]
     if clean:
         lines += [_("## Bez nálezů ✓"), "", ", ".join(f"`{_cell(r.name)}`" for r in clean), ""]
-    lines += ["---", _("✓ = opravitelné automaticky v TUI (`repo-doctor`, obrazovka Léčba)."), ""]
+    lines += ["---", fix_legend(lambda cmd: f"`{cmd}`"), ""]
     return "\n".join(lines)
