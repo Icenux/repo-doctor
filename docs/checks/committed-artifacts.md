@@ -15,3 +15,4 @@ Vygenerované soubory zvětšují historii, způsobují zbytečné konflikty a m
 1. Přidej cestu do `.gitignore` (kontrola `gitignore-incomplete` ti pomůže).
 2. Odeber ji ze sledování, ale na disku nech: `git rm -r --cached <cesta>` a commit.
 3. Je-li artefakt velký, zvaž i vyčištění historie (`git filter-repo`) – přepis historie je na tobě.
+4. Léčba (`f`, `repo-doctor fix`) to udělá za tebe v opravné větvi: přestane verzovat soubory artefaktů a doplní obecná pravidla do `.gitignore` (`node_modules/`, `__pycache__/`, `*.pyc`…). Soubory na disku zůstanou; lokální merge a Synchronizace je po merge vrátí, jinde je stačí znovu vygenerovat.

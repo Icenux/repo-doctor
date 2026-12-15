@@ -15,3 +15,5 @@ Leftover markers break builds and configuration and usually mean a half-resolved
 1. Open the file at the reported line and pick the right version (`git mergetool` or by hand).
 2. Delete all three markers, run the tests and commit.
 3. If the text is intentional (e.g. a conflict example in documentation), add the finding to the allowlist.
+
+There is no automatic fix: only someone who knows the code can pick the right side of the conflict.

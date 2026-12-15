@@ -21,7 +21,7 @@ from repo_doctor.checks.docker import looks_secret
 from repo_doctor.checks.iac import too_deep
 from repo_doctor.checks.quality import _is_test, _is_vendored
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Category, Finding, Severity
+from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
 MAX_FILES = 3000  # horní mez čtených souborů na kontrolu (obří monorepa)
 MAX_FINDINGS = 50
@@ -1022,12 +1022,78 @@ def compose_hits(doc: Any) -> dict[str, dict[str, list[int]]]:
     return result
 
 
+# krátký zápis portu na samostatném řádku: `- "5432:5432"`, `- 0.0.0.0:6379:6379/tcp  # x`
+_PORT_LINE = re.compile(
+    r"""^(?P<lead>\s*-\s*)(?P<q>["']?)(?:0\.0\.0\.0:)?(?P<host>\d{1,5}):(?P<ctr>\d{1,5}(?:/(?:tcp|udp))?)(?P=q)(?P<tail>\s*(?:\#.*)?)$"""
+)
+
+
+def bind_db_ports(text: str) -> str:
+    """Zveřejněné porty databází jen na 127.0.0.1 (krátký zápis); jiné řádky beze změny."""
+    out = []
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        m = _PORT_LINE.match(body)
+        if m and int(m["host"]) in _DB_PORTS:
+            body = f'{m["lead"]}"127.0.0.1:{m["host"]}:{m["ctr"]}"{m["tail"]}'
+            line = body + line[len(line.rstrip("\r\n")) :]
+        out.append(line)
+    return "".join(out)
+
+
 @register
 class ComposeRisks(Check):
     id = "compose-risks"
     title = N_("Rizikové nastavení Docker Compose")
     severity = Severity.MEDIUM
     category = Category.SECURITY
+    fixable = True
+
+    def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
+        """Port databáze jen na loopback (#196). Oprava platí, jen když po ní nová podoba
+        souboru načtená přes YAML už databázi ven nezveřejňuje a ostatní služby se nezměnily."""
+        paths = sorted(
+            {f.location.path for f in findings if ":db-exposed:" in f.key and f.location.path}
+        )
+        changes: list[FileChange] = []
+        notes: list[str] = []
+        for path in paths:
+            old = repo.read_text(path)
+            if old is None:
+                continue
+            new = bind_db_ports(old)
+            try:
+                before, after = yaml.safe_load(old), yaml.safe_load(new)
+            except yaml.YAMLError:  # pragma: no cover - soubor prošel kontrolou
+                continue
+            still = any("db-exposed" in rules for rules in compose_hits(after).values())
+            same_services = (
+                isinstance(before, dict)
+                and isinstance(after, dict)
+                and (set(before.get("services") or {}) == set(after.get("services") or {}))
+            )
+            if new == old or still or not same_services:
+                notes.append(
+                    _(
+                        "{path}: port databáze v dlouhém zápisu nebo s proměnnou – přidej host_ip: 127.0.0.1 ručně."
+                    ).format(path=path)
+                )
+                continue
+            changes.append(FileChange(path=path, action="replace", content=new, old=old))
+        if not changes:
+            return Patch(check_id=self.id, title="", summary="", notes=notes) if notes else None
+        return Patch(
+            check_id=self.id,
+            title=_("Port databáze jen na 127.0.0.1"),
+            summary=", ".join(c.path for c in changes),
+            changes=changes,
+            notes=[
+                *notes,
+                _(
+                    "Databáze bude dostupná jen z tohoto počítače; ostatní kontejnery ve stejné síti Compose ji vidí dál."
+                ),
+            ],
+        )
 
     def run(self, repo: RepoContext) -> list[Finding]:
         findings: list[Finding] = []
@@ -1060,6 +1126,7 @@ class ComposeRisks(Check):
                             severity=severity,
                             path=path,
                             key=f"compose:{rule}:{path}:{service}",
+                            fixable=rule == "db-exposed",
                         )
                     )
         findings = findings[:MAX_FINDINGS]

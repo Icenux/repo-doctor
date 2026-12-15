@@ -12,7 +12,7 @@ from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.hygiene import _human
 from repo_doctor.czech import count
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Category, Finding, Severity
+from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
 MAX_FILES = 25  # víc nálezů téhož druhu v jednom repu nemá smysl vypisovat po souborech
 _SYMLINK = "120000"
@@ -87,12 +87,75 @@ def _artifact_group(path: str, rust: bool) -> str | None:
     return None
 
 
+def _ignore_pattern(group: str, rust: bool) -> str:
+    """Obecné pravidlo .gitignore pro skupinu artefaktů (platí i v podsložkách)."""
+    name = group.rsplit("/", 1)[-1]
+    if rust and group == "target":
+        return "/target/"
+    if name in ARTIFACT_DIRS:
+        return f"{name}/"
+    if name.endswith(ARTIFACT_SUFFIXES):
+        return "*" + name[name.rindex(".") :]
+    return name
+
+
 @register
 class CommittedArtifacts(Check):
     id = "committed-artifacts"
     title = N_("Commitnuté build artefakty a cache")
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
+    fixable = True
+
+    def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
+        """Přestat verzovat (`git rm --cached`) a doplnit .gitignore – soubory na disku zůstanou.
+
+        Artefakty jsou vygenerované, takže je jinde stačí znovu vytvořit; lokální merge a
+        Synchronizace je po merge vrátí samy (#198)."""
+        groups = {f.location.path for f in findings if f.location.path}
+        if not groups:
+            return None
+        rust = "Cargo.toml" in repo.tracked_set
+        paths = [p for p in repo.tracked_files if _artifact_group(p, rust) in groups]
+        if not paths:
+            return None
+        current = repo.read_text(".gitignore")
+        have = {line.strip().strip("/") for line in (current or "").splitlines()}
+        entries = [
+            e
+            for e in dict.fromkeys(_ignore_pattern(g, rust) for g in sorted(groups))
+            if e.strip("/") not in have  # `node_modules` i `node_modules/` je totéž pravidlo
+        ]
+        changes = []
+        if entries:
+            changes.append(
+                FileChange(
+                    path=".gitignore",
+                    action="append",
+                    content="\n".join(entries),
+                    header=_("# repo-doctor: vygenerované soubory a cache ({now:%Y-%m-%d})").format(
+                        now=repo.now
+                    ),
+                    old=current,
+                )
+            )
+        changes += [FileChange(path=p, action="untrack") for p in paths]
+        return Patch(
+            check_id=self.id,
+            title=_("Přestat verzovat build artefakty a cache"),
+            summary=_(
+                "git rm --cached {groups} ({files}), doplní .gitignore; soubory na disku zůstanou"
+            ).format(
+                groups=", ".join(sorted(groups)),
+                files=count(len(paths), _("soubor"), _("soubory"), _("souborů")),
+            ),
+            changes=changes,
+            notes=[
+                _(
+                    "Po merge opravné větve git soubory z disku smaže; lokální merge a Synchronizace v repo-doctoru je vrátí. Jinde je stačí znovu vygenerovat (např. npm install, nový build)."
+                )
+            ],
+        )
 
     def run(self, repo: RepoContext) -> list[Finding]:
         groups: dict[str, int] = defaultdict(int)
@@ -223,12 +286,85 @@ class CaseCollisions(Check):
 _CRLF_NATIVE = (".bat", ".cmd", ".ps1", ".sln", ".vbs", ".reg")
 
 
+MAX_NORMALIZE = 500  # víc souborů k převodu je spíš záměr (Windows projekt) – jen .gitattributes
+
+
 @register
 class LineEndings(Check):
     id = "line-endings"
     title = N_("Nejednotné konce řádků")
     severity = Severity.LOW
     category = Category.MAINTENANCE
+    fixable = True
+
+    def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
+        """`* text=auto` v .gitattributes a převod CRLF/smíšených textových souborů v gitu na LF
+        (to, co by udělal `git add --renormalize .`). Nativní CRLF soubory (.bat, .ps1…)
+        dostanou `eol=crlf` a nepřevádějí se; soubor, který není čisté UTF-8, se nepřevede."""
+        if not findings:
+            return None
+        tracked = repo.tracked_set
+        targets: list[str] = []
+        for info in repo.git.ls_files_eol():
+            if (
+                info.path in tracked
+                and info.index in ("crlf", "mixed")
+                and not info.attr.startswith(("text", "eol", "-text"))
+                and not info.path.lower().endswith(_CRLF_NATIVE)
+            ):
+                targets.append(info.path)
+        native = sorted(
+            {p.rsplit(".", 1)[-1].lower() for p in tracked if p.lower().endswith(_CRLF_NATIVE)}
+        )
+        rules = ["* text=auto", *(f"*.{ext} text eol=crlf" for ext in native)]
+        changes = [
+            FileChange(
+                path=".gitattributes",
+                action="append",
+                content="\n".join(rules),
+                header=_("# repo-doctor: jednotné konce řádků ({now:%Y-%m-%d})").format(
+                    now=repo.now
+                ),
+                old=repo.read_text(".gitattributes"),
+            )
+        ]
+        notes: list[str] = []
+        skipped: list[str] = []
+        if len(targets) <= MAX_NORMALIZE:
+            for path in targets:
+                raw = repo.git.show_file("HEAD", path)
+                try:
+                    old = raw.decode("utf-8") if raw is not None else None
+                except UnicodeDecodeError:
+                    old = None
+                if old is None or "\0" in old:
+                    skipped.append(path)
+                    continue
+                changes.append(
+                    FileChange(
+                        path=path, action="replace", content=old.replace("\r\n", "\n"), old=old
+                    )
+                )
+        else:
+            notes.append(
+                _(
+                    "Souborů s CRLF je {n} – převádí se jen .gitattributes; obsah převedeš ručně: git add --renormalize . && git commit"
+                ).format(n=len(targets))
+            )
+        if skipped:
+            notes.append(
+                _("Nepřevedeno (není čisté UTF-8): {paths}").format(paths=", ".join(skipped[:10]))
+            )
+        converted = len(changes) - 1
+        return Patch(
+            check_id=self.id,
+            title=_("Sjednotit konce řádků (LF)"),
+            summary=_(".gitattributes: * text=auto; na LF {files}").format(
+                files=count(converted, _("soubor"), _("soubory"), _("souborů"))
+            ),
+            changes=changes,
+            notes=notes,
+        )
 
     def run(self, repo: RepoContext) -> list[Finding]:
         infos = repo.git.ls_files_eol()

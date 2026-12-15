@@ -15,3 +15,4 @@ Bez společného linteru a formátovače se styl liší soubor od souboru, chyby
 1. Python: přidej `[tool.ruff]` do `pyproject.toml` (`ruff check` + `ruff format`).
 2. Node: `npm init @eslint/config` nebo `biome init`.
 3. Spouštěj ho v pre-commit a v CI, ať ho nikdo neobchází.
+4. Léčba (`f`, `repo-doctor fix`) přidá `ruff.toml` (Python) nebo `biome.json` (Node): oba nástroje mají pravidla vestavěná a soubor nic neimportuje, takže nepotřebuje žádnou další závislost v repu.

@@ -21,6 +21,7 @@ from repo_doctor.i18n import _
 from repo_doctor.models import Finding, LocalAction, Patch
 
 BRANCH_PREFIX = "repo-doctor/fixes-"
+MAX_UNTRACK_LINES = 20  # náhled: víc souborů, které se přestanou verzovat, se jen sečte
 
 
 class FixRefused(Exception):
@@ -63,9 +64,13 @@ def render_diff(patch: Patch) -> str:
             lines = action.value.splitlines()
             out.append(f"@@ -0,0 +1,{len(lines)} @@\n")
             out.extend(f"+{line}\n" for line in lines)
+    untracked = 0
     for change in patch.changes:
         new = change.result(change.old)
         if new is None:
+            untracked += 1
+            if untracked > MAX_UNTRACK_LINES:
+                continue
             out.append(
                 _(
                     "--- a/{path}\n+++ /dev/null\n@@ odstraněno z gitu (soubor na disku zůstává) @@\n"
@@ -78,7 +83,18 @@ def render_diff(patch: Patch) -> str:
         out.extend(difflib.unified_diff(old_lines, new_lines, from_name, f"b/{change.path}"))
         if out and not out[-1].endswith("\n"):
             out[-1] += "\n"
+    if untracked > MAX_UNTRACK_LINES:
+        out.append(
+            _("… a dalších {n} souborů se přestane verzovat (na disku zůstávají)\n").format(
+                n=untracked - MAX_UNTRACK_LINES
+            )
+        )
     return "".join(out)
+
+
+def render_diff_all(patches: list[Patch]) -> str:
+    """Náhled více oprav za sebou (CLI, MCP)."""
+    return "".join(render_diff(p) for p in patches)
 
 
 @dataclass
@@ -226,6 +242,10 @@ def would_commit(patches: list[Patch], read: Callable[[str], str | None]) -> lis
     for patch in patches:
         changed = False
         for change in patch.changes:
+            if change.action == "untrack":  # sledovaný soubor – obsah netřeba číst
+                changed = changed or overlay.get(change.path, "") is not None
+                overlay[change.path] = None
+                continue
             current = overlay[change.path] if change.path in overlay else read(change.path)
             new = change.result(current, created_in_batch=change.path in created)
             if new != current:
@@ -248,7 +268,15 @@ def _apply_files(git: Git, patches: list[Patch], result: ApplyResult, today: dat
         idx.read_tree(head)
         tree = idx.write_tree()
         for patch in patches:
+            untrack: list[str] = []  # odebrání ze sledování hromadně (#196: node_modules…)
             for change in patch.changes:
+                if change.action == "untrack":
+                    if overlay.get(change.path, "") is not None:
+                        untrack.append(change.path)
+                    overlay[change.path] = None
+                    continue
+                idx.remove_many(untrack)
+                untrack = []
                 if change.path in overlay:
                     current = overlay[change.path]
                 else:
@@ -262,6 +290,7 @@ def _apply_files(git: Git, patches: list[Patch], result: ApplyResult, today: dat
                     if current is None and change.path not in overlay:
                         created.add(change.path)
                 overlay[change.path] = new
+            idx.remove_many(untrack)
             new_tree = idx.write_tree()
             if new_tree == tree:
                 if not patch.local:

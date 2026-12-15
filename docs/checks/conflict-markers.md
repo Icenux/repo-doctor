@@ -15,3 +15,5 @@ Zbylé značky rozbijí kompilaci nebo konfiguraci a obvykle znamenají, že se 
 1. Otevři soubor na uvedeném řádku a vyber správnou verzi (`git mergetool` nebo ručně).
 2. Smaž všechny tři značky, spusť testy a udělej commit.
 3. Pokud je text v souboru záměrný (např. ukázka konfliktu v dokumentaci), přidej nález do allowlistu.
+
+Automatická oprava není: vybrat správnou stranu konfliktu umí jen člověk, který kód zná.

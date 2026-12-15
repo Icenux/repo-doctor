@@ -15,3 +15,4 @@ Without a bot dependencies and base images are updated only when somebody rememb
 1. GitHub: add `.github/dependabot.yml` (ecosystems `pip`/`npm`/`cargo`/`gomod`/`docker`/`github-actions`).
 2. Forgejo, GitLab and others: run Renovate and add `renovate.json`.
 3. Set up groups and a weekly schedule so the PRs do not flood you.
+4. The fix (`f`, `repo-doctor fix`) adds `.github/dependabot.yml` for a repo on GitHub, with ecosystems from the manifests in the repo (up to 10 directories, `uv` instead of `pip` where there is `uv.lock`, and `github-actions`), elsewhere `renovate.json` with `config:recommended` (Renovate has to run on the host).

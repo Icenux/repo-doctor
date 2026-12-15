@@ -18,3 +18,4 @@ Bez určené verze jazyka funguje projekt „u mě“, na CI nebo u kolegy se st
 2. Node: `"engines": {"node": ">=20"}` v `package.json` nebo `.nvmrc`.
 3. Stejnou verzi nastav v CI.
 4. Z verze bez podpory přejdi na podporovanou řadu a připnutí uprav všude (`.python-version`, `.nvmrc`, CI, Dockerfile).
+5. Léčba (`f`, `repo-doctor fix`) přidá `.python-version` nebo `.nvmrc` s verzí z `FROM python:…`/`FROM node:…` v Dockerfile, jinak s nejnovější řadou s podporou, která je venku aspoň rok (u Node sudá LTS řada venku aspoň půl roku). Verzi bez podpory léčba nemění – přechod na novou řadu potřebuje testy.

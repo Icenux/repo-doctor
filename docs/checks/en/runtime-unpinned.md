@@ -18,3 +18,4 @@ Without a declared language version the project works "on my machine", while CI 
 2. Node: `"engines": {"node": ">=20"}` in `package.json` or `.nvmrc`.
 3. Use the same version in CI.
 4. Move from an unsupported version to a supported series and update the pin everywhere (`.python-version`, `.nvmrc`, CI, Dockerfile).
+5. The fix (`f`, `repo-doctor fix`) adds `.python-version` or `.nvmrc` with the version from `FROM python:…`/`FROM node:…` in a Dockerfile, otherwise with the newest supported series that has been out for at least a year (for Node an even LTS series out for at least half a year). An unsupported version is not changed by the fix – moving to a new series needs tests.

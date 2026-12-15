@@ -64,7 +64,7 @@ def diff_text(diff: str, p: Palette, width: int) -> Text:
 
 def _head_files(git: Git, patches: list[Patch]) -> dict[str, str | None]:
     out: dict[str, str | None] = {}
-    for path in {c.path for pt in patches for c in pt.changes}:
+    for path in {c.path for pt in patches for c in pt.changes if c.action != "untrack"}:
         blob = git.show_file("HEAD", path)
         out[path] = blob.decode("utf-8", "replace") if blob is not None else None
     return out

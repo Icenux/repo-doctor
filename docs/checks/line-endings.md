@@ -15,3 +15,4 @@ Smíšené konce řádků dělají v diffech šum (celý soubor „změněn“),
 1. Přidej do `.gitattributes` pravidlo: `* text=auto` (případně `*.sh text eol=lf`).
 2. Sjednoť existující soubory: `git add --renormalize .` a commit.
 3. Soubory se smíšenými konci oprav v editoru nebo `dos2unix`/`unix2dos`.
+4. Léčba (`f`, `repo-doctor fix`) doplní `* text=auto` (a `eol=crlf` pro `.bat`, `.cmd`, `.ps1`… v repu) a v opravné větvi převede soubory s CRLF a smíšenými konci na LF. Nativní CRLF soubory a soubory, které nejsou čisté UTF-8, nepřevádí; nad 500 soubory přidá jen `.gitattributes`.
