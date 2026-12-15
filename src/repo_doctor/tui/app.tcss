@@ -89,10 +89,10 @@ Button.-primary { background: $accent 20%; }
 /* léčba */
 #fix-header { height: auto; max-height: 6; padding: 0 1; }
 #fix-body { height: 1fr; }
-#rx-panel { width: 38; }
+#rx-panel { width: 50%; min-width: 38; max-width: 84; }
 #rx-panel OptionList { height: 1fr; border: none; background: $background; }
 #rx-panel OptionList:focus { border: none; }
-#rx-summary { height: 3; padding: 0 1; color: $rd-muted; }
+#rx-summary { height: auto; max-height: 7; padding: 0 1; border-top: solid $rd-dim; color: $rd-muted; }
 #diff-panel { width: 1fr; }
 #diff { padding: 0 1; }
 

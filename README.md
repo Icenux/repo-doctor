@@ -364,6 +364,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `space` | select fix |
 | `A` | select all / none |
 | `⏎` | apply selected |
+| `v` | another fix variant |
 | `D` | heal and carry through: push, PR, merge after green CI |
 
 **Folders**
