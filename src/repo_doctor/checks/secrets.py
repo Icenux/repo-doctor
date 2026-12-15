@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 import re
 import subprocess
 import time
@@ -102,21 +103,35 @@ class SecretsTree(Check):
     def run(self, repo: RepoContext) -> list[Finding]:
         too_large: list[str] = []
         if gitleaks_available():
+            # gitleaks má limit v celých MB; větší soubory přeskočí a hlásí se stejně jako
+            # u vestavěného skeneru
+            max_mb = max(1, math.ceil(repo.config.limits.max_file_kb / 1024))
             try:
                 matches = run_gitleaks(
-                    repo.path, history=False, timeout=repo.config.limits.history_timeout_s
+                    repo.path,
+                    history=False,
+                    timeout=repo.config.limits.history_timeout_s,
+                    max_mb=max_mb,
                 )
             except subprocess.TimeoutExpired:
                 return [self.incomplete(_("gitleaks nestihl proběhnout v časovém limitu"))]
             allowed = set(repo.all_files)
             matches = _drop_fakes(repo, [m for m in matches if m.path in allowed])
-            # gitleaks čte notebooky a HAR jako surový JSON – buňky a hlavičky projdeme sami
             for rel in repo.all_files:
+                # gitleaks čte notebooky a HAR jako surový JSON – buňky a hlavičky projdeme sami
                 if rel.lower().endswith((".ipynb", ".har")):
                     text = self._read(repo, rel)
                     if text is not None:
                         scan = scan_notebook if rel.lower().endswith(".ipynb") else scan_har
                         matches.extend(scan(text, rel))
+                    elif _binary(repo, rel) is False:
+                        too_large.append(rel)
+                elif (
+                    not is_skipped_path(rel)
+                    and _size(repo, rel) > max_mb * 1024 * 1024
+                    and _binary(repo, rel) is False
+                ):
+                    too_large.append(rel)
         else:
             matches = []
             for rel in repo.all_files:
@@ -182,6 +197,27 @@ def _binary(repo: RepoContext, rel: str) -> bool | None:
         return None
 
 
+def _size(repo: RepoContext, rel: str) -> int:
+    try:
+        target = repo.path / rel
+        return 0 if target.is_symlink() else target.stat().st_size
+    except OSError:
+        return 0
+
+
+def _stash_commits(repo: RepoContext) -> set[str]:
+    """Commity všech stashů včetně indexu a nesledovaných souborů (2. a 3. rodič)."""
+    try:
+        out = repo.git.run("log", "-g", "--format=%H %P", "refs/stash", "--", check=False)
+    except GitError:
+        return set()
+    shas: set[str] = set()
+    for line in out.splitlines():
+        stash, *parents = line.split()
+        shas.update([stash, *parents[1:3]])
+    return shas
+
+
 def _shown(paths: list[str]) -> str:
     shown = ", ".join(paths[:UNSCANNED_SHOWN])
     rest = len(paths) - UNSCANNED_SHOWN
@@ -211,6 +247,10 @@ class SecretsHistory(Check):
                 matches = run_gitleaks(repo.path, history=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 return [self.incomplete(_("gitleaks nestihl projít historii v časovém limitu"))]
+            # gitleaks prochází i refs/stash jako obyčejnou historii; stashe projde vestavěný
+            # skener sám a označí je zdrojem „stash“ (jinak by nález vypadal jako z větve)
+            if not repo.hosting_only and (stashes := _stash_commits(repo)):
+                matches = [m for m in matches if m.commit not in stashes]
             matches = _drop_fakes(repo, matches)
         steps: list[Callable[[], Iterator[SecretMatch]]] = []
         if not gitleaks_available():

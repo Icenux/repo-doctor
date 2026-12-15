@@ -651,3 +651,49 @@ def test_fingerprint_is_slow_keyed_and_stable() -> None:
     assert len(fingerprint(secret)) == 16
     assert fingerprint(secret) != hashlib.sha256(secret.encode()).hexdigest()[:16]
     assert fingerprint(secret) != fingerprint(secret + "x")
+
+
+def test_suite_hides_installed_gitleaks() -> None:
+    # výsledek sady nesmí záviset na tom, jestli má vývojář gitleaks v PATH (#193)
+    from repo_doctor.checks import secrets as check_mod
+
+    assert check_mod.gitleaks_available() is False
+
+
+def test_gitleaks_mode_reports_files_over_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("big.txt", "x" * (1024 * 1024 + 10))
+    rb.write("small.txt", "x")
+    rb.write("img.png", b"\x89PNG\0" * (300 * 1024))
+    rb.commit()
+    calls = _fake_gitleaks(monkeypatch, [])
+    (f,) = run("secrets-tree", rb.path, Config(limits=LimitsConfig(max_file_kb=1024)))
+    assert f.key == "secrets-tree:too-large" and "big.txt" in f.message
+    assert "small.txt" not in f.message and "img.png" not in f.message
+    cmd = calls[0]
+    assert cmd[cmd.index("--max-target-megabytes") + 1] == "1"
+
+
+def test_gitleaks_mode_keeps_stash_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("app.env", "A=1\n").commit()
+    secret = fx.fake_aws_key()
+    rb.write("app.env", f"AWS={secret}\n")
+    rb.git("stash", "push", "-q")
+    stash = rb.git("rev-parse", "refs/stash").strip()
+    # gitleaks vidí stash jako obyčejný commit v `git log --all`
+    _fake_gitleaks(monkeypatch, [_leak("aws-access-token", secret, rb, 1, Commit=stash)])
+    (f,) = run("secrets-history", rb.path)
+    assert f.data["source"] == "stash" and "stash@{0}" in f.message
+    assert f.location.commit is None
+
+
+def test_builtin_scanner_ignores_fake_filter_option(tmp_path: Path) -> None:
+    # vestavěná pravidla vymyšlené hodnoty za tajemství nepovažují vůbec; volba
+    # hide_fake_secrets mění jen nálezy gitleaksu (rozhodnutí v #193)
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("app.env", "STRIPE=sk_" + "live_" + SEQ_MIXED[:24] + "\n").commit()
+    assert run("secrets-tree", rb.path, Config(hide_fake_secrets=False)) == []
+    assert run("secrets-tree", rb.path) == []
