@@ -1304,3 +1304,12 @@ async def test_tabs_shorten_and_drop_brand_before_numbers(tmp_path: Path) -> Non
         assert "repo-doctor" in wide and "Nástroje" in wide
         assert "Host." in mid and "Nástr." in mid
         assert "Host." not in narrow and "Přehled" in narrow
+
+
+def test_waiting_block_title_never_wraps() -> None:
+    from repo_doctor.tui.screens.dashboard import fit_title
+
+    assert fit_title("BĚŽÍ A ČEKÁ", 3, 21) == "BĚŽÍ A ČEKÁ · 3"
+    assert fit_title("RUNNING AND WAITING", 1, 21) == "RUNNING AND WAITING 1"
+    assert fit_title("RUNNING AND WAITING", 12, 21) == "RUNNING AND WAITING"
+    assert fit_title("RUNNING AND WAITING", 0, 21) == "RUNNING AND WAITING"
