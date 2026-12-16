@@ -51,7 +51,7 @@ from repo_doctor.forges.urls import (
 )
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.httpclient import HttpClient, HttpError, ResponseCache
-from repo_doctor.i18n import _
+from repo_doctor.i18n import _, language
 from repo_doctor.masking import redact, redact_url_credentials
 from repo_doctor.models import RemoteInfo, RepoDetails, RepoResult, RepoState, ScanResult
 from repo_doctor.scoring import score
@@ -177,6 +177,7 @@ class Scanner:
         now = self.options.now or datetime.now(UTC)
         result = ScanResult(
             tool_version=__version__,
+            language=language(),
             started_at=now,
             offline=self.options.offline,
             roots=[r.path for r in roots if r.enabled],
@@ -486,7 +487,10 @@ class Scanner:
     async def _network(self, ctx: RepoContext, res: RepoResult) -> None:
         net = self._net
         if self.options.offline or net is None:
-            ctx.forge_status = _("offline režim")
+            # repo bez remote (nebo s remote mimo připojené hostingy) nemá hosting ani online –
+            # karta má říct proč, ne „offline“ (#230)
+            if ctx.forge_status is None:
+                ctx.forge_status = _("offline režim")
             ctx.deps_status = _("offline režim")
             return
         ids = {c.id for c in self.checks}

@@ -412,7 +412,11 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                     branch=branch.name,
                     pushed=branch.pushed,
                     remote="?" if branch.pushed is not None else None,
+                    no_remote=not repo.remotes,
                 )
+            elif status is None and not repo.remotes:
+                # bez remote: cesta jen přes lokální merge (#230)
+                status = PublishStatus(no_remote=True)
             compact = not self._sidebar_visible()
             right_w = width - 2 if compact else preview_right_w(width)
             progress = progress_text(app, repo_progress(status), right_w)

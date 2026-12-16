@@ -52,8 +52,36 @@ def _ci_counts(st: PublishStatus) -> tuple[int, int, int, int]:
     return done, running, bad, done + running + bad
 
 
+def _local_cards(st: PublishStatus) -> list[Card]:
+    """Repo bez remote (#230): push, PR, CI ani sync nejdou, na řadě je jen lokální merge."""
+    push_t, pr_t, ci_t, merge_t, sync_t = (_(t) for t in STEP_TITLES)
+    default = st.default or "main"
+    if st.can_merge_local:
+        merge = Card(
+            merge_t,
+            "current",
+            _("lokálně do {default}").format(default=default),
+            _("fast-forward, bez hostingu"),
+            "publish_merge_local",
+            _("lokální merge"),
+        )
+    else:
+        merge = Card(
+            merge_t, "fail", _("lokální merge teď nejde"), st.merge_local_note or _("viz vpravo")
+        )
+    return [
+        Card(push_t, "off", _("repo nemá remote – push nejde")),
+        Card(pr_t, "off", _("bez remote není PR/MR")),
+        Card(ci_t, "off", _("bez PR/MR není co sledovat")),
+        merge,
+        Card(sync_t, "off", _("bez remote není co stahovat")),
+    ]
+
+
 def cards(st: PublishStatus) -> list[Card]:
     """Pět kroků: Push, PR, CI, Merge, Sync."""
+    if st.local_only:
+        return _local_cards(st)
     push_t, pr_t, ci_t, merge_t, sync_t = (_(t) for t in STEP_TITLES)
     default = st.default or "main"
     pr, ci = st.pr, st.ci
@@ -239,9 +267,15 @@ def next_step(st: PublishStatus, key: Key) -> list[tuple[str, str]]:
         now = _(
             "Pošli větev na {remote} ({key}). Před odesláním se nové commity zkontrolují na tajemství."
         ).format(remote=st.remote, key=key("publish_push"))
-    elif st.pushed is None:
-        now = _("Repo nemá remote. Opravu můžeš jen mergnout lokálně ({key}).").format(
-            key=key("publish_merge_local")
+    elif st.local_only:
+        now = (
+            _("Repo nemá remote. Opravu můžeš jen mergnout lokálně ({key}).").format(
+                key=key("publish_merge_local")
+            )
+            if st.can_merge_local
+            else _("Repo nemá remote a lokální merge teď nejde: {why}").format(
+                why=st.merge_local_note or _("důvod není znám")
+            )
         )
     elif pr is None:
         now = (
@@ -277,7 +311,7 @@ def next_step(st: PublishStatus, key: Key) -> list[tuple[str, str]]:
                 ),
             )
         )
-    if pr is None or pr.state == "open":
+    if not st.local_only and (pr is None or pr.state == "open"):
         lines = [
             _("{key} dotáhne push, PR a merge na pozadí po zelené CI").format(
                 key=key("publish_auto")
@@ -314,6 +348,16 @@ def timeline(st: PublishStatus) -> list[tuple[str, State, str]]:
     out: list[tuple[str, State, str]] = [
         ("", "done", _("léčba: větev s {commits}").format(commits=czech.commits(n)))
     ]
+    if st.local_only:
+        out.append(("", "off", _("push – repo nemá remote")))
+        out.append(
+            (
+                "",
+                "todo" if merge == "current" else merge,
+                _("lokální merge do {default}").format(default=st.default or "main"),
+            )
+        )
+        return out
     out.append(
         ("", push if push != "current" else "todo", _("push na {remote}").format(remote=st.remote))
         if st.remote

@@ -524,13 +524,15 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
                 keys.append(("publish_pr", _("PR/MR")))
         if pr is not None:
             keys.append(("publish_open_web", _("otevřít PR na webu")))
+        local_only = st is not None and st.local_only  # bez remote jen lokální merge (#230)
         if not merged:
             if pr is not None:
                 keys.append(("publish_merge", _("merge")))
-            keys.append(("publish_auto", _("automaticky")))
+            if not local_only:
+                keys.append(("publish_auto", _("automaticky")))
         if st is None or st.can_merge_local:
             keys.append(("publish_merge_local", _("lokální merge")))
-        if st is not None and st.default_ahead:
+        if st is not None and st.default_ahead and not local_only:
             keys.append(("publish_push_default", _("push výchozí")))
         keys.append(("publish_refresh", _("obnovit")))
         if st is not None and st.ci is not None:
@@ -699,6 +701,14 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
     def action_publish_auto(self) -> None:
         """Dotáhne opravnou větev na pozadí: chybějící push a PR, čekání na CI, merge po zelené CI."""
         runner = self.rd.workflows
+        if self.status is not None and self.status.local_only:
+            self.notify(
+                _(
+                    "Repo nemá remote – push, PR ani merge na hostingu nejdou. Zbývá lokální merge ({key})."
+                ).format(key=self.rd.key("publish_merge_local")),
+                severity="warning",
+            )
+            return
         if runner.active(self.path):
             self.notify(
                 _("Workflow tohoto repa už běží – průběh je v Notifikacích na přehledu."),

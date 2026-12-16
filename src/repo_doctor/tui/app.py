@@ -18,7 +18,7 @@ from textual.worker import Worker, WorkerState
 from repo_doctor import gitwrap, history, netpolicy, paths
 from repo_doctor.config import Config, ConfigError, ConfigStore, RootConfig
 from repo_doctor.gitwrap import configure_ssh
-from repo_doctor.i18n import _
+from repo_doctor.i18n import _, language
 from repo_doctor.keymap import BY_ID, KeymapError, build_keymap, key_label, migrate_overrides
 from repo_doctor.masking import install_log_redaction
 from repo_doctor.models import RepoResult, ScanResult
@@ -111,10 +111,15 @@ class RepoDoctorApp(App[int]):
         self.scanner_factory = scanner_factory
         self.forge_transport = forge_transport
         self.result: ScanResult = initial_result or ScanResult()
+        # uložený sken v jiném jazyce (texty nálezů se skládají při skenu) se neukáže –
+        # TUI místo něj hned po startu skenuje znovu (#230)
+        self.stale_cache = False
         if initial_result is None and load_cache:
-            cached = history.load_last_scan()
+            cached = history.load_last_scan(language=language())
             if cached is not None:
                 self.result = cached
+            else:
+                self.stale_cache = history.load_last_scan() is not None
         from repo_doctor import notify
 
         # poslední plánovaný běh (pro přehled); v testech se nečte
@@ -307,7 +312,7 @@ class RepoDoctorApp(App[int]):
             from repo_doctor.tui.screens.wizard import WizardScreen
 
             self.push_screen(WizardScreen())
-        elif self.auto_scan and self.config.ui.scan_on_start:
+        elif self.auto_scan and (self.config.ui.scan_on_start or self.stale_cache):
             self.start_scan()
         if self.update_checker is not None and self.config.updates.check and not self.offline:
             self.run_worker(self._check_update, thread=True, group="update", exit_on_error=False)
@@ -465,6 +470,7 @@ class RepoDoctorApp(App[int]):
         cancelled = result.cancelled or (self.scanner is not None and self.scanner.cancelled)
         if full and not cancelled:
             self.result = result
+            self._results_changed(None)
             try:
                 history.save_last_scan(result)
                 history.record(
@@ -535,7 +541,18 @@ class RepoDoctorApp(App[int]):
         elif event.kind == "repo_done" and event.result is not None:
             self.scan_done = event.done
             self._upsert(event.result)
+            self._results_changed({event.result.path})
         self._refresh_views(throttle=event.kind == "check")
+
+    def _results_changed(self, paths: set[str] | None) -> None:
+        """Výsledky rep se změnily (sken) – otevřené obrazovky repa se překreslí z nových dat.
+
+        Karta repa jinak ukazovala nálezy z doby otevření a s léčbou (ta čte aktuální
+        výsledky) se rozcházela (#230). `None` = změnilo se všechno (celý sken)."""
+        for screen in self.screen_stack:
+            hook = getattr(screen, "on_results_changed", None)
+            if callable(hook):
+                hook(paths)
 
     def _upsert(self, repo: RepoResult) -> None:
         repos = [r for r in self.result.repos if r.path != repo.path]

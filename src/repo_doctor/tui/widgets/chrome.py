@@ -114,7 +114,8 @@ def crumbs_text(app: RepoDoctorApp, crumbs: Sequence[str]) -> Text:
 
 
 def progress_text(app: RepoDoctorApp, steps: Sequence[Step], width: int) -> Text:
-    """`✓ sken ── ● léčba ── ○ push …`; když se nevejde, jen značky `✓ ● ○ ○ ○ ○`."""
+    """`✓ sken ── ● léčba ── ○ push …`; když se nevejde, s kratšími oddělovači, a teprve
+    pak jen značky `✓ ● ○ ○ ○ ○` – popisky mají přednost, dokud se vejdou (#230)."""
     p = app.palette
     colors = {
         "done": p.ok,
@@ -123,14 +124,15 @@ def progress_text(app: RepoDoctorApp, steps: Sequence[Step], width: int) -> Text
         "failed": p.high,
         "todo": p.muted,
     }
-    full = Text()
-    for i, step in enumerate(steps):
-        if i:
-            full.append(" ── ", style=Style(color=p.border))
-        style = Style(color=colors[step.state], bold=step.state == "current")
-        full.append(f"{step.mark} {step.label}", style=style)
-    if full.cell_len <= width:
-        return full
+    for sep in (" ── ", " ─ ", " "):
+        full = Text()
+        for i, step in enumerate(steps):
+            if i:
+                full.append(sep, style=Style(color=p.border))
+            style = Style(color=colors[step.state], bold=step.state == "current")
+            full.append(f"{step.mark} {step.label}", style=style)
+        if full.cell_len <= width:
+            return full
     short = Text()
     for i, step in enumerate(steps):
         if i:

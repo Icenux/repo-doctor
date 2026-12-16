@@ -29,8 +29,24 @@ class Step:
         return MARKS[self.state]
 
 
+LOCAL_LABELS = (N_("sken"), N_("léčba"), N_("lokální merge"))
+
+
+def _local_progress(status: PublishStatus, scanned: bool) -> list[Step]:
+    """Repo bez remote (#230): sken → léčba → lokální merge, push ani PR na cestě nejsou."""
+    states: list[StepState] = ["done" if scanned else "current", "todo", "todo"]
+    if status.branch is not None:
+        states[1] = "done"
+        states[2] = "current"
+    elif scanned:
+        states[1] = "current"
+    return [Step(_(label), state) for label, state in zip(LOCAL_LABELS, states, strict=True)]
+
+
 def repo_progress(status: PublishStatus | None, *, scanned: bool = True) -> list[Step]:
     """Kroky s jejich stavem. Bez `status` (zatím nenačtený) je na řadě léčba."""
+    if status is not None and status.local_only:
+        return _local_progress(status, scanned)
     first: StepState = "done" if scanned else "current"
     states: list[StepState] = [first, "todo", "todo", "todo", "todo", "todo"]
     if scanned:

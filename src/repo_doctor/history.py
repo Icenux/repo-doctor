@@ -30,12 +30,20 @@ def save_last_scan(result: ScanResult, file: Path | None = None) -> Path:
     return file
 
 
-def load_last_scan(file: Path | None = None) -> ScanResult | None:
+def load_last_scan(file: Path | None = None, *, language: str | None = None) -> ScanResult | None:
+    """Poslední uložený sken; s `language` jen tehdy, když jsou jeho texty v tomto jazyce.
+
+    Texty nálezů se skládají při skenu. Do cache píše TUI, plánovaný sken i MCP server –
+    každý může běžet v jiném jazyce, takže sken v jiném (nebo neznámém) jazyce je zastaralý (#230).
+    """
     file = file or paths.last_scan_file()
     try:
-        return ScanResult.model_validate_json(file.read_text("utf-8"))
+        result = ScanResult.model_validate_json(file.read_text("utf-8"))
     except (OSError, ValidationError, ValueError):
         return None
+    if language is not None and result.language != language:
+        return None
+    return result
 
 
 def record(
