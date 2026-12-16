@@ -89,6 +89,12 @@ class TriageList(OptionList):
     """
 
 
+def fit_title(title: str, count: int, width: int) -> str:
+    """Nadpis bloku s počtem, který se nezalomí: „X · 3“ → „X 3“ → „X“ (delší překlady)."""
+    options = [f"{title} · {count}", f"{title} {count}", title] if count else [title]
+    return next((t for t in options if len(t) <= width), title)
+
+
 class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
     help_context = "dashboard"
     BINDINGS = [
@@ -551,7 +557,7 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         items = self._waiting()
         unread = [e for e in runner.inbox.entries if not e.read]
         total = len(items) + len(unread)
-        head(_("BĚŽÍ A ČEKÁ") + (f" · {total}" if total else ""))
+        head(fit_title(_("BĚŽÍ A ČEKÁ"), total, width))
 
         def two_lines(mark: str, name: str, text: str, color: str, oid: str) -> None:
             first = Text(pad(f"{mark} {name}", width).plain, style=Style(color=color, bold=True))
