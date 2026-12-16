@@ -113,7 +113,18 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
                 t.append("  ")
             t.append(f"{n} {sev.symbol}", style=Style(color=p.severity(sev)))
             t.append(f" −{lost}", style=muted)
-        t.append_text(_score_rule(repo, p))
+        # pravidla skládání: co se nevejde na řádek skóre, pokračuje na dalším (užší terminál)
+        dim = Style(color=p.dim)
+        line_w = t.cell_len
+        for sep, part in _score_rule(repo, p):
+            if line_w + len(sep) + part.cell_len > max(30, width - 4):
+                t.append("\n" + " " * SCORE_INDENT)
+                line_w = SCORE_INDENT
+            else:
+                t.append(sep, style=dim)
+                line_w += len(sep)
+            t.append_text(part)
+            line_w += part.cell_len
     # první řádek patří skóre a jeho rozpadu (#230), větev a remote začínají druhý
     t.append("\n")
     t.append(_("větev "), style=muted)
@@ -205,31 +216,37 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
     return t
 
 
-def _score_rule(repo: RepoResult, p: Palette) -> Text:
+def _score_rule(repo: RepoResult, p: Palette) -> list[tuple[str, Text]]:
     """Jak se srážky skládají do skóre (#230), stejně jako `scoring.score`: jedna kontrola
     sráží nejvýš strop, MED a LOW se sčítají se zpomalením (nejvýš MINOR_MAX) a s HIGH
-    nálezem je skóre v pásmu 1–39. Bez HIGH tedy platí 100 − srážka."""
+    nálezem je skóre v pásmu 1–39. Bez HIGH tedy platí 100 − srážka.
+
+    Vrací části s oddělovačem před nimi – hlavička je podle šířky skládá na řádky."""
     d = deductions(repo.findings)
-    muted, dim = Style(color=p.muted), Style(color=p.dim)
-    t = Text()
+    muted = Style(color=p.muted)
+    parts: list[tuple[str, Text]] = []
     # závažnosti, kde zabral strop na jednu kontrolu (proto srážka není počet × body)
     capped = [
         sev for sev, (n, lost) in breakdown(repo.findings).items() if n and lost < n * PENALTY[sev]
     ]
     if capped:
         caps = " ".join(f"{sev.symbol}−{PER_CHECK_CAP[sev]}" for sev in capped)
-        t.append(" · ", style=dim)
-        t.append(_("jedna kontrola nejvýš {caps}").format(caps=caps), style=muted)
+        parts.append(
+            (" · ", Text(_("jedna kontrola nejvýš {caps}").format(caps=caps), style=muted))
+        )
     if d.minor_raw and d.minor != d.minor_raw:
-        t.append(" → ", style=dim)
-        t.append(
-            _("◆● dohromady −{minor} (nejvýš −{cap})").format(minor=d.minor, cap=MINOR_MAX),
-            style=muted,
+        parts.append(
+            (
+                " → ",
+                Text(
+                    _("◆● dohromady −{minor} (nejvýš −{cap})").format(minor=d.minor, cap=MINOR_MAX),
+                    style=muted,
+                ),
+            )
         )
     if d.high:
-        t.append(" · ", style=dim)
-        t.append(_("s ▲ skóre 1–{top}").format(top=HIGH_BAND_TOP), style=muted)
-    return t
+        parts.append((" · ", Text(_("s ▲ skóre 1–{top}").format(top=HIGH_BAND_TOP), style=muted)))
+    return parts
 
 
 def _code_items(repo: RepoResult, p: Palette) -> list[Text]:
@@ -256,6 +273,7 @@ def _date(when: datetime) -> str:
     return when.astimezone().strftime(_("%-d. %-m. %Y"))
 
 
+SCORE_INDENT = 6  # pokračování řádku skóre pod jeho hodnotou
 LABEL_W = 13  # nejdelší popisek (DEPENDENCIES) + mezera
 
 

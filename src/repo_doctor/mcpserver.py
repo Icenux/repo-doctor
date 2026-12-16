@@ -19,7 +19,17 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
-from repo_doctor import __version__, checkdocs, fixes, history, paths, publish, secrets_scan, sync
+from repo_doctor import (
+    __version__,
+    checkdocs,
+    fixes,
+    history,
+    i18n,
+    paths,
+    publish,
+    secrets_scan,
+    sync,
+)
 from repo_doctor.checks import all_checks
 from repo_doctor.checks.base import RepoContext
 from repo_doctor.config import (
@@ -157,6 +167,11 @@ class ScanSummaryOut(BaseModel):
     medium: int = 0
     low: int = 0
     health: int | None = None
+    language: str | None = Field(
+        default=None,
+        description="Language of the finding texts (they are written at scan time); "
+        "null for a scan saved by an older version.",
+    )
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -414,8 +429,18 @@ class RepoDoctorTools:
         if result is None:
             return ScanSummaryOut(available=False)
         s = result.summary(self.config.limits.no_pulse_days)
+        warnings = [_text(w, 300) for w in result.warnings[:20]]
+        # texty nálezů jsou v jazyce skenu (psát ho mohlo TUI nebo plánovaný sken v jiném jazyce)
+        current = i18n.language()
+        if result.language and result.language != current:
+            warnings.insert(
+                0,
+                f"Finding texts are in '{result.language}' (language of the saved scan); "
+                f"call the `scan` tool to get them in '{current}'.",
+            )
         return ScanSummaryOut(
             available=True,
+            language=result.language or None,
             finished_at=(result.finished_at or result.started_at).isoformat(),
             offline=result.offline,
             repos=s.repos,
@@ -423,7 +448,7 @@ class RepoDoctorTools:
             medium=s.by_severity[Severity.MEDIUM],
             low=s.by_severity[Severity.LOW],
             health=s.health,
-            warnings=[_text(w, 300) for w in result.warnings[:20]],
+            warnings=warnings,
         )
 
     async def scan(self, repo: str | None = None, timeout_s: float = 120.0) -> ScanSummaryOut:

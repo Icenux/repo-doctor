@@ -197,6 +197,7 @@ async def test_stdio_server_lists_tools(tmp_path: Path) -> None:
             "medium": 0,
             "low": 0,
             "health": None,
+            "language": None,
             "warnings": [],
         }
 
