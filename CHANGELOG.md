@@ -4,6 +4,8 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+## [0.4.8] – 2026-12-16
+
 ### Opraveno
 - **Instalace na Arch Linux:** README radilo balíček `repo-doctor-bin` z AUR, který neexistuje, a `PKGBUILD` z vydání stahoval tarball z tagu `v0.4.7` (tagy jsou bez „v“, takže 404). README teď popisuje instalaci balíčku z vydání přes `sudo pacman -U`, `PKGBUILD` míří na správný tag a test vydání to hlídá. Rada k aktualizaci u pacmanu už neodkazuje na AUR helper.
 - **TUI: nadpis „Běží a čeká“ v angličtině:** delší překlad (RUNNING AND WAITING) se s počtem položek zalomil do dvou řádků levého panelu. Když se nevejde, počet se připojí bez tečky, případně se vynechá.
