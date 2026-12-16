@@ -6,6 +6,7 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ### Opraveno
 - **TUI: příkaz Theme v paletě shodil aplikaci:** paleta (`ctrl+p`) nabízela vestavěný příkaz Textualu „Theme“. Styly repo-doctoru znají jen vlastní téma, takže jiné (např. `textual-light`) skončilo chybou stylesheetu a pádem. Příkaz v paletě už není.
+- **TUI: allowlist v Nastavení ukázal jen hlavičku:** tabulka skrytých nálezů na konci posuvné obrazovky dostala jen zbytek místa, takže řádky nebyly vidět a `d` odebíralo naslepo. Tabulka teď roste podle počtu záznamů (nejvýš 12 řádků).
 
 ## [0.4.8] – 2026-12-16
 

@@ -791,6 +791,22 @@ async def test_settings(tmp_path: Path) -> None:
     assert cfg.allowlist == []
 
 
+async def test_settings_allowlist_rows_visible(tmp_path: Path) -> None:
+    """Tabulka allowlistu na konci posuvné obrazovky ukáže i řádky, ne jen hlavičku."""
+    entries = "".join(
+        f'[[allowlist]]\nhash = "{i:016x}"\nreason = "x"\ncheck = "stashes"\n' for i in range(3)
+    )
+    app = make_app(tmp_path, config=entries)
+    async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.pause()
+        await pilot.press("4")
+        await pilot.pause()
+        table = app.screen.query_one("#allowlist")
+        table.focus()
+        await pilot.pause()
+        assert table.size.height >= 1 + 3  # hlavička + všechny tři řádky
+
+
 async def test_settings_mcp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     app = make_app(tmp_path)
     copied: list[str] = []
