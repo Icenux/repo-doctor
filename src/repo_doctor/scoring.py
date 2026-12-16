@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
@@ -58,10 +59,32 @@ def _curve(lost: int) -> int:
     return max(1, round(tail))
 
 
-def score(findings: Iterable[Finding]) -> int:
+@dataclass(frozen=True)
+class Deductions:
+    """Z čeho se skóre skládá (#230) – pro kartu repa, aby rozpad odpovídal výpočtu.
+
+    `high` je srážka za HIGH (se stropy kontrol), `minor_raw` srážka za MED a LOW (se stropy
+    kontrol) a `minor` totéž po zpomalení (k MINOR_MAX se jen blíží). Bez HIGH je skóre přesně
+    100 − `minor`; s HIGH se celková srážka převede do pásma 1–HIGH_BAND_TOP."""
+
+    high: int
+    minor_raw: int
+    minor: int
+
+
+def deductions(findings: Iterable[Finding]) -> Deductions:
     items = list(findings)
-    high = penalty(f for f in items if f.severity == Severity.HIGH)
-    minor = _minor(penalty(f for f in items if f.severity != Severity.HIGH))
+    raw = penalty(f for f in items if f.severity != Severity.HIGH)
+    return Deductions(
+        high=penalty(f for f in items if f.severity == Severity.HIGH),
+        minor_raw=raw,
+        minor=_minor(raw),
+    )
+
+
+def score(findings: Iterable[Finding]) -> int:
+    d = deductions(findings)
+    high, minor = d.high, d.minor
     if not high:
         return 100 - minor
     # s HIGH nálezem: 100 − srážka (nejvýš 75) lineárně do pásma 1–39

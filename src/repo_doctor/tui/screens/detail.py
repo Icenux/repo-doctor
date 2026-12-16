@@ -23,7 +23,16 @@ from repo_doctor.config import AllowEntry, ConfigError
 from repo_doctor.czech import commits, files
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, RepoResult, Severity
-from repo_doctor.scoring import breakdown, gauge, score_label
+from repo_doctor.scoring import (
+    HIGH_BAND_TOP,
+    MINOR_MAX,
+    PENALTY,
+    PER_CHECK_CAP,
+    breakdown,
+    deductions,
+    gauge,
+    score_label,
+)
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.next_step import fixes_text
 from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
@@ -77,8 +86,9 @@ def short_desc(f: Finding) -> str:
 
 
 def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
-    """Dva řádky (#216): skóre s rozpadem, větev, remote a viditelnost; CI, ochrana větve,
-    alerty, PR, jazyky a poslední commit. Na vysokém terminálu i řádky KÓD, HISTORIE…"""
+    """Dva řádky (#216): skóre s rozpadem a tím, jak se srážky skládají (#230); větev, remote
+    a viditelnost, CI, ochrana větve, alerty, PR, jazyky a poslední commit. Na vysokém
+    terminálu i řádky KÓD, HISTORIE…"""
     p = app.palette
     muted = Style(color=p.muted)
     text = Style(color=p.text)
@@ -103,7 +113,10 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
                 t.append("  ")
             t.append(f"{n} {sev.symbol}", style=Style(color=p.severity(sev)))
             t.append(f" −{lost}", style=muted)
-    t.append(gap + _("větev "), style=muted)
+        t.append_text(_score_rule(repo, p))
+    # první řádek patří skóre a jeho rozpadu (#230), větev a remote začínají druhý
+    t.append("\n")
+    t.append(_("větev "), style=muted)
     t.append(repo.state.branch or ("detached" if repo.state.detached else "—"), style=text)
     t.append(f" · {git_state(repo)}", style=muted)
     t.append(gap + "remote ", style=muted)
@@ -120,7 +133,7 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
             t.append(_("viditelnost neznámá"), style=Style(color=p.dim))
     else:
         t.append(_("žádný (bez zálohy)"), style=Style(color=p.high))
-    t.append("\n")
+    t.append(gap)
     info = repo.forge_info
     if "ci" in info:
         ci = info.get("ci")
@@ -189,6 +202,33 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
             for line in layout_items(label, items, max(30, width - 4), wrap=True, p=p):
                 t.append("\n")
                 t.append_text(line)
+    return t
+
+
+def _score_rule(repo: RepoResult, p: Palette) -> Text:
+    """Jak se srážky skládají do skóre (#230), stejně jako `scoring.score`: jedna kontrola
+    sráží nejvýš strop, MED a LOW se sčítají se zpomalením (nejvýš MINOR_MAX) a s HIGH
+    nálezem je skóre v pásmu 1–39. Bez HIGH tedy platí 100 − srážka."""
+    d = deductions(repo.findings)
+    muted, dim = Style(color=p.muted), Style(color=p.dim)
+    t = Text()
+    # závažnosti, kde zabral strop na jednu kontrolu (proto srážka není počet × body)
+    capped = [
+        sev for sev, (n, lost) in breakdown(repo.findings).items() if n and lost < n * PENALTY[sev]
+    ]
+    if capped:
+        caps = " ".join(f"{sev.symbol}−{PER_CHECK_CAP[sev]}" for sev in capped)
+        t.append(" · ", style=dim)
+        t.append(_("jedna kontrola nejvýš {caps}").format(caps=caps), style=muted)
+    if d.minor_raw and d.minor != d.minor_raw:
+        t.append(" → ", style=dim)
+        t.append(
+            _("◆● dohromady −{minor} (nejvýš −{cap})").format(minor=d.minor, cap=MINOR_MAX),
+            style=muted,
+        )
+    if d.high:
+        t.append(" · ", style=dim)
+        t.append(_("s ▲ skóre 1–{top}").format(top=HIGH_BAND_TOP), style=muted)
     return t
 
 
@@ -469,6 +509,11 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
 
     def on_theme_changed(self) -> None:
         self.render_all()
+
+    def on_results_changed(self, paths: set[str] | None) -> None:
+        """Nový sken repa: karta (hlavička, skupiny, patička) se překreslí z nových nálezů."""
+        if paths is None or self.path in paths:
+            self.render_all()
 
     def render_all(self) -> None:
         repo = self.repo

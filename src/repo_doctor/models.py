@@ -209,6 +209,9 @@ class ScanSummary(BaseModel):
 class ScanResult(BaseModel):
     schema_version: int = 1
     tool_version: str = ""
+    # jazyk textů nálezů (#230): zprávy se skládají při skenu, uložený sken v jiném jazyce
+    # se proto nesmí ukázat (prázdné = neznámý, starší cache)
+    language: str = ""
     started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     finished_at: datetime | None = None
     offline: bool = False

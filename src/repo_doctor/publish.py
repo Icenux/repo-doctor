@@ -79,11 +79,26 @@ def fix_branches(git: Git) -> list[str]:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
+def is_merged(git: Git, branch: str, default: str | None) -> bool:
+    """Opravná větev nemá proti výchozí žádný commit navíc – už je v ní (sloučená lokálně)."""
+    if not default or default == branch or git.rev_parse(f"refs/heads/{default}") is None:
+        return False
+    return git.is_ancestor(f"refs/heads/{branch}", f"refs/heads/{default}")
+
+
+def pending_fix_branches(git: Git, default: str | None = None) -> list[str]:
+    """Opravné větve, které ještě čekají na odeslání (nejsou ve výchozí větvi), nejnovější první.
+
+    Větev s 0 commity navíc proti výchozí (už sloučená) není rozpracovaná práce (#230)."""
+    default = default if default is not None else git.default_branch()
+    return [b for b in fix_branches(git) if not is_merged(git, b, default)]
+
+
 def fix_branch_state(git: Git, config: Config) -> tuple[str, bool | None] | None:
-    """Nejnovější opravná větev a jestli je na remote ve stejné podobě (None = bez remote).
+    """Nejnovější nesloučená opravná větev a jestli je na remote ve stejné podobě (None = bez remote).
 
     Lehká varianta `local_status` pro přehled (#215): jen čtení refů, nic se neplánuje."""
-    found = fix_branches(git)
+    found = pending_fix_branches(git)
     if not found:
         return None
     branch = found[0]
@@ -96,9 +111,10 @@ def fix_branch_state(git: Git, config: Config) -> tuple[str, bool | None] | None
 
 
 def resolve_branch(git: Git, branch: str | None) -> str:
-    """Opravná větev k odeslání: zadaná (jen `repo-doctor/fixes-*`), jinak nejnovější."""
+    """Opravná větev k odeslání: zadaná (jen `repo-doctor/fixes-*`), jinak nejnovější nesloučená
+    (stejná, jakou ukazuje stránka Odeslání), a není-li žádná, nejnovější vůbec."""
     if branch is None:
-        found = fix_branches(git)
+        found = pending_fix_branches(git) or fix_branches(git)
         if not found:
             raise PublishRefused(
                 _("Repo nemá žádnou opravnou větev {prefix}* – nejdřív proveď léčbu (f).").format(
@@ -510,6 +526,8 @@ class PublishStatus:
     commits: list[CommitInfo] = field(default_factory=list)  # opravná větev oproti výchozí
     pushed: bool | None = None  # opravná větev je na remote ve stejné podobě
     can_merge_local: bool = False
+    merge_local_note: str = ""  # proč lokální merge teď nejde
+    no_remote: bool = False  # repo nemá žádný remote
     default_ahead: int = 0  # commity výchozí větev, které nejsou na žádném remote
     pr: PullRequestInfo | None = None
     ci: CIStatus | None = None
@@ -520,6 +538,12 @@ class PublishStatus:
     @property
     def can_merge(self) -> bool:
         return self.pr is not None and self.pr.state == "open" and not self.blockers
+
+    @property
+    def local_only(self) -> bool:
+        """Repo bez remote: cesta opravy vede jen přes lokální merge – push, PR ani merge na
+        hostingu nejdou (#230)."""
+        return self.no_remote
 
 
 def local_status(git: Git, config: Config) -> PublishStatus:
@@ -535,15 +559,23 @@ def local_status(git: Git, config: Config) -> PublishStatus:
         st.remote = pick_remote(git, config)
     except PublishRefused as err:
         st.hosting_note = str(err)
+        st.no_remote = not git.remotes()
     try:
         st.default_ahead = len(git.commits_not_on_remotes(f"refs/heads/{st.default}"))
     except GitError:  # pragma: no cover - repo, které git nepřečte
         st.default_ahead = 0
-    found = fix_branches(git)
+    every = fix_branches(git)
+    found = pending_fix_branches(git, st.default)
     if not found:
-        st.local_note = _(
-            "Repo nemá žádnou opravnou větev {prefix}* – nejdřív proveď léčbu (f)."
-        ).format(prefix=BRANCH_PREFIX)
+        st.local_note = (
+            _(
+                "Opravná větev {branch} je už sloučená do {default} – není co odesílat. Nová vznikne léčbou (f)."
+            ).format(branch=every[0], default=st.default)
+            if every
+            else _("Repo nemá žádnou opravnou větev {prefix}* – nejdřív proveď léčbu (f).").format(
+                prefix=BRANCH_PREFIX
+            )
+        )
         return st
     st.branch = found[0]
     sha = git.rev_parse(f"refs/heads/{st.branch}")
@@ -559,8 +591,9 @@ def local_status(git: Git, config: Config) -> PublishStatus:
     try:
         plan_merge_local(git, config, st.branch)
         st.can_merge_local = True
-    except PublishRefused:
+    except PublishRefused as err:
         st.can_merge_local = False
+        st.merge_local_note = str(err)
     return st
 
 

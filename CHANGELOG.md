@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **TUI: nesrovnalosti z průchodu na repech bez remote (#230):** TUI v jiném jazyce už neukáže uložený sken s texty nálezů v jazyce, ve kterém vznikl (sken z TUI, plánovaný sken nebo MCP server) – sken si pamatuje jazyk a v jiném jazyce se po startu udělá nový. Opravná větev už sloučená do výchozí (0 commitů navíc) se nepočítá do „Co teď“, „Běží a čeká“ ani do sloupce „Další krok“ a stránka Odeslání řekne, že není co odesílat; akce bez zadané větve berou nejnovější nesloučenou. U repa bez remote je cesta jen přes lokální merge: karty, „Další krok“, patička, časová osa i postup v řádku s drobečky (`✓ sken ── ● léčba ── ○ lokální merge`), `D` jen upozorní. Karta repa se po novém skenu překreslí, takže skupiny nálezů odpovídají Léčbě. Hlavička karty má skóre a jeho rozpad na vlastním řádku a říká, jak se srážky skládají: strop jedné kontroly, MED a LOW dohromady nejvýš −60 a s HIGH nálezem skóre 1–39. Offline sken repa bez remote píše „repo nemá remote“ místo „offline režim“ a postup repa v náhledu přehledu má popisky, kdykoli se vejdou.
+
 ### Změněno
 - **TUI: jedna klávesa, jeden význam (#219):** na přehledu, kartě repa, v Léčbě a na stránce Odeslání oprav znamená klávesa všude totéž. `p` otevře Odeslání oprav i z přehledu, filtr „jen problémová“ je na `P`. „Vyléčit a dotáhnout“ (Léčba) a „dotáhnout automaticky“ (Odeslání oprav) jsou na `D` místo `P` a `A`; `A` je všude „vybrat vše / nic“. Trvalé smazání v Úklidu se přesunulo z `D` na `X`. Staré klávesy jedno vydání fungují a ve stavovém řádku ukážou novou.
 
