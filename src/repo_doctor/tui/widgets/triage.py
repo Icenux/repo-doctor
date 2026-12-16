@@ -334,7 +334,7 @@ def preview_text(
         action(key_of("open_card"), _("karta: {what}").format(what=manual_text(manual)), p.muted)
     action(
         key_of("publish_open"),
-        _("odeslání: {what}").format(what=sent or _("zatím žádná větev")),
+        _("odeslání: {what}").format(what=sent or _("není co odeslat")),
         p.muted,
     )
     if progress is not None:

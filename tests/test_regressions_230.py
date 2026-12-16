@@ -309,3 +309,48 @@ async def test_progress_keeps_labels_when_they_fit(tmp_path: Path, english: None
         narrower = progress_text(app, steps, 56).plain  # pravý sloupec náhledu
         assert "treatment" in narrower and "merge" in narrower and len(narrower) <= 56
         assert progress_text(app, steps, 20).plain == "✓ ✓ ● ○ ○ ○"
+
+
+# ----------------------------------------------------------------------------- dozvuky #230
+async def test_card_score_rule_wraps_at_100_columns(tmp_path: Path, english: None) -> None:
+    """Na 100 sloupcích se vysvětlení skóre neuřízne – pokračuje na dalším řádku."""
+    findings = [
+        *(F("secrets-tree", f"s{i}", Severity.HIGH) for i in range(3)),
+        *(F("docker-hygiene", f"d{i}", Severity.MEDIUM) for i in range(12)),
+    ]
+    r = repo("proj", "projekty", findings)
+    r.score = score(findings)
+    app = make_app(tmp_path, result=ScanResult(repos=[r]))
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.press("enter")
+        await pilot.pause()
+        text = screen_text(app)
+        assert "one check at most ▲−50 ◆−18" in text
+        assert "(at most −60)" in text
+        assert "with ▲ the score is 1–39" in text
+
+
+async def test_preview_without_fix_branch_says_nothing_to_publish(tmp_path: Path) -> None:
+    rb = local_repo(tmp_path, merged=True)
+    app = make_app(tmp_path, result=result_for(rb.path))
+    async with app.run_test(size=(160, 48)) as pilot:
+        await settle(app, pilot)
+        text = screen_text(app)
+        assert "odeslání: není co odeslat" in text
+        assert "zatím žádná větev" not in text
+
+
+def test_mcp_summary_tells_language_of_finding_texts(tmp_path: Path, english: None) -> None:
+    from repo_doctor.mcpserver import RepoDoctorTools
+
+    saved = sample_result()
+    saved.language = "cs"
+    tools = RepoDoctorTools(Config(), load=lambda: saved, save=None)
+    out = tools.last_scan_summary()
+    assert out.language == "cs"
+    assert "'cs'" in out.warnings[0] and "`scan`" in out.warnings[0]
+    saved.language = "en"
+    assert not any("Finding texts" in w for w in tools.last_scan_summary().warnings)
+    saved.language = ""  # sken uložený starší verzí: jazyk neznámý, bez varování
+    out = tools.last_scan_summary()
+    assert out.language is None and not any("Finding texts" in w for w in out.warnings)

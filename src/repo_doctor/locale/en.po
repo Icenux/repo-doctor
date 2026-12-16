@@ -21,7 +21,7 @@ msgstr ""
 "\n"
 "WHAT HAS HAPPENED\n"
 
-#: repo_doctor/tui/screens/detail.py:419
+#: repo_doctor/tui/screens/detail.py:437
 msgid ""
 "\n"
 "CO UDĚLÁ LÉČBA\n"
@@ -29,7 +29,7 @@ msgstr ""
 "\n"
 "WHAT THE TREATMENT DOES\n"
 
-#: repo_doctor/tui/screens/detail.py:426
+#: repo_doctor/tui/screens/detail.py:444
 msgid ""
 "\n"
 "CO ZBÝVÁ NA TOBĚ\n"
@@ -167,7 +167,7 @@ msgstr ""
 "Remove exception {hash} ({v})?\n"
 "Reason: {reason}\n"
 
-#: repo_doctor/tui/screens/detail.py:415
+#: repo_doctor/tui/screens/detail.py:433
 msgid ""
 "\n"
 "PROČ TO VADÍ\n"
@@ -223,7 +223,7 @@ msgstr ""
 "\n"
 "Repos with uncommitted changes: {join}. Only folders ignored by git are deleted, changes stay.\n"
 
-#: repo_doctor/tui/screens/detail.py:187
+#: repo_doctor/tui/screens/detail.py:198
 msgid ""
 "\n"
 "Repo je jen na hostingu – kontroly běžely nad kopií v mezipaměti. Léčba a push potřebují lokální klon (Vzdálená repa, {key})."
@@ -365,7 +365,7 @@ msgstr ""
 "\n"
 "Stops and deletes the repo-doctor user systemd timer.\n"
 
-#: repo_doctor/tui/screens/detail.py:194
+#: repo_doctor/tui/screens/detail.py:205
 msgid ""
 "\n"
 "fetch ✗ "
@@ -437,7 +437,7 @@ msgstr "   (all together {human})"
 msgid "   CESTA VĚTVE · "
 msgstr "   BRANCH PATH · "
 
-#: repo_doctor/tui/screens/detail.py:400
+#: repo_doctor/tui/screens/detail.py:418
 msgid "   odmaskovat nejde · o otevře soubor"
 msgstr "   cannot be unmasked · o opens the file"
 
@@ -453,7 +453,7 @@ msgstr "  ! TLS verification is disabled"
 msgid "  ! přeskočeno {p}: {reason}"
 msgstr "  ! skipped {p}: {reason}"
 
-#: repo_doctor/tui/screens/detail.py:198
+#: repo_doctor/tui/screens/detail.py:209
 msgid "  (git: {v})"
 msgstr "  (git: {v})"
 
@@ -559,11 +559,11 @@ msgstr " ({key} repo card)"
 msgid " Bez --fetch se porovnává s naposledy staženým stavem."
 msgstr " Without --fetch it compares with the last fetched state."
 
-#: repo_doctor/tui/screens/detail.py:568 repo_doctor/tui/screens/detail.py:658
+#: repo_doctor/tui/screens/detail.py:586 repo_doctor/tui/screens/detail.py:676
 msgid " DIAGNÓZA "
 msgstr " DIAGNOSIS "
 
-#: repo_doctor/tui/screens/detail.py:566 repo_doctor/tui/screens/detail.py:656
+#: repo_doctor/tui/screens/detail.py:584 repo_doctor/tui/screens/detail.py:674
 msgid " DIAGNÓZA · {id} "
 msgstr " DIAGNOSIS · {id} "
 
@@ -583,7 +583,7 @@ msgstr " PREVIEW OF CHANGES "
 msgid " NÁHLED ZMĚN · {check} · {files} "
 msgstr " PREVIEW · {check} · {files} "
 
-#: repo_doctor/tui/screens/detail.py:534
+#: repo_doctor/tui/screens/detail.py:552
 msgid " NÁLEZY · {len} · {how} "
 msgstr " FINDINGS · {len} · {how} "
 
@@ -681,7 +681,7 @@ msgstr " remote repos · on hosting without a local clone "
 msgid " větev → push → PR → merge až po zelené CI"
 msgstr " branch → push → PR → merge only after green CI"
 
-#: repo_doctor/tui/screens/detail.py:313
+#: repo_doctor/tui/screens/detail.py:331
 msgid " {direct} přímých / {total} celkem"
 msgstr " {direct} direct / {total} total"
 
@@ -921,7 +921,7 @@ msgstr "## Overview"
 msgid "%-d. %-m. %H:%M"
 msgstr "%b %-d %H:%M"
 
-#: repo_doctor/tui/screens/detail.py:256
+#: repo_doctor/tui/screens/detail.py:273
 msgid "%-d. %-m. %Y"
 msgstr "%b %-d, %Y"
 
@@ -1087,7 +1087,7 @@ msgstr "Update vulnerable dependencies"
 msgid "Aktualizuje stažené nástroje na verzi připnutou v repo-doctoru."
 msgstr "Updates downloaded tools to the version pinned in repo-doctor."
 
-#: repo_doctor/tui/screens/detail.py:715
+#: repo_doctor/tui/screens/detail.py:733
 msgid "Allowlist"
 msgstr "Allowlist"
 
@@ -1291,11 +1291,11 @@ msgstr "CI of PR #{number} did not finish within {min} minutes – the workflow 
 msgid "CI u PR #{number} selhala{detail}. Merge se nekoná, PR zůstává otevřený."
 msgstr "CI of PR #{number} failed{detail}. No merge, the PR stays open."
 
-#: repo_doctor/tui/screens/detail.py:146
+#: repo_doctor/tui/screens/detail.py:157
 msgid "CI ✓ prošlo"
 msgstr "CI ✓ passed"
 
-#: repo_doctor/tui/screens/detail.py:142
+#: repo_doctor/tui/screens/detail.py:153
 msgid "CI ✗ selhalo #{v}"
 msgstr "CI ✗ failed #{v}"
 
@@ -1429,7 +1429,7 @@ msgstr "Committed sensitive file"
 msgid "Connection string s heslem"
 msgstr "Connection string with a password"
 
-#: repo_doctor/tui/screens/detail.py:787
+#: repo_doctor/tui/screens/detail.py:805
 msgid "CycloneDX 1.5 (JSON) z lockfilů repa – bez sítě. Kam uložit?"
 msgstr "CycloneDX 1.5 (JSON) from the repo lockfiles – offline. Where to save it?"
 
@@ -1549,11 +1549,11 @@ msgstr "EXPOSE 22 – an SSH server in the container; use docker exec for debugg
 msgid "Editor"
 msgstr "Editor"
 
-#: repo_doctor/tui/screens/detail.py:758
+#: repo_doctor/tui/screens/detail.py:776
 msgid "Editor nejde spustit: {err}"
 msgstr "Cannot start the editor: {err}"
 
-#: repo_doctor/tui/screens/detail.py:752
+#: repo_doctor/tui/screens/detail.py:770
 msgid "Editor {v!r} není nainstalovaný – vyber jiný v Nastavení (klávesa {key})."
 msgstr "Editor {v!r} is not installed – choose another in Settings (key {key})."
 
@@ -1565,7 +1565,7 @@ msgstr "Esc = back / close dialog · ⏎ = open or confirm · ctrl+s = save the 
 msgid "Export"
 msgstr "Export"
 
-#: repo_doctor/tui/screens/detail.py:786
+#: repo_doctor/tui/screens/detail.py:804
 msgid "Export SBOM"
 msgstr "Export SBOM"
 
@@ -1573,7 +1573,7 @@ msgstr "Export SBOM"
 msgid "Export výsledku skenu do souboru."
 msgstr "Export the scan result to a file."
 
-#: repo_doctor/tui/screens/detail.py:789 repo_doctor/tui/screens/export.py:60
+#: repo_doctor/tui/screens/detail.py:807 repo_doctor/tui/screens/export.py:60
 msgid "Exportovat"
 msgstr "Export"
 
@@ -1669,7 +1669,7 @@ msgstr "Google API key"
 msgid "HEAD ukazuje přímo na commit {sha}, ne na branch."
 msgstr "HEAD points directly at commit {sha}, not at a branch."
 
-#: repo_doctor/tui/screens/detail.py:344
+#: repo_doctor/tui/screens/detail.py:362
 msgid "HISTORIE"
 msgstr "HISTORY"
 
@@ -2059,7 +2059,7 @@ msgstr "Trash – cleanup (6) moves things to the trash; only an explicit D afte
 msgid "Kurzor přeskakuje hlavičky skupin; z sbalí skupinu vybraného repa, na sbalené hlavičce ji z nebo ⏎ rozbalí. alt+g přepíná seskupení (triáž / složka / hosting)."
 msgstr "The cursor skips group headers; z collapses the group of the selected repo, z or ⏎ on a collapsed header expands it. alt+g switches the grouping (triage / folder / hosting)."
 
-#: repo_doctor/tui/screens/detail.py:307
+#: repo_doctor/tui/screens/detail.py:325
 msgid "KÓD"
 msgstr "CODE"
 
@@ -2225,7 +2225,7 @@ msgstr "Merge PR"
 msgid "Mění se jen nové commity v tomto repu. Stará historie zůstává – přepis (git filter-repo --mailmap) repo-doctor nedělá, viz repo-doctor explain email-exposure."
 msgstr "Only new commits in this repo change. The old history stays – repo-doctor does not rewrite it (git filter-repo --mailmap), see repo-doctor explain email-exposure."
 
-#: repo_doctor/tui/screens/detail.py:362
+#: repo_doctor/tui/screens/detail.py:380
 msgid "NA HOSTINGU"
 msgstr "ON HOSTING"
 
@@ -2517,7 +2517,7 @@ msgstr "Incomplete .gitignore"
 msgid "Nešifrované spojení"
 msgstr "Unencrypted connection"
 
-#: repo_doctor/tui/screens/detail.py:433
+#: repo_doctor/tui/screens/detail.py:451
 msgid ""
 "Nic dalšího – zkontroluj opravnou větev a pošli ji ({key} odeslání oprav).\n"
 msgstr ""
@@ -2779,7 +2779,7 @@ msgstr "Personal data in files and history"
 msgid "Ostatní nálezy ci-security je potřeba opravit ručně – viz explain ci-security."
 msgstr "The other ci-security findings must be fixed by hand – see explain ci-security."
 
-#: repo_doctor/tui/screens/detail.py:746
+#: repo_doctor/tui/screens/detail.py:764
 msgid "Otevírám v {v}: {v2}"
 msgstr "Opening in {v}: {v2}"
 
@@ -3179,7 +3179,7 @@ msgstr "Project without tests"
 msgid "Protokol pro klonování"
 msgstr "Clone protocol"
 
-#: repo_doctor/tui/screens/detail.py:716
+#: repo_doctor/tui/screens/detail.py:734
 msgid "Proč skrýt nález {check_id}? (uloží se do config.toml)"
 msgstr "Why hide finding {check_id}? (saved to config.toml)"
 
@@ -3471,7 +3471,7 @@ msgstr "The repo has no remote – push, PR and merge on the hosting are not pos
 msgid "Repo nemá remote. Opravu můžeš jen mergnout lokálně ({key})."
 msgstr "The repo has no remote. You can only merge the fix locally ({key})."
 
-#: repo_doctor/tui/screens/detail.py:763
+#: repo_doctor/tui/screens/detail.py:781
 msgid "Repo nemá webovou adresu hostingu."
 msgstr "The repo has no hosting web address."
 
@@ -3479,7 +3479,7 @@ msgstr "The repo has no hosting web address."
 msgid "Repo nemá žádnou opravnou větev {prefix}* – nejdřív proveď léčbu (f)."
 msgstr "The repo has no fix branch {prefix}* – run the fixes first (f)."
 
-#: repo_doctor/tui/screens/detail.py:678
+#: repo_doctor/tui/screens/detail.py:696
 msgid "Repo nemá žádné automaticky opravitelné nálezy."
 msgstr "The repo has no automatically fixable findings."
 
@@ -3487,7 +3487,7 @@ msgstr "The repo has no automatically fixable findings."
 msgid "Repo nemá žádný remote – push a PR nejdou. Lokální merge funguje i bez něj."
 msgstr "The repo has no remote – push and PR are not possible. A local merge works without one."
 
-#: repo_doctor/tui/screens/detail.py:776
+#: repo_doctor/tui/screens/detail.py:794
 msgid "Repo patří jinému uživateli – SBOM nejde vytvořit."
 msgstr "The repo belongs to another user – cannot create the SBOM."
 
@@ -3499,7 +3499,7 @@ msgstr "The repo belongs to another user – repo-doctor never changes it."
 msgid "Repo už není ve výsledcích skenu – spusť sken ({key})."
 msgstr "The repo is no longer in the scan results – run a scan ({key})."
 
-#: repo_doctor/tui/screens/detail.py:524 repo_doctor/tui/screens/fix.py:202
+#: repo_doctor/tui/screens/detail.py:542 repo_doctor/tui/screens/fix.py:202
 msgid "Repo už není ve výsledcích skenu."
 msgstr "The repo is no longer in the scan results."
 
@@ -3607,7 +3607,7 @@ msgstr "Fast-forward = only git merge --ff-only for clean repos on a tracked bra
 msgid "S řadí podle sloupce, s obrátí řazení."
 msgstr "S sorts by column, s reverses the order."
 
-#: repo_doctor/tui/screens/detail.py:813
+#: repo_doctor/tui/screens/detail.py:831
 msgid "SBOM nejde uložit: {err}"
 msgstr "Cannot save the SBOM: {err}"
 
@@ -3623,7 +3623,7 @@ msgstr "Repository SBOM (CycloneDX 1.5) from lockfiles. Offline – licenses onl
 msgid "SBOM uložen: {output}"
 msgstr "SBOM saved: {output}"
 
-#: repo_doctor/tui/screens/detail.py:818
+#: repo_doctor/tui/screens/detail.py:836
 msgid "SBOM uložen: {out}"
 msgstr "SBOM saved: {out}"
 
@@ -3823,7 +3823,7 @@ msgstr "The file contains unresolved conflict markers (<<<<<<<, =======, >>>>>>>
 msgid "Soubor pro report (jinak stdout)."
 msgstr "Report file (otherwise stdout)."
 
-#: repo_doctor/tui/screens/detail.py:734
+#: repo_doctor/tui/screens/detail.py:752
 msgid "Soubor {rel} v pracovním stromu neexistuje (je jen v historii)."
 msgstr "File {rel} does not exist in the working tree (it is only in the history)."
 
@@ -4291,11 +4291,11 @@ msgstr "Restored on disk (no longer tracked, in .gitignore): {files}"
 msgid "Vyber formát (Markdown, JSON, HTML) a cestu, e report uloží."
 msgstr "Choose a format (Markdown, JSON, HTML) and a path; e saves the report."
 
-#: repo_doctor/tui/screens/detail.py:373
+#: repo_doctor/tui/screens/detail.py:391
 msgid "Vyber nález vlevo (j/k)."
 msgstr "Select a finding on the left (j/k)."
 
-#: repo_doctor/tui/screens/detail.py:690
+#: repo_doctor/tui/screens/detail.py:708
 msgid "Vyber nález."
 msgstr "Select a finding."
 
@@ -4323,11 +4323,11 @@ msgstr "The selected fixes change nothing (they are probably applied already)."
 msgid "Vybrané složky se uloží do konfigurace a hned se naskenují."
 msgstr "The chosen folders are saved to the configuration and scanned right away."
 
-#: repo_doctor/tui/screens/detail.py:640
+#: repo_doctor/tui/screens/detail.py:658
 msgid "Vybraný nález jde opravit léčbou."
 msgstr "The selected finding can be fixed by the treatment."
 
-#: repo_doctor/tui/screens/detail.py:642
+#: repo_doctor/tui/screens/detail.py:660
 msgid "Vybraný nález se opravuje ručně – postup je vpravo."
 msgstr "The selected finding is fixed by hand – the steps are on the right."
 
@@ -4639,7 +4639,7 @@ msgstr "Checking status…"
 msgid "Zkontroluj, že verze odpovídá té, na které projekt vyvíjíš a testuješ (verze z Dockerfile, jinak nejnovější řada s podporou, která je venku aspoň rok, u Node LTS)."
 msgstr "Check that the version matches the one you develop and test the project on (the version from the Dockerfile, otherwise the newest supported series out for at least a year, LTS for Node)."
 
-#: repo_doctor/tui/screens/detail.py:826
+#: repo_doctor/tui/screens/detail.py:844
 msgid "Zkopírováno: {path}"
 msgstr "Copied: {path}"
 
@@ -4683,7 +4683,7 @@ msgstr "Cancelled – nothing was changed."
 msgid "Zrušit"
 msgstr "Cancel"
 
-#: repo_doctor/tui/screens/detail.py:319
+#: repo_doctor/tui/screens/detail.py:337
 msgid "ZÁVISLOSTI"
 msgstr "DEPENDENCIES"
 
@@ -4727,7 +4727,7 @@ msgstr "`{key}` must be an array of tables ([[{key}]])"
 msgid "`{key}` musí být tabulka ([{key}])"
 msgstr "`{key}` must be a table ([{key}])"
 
-#: repo_doctor/tui/screens/detail.py:563
+#: repo_doctor/tui/screens/detail.py:581
 msgid "a allowlist · skryje nález"
 msgstr "a allowlist · hides the finding"
 
@@ -4799,7 +4799,7 @@ msgstr "update through an AUR helper (e.g. yay -Syu)"
 msgid "aktuální"
 msgstr "up to date"
 
-#: repo_doctor/tui/screens/detail.py:156
+#: repo_doctor/tui/screens/detail.py:167
 msgid "alerty "
 msgstr "alerts "
 
@@ -4835,7 +4835,7 @@ msgstr "automatic ($VISUAL / $EDITOR)"
 msgid "automaticky podle systému"
 msgstr "automatic (system language)"
 
-#: repo_doctor/tui/screens/detail.py:334
+#: repo_doctor/tui/screens/detail.py:352
 msgid "autoři {authors}"
 msgstr "authors {authors}"
 
@@ -5311,7 +5311,7 @@ msgstr "filter ◆ MED"
 msgid "filtr ● LOW"
 msgstr "filter ● LOW"
 
-#: repo_doctor/tui/screens/detail.py:354
+#: repo_doctor/tui/screens/detail.py:372
 msgid "forky {forge_forks}"
 msgstr "forks {forge_forks}"
 
@@ -5491,7 +5491,7 @@ msgstr "hosting {forge_name} unavailable: {reason}"
 msgid "hosting „{forge}“"
 msgstr "hosting “{forge}”"
 
-#: repo_doctor/tui/screens/detail.py:166
+#: repo_doctor/tui/screens/detail.py:177
 msgid "hosting: bez dat"
 msgstr "hosting: no data"
 
@@ -5603,7 +5603,7 @@ msgstr "is unknown ({lic})"
 msgid "je to pracovní strom (git worktree), ne samostatný klon"
 msgstr "it is a working tree (git worktree), not a standalone clone"
 
-#: repo_doctor/tui/screens/detail.py:222
+#: repo_doctor/tui/screens/detail.py:235
 msgid "jedna kontrola nejvýš {caps}"
 msgstr "one check at most {caps}"
 
@@ -5667,7 +5667,7 @@ msgstr "purpose"
 msgid "karta repa"
 msgstr "repo card"
 
-#: repo_doctor/tui/screens/detail.py:526
+#: repo_doctor/tui/screens/detail.py:544
 msgid "karta · {name}"
 msgstr "card · {name}"
 
@@ -5691,7 +5691,7 @@ msgstr "category"
 msgid "kategorie: vše"
 msgstr "category: all"
 
-#: repo_doctor/tui/screens/detail.py:395
+#: repo_doctor/tui/screens/detail.py:413
 msgid "kde"
 msgstr "where"
 
@@ -5787,7 +5787,7 @@ msgstr "check"
 msgid "kontroly"
 msgstr "checks"
 
-#: repo_doctor/keymap.py:127 repo_doctor/tui/screens/detail.py:458
+#: repo_doctor/keymap.py:127 repo_doctor/tui/screens/detail.py:476
 msgid "kopírovat cestu"
 msgstr "copy path"
 
@@ -5827,7 +5827,7 @@ msgstr "step writes untrusted input ({value}) to {file} · job {job}"
 msgid "krok {i}/{n} · {name}"
 msgstr "step {i}/{n} · {name}"
 
-#: repo_doctor/tui/screens/detail.py:305
+#: repo_doctor/tui/screens/detail.py:323
 msgid "licence "
 msgstr "license "
 
@@ -5911,7 +5911,7 @@ msgstr "treatment"
 msgid "léčba (opravy)"
 msgstr "treatment (fixes)"
 
-#: repo_doctor/tui/screens/detail.py:616
+#: repo_doctor/tui/screens/detail.py:634
 msgid "léčba ({fixes})"
 msgstr "treatment ({fixes})"
 
@@ -6089,7 +6089,7 @@ msgstr ""
 msgid "např. code --wait nebo /opt/editor/bin/ed"
 msgstr "e.g. code --wait or /opt/editor/bin/ed"
 
-#: repo_doctor/tui/screens/detail.py:719
+#: repo_doctor/tui/screens/detail.py:737
 msgid "např. testovací fixtura, falešný poplach"
 msgstr "e.g. test fixture, false positive"
 
@@ -6172,6 +6172,10 @@ msgstr "cannot verify the constraint “{spec}” from {who}"
 #: repo_doctor/httpclient.py:303
 msgid "nenalezeno (404) – {short}"
 msgstr "not found (404) – {short}"
+
+#: repo_doctor/tui/widgets/triage.py:337
+msgid "není co odeslat"
+msgstr "nothing to publish"
 
 #: repo_doctor/sync.py:168
 msgid "není na větvi (detached HEAD)"
@@ -6361,11 +6365,11 @@ msgstr "newly public repository with sensitive content: {repos}"
 msgid "ntfy_url musí být https:// URL tématu bez přihlašovacích údajů"
 msgstr "ntfy_url must be an https:// topic URL without credentials"
 
-#: repo_doctor/tui/screens/detail.py:392
+#: repo_doctor/tui/screens/detail.py:410
 msgid "nález"
 msgstr "finding"
 
-#: repo_doctor/tui/screens/detail.py:493
+#: repo_doctor/tui/screens/detail.py:511
 msgid "nálezy"
 msgstr "findings"
 
@@ -6421,11 +6425,11 @@ msgstr "contains tracked files"
 msgid "obsahuje „..“ (zápis mimo repo)"
 msgstr "contains “..” (writes outside the repository)"
 
-#: repo_doctor/tui/screens/detail.py:150
+#: repo_doctor/tui/screens/detail.py:161
 msgid "ochrana větve "
 msgstr "branch protection "
 
-#: repo_doctor/tui/screens/detail.py:323
+#: repo_doctor/tui/screens/detail.py:341
 msgid "od "
 msgstr "since "
 
@@ -6449,7 +6453,7 @@ msgstr "remove downloaded"
 msgid "odebrat z allowlistu"
 msgstr "remove from allowlist"
 
-#: repo_doctor/tui/screens/detail.py:623
+#: repo_doctor/tui/screens/detail.py:641
 msgid "odeslání oprav"
 msgstr "publishing fixes"
 
@@ -6485,7 +6489,7 @@ msgstr "the constraint from {who} cannot be read"
 msgid "online"
 msgstr "online"
 
-#: repo_doctor/cli.py:1012 repo_doctor/tui/screens/detail.py:411 repo_doctor/tui/screens/detail.py:413
+#: repo_doctor/cli.py:1012 repo_doctor/tui/screens/detail.py:429 repo_doctor/tui/screens/detail.py:431
 msgid "oprava"
 msgstr "fix"
 
@@ -6501,7 +6505,7 @@ msgstr "the fixed version is marked as deprecated in the registry"
 msgid "opravená verze {version} není vyšší běžná verze"
 msgstr "the fixed version {version} is not a higher regular version"
 
-#: repo_doctor/tui/screens/detail.py:450
+#: repo_doctor/tui/screens/detail.py:468
 msgid "opravit léčbou"
 msgstr "fix with treatment"
 
@@ -6545,7 +6549,7 @@ msgstr "opens the web"
 msgid "otevřené PR"
 msgstr "open PRs"
 
-#: repo_doctor/tui/screens/detail.py:161
+#: repo_doctor/tui/screens/detail.py:172
 msgid "otevřené PR "
 msgstr "open PRs "
 
@@ -6585,7 +6589,7 @@ msgstr "open PR on the web"
 msgid "otevřít PR/MR (v průběhu job) na webu"
 msgstr "open the PR/MR (in the progress view the job) on the web"
 
-#: repo_doctor/keymap.py:126 repo_doctor/tui/screens/detail.py:455
+#: repo_doctor/keymap.py:126 repo_doctor/tui/screens/detail.py:473
 msgid "otevřít na webu"
 msgstr "open on the web"
 
@@ -6593,7 +6597,7 @@ msgstr "open on the web"
 msgid "otevřít v editoru"
 msgstr "open in editor"
 
-#: repo_doctor/tui/screens/detail.py:453 repo_doctor/tui/screens/detail.py:620
+#: repo_doctor/tui/screens/detail.py:471 repo_doctor/tui/screens/detail.py:638
 msgid "otevřít {file}"
 msgstr "open {file}"
 
@@ -6633,11 +6637,11 @@ msgstr "pid: host – the container sees and controls the host's processes."
 msgid "po kontrole ho lze smazat (hlavní je {path})"
 msgstr "can be deleted after a check (the main one is {path})"
 
-#: repo_doctor/tui/screens/detail.py:533
+#: repo_doctor/tui/screens/detail.py:551
 msgid "podle kategorií"
 msgstr "by category"
 
-#: repo_doctor/tui/screens/detail.py:533
+#: repo_doctor/tui/screens/detail.py:551
 msgid "podle toho, co s nimi"
 msgstr "by what to do"
 
@@ -6681,7 +6685,7 @@ msgstr "push the default branch (after a local merge)"
 msgid "poslední běh CI na {ref} selhal{number}"
 msgstr "the last CI run on {ref} failed{number}"
 
-#: repo_doctor/tui/screens/detail.py:176
+#: repo_doctor/tui/screens/detail.py:187
 msgid "poslední commit {relative_time}"
 msgstr "last commit {relative_time}"
 
@@ -7125,7 +7129,7 @@ msgstr "run: inserts"
 msgid "ručně"
 msgstr "manual"
 
-#: repo_doctor/tui/screens/detail.py:413
+#: repo_doctor/tui/screens/detail.py:431
 msgid "ručně – postup níže"
 msgstr "by hand – steps below"
 
@@ -7141,7 +7145,7 @@ msgstr "faster and more accurate secret scan"
 msgid "s kontrolou tajemství"
 msgstr "with a secrets check"
 
-#: repo_doctor/tui/screens/detail.py:231
+#: repo_doctor/tui/screens/detail.py:248
 msgid "s ▲ skóre 1–{top}"
 msgstr "with ▲ the score is 1–{top}"
 
@@ -7185,7 +7189,7 @@ msgstr "failed"
 msgid "sendmail není nainstalovaný"
 msgstr "sendmail is not installed"
 
-#: repo_doctor/tui/screens/detail.py:624
+#: repo_doctor/tui/screens/detail.py:642
 msgid "seskupit jinak"
 msgstr "group differently"
 
@@ -7241,11 +7245,11 @@ msgstr "script {name}"
 msgid "skryje"
 msgstr "hides"
 
-#: repo_doctor/tui/screens/detail.py:456
+#: repo_doctor/tui/screens/detail.py:474
 msgid "skrýt (allowlist)"
 msgstr "hide (allowlist)"
 
-#: repo_doctor/tui/screens/detail.py:622
+#: repo_doctor/tui/screens/detail.py:640
 msgid "skrýt nález"
 msgstr "hide finding"
 
@@ -7557,11 +7561,11 @@ msgstr "delete permanently"
 msgid "trvale smaže"
 msgstr "deletes permanently"
 
-#: repo_doctor/tui/screens/detail.py:397 repo_doctor/tui/screens/forges.py:119
+#: repo_doctor/tui/screens/detail.py:415 repo_doctor/tui/screens/forges.py:119
 msgid "typ"
 msgstr "type"
 
-#: repo_doctor/tui/screens/detail.py:350
+#: repo_doctor/tui/screens/detail.py:368
 msgid "témata "
 msgstr "topics "
 
@@ -7577,7 +7581,7 @@ msgstr "weekly on Monday at {time}"
 msgid "u aktualizuje stažené nástroje, d vybraný odebere."
 msgstr "u updates downloaded tools, d removes the selected one."
 
-#: repo_doctor/tui/screens/detail.py:401
+#: repo_doctor/tui/screens/detail.py:419
 msgid "ukázka"
 msgstr "snippet"
 
@@ -7721,7 +7725,7 @@ msgstr "public repo uses a self-hosted runner · job {job} – a foreign PR can 
 msgid "viditelnost"
 msgstr "visibility"
 
-#: repo_doctor/tui/screens/detail.py:133
+#: repo_doctor/tui/screens/detail.py:144
 msgid "viditelnost neznámá"
 msgstr "visibility unknown"
 
@@ -7813,7 +7817,7 @@ msgstr "off · user systemd is not available here (repo-doctor schedule install 
 msgid "vypnutý – ukázat poslední výsledek"
 msgstr "off – show the last result"
 
-#: repo_doctor/tui/screens/detail.py:358
+#: repo_doctor/tui/screens/detail.py:376
 msgid "vytvořeno {date}"
 msgstr "created {date}"
 
@@ -7889,7 +7893,7 @@ msgstr "yesterday"
 msgid "větev"
 msgstr "branch"
 
-#: repo_doctor/tui/screens/detail.py:119
+#: repo_doctor/tui/screens/detail.py:130
 msgid "větev "
 msgstr "branch "
 
@@ -7909,7 +7913,7 @@ msgstr "branch waiting for a local merge"
 msgid "větev čeká na push"
 msgstr "branch waiting for push"
 
-#: repo_doctor/tui/screens/detail.py:339
+#: repo_doctor/tui/screens/detail.py:357
 msgid "větve {branches}"
 msgstr "branches {branches}"
 
@@ -7961,7 +7965,7 @@ msgstr "a workflow triggered by foreign PRs ({join}) has unrestricted token perm
 msgid "workflow_run stahuje artefakty z běhu, který mohl spustit cizí PR, a neověřuje jejich původ"
 msgstr "workflow_run downloads artifacts from a run a foreign PR may have triggered and does not verify their origin"
 
-#: repo_doctor/tui/screens/detail.py:767 repo_doctor/tui/screens/publish.py:684 repo_doctor/tui/screens/publish.py:758
+#: repo_doctor/tui/screens/detail.py:785 repo_doctor/tui/screens/publish.py:684 repo_doctor/tui/screens/publish.py:758
 msgid "xdg-open není k dispozici: {web_url}"
 msgstr "xdg-open is not available: {web_url}"
 
@@ -7996,10 +8000,6 @@ msgstr "no scan yet"
 #: repo_doctor/tui/publish_view.py:185
 msgid "zatím nejde mergnout:"
 msgstr "cannot be merged yet:"
-
-#: repo_doctor/tui/widgets/triage.py:337
-msgid "zatím žádná větev"
-msgstr "no branch yet"
 
 #: repo_doctor/tui/screens/forms.py:104
 msgid "zatím žádné git repozitáře (do hloubky 5)"
@@ -8137,15 +8137,15 @@ msgstr "{branch}: repo admins can bypass the protection"
 msgid "{branch}: změny nevyžadují schválení v review"
 msgstr "{branch}: changes do not require an approving review"
 
-#: repo_doctor/tui/screens/detail.py:710
+#: repo_doctor/tui/screens/detail.py:728
 msgid "{check_id} přidán do allowlistu."
 msgstr "{check_id} added to the allowlist."
 
-#: repo_doctor/tui/screens/detail.py:327
+#: repo_doctor/tui/screens/detail.py:345
 msgid "{commits_30d} za 30 dní"
 msgstr "{commits_30d} in 30 days"
 
-#: repo_doctor/tui/screens/detail.py:329
+#: repo_doctor/tui/screens/detail.py:347
 msgid "{commits_year} za rok"
 msgstr "{commits_year} in a year"
 
@@ -8281,7 +8281,7 @@ msgstr "{key} carries push, PR and merge through in the background after green C
 msgid "{key} lokální merge (fast-forward), bez hostingu"
 msgstr "{key} local merge (fast-forward), without the hosting"
 
-#: repo_doctor/tui/screens/detail.py:560
+#: repo_doctor/tui/screens/detail.py:578
 msgid ""
 "{key} seskupit jinak\n"
 msgstr ""
@@ -8507,7 +8507,7 @@ msgstr "{n} repo with a secret"
 msgid "{n} repo skryto"
 msgstr "{n} repo hidden"
 
-#: repo_doctor/tui/screens/detail.py:646
+#: repo_doctor/tui/screens/detail.py:664
 msgid "{n} tajemství je potřeba vyměnit ručně."
 msgstr "{n} secrets have to be replaced by hand."
 
@@ -8531,7 +8531,7 @@ msgstr "{n} branches waiting for push"
 msgid "{output} už existuje – repo-doctor ho nepřepíše."
 msgstr "{output} already exists – repo-doctor will not overwrite it."
 
-#: repo_doctor/tui/screens/detail.py:805
+#: repo_doctor/tui/screens/detail.py:823
 msgid "{out} už existuje – nepřepisuji."
 msgstr "{out} already exists – not overwriting."
 
@@ -8901,7 +8901,7 @@ msgstr ""
 msgid "žádné složky – n přidá první"
 msgstr "no folders – n adds the first one"
 
-#: repo_doctor/tui/screens/detail.py:135
+#: repo_doctor/tui/screens/detail.py:146
 msgid "žádný (bez zálohy)"
 msgstr "none (no backup)"
 
@@ -8967,11 +8967,11 @@ msgstr "── PREVIEW · {name} · {score} "
 msgid "▲ HIGH / ◆ MED / ● LOW – závažnost nálezu; skóre repa je z nich odvozené."
 msgstr "▲ HIGH / ◆ MED / ● LOW – finding severity; the repo score is derived from them."
 
-#: repo_doctor/tui/screens/detail.py:226
+#: repo_doctor/tui/screens/detail.py:242
 msgid "◆● dohromady −{minor} (nejvýš −{cap})"
 msgstr "◆● together −{minor} (at most −{cap})"
 
-#: repo_doctor/reports/__init__.py:26 repo_doctor/tui/screens/detail.py:129 repo_doctor/tui/screens/remote.py:158
+#: repo_doctor/reports/__init__.py:26 repo_doctor/tui/screens/detail.py:140 repo_doctor/tui/screens/remote.py:158
 msgid "◉ veřejné"
 msgstr "◉ public"
 
@@ -8979,7 +8979,7 @@ msgstr "◉ public"
 msgid "○ bez remote"
 msgstr "○ no remote"
 
-#: repo_doctor/reports/__init__.py:28 repo_doctor/tui/screens/detail.py:131 repo_doctor/tui/screens/remote.py:160
+#: repo_doctor/reports/__init__.py:28 repo_doctor/tui/screens/detail.py:142 repo_doctor/tui/screens/remote.py:160
 msgid "○ privátní"
 msgstr "○ private"
 
@@ -9027,11 +9027,11 @@ msgstr "✓ Saved: {target}"
 msgid "✓ bez nálezů"
 msgstr "✓ no findings"
 
-#: repo_doctor/tui/screens/detail.py:409 repo_doctor/tui/widgets/triage.py:304
+#: repo_doctor/tui/screens/detail.py:427 repo_doctor/tui/widgets/triage.py:304
 msgid "✓ léčba"
 msgstr "✓ treat"
 
-#: repo_doctor/tui/screens/detail.py:152
+#: repo_doctor/tui/screens/detail.py:163
 msgid "✓ zapnutá"
 msgstr "✓ on"
 
@@ -9055,7 +9055,7 @@ msgstr "✓ {v} · {repo_count} repos"
 msgid "✗ chyba"
 msgstr "✗ error"
 
-#: repo_doctor/tui/screens/detail.py:152
+#: repo_doctor/tui/screens/detail.py:163
 msgid "✗ chybí"
 msgstr "✗ missing"
 
