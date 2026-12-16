@@ -211,7 +211,7 @@ PAGES: dict[str, Page] = {
             N_("w mimo průběh otevře PR/MR na webu."),
             N_(
                 "D dotáhne větev na pozadí: chybějící push a PR, čekání na CI a po zelené CI merge. "
-                "Při chybě CI se zastaví a upozorní v Notifikacích."
+                "Při chybě CI se zastaví a upozorní v bloku Běží a čeká."
             ),
         ),
     ),
@@ -233,7 +233,7 @@ PAGES: dict[str, Page] = {
             N_("Nic se nepushuje – odeslání je samostatný krok na kartě repa."),
             N_(
                 "D vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; "
-                "průběh je v Notifikacích na přehledu."
+                "průběh je v bloku Běží a čeká na přehledu."
             ),
         ),
     ),

@@ -713,13 +713,13 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             return
         if runner.active(self.path):
             self.notify(
-                _("Workflow tohoto repa už běží – průběh je v Notifikacích na přehledu."),
+                _("Workflow tohoto repa už běží – průběh je v bloku Běží a čeká na přehledu."),
                 severity="warning",
             )
             return
         body = Text(
             _(
-                "\nNa pozadí se dokončí to, co ještě chybí: push opravné větve, pull request,\nčekání na CI a po ZELENÉ CI merge na hostingu (repo-doctor ho nevrací, jde vrátit jen revert commitem).\n\nPři chybě CI se workflow zastaví a upozorní tě v Notifikacích na přehledu.\n"
+                "\nNa pozadí se dokončí to, co ještě chybí: push opravné větve, pull request,\nčekání na CI a po ZELENÉ CI merge na hostingu (repo-doctor ho nevrací, jde vrátit jen revert commitem).\n\nPři chybě CI se workflow zastaví a upozorní tě v bloku Běží a čeká na přehledu.\n"
             ),
             style=Style(color=self.rd.palette.text),
         )
@@ -729,7 +729,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
                 self.notify(_("Zrušeno – nic se nezměnilo."))
             elif runner.start_publish(self.path):
                 self.notify(
-                    _("Workflow běží na pozadí. Průběh je v Notifikacích na přehledu."),
+                    _("Workflow běží na pozadí. Průběh je v bloku Běží a čeká na přehledu."),
                     title=_("Odeslání"),
                 )
 
