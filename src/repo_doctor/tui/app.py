@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from textual import events
-from textual.app import App
+from textual.app import App, SystemCommand
 from textual.binding import Binding
 from textual.notifications import SeverityLevel
 from textual.worker import Worker, WorkerState
@@ -30,6 +30,7 @@ from repo_doctor.tui.theme import PALETTE, THEME, THEME_NAME, Palette
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
+    from textual.screen import Screen
 
     from repo_doctor.publish import PublishStatus
     from repo_doctor.tui.screens.dashboard import DashboardScreen
@@ -159,6 +160,11 @@ class RepoDoctorApp(App[int]):
         self.status_log: list[StatusMessage] = []
 
     # ------------------------------------------------------------------ stavový řádek
+    def get_system_commands(self, screen: Screen[Any]) -> Iterable[SystemCommand]:
+        """Systémové příkazy palety bez „Theme“: styly repo-doctoru znají jen vlastní téma
+        a s jiným by aplikace spadla na chybějící proměnné."""
+        return (c for c in super().get_system_commands(screen) if c.title != "Theme")
+
     def notify(
         self,
         message: str,

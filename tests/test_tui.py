@@ -706,6 +706,16 @@ async def test_command_palette_open_repo(tmp_path: Path) -> None:
         assert app.screen.path.endswith("blog")
 
 
+async def test_command_palette_has_no_theme(tmp_path: Path) -> None:
+    """Jiné téma Textualu nezná proměnné repo-doctoru a aplikace by spadla – v paletě není."""
+    app = make_app(tmp_path)
+    async with app.run_test(size=(100, 31)) as pilot:
+        await pilot.pause()
+        titles = [c.title for c in app.get_system_commands(app.screen)]
+        assert "Theme" not in titles
+        assert "Quit" in titles
+
+
 async def test_settings_focus_restyles_few_nodes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
