@@ -51,6 +51,8 @@ Input.-textual-compact:focus { background: $rd-selection; }
 Input.-invalid, Input.-textual-compact.-invalid { color: $rd-high; }
 Select { width: 60; }
 .form Label, .dialog Label { color: $accent; }
+/* tabulka v posuvném formuláři (Nastavení): 1fr by z ní nechalo jen hlavičku */
+.form DataTable { height: auto; max-height: 12; }
 
 /* modální dialogy */
 ModalScreen { align: center middle; background: $background 60%; }
