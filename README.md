@@ -13,15 +13,25 @@ push them, open a PR/MR and merge it.
 - **Triage instead of a list:** all repositories grouped by their most severe finding (HIGH / MED / LOW / NO FINDINGS),
   a 0–100 score (a repository with a HIGH finding scores 1–39, one with only MED/LOW findings 40–100),
   pulse (commits in the last 30 days), git state and visibility on the host.
-- **Repo card** with a diagnosis of every finding, an explanation and manual fix steps.
-- **Treatment:** colored diff of the proposed fixes, selection with checkboxes and confirmation in a dialog.
-- **Publishing fixes:** a dedicated page (`p` on the repo card) with push of the fix branch, PR/MR on GitHub,
-  GitLab, Gitea and Forgejo, merge on the host (only after green CI) and local merge. It shows
-  the PR and the CI state per individual check. Every step is separate, with a preview and confirmation – see [Publishing fixes](#publishing-fixes-push-pr-merge).
+- **Every screen has the same frame:** numbered tabs at the top, breadcrumbs with the repo's progress
+  (scan → treatment → push → PR → CI → merge), a status line with the result of the last action and a key bar
+  with the screen's main action highlighted.
+- **The overview says what to do next:** a *Next step* column for every repo (key and action), a *Running and
+  waiting* block with fixes in progress, failed CI and branches waiting for the next step, and a preview of the
+  selected repo (why the score is low, what to do about it).
+- **Repo card** with findings grouped by what to do with them (the treatment fixes it, a secret to rotate,
+  manual steps), a diagnosis of every finding, an explanation, what the treatment does and what is left to you.
+- **Treatment:** a prescription with the files every fix changes, other fix variants (`v`), the problems that
+  cannot be fixed automatically and a *What happens* block, then confirmation in a dialog.
+- **Publishing fixes:** a dedicated page (`p` on the repo card) that shows the fix branch as five step cards –
+  Push, PR, CI, Merge and Sync – with the current step highlighted, a table of CI checks with durations and
+  expandable job steps, and on the side the next step, what happens when CI fails and a timeline. Push of the fix
+  branch, PR/MR on GitHub, GitLab, Gitea and Forgejo, merge on the host (only after green CI) and local merge are
+  separate steps, each with a preview and confirmation – see [Publishing fixes](#publishing-fixes-push-pr-merge).
 - **Heal and carry through (`D` in Treatment):** select several problems in a repo and let repo-doctor do the whole
   path in the background – fix branch, push, PR, waiting for CI and, **only after green CI**, merge. If CI fails
-  (or does not start, or the host refuses) the workflow stops and you see it in the **Notifications** block on
-  the overview; clicking a notification opens the Publishing fixes page of that repo. See [Heal and carry through](#heal-and-carry-through-one-go-to-merge).
+  (or does not start, or the host refuses) the workflow stops and you see it in the **Running and waiting** block on
+  the overview; `⏎` on it opens the Publishing fixes page of that repo. See [Heal and carry through](#heal-and-carry-through-one-go-to-merge).
 - **Works fully offline** and without any host; network checks (OSV.dev, PyPI, npm, host APIs) are an add-on.
 - **Minimal CLI** for CI (`repo-doctor scan --report md|json|html`).
 - **What's new in 0.3:** a standalone application that needs no Python or other runtime – `.deb`, `.rpm`,
@@ -139,6 +149,11 @@ On the first run (without a configuration) a **wizard** opens: you enter the fol
 (Tab completes the path, Enter adds it), the wizard suggests a search depth based on the repositories
 it found and you can optionally add a git host. `Ctrl+S` saves the configuration and starts the first scan.
 After that the TUI always opens immediately with the results of the last scan and a new scan runs in the background.
+
+The layout is designed for about 150 columns and adapts to narrower terminals: up to 130 columns the tabs
+get shorter, the *Next step* column shows only the key and the first word and the Publishing fixes cards
+wrap into two rows; below 100 columns the left panel is hidden and the preview shows only *What to do*.
+Below 80 columns repo-doctor asks for a wider window and comes back by itself once it is wide enough.
 
 ## Setting up folders
 
@@ -617,10 +632,15 @@ Treatment (`f`, or `repo-doctor fix [REPO]` from the command line: a preview by 
 **Publishing fixes** page (`p` on the repo card), one step at a time (likewise `repo-doctor publish
 push|pr|merge|merge-local`, where a preview is the default and writing happens only with `--apply`).
 
-The page shows the whole path of the branch – push → PR/MR → CI → merge – and for each step what comes next
-and which key to press. For a pull request it lists the **individual CI checks** (name, result, link;
-`⏎` opens the check's detail) and for merge the reason why it isn't possible yet. While CI is running the page
-refreshes itself (every 20 s), `ctrl+r` reloads the state immediately; in offline mode the PR and CI are not loaded.
+The page shows the whole path of the branch as five cards – **Push → PR → CI → Merge → Sync** – each with its
+state (`✓` done, `○` waiting, `✗` failed), details and the key of its action; the current step is highlighted, and
+the key bar offers only the keys that make sense in that state. Below is the table of **CI checks** (state, name,
+duration, current step of a running job) with a summary in its title; `⏎` expands the steps of a job right under it
+(or, without jobs, opens the check's link) and `w` opens the selected job on the web. On the side, **Next step**
+says what to do now, what happens when CI fails and how not to wait, followed by a timeline of what has already
+happened. For merge the card says why it isn't possible yet. While CI is running the page refreshes itself
+(every 20 s, the status line says so), `ctrl+r` reloads the state immediately; in offline mode the PR and CI
+are not loaded.
 
 The `v` key switches the table of checks to the **CI progress** view – a job graph modeled on GitHub Actions: jobs as
 boxes in columns by dependency, connectors between them, and for each its state (`✓` passed, `✗` failed,
@@ -647,7 +667,8 @@ Only the fix branch `repo-doctor/fixes-*` can be pushed and, after a local merge
 else. The push uses your SSH key or credential helper (repo-doctor doesn't hand a token to git);
 the PR and merge use the host token from the configuration, which needs [write permission](#connecting-hosts).
 The merge method (merge commit, squash, rebase) is taken from the repo's settings according to `[publish] merge_method`.
-After a merge on the host, you pull the changes in Sync (`7`).
+After a merge on the host, the **Sync** card offers Sync (`7`): pull the default branch and restore the files
+the fix stopped tracking.
 
 ## Heal and carry through (one go to merge)
 
@@ -666,10 +687,10 @@ The workflow **stops** and tells you when CI fails (with the names of the failed
 the host refuses a step, or when you quit the application. The branch and the PR stay where they are; press `D` on
 the Publishing fixes page to continue from where it stopped (steps that are done are skipped).
 
-**Notifications** (a block under *Folders* in the left panel of the overview, shown when the panel is visible –
-a terminal at least 100 columns wide) list the running workflows (`⟳`) and the last five events
-(`●` unread, `✓` ok, `!` warning, `✗` error). `⏎` or a click opens the Publishing fixes page of that repo and marks the
-notification as read; `N` marks all as read. They are kept in `inbox.json` in the data directory (the last
+**Running and waiting** (a block at the top of the left panel of the overview; in a terminal narrower than
+100 columns it is on the right of the status line) lists the running workflows (`⟳`), failed CI, branches and PRs
+waiting for the next step and unread treatment results. `⏎` or a click opens the Publishing fixes page of that repo
+and marks the item as read; `N` marks all as read. They are kept in `inbox.json` in the data directory (the last
 100). A failure also raises a desktop notification when `[notify] desktop` is on. Only one workflow runs per repo,
 and it needs the host, so it is not available in offline mode.
 
