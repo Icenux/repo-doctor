@@ -64,7 +64,7 @@ class WorkflowRunner:
             return False
         if self.active(path):
             self.app.notify(
-                _("Workflow tohoto repa už běží – průběh je v Notifikacích na přehledu."),
+                _("Workflow tohoto repa už běží – průběh je v bloku Běží a čeká na přehledu."),
                 severity="warning",
             )
             return False

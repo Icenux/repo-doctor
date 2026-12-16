@@ -99,13 +99,13 @@ msgid ""
 "Na pozadí se dokončí to, co ještě chybí: push opravné větve, pull request,\n"
 "čekání na CI a po ZELENÉ CI merge na hostingu (repo-doctor ho nevrací, jde vrátit jen revert commitem).\n"
 "\n"
-"Při chybě CI se workflow zastaví a upozorní tě v Notifikacích na přehledu.\n"
+"Při chybě CI se workflow zastaví a upozorní tě v bloku Běží a čeká na přehledu.\n"
 msgstr ""
 "\n"
 "Whatever is still missing is finished in the background: push of the fix branch, pull request,\n"
 "waiting for CI and, after GREEN CI, a merge on the host (repo-doctor does not undo it; it can only be reverted with a revert commit).\n"
 "\n"
-"If CI fails the workflow stops and tells you in Notifications on the overview.\n"
+"If CI fails the workflow stops and tells you in Running and waiting on the overview.\n"
 
 #: repo_doctor/cli.py:724
 msgid ""
@@ -208,12 +208,10 @@ msgstr ""
 #: repo_doctor/tui/screens/fix.py:641
 msgid ""
 "\n"
-"Při chybě CI, konfliktu nebo odmítnutí hostingu se workflow zastaví a upozorní tě\n"
-"v Notifikacích na přehledu. Větev i PR zůstanou k ručnímu dokončení.\n"
+"Při chybě CI, konfliktu nebo odmítnutí hostingu se workflow zastaví a upozorní tě v bloku Běží a čeká na přehledu. Větev i PR zůstanou k ručnímu dokončení.\n"
 msgstr ""
 "\n"
-"On a CI failure, a conflict or a refusal by the host the workflow stops and notifies you\n"
-"in Notifications on the overview. The branch and the PR stay for finishing by hand.\n"
+"On a CI failure, a conflict or a refusal by the host the workflow stops and notifies you in Running and waiting on the overview. The branch and the PR stay for finishing by hand.\n"
 
 #: repo_doctor/tui/screens/cleanup.py:252
 msgid ""
@@ -1446,16 +1444,16 @@ msgid "Cílová sledovaná složka"
 msgstr "Target watched folder"
 
 #: repo_doctor/tui/helptext.py:212
-msgid "D dotáhne větev na pozadí: chybějící push a PR, čekání na CI a po zelené CI merge. Při chybě CI se zastaví a upozorní v Notifikacích."
-msgstr "D carries the branch through in the background: the missing push and PR, waiting for CI and, after green CI, the merge. If CI fails it stops and tells you in Notifications."
+msgid "D dotáhne větev na pozadí: chybějící push a PR, čekání na CI a po zelené CI merge. Při chybě CI se zastaví a upozorní v bloku Běží a čeká."
+msgstr "D carries the branch through in the background: the missing push and PR, waiting for CI and, after green CI, the merge. If CI fails it stops and tells you in Running and waiting."
 
 #: repo_doctor/tui/helptext.py:301
 msgid "D smaže trvale – jen po výslovném potvrzení."
 msgstr "D deletes permanently – only after explicit confirmation."
 
 #: repo_doctor/tui/helptext.py:234
-msgid "D vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; průběh je v Notifikacích na přehledu."
-msgstr "D heals the selected fixes and carries them through in the background: push, PR, waiting for CI and, after green CI, merge; progress is in Notifications on the overview."
+msgid "D vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; průběh je v bloku Běží a čeká na přehledu."
+msgstr "D heals the selected fixes and carries them through in the background: push, PR, waiting for CI and, after green CI, merge; progress is in Running and waiting on the overview."
 
 #: repo_doctor/tui/publish_view.py:304 repo_doctor/tui/publish_view.py:256 repo_doctor/tui/widgets/triage.py:96
 msgid "DALŠÍ KROK"
@@ -4530,8 +4528,8 @@ msgid "Všechny volitelné nástroje jsou nainstalované."
 msgstr "All optional tools are installed."
 
 #: repo_doctor/tui/screens/fix.py:652 repo_doctor/tui/screens/publish.py:732
-msgid "Workflow běží na pozadí. Průběh je v Notifikacích na přehledu."
-msgstr "The workflow is running in the background. Progress is in Notifications on the overview."
+msgid "Workflow běží na pozadí. Průběh je v bloku Běží a čeká na přehledu."
+msgstr "The workflow is running in the background. Progress is in Running and waiting on the overview."
 
 #: repo_doctor/tui/screens/fix.py:608 repo_doctor/tui/workflow_runner.py:73
 msgid "Workflow potřebuje hosting – vypni offline režim ({key})."
@@ -4550,8 +4548,8 @@ msgid "Workflow skončilo bez výsledku."
 msgstr "The workflow ended without a result."
 
 #: repo_doctor/tui/screens/publish.py:716 repo_doctor/tui/workflow_runner.py:67
-msgid "Workflow tohoto repa už běží – průběh je v Notifikacích na přehledu."
-msgstr "A workflow for this repo is already running – progress is in Notifications on the overview."
+msgid "Workflow tohoto repa už běží – průběh je v bloku Běží a čeká na přehledu."
+msgstr "A workflow for this repo is already running – progress is in Running and waiting on the overview."
 
 #: repo_doctor/tui/screens/export.py:109
 msgid "Zadej cestu."
