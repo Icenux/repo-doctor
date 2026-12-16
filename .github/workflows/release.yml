@@ -119,6 +119,8 @@ jobs:
               useradd -m builder && install -d -o builder /build
               cp rel/PKGBUILD /build/
               ver=$(sed -n 's/^pkgver=//p' rel/PKGBUILD)
+              # tagy jsou bez „v“ – zdroj musí ukazovat na skutečné vydání (makepkg jinak stahuje 404)
+              grep -qF '/releases/download/$pkgver/' rel/PKGBUILD
               cp rel/repo-doctor-linux-x86_64.tar.gz "/build/repo-doctor-linux-x86_64-$ver.tar.gz"
               chown -R builder /build
               su builder -c "cd /build && makepkg --noconfirm"
