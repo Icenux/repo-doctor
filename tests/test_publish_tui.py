@@ -399,3 +399,22 @@ async def test_publish_opens_from_dashboard(tmp_path: Path) -> None:
         await pilot.press("p")
         await settle(app, pilot)
         assert isinstance(app.screen, PublishScreen)
+
+
+async def test_status_arriving_after_the_page_closed_is_only_remembered(tmp_path: Path) -> None:
+    """Stav doběhne až po zavření stránky (Esc hned po `p`): nesmí spadnout na chybějící widgety."""
+    from repo_doctor import publish
+
+    app = make_app(tmp_path)
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.pause()
+        path = app.result.repos[0].path
+        screen = PublishScreen(path)
+        app.push_screen(screen)
+        await pilot.pause()
+        app.pop_screen()
+        await pilot.pause()
+        status = publish.PublishStatus(local_note="bez opravné větve")
+        screen._loaded(status)  # dřív NoMatches: '#pub-head'
+        await pilot.pause()
+        assert app.publish_cache[path] is status
