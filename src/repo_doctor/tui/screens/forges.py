@@ -90,7 +90,7 @@ class ForgesScreen(BaseScreen):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Vertical(classes="page panel") as page:
-            page.border_title = " hostingy "
+            page.border_title = _(" hostingy ")
             yield Static(id="forges-note", classes="page-header")
             yield DataTable(id="forges", cursor_type="row")
             yield Static(id="forge-detail", classes="page-header")

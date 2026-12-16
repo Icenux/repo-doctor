@@ -13,6 +13,7 @@ from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
+from repo_doctor import czech
 from repo_doctor.forges import ForgeManager
 from repo_doctor.forges.base import ForgeRepo
 from repo_doctor.gitwrap import Git, GitError
@@ -167,9 +168,9 @@ class RemoteScreen(BaseScreen):
                 )
             elif self.missing:
                 note.append(
-                    _(
-                        "{len} repozitářů bez lokálního klonu · c naklonuje vybrané · v přepne pohled"
-                    ).format(len=len(self.missing)),
+                    _("{repos} bez lokálního klonu · c naklonuje vybrané · v přepne pohled").format(
+                        repos=czech.repositories(len(self.missing))
+                    ),
                     style=Style(color=p.muted),
                 )
         else:
