@@ -511,7 +511,7 @@ msgstr ""
 msgid "  [běží proces – přeskočeno]"
 msgstr "  [process running – skipped]"
 
-#: repo_doctor/tui/screens/dashboard.py:581
+#: repo_doctor/tui/screens/dashboard.py:587
 msgid "  nic neběží"
 msgstr "  nothing running"
 
@@ -519,7 +519,7 @@ msgstr "  nothing running"
 msgid "  proč: "
 msgstr "  why: "
 
-#: repo_doctor/tui/screens/dashboard.py:485
+#: repo_doctor/tui/screens/dashboard.py:491
 msgid "  žádné ({key} přidá)"
 msgstr "  none ({key} adds)"
 
@@ -627,7 +627,7 @@ msgstr " export report "
 msgid " hostingy "
 msgstr " hostings "
 
-#: repo_doctor/tui/screens/dashboard.py:523
+#: repo_doctor/tui/screens/dashboard.py:529
 msgid " jen problémová"
 msgstr " problems only"
 
@@ -657,7 +657,7 @@ msgstr " repo-doctor · first run "
 msgid " sbaleno · {toggle_key} rozbalí"
 msgstr " collapsed · {toggle_key} expands"
 
-#: repo_doctor/tui/screens/dashboard.py:530
+#: repo_doctor/tui/screens/dashboard.py:536
 msgid " seskupit"
 msgstr " group"
 
@@ -1215,11 +1215,11 @@ msgstr "The Running and waiting block at the top of the left panel shows running
 msgid "Branch {name} nelze vytvořit: {stderr}"
 msgstr "Cannot create branch {name}: {stderr}"
 
-#: repo_doctor/tui/screens/dashboard.py:554
+#: repo_doctor/tui/screens/dashboard.py:560
 msgid "BĚŽÍ A ČEKÁ"
 msgstr "RUNNING AND WAITING"
 
-#: repo_doctor/tui/screens/dashboard.py:387
+#: repo_doctor/tui/screens/dashboard.py:393
 msgid "BĚŽÍ A ČEKÁ · {n}: "
 msgstr "RUNNING AND WAITING · {n}: "
 
@@ -1581,7 +1581,7 @@ msgstr "Export the scan result to a file."
 msgid "Exportovat"
 msgstr "Export"
 
-#: repo_doctor/tui/screens/dashboard.py:507
+#: repo_doctor/tui/screens/dashboard.py:513
 msgid "FILTR"
 msgstr "FILTER"
 
@@ -1677,7 +1677,7 @@ msgstr "HEAD points directly at commit {sha}, not at a branch."
 msgid "HISTORIE"
 msgstr "HISTORY"
 
-#: repo_doctor/tui/screens/dashboard.py:492
+#: repo_doctor/tui/screens/dashboard.py:498
 msgid "HOSTINGY"
 msgstr "HOSTINGS"
 
@@ -2359,7 +2359,7 @@ msgstr "Run git fetch first (updates remote-tracking refs only; off by default).
 msgid "Nejdřív přejdi (tab) na tabulku allowlistu."
 msgstr "Move to the allowlist table first (tab)."
 
-#: repo_doctor/tui/screens/dashboard.py:750 repo_doctor/tui/screens/dashboard.py:757
+#: repo_doctor/tui/screens/dashboard.py:756 repo_doctor/tui/screens/dashboard.py:763
 msgid "Nejdřív vyber repo."
 msgstr "Select a repo first."
 
@@ -3231,7 +3231,7 @@ msgstr "Push {branch} → {remote} ({url}), {commits}:"
 msgid "Python projekt bez konfigurace linteru či formátovače (ruff, flake8, black…)."
 msgstr "Python project without a linter or formatter configuration (ruff, flake8, black…)."
 
-#: repo_doctor/tui/screens/dashboard.py:222
+#: repo_doctor/tui/screens/dashboard.py:228
 msgid "PŘEHLED · {v}"
 msgstr "OVERVIEW · {v}"
 
@@ -3499,7 +3499,7 @@ msgstr "The repo belongs to another user – cannot create the SBOM."
 msgid "Repo patří jinému uživateli – repo-doctor ho nikdy nemění."
 msgstr "The repo belongs to another user – repo-doctor never changes it."
 
-#: repo_doctor/tui/screens/dashboard.py:611
+#: repo_doctor/tui/screens/dashboard.py:617
 msgid "Repo už není ve výsledcích skenu – spusť sken ({key})."
 msgstr "The repo is no longer in the scan results – run a scan ({key})."
 
@@ -3643,7 +3643,7 @@ msgstr "SCORE"
 msgid "SKÓRE "
 msgstr "SCORE "
 
-#: repo_doctor/tui/screens/dashboard.py:469
+#: repo_doctor/tui/screens/dashboard.py:475
 msgid "SLOŽKY"
 msgstr "FOLDERS"
 
@@ -3695,7 +3695,7 @@ msgstr "List of hidden findings (allowlist): d removes the selected item."
 msgid "Sjednotit konce řádků (LF)"
 msgstr "Unify line endings (LF)"
 
-#: repo_doctor/tui/screens/dashboard.py:165
+#: repo_doctor/tui/screens/dashboard.py:171
 msgid "Sken dokončen {time:%H:%M} · {repos}"
 msgstr "Scan finished {time:%H:%M} · {repos}"
 
@@ -4005,7 +4005,7 @@ msgstr "Synchronization: catching repositories up with their remote."
 msgid "T otestuje připojení; výpadek hostingu nic neblokuje, kontroly se označí jako nedostupné."
 msgstr "T tests the connection; a hosting outage blocks nothing, the checks are just marked unavailable."
 
-#: repo_doctor/tui/screens/dashboard.py:220
+#: repo_doctor/tui/screens/dashboard.py:226
 msgid "TRIÁŽ"
 msgstr "TRIAGE"
 
@@ -4613,7 +4613,7 @@ msgstr "No version has been released yet."
 msgid "Zatím není žádný PR/MR."
 msgstr "There is no PR/MR yet."
 
-#: repo_doctor/tui/screens/dashboard.py:341
+#: repo_doctor/tui/screens/dashboard.py:347
 msgid "Zatím žádný sken – stiskni {key} a repo-doctor zkontroluje všechna repa ve sledovaných složkách."
 msgstr "No scan yet – press {key} and repo-doctor checks all repos in the watched folders."
 
@@ -4629,11 +4629,11 @@ msgstr "Token source"
 msgid ""
 "Zjistí novou verzi; instalaci z tarballu i aktualizuje (po ověření podpisu).\n"
 "\n"
-"Balíčky .deb/.rpm a AUR aktualizuje správce balíčků systému – vypíše se jen příkaz."
+"Balíčky .deb, .rpm a pacman aktualizuje správce balíčků systému – vypíše se jen příkaz."
 msgstr ""
 "Checks for a new version; a tarball installation is also updated (after verifying the signature).\n"
 "\n"
-".deb/.rpm and AUR packages are updated by the system package manager – only the command is printed."
+".deb, .rpm and pacman packages are updated by the system package manager – only the command is printed."
 
 #: repo_doctor/tui/screens/publish.py:343 repo_doctor/tui/screens/sync.py:92
 msgid "Zjišťuji stav…"
@@ -4794,10 +4794,6 @@ msgstr "active hook {name} – git runs it automatically; it was not installed b
 #: repo_doctor/keymap.py:220
 msgid "aktualizovat stažené"
 msgstr "update downloaded"
-
-#: repo_doctor/update.py:92
-msgid "aktualizuj přes AUR helper (např. yay -Syu)"
-msgstr "update through an AUR helper (e.g. yay -Syu)"
 
 #: repo_doctor/sync.py:21
 msgid "aktuální"
@@ -5419,7 +5415,7 @@ msgstr "search"
 msgid "hledat repo"
 msgstr "search repo"
 
-#: repo_doctor/tui/screens/dashboard.py:119
+#: repo_doctor/tui/screens/dashboard.py:125
 msgid "hledat v názvech repozitářů a nálezech…"
 msgstr "search repository names and findings…"
 
@@ -5427,7 +5423,7 @@ msgstr "search repository names and findings…"
 msgid "hledání PR"
 msgstr "looking up the PR"
 
-#: repo_doctor/tui/screens/dashboard.py:282
+#: repo_doctor/tui/screens/dashboard.py:288
 msgid "hledání „{q}“ (Esc zruší)"
 msgstr "search “{q}” (Esc clears)"
 
@@ -5491,7 +5487,7 @@ msgstr "hosting {forge_name} unavailable: {err}"
 msgid "hosting {forge_name} nedostupný: {reason}"
 msgstr "hosting {forge_name} unavailable: {reason}"
 
-#: repo_doctor/tui/screens/dashboard.py:280
+#: repo_doctor/tui/screens/dashboard.py:286
 msgid "hosting „{forge}“"
 msgstr "hosting “{forge}”"
 
@@ -5683,7 +5679,7 @@ msgstr "card · {what}"
 msgid "karta: {what}"
 msgstr "card: {what}"
 
-#: repo_doctor/tui/screens/dashboard.py:537
+#: repo_doctor/tui/screens/dashboard.py:543
 msgid "kat.: {label}"
 msgstr "cat.: {label}"
 
@@ -5691,7 +5687,7 @@ msgstr "cat.: {label}"
 msgid "kategorie"
 msgstr "category"
 
-#: repo_doctor/tui/screens/dashboard.py:537
+#: repo_doctor/tui/screens/dashboard.py:543
 msgid "kategorie: vše"
 msgstr "category: all"
 
@@ -6042,6 +6038,10 @@ msgstr "install selected"
 #: repo_doctor/keymap.py:219
 msgid "nainstalovat vše"
 msgstr "install all"
+
+#: repo_doctor/update.py:92
+msgid "nainstaluj balíček nového vydání (sudo pacman -U)"
+msgstr "install the package of the new release (sudo pacman -U)"
 
 #: repo_doctor/checks/prepush.py:189
 msgid "nainstaluje .git/hooks/pre-push, který spustí repo-doctor guard (jen tvůj klon, nic se necommituje)"
@@ -6437,7 +6437,7 @@ msgstr "branch protection "
 msgid "od "
 msgstr "since "
 
-#: repo_doctor/tui/screens/dashboard.py:175
+#: repo_doctor/tui/screens/dashboard.py:181
 msgid "od včerejška: {delta}"
 msgstr "since yesterday: {delta}"
 
@@ -7269,7 +7269,7 @@ msgstr "score"
 msgid "složka"
 msgstr "folder"
 
-#: repo_doctor/tui/screens/dashboard.py:278
+#: repo_doctor/tui/screens/dashboard.py:284
 msgid "složka „{root}“"
 msgstr "folder “{root}”"
 
@@ -7325,7 +7325,7 @@ msgstr "the files of version {version} do not match the lockfile – the format 
 msgid "souborů"
 msgstr "files"
 
-#: repo_doctor/tui/screens/dashboard.py:193
+#: repo_doctor/tui/screens/dashboard.py:199
 msgid "souhrn"
 msgstr "summary"
 
@@ -7805,7 +7805,7 @@ msgstr "exclude patterns"
 msgid "vyléčit a dotáhnout: push, PR, po zelené CI merge"
 msgstr "heal and carry through: push, PR, merge after green CI"
 
-#: repo_doctor/tui/screens/dashboard.py:476 repo_doctor/tui/screens/folders.py:109
+#: repo_doctor/tui/screens/dashboard.py:482 repo_doctor/tui/screens/folders.py:109
 msgid "vyp."
 msgstr "off"
 
@@ -8089,7 +8089,7 @@ msgstr "cancel"
 msgid "zrušit běžící sken"
 msgstr "cancel running scan"
 
-#: repo_doctor/tui/screens/dashboard.py:97
+#: repo_doctor/tui/screens/dashboard.py:103
 msgid "zrušit hledání"
 msgstr "cancel search"
 
@@ -8161,7 +8161,7 @@ msgstr "{count} ({kind})"
 msgid "{count} bez pevné verze ({names}): při každé instalaci se může stáhnout jiný kód."
 msgstr "{count} without a fixed version ({names}): a different code may be downloaded on every install."
 
-#: repo_doctor/tui/screens/dashboard.py:286
+#: repo_doctor/tui/screens/dashboard.py:292
 msgid "{count} filtrem {names}"
 msgstr "{count} by the filter {names}"
 
@@ -8303,7 +8303,7 @@ msgstr "{key} sets a program or environment that VS Code or an extension runs af
 msgid "{key} v lokální konfiguraci spouští příkaz „{value}“ – {why}"
 msgstr "{key} in the local configuration runs the command “{value}” – {why}"
 
-#: repo_doctor/tui/screens/dashboard.py:586
+#: repo_doctor/tui/screens/dashboard.py:592
 msgid "{key} vše přečteno"
 msgstr "{key} mark all read"
 
@@ -8487,7 +8487,7 @@ msgstr "{n} fixes waiting for merge"
 msgid "{n} rep s tajemstvím"
 msgstr "{n} repos with a secret"
 
-#: repo_doctor/tui/screens/dashboard.py:284
+#: repo_doctor/tui/screens/dashboard.py:290
 msgid "{n} rep skryto"
 msgstr "{n} repos hidden"
 
@@ -8495,7 +8495,7 @@ msgstr "{n} repos hidden"
 msgid "{n} repa s tajemstvím"
 msgstr "{n} repos with a secret"
 
-#: repo_doctor/tui/screens/dashboard.py:284
+#: repo_doctor/tui/screens/dashboard.py:290
 msgid "{n} repa skryta"
 msgstr "{n} repos hidden"
 
@@ -8503,7 +8503,7 @@ msgstr "{n} repos hidden"
 msgid "{n} repo s tajemstvím"
 msgstr "{n} repo with a secret"
 
-#: repo_doctor/tui/screens/dashboard.py:284
+#: repo_doctor/tui/screens/dashboard.py:290
 msgid "{n} repo skryto"
 msgstr "{n} repo hidden"
 
@@ -8855,7 +8855,7 @@ msgstr "Text direction control characters (bidi, U+202A–U+202E, U+2066–U+206
 msgid "řadit podle sloupce"
 msgstr "sort by column"
 
-#: repo_doctor/tui/screens/dashboard.py:215
+#: repo_doctor/tui/screens/dashboard.py:221
 msgid "řazeno: {v} {v2}"
 msgstr "sorted: {v} {v2}"
 
@@ -8867,7 +8867,7 @@ msgstr "Broad token permissions"
 msgid "Žádná automatická oprava (ruční postup: repo-doctor explain <kontrola>)."
 msgstr "No automatic fix (manual steps: repo-doctor explain <check>)."
 
-#: repo_doctor/tui/screens/dashboard.py:339
+#: repo_doctor/tui/screens/dashboard.py:345
 msgid "Žádná repa neodpovídají filtru."
 msgstr "No repos match the filter."
 
@@ -8917,15 +8917,15 @@ msgstr "no PR/MR yet"
 msgid "žádný hosting – n přidá (volitelné)"
 msgstr "no hosting – n adds one (optional)"
 
-#: repo_doctor/tui/screens/dashboard.py:272
+#: repo_doctor/tui/screens/dashboard.py:278
 msgid "„jen problémová“ ({key} zobrazí)"
 msgstr "“problem repos only” ({key} shows them)"
 
-#: repo_doctor/tui/screens/dashboard.py:276
+#: repo_doctor/tui/screens/dashboard.py:282
 msgid "„{cat}“"
 msgstr "“{cat}”"
 
-#: repo_doctor/tui/screens/dashboard.py:274
+#: repo_doctor/tui/screens/dashboard.py:280
 msgid "„{sev} a výš“"
 msgstr "“{sev} and above”"
 
@@ -8979,7 +8979,7 @@ msgstr "◆● together −{minor} (at most −{cap})"
 msgid "◉ veřejné"
 msgstr "◉ public"
 
-#: repo_doctor/tui/screens/dashboard.py:505
+#: repo_doctor/tui/screens/dashboard.py:511
 msgid "○ bez remote"
 msgstr "○ no remote"
 

@@ -2,7 +2,7 @@
 
 Způsob instalace určuje soubor `install-kind` vedle spustitelného souboru, který tam zapíše
 balíček (`deb`, `rpm`, `pacman`) nebo tarball (`tarball`). Balíčky aktualizuje správce
-balíčků systému (APT/DNF repozitář, AUR) – repo-doctor jen poradí příkaz. Instalaci
+balíčků systému (repozitář APT, DNF nebo pacman) – repo-doctor jen poradí příkaz. Instalaci
 z tarballu umí `repo-doctor update` nahradit sám, ale jen po ověření podpisu `SHA256SUMS`
 klíčem zabudovaným v aplikaci (otisk `FINGERPRINT`).
 """
@@ -89,7 +89,7 @@ def instructions(kind: InstallKind) -> str:
     return {
         InstallKind.DEB: _("přijde s aktualizací systému (sudo apt update && sudo apt upgrade)"),
         InstallKind.RPM: _("přijde s aktualizací systému (sudo dnf upgrade)"),
-        InstallKind.PACMAN: _("aktualizuj přes AUR helper (např. yay -Syu)"),
+        InstallKind.PACMAN: _("nainstaluj balíček nového vydání (sudo pacman -U)"),
         InstallKind.TARBALL: _("spusť repo-doctor update"),
         InstallKind.SOURCE: _("vývojová instalace – stáhni změny (git pull)"),
     }[kind]

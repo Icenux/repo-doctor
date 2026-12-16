@@ -63,7 +63,8 @@ sudo dnf install https://github.com/Icenux/repo-doctor/releases/latest/download/
 
 ### Arch Linux
 
-The `repo-doctor-bin` package from the AUR (e.g. `yay -S repo-doctor-bin`). Without an AUR helper,
+There is no AUR package. Every release carries a pacman package: download
+`repo-doctor-<version>-1-x86_64.pkg.tar.zst` and install it with `sudo pacman -U ./repo-doctor-<version>-1-x86_64.pkg.tar.zst`. Or
 download the `PKGBUILD` from the [latest release](https://github.com/Icenux/repo-doctor/releases/latest)
 and run `makepkg -si` in its folder.
 
@@ -117,7 +118,7 @@ in the TUI (`repo-doctor tools --install`) installs the missing ones after confi
   [Icenux](https://github.com/Icenux/icenux) repository (shared by my applications), so new
   versions arrive **with the regular system update** (`sudo apt update && sudo apt upgrade`,
   `sudo dnf upgrade` or the graphical Software Updater).
-- **AUR:** with an update through your AUR helper (`yay -Syu`).
+- **Arch:** install the package of the new release the same way (`sudo pacman -U`).
 - **Tarball:** `repo-doctor update` downloads the new release, verifies its signature and checksum
   (with a key built into the application) and only then replaces the old version. Requires `gpg`.
 
@@ -129,7 +130,7 @@ Once a day the TUI checks whether a new version has been released and notifies y
 ```sh
 sudo apt remove repo-doctor          # Debian/Ubuntu (the Icenux repository stays, it belongs to all applications)
 sudo dnf remove repo-doctor          # Fedora (the Icenux repository stays)
-sudo pacman -R repo-doctor-bin       # Arch
+sudo pacman -R repo-doctor           # Arch (repo-doctor-bin when built from the PKGBUILD)
 rm -rf ~/.local/lib/repo-doctor ~/.local/bin/repo-doctor   # tarball
 ```
 

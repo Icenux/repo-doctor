@@ -874,7 +874,7 @@ def mcp_server() -> None:
 @app.command(
     "update",
     help=_(
-        "Zjistí novou verzi; instalaci z tarballu i aktualizuje (po ověření podpisu).\n\nBalíčky .deb/.rpm a AUR aktualizuje správce balíčků systému – vypíše se jen příkaz."
+        "Zjistí novou verzi; instalaci z tarballu i aktualizuje (po ověření podpisu).\n\nBalíčky .deb, .rpm a pacman aktualizuje správce balíčků systému – vypíše se jen příkaz."
     ),
 )
 def update_cmd(

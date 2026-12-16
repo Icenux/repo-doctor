@@ -5,6 +5,7 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 ## [Nevydáno]
 
 ### Opraveno
+- **Instalace na Arch Linux:** README radilo balíček `repo-doctor-bin` z AUR, který neexistuje, a `PKGBUILD` z vydání stahoval tarball z tagu `v0.4.7` (tagy jsou bez „v“, takže 404). README teď popisuje instalaci balíčku z vydání přes `sudo pacman -U`, `PKGBUILD` míří na správný tag a test vydání to hlídá. Rada k aktualizaci u pacmanu už neodkazuje na AUR helper.
 - **TUI: nadpis „Běží a čeká“ v angličtině:** delší překlad (RUNNING AND WAITING) se s počtem položek zalomil do dvou řádků levého panelu. Když se nevejde, počet se připojí bez tečky, případně se vynechá.
 - **TUI: anglické texty Hostingů a Vzdálených rep:** rámeček obrazovky Hostingy měl v angličtině český nadpis a Vzdálená repa psala „1 repositories without a local clone“.
 - **TUI: pád stránky Odeslání oprav po rychlém zavření:** když se stránka zavřela dřív, než doběhlo zjišťování stavu větve (např. `p` a hned `Esc`), aplikace spadla na chybějícím widgetu. Stav se teď jen zapamatuje pro přehled.

@@ -16,7 +16,7 @@ optdepends=('gitleaks: rychlejší a přesnější sken tajemství'
 provides=('repo-doctor')
 conflicts=('repo-doctor')
 options=('!strip' '!debug')
-source=("repo-doctor-linux-x86_64-$pkgver.tar.gz::$url/releases/download/v$pkgver/repo-doctor-linux-x86_64.tar.gz")
+source=("repo-doctor-linux-x86_64-$pkgver.tar.gz::$url/releases/download/$pkgver/repo-doctor-linux-x86_64.tar.gz")
 sha256sums=('@SHA256@')
 
 package() {
