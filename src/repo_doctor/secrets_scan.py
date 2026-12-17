@@ -972,6 +972,23 @@ def gitleaks_kind(rule_id: str) -> str:
     return _("Tajemství (pravidlo gitleaks {rule})").format(rule=rule_id)
 
 
+def _report_line(repo: Path, item: dict[str, object]) -> str:
+    """Řádek nálezu z pracovního stromu, když starší gitleaks nedá pole `Line` (jen bez commitu)."""
+    if item.get("Commit"):
+        return ""
+    file = Path(str(item.get("File", "")))
+    path = file if file.is_absolute() else repo / file
+    try:
+        number = int(str(item.get("StartLine") or 0))
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for i, line in enumerate(fh, 1):
+                if i == number:
+                    return line
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
 def run_gitleaks(
     repo: Path, *, history: bool, timeout: float, max_mb: int | None = None
 ) -> list[SecretMatch]:
@@ -1005,6 +1022,10 @@ def run_gitleaks(
             return []
     matches = []
     for item in data if isinstance(data, list) else []:
+        # gitleaks sám zná jen `gitleaks:allow`; `repo-doctor:allow` platí stejně jako bez něj
+        context = f"{item.get('Line') or _report_line(repo, item)}\n{item.get('Match') or ''}"
+        if any(marker in context for marker in ALLOW_MARKERS):
+            continue
         secret = str(item.get("Secret") or item.get("Match") or "")
         rule_id = str(item.get("RuleID", "gitleaks"))
         date = str(item.get("Date") or "")

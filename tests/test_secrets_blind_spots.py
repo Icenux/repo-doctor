@@ -319,3 +319,45 @@ def test_broken_notebook_and_har_fall_back_to_raw_lines() -> None:
     # neplatný JSON notebooku – tajemství se najde aspoň v surových řádcích
     broken = '{"cells": [ {"source": ["t = \\"' + token + '\\""]'
     assert any(m.rule == "github-token" for m in secrets_scan.scan_text(broken, "n.ipynb"))
+
+
+def test_gitleaks_results_respect_repo_doctor_allow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_exec(cmd: list[str], timeout: float, env: dict[str, str] | None = None) -> None:
+        report = Path(cmd[cmd.index("--report-path") + 1])
+        items = [
+            {
+                "RuleID": "generic-api-key",
+                "Secret": "v" * 20,
+                "File": "a.py",
+                "StartLine": 1,
+                "Line": "KEY = 'value'  # repo-doctor:allow",
+            },
+            {
+                "RuleID": "generic-api-key",
+                "Secret": "w" * 20,
+                "File": "a.py",
+                "StartLine": 2,
+                "Line": "OTHER = 'value'",
+            },
+        ]
+        report.write_text(json.dumps(items), "utf-8")
+
+    monkeypatch.setattr(secrets_scan, "_exec", fake_exec)
+    found = secrets_scan.run_gitleaks(tmp_path, history=False, timeout=5)
+    assert [m.line for m in found] == [2]
+
+
+def test_gitleaks_allow_marker_read_from_file_without_line_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "b.py").write_text("KEY = 'value'  # repo-doctor:allow\n", "utf-8")
+
+    def fake_exec(cmd: list[str], timeout: float, env: dict[str, str] | None = None) -> None:
+        report = Path(cmd[cmd.index("--report-path") + 1])
+        item = {"RuleID": "generic-api-key", "Secret": "v" * 20, "File": "b.py", "StartLine": 1}
+        report.write_text(json.dumps([item]), "utf-8")
+
+    monkeypatch.setattr(secrets_scan, "_exec", fake_exec)
+    assert secrets_scan.run_gitleaks(tmp_path, history=False, timeout=5) == []
