@@ -23,7 +23,6 @@ from repo_doctor.secrets_scan import (
     DEFAULT_DB_PASSWORDS,
     GENERIC_MIN_ENTROPY,
     GENERIC_MIN_LEN,
-    GITLEAKS_SUPPLEMENT,
     SecretMatch,
     entropy,
     gitleaks_available,
@@ -31,11 +30,11 @@ from repo_doctor.secrets_scan import (
     is_obvious_fake,
     is_skipped_path,
     match_confidence,
+    merge_gitleaks,
     parse_log_patch,
     run_gitleaks,
-    scan_har,
+    scan_binary,
     scan_line,
-    scan_notebook,
     scan_text,
 )
 
@@ -53,6 +52,13 @@ LOG_PATCH_ARGS = (
 ARCHIVE_EXT = (
     ".zip", ".tar", ".tgz", ".gz", ".bz2", ".xz", ".zst", ".7z", ".rar",
     ".jar", ".war", ".ear", ".apk", ".aab", ".ipa", ".whl", ".egg", ".nupkg", ".deb", ".rpm",
+)  # fmt: skip
+# Obrázky, zvuk, video, písma a PDF nad limit velikosti: tisknutelné úseky v nich tajemství
+# nenesou (data jsou komprimovaná), takže je hlášení nekompletního skenu nevyjmenovává.
+MEDIA_EXT = (
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".icns", ".tif", ".tiff", ".avif",
+    ".heic", ".psd", ".mp3", ".mp4", ".m4a", ".wav", ".ogg", ".flac", ".webm", ".mov", ".avi",
+    ".mkv", ".woff", ".woff2", ".ttf", ".otf", ".eot", ".pdf",
 )  # fmt: skip
 # Notebook a HAR bývají větší kvůli obrázkům a odpovědím; čtou se do násobku `max_file_kb`.
 STRUCTURED_LIMIT_FACTOR = 16
@@ -116,48 +122,47 @@ class SecretsTree(Check):
 
     def run(self, repo: RepoContext) -> list[Finding]:
         too_large: list[str] = []
+        # vestavěný skener běží vždy – jeho pravidla platí s gitleaksem i bez něj (#266)
+        matches: list[SecretMatch] = []
+        for rel in repo.all_files:
+            if is_skipped_path(rel):
+                continue
+            text = self._read(repo, rel)
+            if text:
+                matches.extend(scan_text(text, rel))
+                continue
+            if text is not None:
+                continue  # prázdný soubor
+            binary = _binary(repo, rel)
+            if binary is False:
+                too_large.append(rel)  # textový soubor vynechaný kvůli velikosti
+            elif binary and not _is_archive(repo, rel):
+                # binárka mimo archivy: tisknutelné úseky jako `strings` (#266)
+                data = _read_bytes(repo, rel, repo.config.limits.max_file_kb * 1024)
+                if data is not None:
+                    matches.extend(scan_binary(data, rel))
+                elif not rel.lower().endswith(MEDIA_EXT):
+                    too_large.append(rel)
+        incomplete: list[Finding] = []
         if gitleaks_available():
             # gitleaks má limit v celých MB; větší soubory přeskočí a hlásí se stejně jako
             # u vestavěného skeneru
             max_mb = max(1, math.ceil(repo.config.limits.max_file_kb / 1024))
             try:
-                matches = run_gitleaks(
+                found = run_gitleaks(
                     repo.path,
                     history=False,
                     timeout=repo.config.limits.history_timeout_s,
                     max_mb=max_mb,
                 )
             except subprocess.TimeoutExpired:
-                return [self.incomplete(_("gitleaks nestihl proběhnout v časovém limitu"))]
+                found = []
+                incomplete.append(
+                    self.incomplete(_("gitleaks nestihl proběhnout v časovém limitu"))
+                )
             allowed = set(repo.all_files)
-            matches = _drop_fakes(repo, [m for m in matches if m.path in allowed])
-            for rel in repo.all_files:
-                # gitleaks čte notebooky a HAR jako surový JSON – buňky a hlavičky projdeme sami
-                if rel.lower().endswith((".ipynb", ".har")):
-                    text = self._read(repo, rel)
-                    if text is not None:
-                        scan = scan_notebook if rel.lower().endswith(".ipynb") else scan_har
-                        matches.extend(scan(text, rel))
-                    elif _binary(repo, rel) is False:
-                        too_large.append(rel)
-                elif is_skipped_path(rel):
-                    continue
-                elif _size(repo, rel) > max_mb * 1024 * 1024:
-                    if _binary(repo, rel) is False:
-                        too_large.append(rel)
-                elif (text := self._read(repo, rel)) is not None:
-                    # pravidla, která gitleaks nemá (heslo v connection stringu…)
-                    matches.extend(scan_text(text, rel, only=GITLEAKS_SUPPLEMENT))
-        else:
-            matches = []
-            for rel in repo.all_files:
-                if is_skipped_path(rel):
-                    continue
-                text = self._read(repo, rel)
-                if text:
-                    matches.extend(scan_text(text, rel))
-                elif text is None and _binary(repo, rel) is False:
-                    too_large.append(rel)  # textový soubor vynechaný kvůli velikosti
+            found = _drop_fakes(repo, [m for m in found if m.path in allowed])
+            matches.extend(merge_gitleaks(matches, found))
         seen: set[tuple[str, str]] = set()
         findings = []
         for m in matches:
@@ -166,13 +171,8 @@ class SecretsTree(Check):
             seen.add((m.fingerprint, m.path))
             findings.append(_to_finding(self, m, history=False))
         # podle přípony a obsahu: textový soubor `x.deb` je obyčejný text, ne balíček
-        archives = [
-            rel
-            for rel in repo.all_files
-            if rel.lower().endswith(ARCHIVE_EXT)
-            and not is_build_wrapper(rel, repo.tracked_set)  # jar wrapperu tajemství nemá
-            and _binary(repo, rel) is True
-        ]
+        archives = [rel for rel in repo.all_files if _is_archive(repo, rel)]
+        findings.extend(incomplete)
         if archives:
             findings.append(
                 self.incomplete(
@@ -203,6 +203,26 @@ class SecretsTree(Check):
         return repo.read_text(rel, limit)
 
 
+def _is_archive(repo: RepoContext, rel: str) -> bool:
+    """Archiv nebo balíček podle přípony a obsahu (textový `x.deb` je obyčejný text)."""
+    return (
+        rel.lower().endswith(ARCHIVE_EXT)
+        and not is_build_wrapper(rel, repo.tracked_set)  # jar wrapperu tajemství nemá
+        and _binary(repo, rel) is True
+    )
+
+
+def _read_bytes(repo: RepoContext, rel: str, limit: int) -> bytes | None:
+    """Obsah binárního souboru do limitu; None pro větší, chybějící nebo symlink."""
+    target = repo.path / rel
+    try:
+        if not target.is_file() or target.is_symlink() or target.stat().st_size > limit:
+            return None
+        return target.read_bytes()
+    except OSError:
+        return None
+
+
 def _binary(repo: RepoContext, rel: str) -> bool | None:
     """Binární obsah (NUL v prvních 8 KiB); None pro chybějící soubor nebo symlink."""
     target = repo.path / rel
@@ -227,13 +247,29 @@ def _stash_commits(repo: RepoContext) -> set[str]:
     """Commity všech stashů včetně indexu a nesledovaných souborů (2. a 3. rodič)."""
     try:
         out = repo.git.run("log", "-g", "--format=%H %P", "refs/stash", "--", check=False)
+        lines = _with_stash_tip(repo, out.splitlines())
     except GitError:
         return set()
     shas: set[str] = set()
-    for line in out.splitlines():
-        stash, *parents = line.split()
+    for line in lines:
+        stash, *parents = line.split("\0", 1)[0].split()
         shas.update([stash, *parents[1:3]])
     return shas
+
+
+def _with_stash_tip(repo: RepoContext, lines: list[str]) -> list[str]:
+    """Řádky reflogu stashe doplněné o commit, na který `refs/stash` ukazuje.
+
+    Po `git reflog expire` je reflog prázdný, ale stash ref dál ukazuje na poslední stash –
+    ten by jinak neprošel nikdo: hlavní průchod `refs/stash` vynechává a nedosažitelný není
+    (#266).
+    """
+    lines = [line for line in lines if line.strip()]
+    tip = repo.git.run("rev-parse", "--verify", "-q", "refs/stash^{commit}", check=False).strip()
+    if not tip or any(line.split()[0] == tip for line in lines):
+        return lines
+    parents = repo.git.run("log", "-1", "--format=%P", tip, "--", check=False).strip()
+    return [*lines, f"{tip} {parents}\0refs/stash"]
 
 
 def _shown(paths: list[str]) -> str:
@@ -259,25 +295,28 @@ class SecretsHistory(Check):
         timeout = repo.config.limits.history_timeout_s
         deadline = time.monotonic() + timeout
         complete = True
-        matches: list[SecretMatch] = []
+        found: list[SecretMatch] = []
+        incomplete: list[Finding] = []
         if gitleaks_available():
             try:
-                matches = run_gitleaks(repo.path, history=True, timeout=timeout)
+                found = run_gitleaks(repo.path, history=True, timeout=timeout)
             except subprocess.TimeoutExpired:
-                return [self.incomplete(_("gitleaks nestihl projít historii v časovém limitu"))]
+                incomplete.append(
+                    self.incomplete(_("gitleaks nestihl projít historii v časovém limitu"))
+                )
             # gitleaks prochází i refs/stash jako obyčejnou historii; stashe projde vestavěný
             # skener sám a označí je zdrojem „stash“ (jinak by nález vypadal jako z větve)
-            if not repo.hosting_only and (stashes := _stash_commits(repo)):
-                matches = [m for m in matches if m.commit not in stashes]
-            matches = _drop_fakes(repo, matches)
-        steps: list[Callable[[], Iterator[SecretMatch]]] = []
-        if not gitleaks_available():
-            # stash projde zvlášť (i starší položky a změny v pracovním stromu)
-            steps.append(lambda: self._log_patch(repo, ("--exclude=refs/stash", "--all"), deadline))
+            if found and not repo.hosting_only and (stashes := _stash_commits(repo)):
+                found = [m for m in found if m.commit not in stashes]
+            found = _drop_fakes(repo, found)
+        # vestavěný skener běží vždy – jeho pravidla platí s gitleaksem i bez něj (#266);
+        # stash projde zvlášť (i starší položky a změny v pracovním stromu)
+        steps: list[Callable[[], Iterator[SecretMatch]]] = [
+            lambda: self._log_patch(repo, ("--exclude=refs/stash", "--all"), deadline)
+        ]
         if not repo.hosting_only:
             steps.append(lambda: self._stashes(repo, deadline))
-            # commity jen v reflogu (amend, reset, zahozená větev) a úplně nedosažitelné;
-            # gitleaks je nevidí, projde je vestavěný skener
+            # commity jen v reflogu (amend, reset, zahozená větev) a úplně nedosažitelné
             steps.append(
                 lambda: self._log_patch(
                     repo, ("--reflog", "--not", "--all"), deadline, source="unreachable"
@@ -286,14 +325,20 @@ class SecretsHistory(Check):
             steps.append(lambda: self._unreachable(repo, deadline))
         steps.append(lambda: self._messages(repo, deadline))
         steps.append(lambda: self._tags(repo, deadline))
+        results: list[list[SecretMatch]] = []
         for step in steps:
+            part: list[SecretMatch] = []
+            results.append(part)
             try:
-                matches.extend(step())  # při vypršení limitu zůstanou dosud nalezené
+                part.extend(step())  # při vypršení limitu zůstanou dosud nalezené
             except GitTimeout:
                 complete = False
                 break
             except GitError:
                 continue
+        builtin = [m for part in results for m in part]
+        # nálezy gitleaks z větví hned za historií větví (stejné pořadí jako dřív)
+        matches = results[0] + merge_gitleaks(builtin, found) + builtin[len(results[0]) :]
         # Historie větví jde první a od nejnovějšího: poslední výskyt = commit, který tajemství
         # přidal. Nález z větví má přednost před stashem, reflogem, zprávou či tagem.
         by_fp: dict[str, SecretMatch] = {}
@@ -302,6 +347,7 @@ class SecretsHistory(Check):
             if first is None or (not m.source and not first.source):
                 by_fp[m.fingerprint] = m
         findings = [_to_finding(self, m, history=True) for m in by_fp.values()]
+        findings.extend(incomplete)
         if not complete:
             findings.append(
                 self.incomplete(
@@ -339,9 +385,19 @@ class SecretsHistory(Check):
         ]
         for start in range(0, len(shas), 200):
             batch = shas[start : start + 200]
+            # `-m --first-parent`: zahozený stash je merge a bez toho by git diff neukázal
             yield from self._log_patch(
-                repo, ("--no-walk=unsorted", *batch), deadline, source="unreachable"
+                repo,
+                ("-m", "--first-parent", "--no-walk=unsorted", *batch),
+                deadline,
+                source="unreachable",
             )
+            # zprávy commitů, na které už nic neukazuje (#266) – `_messages` je nevidí
+            lines = repo.git.stream_lines(
+                "log", "--no-walk=unsorted", "--format=%x00commit %H %ct%n%B", *batch,
+                timeout=self._remaining(deadline),
+            )  # fmt: skip
+            yield from _scan_messages(lines)
 
     def _stashes(self, repo: RepoContext, deadline: float) -> Iterator[SecretMatch]:
         """Všechny stashe: změny v pracovním stromu, index i nesledované soubory (`-u`)."""
@@ -349,7 +405,7 @@ class SecretsHistory(Check):
             "log", "-g", "--format=%H %P%x00%gd", "refs/stash", "--",
             timeout=self._remaining(deadline), check=False,
         )  # fmt: skip
-        for line in out.splitlines():
+        for line in _with_stash_tip(repo, out.splitlines()):
             shas, _sep, ref = line.partition("\0")
             stash, *parents = shas.split()
             # stash je merge: proti 1. rodiči = pracovní strom; 2. rodič = index, 3. = nesledované

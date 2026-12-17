@@ -35,4 +35,5 @@ Cesty, kudy se do projektu může dostat cizí kód při instalaci nebo sestaven
 4. **Hashe:** `pip-compile --generate-hashes` (nebo `uv pip compile --generate-hashes`) a instalace přes `pip install --require-hashes -r requirements.txt`.
 5. **http://:** přepni registr na `https://`.
 6. **Binárky:** stahuj je při sestavení z ověřeného zdroje s kontrolním součtem nebo je sestav ze zdrojů; nepatří-li do repa, smaž je z historie (`git filter-repo`).
-7. **`curl | sh`:** stáhni skript do souboru, ověř `sha256sum -c` a teprve pak spusť, nebo použij balíček ze správce balíčků.
+7. **Jar wrapperu:** repo-doctor jar Gradle wrapperu podle kontrolního součtu neověřuje – oficiální součty jsou jen na webu Gradle a s aplikací se nedodávají. Ověř ho ručně: `sha256sum gradle/wrapper/gradle-wrapper.jar` a porovnej se součtem pro svou verzi na stránce Gradle Distribution and Wrapper JAR Checksum Reference, nebo jar vygeneruj znovu z ověřené instalace Gradle (`gradle wrapper`). V CI to hlídá akce `gradle/actions/wrapper-validation`. U Maven wrapperu stáhni jar znovu (`mvn wrapper:wrapper`) a nastav `wrapperSha256Sum` v `maven-wrapper.properties`.
+8. **`curl | sh`:** stáhni skript do souboru, ověř `sha256sum -c` a teprve pak spusť, nebo použij balíček ze správce balíčků.
