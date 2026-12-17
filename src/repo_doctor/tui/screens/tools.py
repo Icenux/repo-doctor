@@ -21,6 +21,7 @@ from repo_doctor.i18n import _
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
+from repo_doctor.tui.suspend import suspended
 from repo_doctor.tui.util import home_path
 from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
@@ -207,7 +208,7 @@ class ToolsScreen(BaseScreen):
         backend = self.rd.tools_backend
         if plan.command:
             try:
-                with self.app.suspend():
+                with suspended(self.app):
                     print(f"\n$ {' '.join(plan.command)}", flush=True)
                     code = backend.run_command(plan)
                     with contextlib.suppress(EOFError, OSError):

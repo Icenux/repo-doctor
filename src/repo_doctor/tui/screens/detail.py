@@ -37,6 +37,7 @@ from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.next_step import fixes_text
 from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
 from repo_doctor.tui.screens.dialogs import InputDialog
+from repo_doctor.tui.suspend import suspended
 from repo_doctor.tui.util import (
     editor_command,
     git_state,
@@ -763,7 +764,7 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
                 open_in_editor_detached(cmd)
                 self.notify(_("Otevírám v {v}: {v2}").format(v=cmd[0], v2=rel or repo.name))
             else:
-                with self.app.suspend():
+                with suspended(self.app):
                     subprocess.run(cmd, check=False)
         except FileNotFoundError:
             self.notify(

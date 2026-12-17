@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **TUI: chybějící editor zablokoval aplikaci:** `o` na kartě repa s editorem, který není nainstalovaný (např. výchozí `vi`), nechal terminál prázdný a aplikace nereagovala ani na `Esc` a `Ctrl+C`. Textual obnoví obrazovku po pozastavení jen při normálním konci, ne po výjimce. Obrazovka se teď obnoví vždy a ukáže chybu „Editor … není nainstalovaný“. Totéž platí pro instalaci nástroje v terminálu na obrazovce Nástroje.
+
 ## [0.4.10] – 2026-12-17
 
 ### Opraveno
