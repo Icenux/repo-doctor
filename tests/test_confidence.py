@@ -353,6 +353,25 @@ async def test_card_shows_confidence_and_guess_in_score(tmp_path: Path) -> None:
         assert "jistota" in text and "odhad · strhne body, repo do pásma HIGH (1–39) nedá" in text
 
 
+async def test_card_label_column_fits_translated_labels(tmp_path: Path) -> None:
+    """Anglický popisek „confidence“ je delší než sloupec pro české popisky – mezera zůstane."""
+    from repo_doctor import i18n
+
+    findings = [F("secrets-tree", "Obecné tajemství v souboru docs/a.rst", path="docs/a.rst")]
+    r = repo("proj", "projekty", findings)
+    r.score = score(findings)
+    i18n.set_language("en")
+    try:
+        app = make_app(tmp_path, result=ScanResult(repos=[r]))
+        async with app.run_test(size=(160, 48)) as pilot:
+            await pilot.press("enter")
+            await pilot.pause()
+            text = screen_text(app).replace("\n", "")
+            assert "confidence certain" in text
+    finally:
+        i18n.set_language("cs")
+
+
 # ------------------------------------------------------------------ env: žádné selhání naprázdno
 def _rnd(seed: int, n: int = 32) -> str:
     return fx.fake_generic_secret(seed)[:n]
