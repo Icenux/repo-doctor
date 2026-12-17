@@ -38,7 +38,7 @@ GitHub Actions, Forgejo a Gitea:
 - **Nepřipnutý `include:`** – `project:` bez `ref:` (medium) nebo s `ref:` na větev či tag (low), `remote:` / URL (medium), `component:` bez verze nebo s `@~latest` (medium). `local:` a `template:` (šablony GitLabu) se nehlásí.
 - **Tajemství vypisovaná do logu** – `echo $DEPLOY_TOKEN` u proměnné, jejíž název vypadá jako tajemství (`TOKEN`, `SECRET`, `PASSWORD`, `API_KEY` …); `| docker login --password-stdin` ani `> soubor` se nepočítá – medium.
 - **`curl … | sh`** ve `script:`, `before_script:` a `after_script:` (stejné podoby jako u GitHubu) – medium. Značka `!reference [.job, script]` se čte jako odkaz a nebrání kontrole zbytku souboru.
-- **Proměnné ovládané autorem MR nebo commitu** (`CI_MERGE_REQUEST_TITLE`, `CI_MERGE_REQUEST_DESCRIPTION`, `CI_COMMIT_MESSAGE`, `CI_COMMIT_TITLE`, `CI_COMMIT_REF_NAME` …) vložené do skriptu bez uvozovek – medium; v `eval` nebo `sh -c` i s uvozovkami – high.
+- **Proměnné ovládané autorem MR nebo commitu** (`CI_MERGE_REQUEST_TITLE`, `CI_MERGE_REQUEST_DESCRIPTION`, `CI_COMMIT_MESSAGE`, `CI_COMMIT_TITLE`, `CI_COMMIT_REF_NAME` …) vložené do skriptu bez uvozovek – medium; v `eval` nebo `sh -c` i s uvozovkami – high. Uvnitř testu `[[ … ]]` bashe (`if [[ $CI_COMMIT_BRANCH == "main" ]]`) se proměnná nedělí na slova ani nerozbaluje, uvozovky tam nejsou potřeba a nehlásí se – jen když test stojí na místě příkazu a neobsahuje aritmetiku (`-eq`, `-lt`…, `$((…))`), `-v`/`-R`, substituci příkazu (`$(…)`, `` `…` ``) ani rozšířené `${…}`. Jednoduchá závorka `[ $VAR = x ]`, `echo [[ $VAR ]]` nebo proměnná za testem (`[[ … ]] && eval $VAR`) se hlásí dál.
 
 **Woodpecker** (`.woodpecker.yml`, `.woodpecker/*.yml`) a **Drone** (`.drone.yml`, i více pipeline v jednom souboru):
 

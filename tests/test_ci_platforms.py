@@ -177,6 +177,85 @@ def test_unquoted_vars(line: str, expected: list[str]) -> None:
     assert unquoted_vars(line) == expected
 
 
+B = "CI_COMMIT_BRANCH"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f'if [[ ${B} == "main" ]]; then echo release; fi',
+        f"[[ ${B} == main ]] && echo x",
+        f"[[ -n ${{{B}}} ]]",
+        f"[[ ${B} =~ ^release/ ]] || exit 0",
+        f"x; [[ ${B} != dev ]]",
+        f"! [[ ${B} == a || ${B} == b ]]",
+        f"while [[ ${B} == x ]]; do :; done",
+        f"{{ [[ ${B} == a ]]; }}",
+    ],
+)
+def test_unquoted_var_inside_double_bracket_test_is_fine(line: str) -> None:
+    # #273: uvnitř [[ ]] se proměnná nedělí na slova ani nerozbaluje jako glob
+    assert unquoted_vars(line) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"[ ${B} = main ]",  # jednoduchá závorka dělí na slova
+        f"test ${B} = main",
+        f"[[ ${B} == main ]] && echo ${B}",  # za testem už ne
+        f"[[ $(echo ${B}) == main ]]",  # substituce příkazu uvnitř testu
+        f"[[ `echo ${B}` == main ]]",
+        f"[[ ${B} -eq 1 ]]",  # aritmetika vyhodnotí `a[$(příkaz)]`
+        f"[[ $(( ${B} )) == 1 ]]",
+        f"[[ -v ${B} ]]",
+        f"[[ x == ${{X:${B}}} ]]",  # posun v ${…} je aritmetika
+        f"[[ ${B} == <(id) ]]",
+        f"echo [[ ${B} ]]",  # `[[` jako argument, ne test
+        f"echo if [[ ${B} ]]",
+        f"echo \\; [[ ${B} == a ]]",
+        f"[[ ${B} == main",  # neuzavřený test
+        f"[[ ${B} == main]]",  # `main]]` je jedno slovo, test pokračuje
+        f"[[${B} == main ]]",
+        f'echo "[[" ${B} "]]"',
+    ],
+)
+def test_unquoted_var_outside_a_safe_double_bracket_test_stays(line: str) -> None:
+    assert B in unquoted_vars(line)
+
+
+def test_double_bracket_skip_is_linear() -> None:
+    import time
+
+    crafted = [
+        "[[ " * 50_000,  # mnoho neuzavřených testů
+        ("[[ $" + B + " ") * 20_000,
+        "[[ " + "${" * 50_000 + " ]]",
+        "[[ " + "${" + "a" * 100_000 + " ]]",
+        "[[ " + "-e " * 50_000 + "]]",
+        "if " * 50_000 + "[[ $" + B + " ]]",
+        "[[ x ]] " * 30_000,
+    ]
+    start = time.process_time()
+    for line in crafted:
+        unquoted_vars(line)
+    assert time.process_time() - start < 2
+
+
+def test_double_bracket_comparison_in_gitlab_script_is_not_injection(tmp_path: Path) -> None:
+    script = (
+        "release:\n  script:\n"
+        f'    - if [[ ${B} == "main" ]]; then echo release; fi\n'
+        "deploy:\n  script:\n"
+        f'    - if [[ ${B} == "main" ]]; then eval ${B}; fi\n'
+        "single:\n  script:\n"
+        f"    - if [ ${B} = main ]; then echo x; fi\n"
+    )
+    keys = {f.key: f for f in _run(tmp_path, {".gitlab-ci.yml": script}) if f.kind == "injection"}
+    assert set(keys) == {f"inject:.gitlab-ci.yml:deploy:{B}", f"inject:.gitlab-ci.yml:single:{B}"}
+    assert keys[f"inject:.gitlab-ci.yml:deploy:{B}"].severity == Severity.HIGH
+
+
 @pytest.mark.parametrize(
     ("image", "expected"),
     [

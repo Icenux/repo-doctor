@@ -111,6 +111,45 @@ def test_defined_driver_is_medium(tmp_path: Path) -> None:
     assert finding.severity == Severity.MEDIUM and "local" in finding.message
 
 
+def test_merge_ours_with_true_driver_is_not_reported(tmp_path: Path) -> None:
+    # #273: `merge=ours` s ovladačem `driver = true` (ustálený tvar) git nic cizího nespustí
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write(".gitattributes", "*.lock merge=ours\n").commit()
+    rb.git("config", "merge.ours.driver", "true")
+    assert run(CHECK, rb.path) == []
+
+
+def test_merge_driver_outside_the_exact_shape_stays_reported(tmp_path: Path) -> None:
+    for i, (local, glob) in enumerate(
+        [
+            ("true; curl https://example.invalid", None),
+            ("/bin/true", None),
+            (":", None),
+            ("true", "./merge.sh %A"),  # globální ovladač s příkazem
+        ]
+    ):
+        rb = RepoBuilder.create(tmp_path / f"r{i}")
+        rb.write(".gitattributes", "*.lock merge=ours\n").commit()
+        rb.git("config", "merge.ours.driver", local)
+        if glob is not None:
+            rb.git("config", "--global", "merge.ours.driver", glob)
+        (finding,) = run(CHECK, rb.path)
+        assert finding.key == "gitattributes:.gitattributes:merge:ours", local
+        assert finding.severity == Severity.MEDIUM
+        if glob is not None:
+            rb.git("config", "--global", "--unset", "merge.ours.driver")
+    # vedle `driver = true` ještě další volba ovladače → výjimka neplatí
+    rb = RepoBuilder.create(tmp_path / "extra")
+    rb.write(".gitattributes", "*.lock merge=ours\n").commit()
+    rb.git("config", "merge.ours.driver", "true")
+    rb.git("config", "--add", "merge.ours.driver", "./evil.sh")
+    assert [f.severity for f in run(CHECK, rb.path)] == [Severity.MEDIUM]
+    # nenastavený ovladač zůstává LOW (návod z repa by ho mohl nastavit)
+    rb = RepoBuilder.create(tmp_path / "unset")
+    rb.write(".gitattributes", "*.lock merge=ours\n").commit()
+    assert [f.severity for f in run(CHECK, rb.path)] == [Severity.LOW]
+
+
 def test_path_problem() -> None:
     assert path_problem("vendor/lib") is None
     assert path_problem("a/../b")

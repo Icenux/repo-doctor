@@ -200,3 +200,49 @@ def test_secret_in_name_is_not_shown_and_cap_keeps_severe(tmp_path: Path) -> Non
     assert len(findings) == 50
     mcp = [f for f in findings if f.key.startswith("mcp")]
     assert len(mcp) == 1 and token not in mcp[0].message and token not in mcp[0].key
+
+
+FOLDER_OPEN = (
+    '{"tasks": [{"label": "b", "command": "make", "runOptions": {"runOn": "folderOpen"}}]}'
+)
+HOOK = json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "x"}]}]}})
+
+
+def test_vscode_folder_must_be_a_whole_path_component(tmp_path: Path) -> None:
+    # #273: `foo.vscode/` ani `.vscode.bak/` nejsou nastavení VS Code, `sub/.vscode/` ano
+    # (velikost písmen se nerozlišuje: na macOS a Windows VS Code `.VSCode/` načte)
+    rb = RepoBuilder.create(tmp_path / "r")
+    for folder in ("templates/foo.vscode", ".vscode.bak", "x.vscode", "sub/.vscode", ".VSCode"):
+        rb.write(f"{folder}/tasks.json", FOLDER_OPEN)
+        rb.write(f"{folder}/settings.json", '{"git.path": "./git"}')
+    rb.commit()
+    paths = {f.location.path for f in run("autorun-files", rb.path)}
+    assert paths == {
+        "sub/.vscode/tasks.json",
+        "sub/.vscode/settings.json",
+        ".VSCode/tasks.json",
+        ".VSCode/settings.json",
+    }
+
+
+def test_claude_settings_in_subfolders_of_a_monorepo(tmp_path: Path) -> None:
+    # #273: agent spuštěný v podsložce načte i její .claude/settings.json
+    rb = RepoBuilder.create(tmp_path / "r")
+    for path in (
+        "packages/web/.claude/settings.json",
+        "a/b/.claude/settings.local.json",
+        ".claude/settings.json",
+        # jen přesně složka `.claude` a přesný název souboru
+        "x.claude/settings.json",
+        ".claude/sub/settings.json",
+        ".claude/settings.json.bak",
+        "docs/claude/settings.json",
+    ):
+        rb.write(path, HOOK)
+    rb.commit()
+    paths = {f.location.path for f in run("autorun-files", rb.path)}
+    assert paths == {
+        "packages/web/.claude/settings.json",
+        "a/b/.claude/settings.local.json",
+        ".claude/settings.json",
+    }

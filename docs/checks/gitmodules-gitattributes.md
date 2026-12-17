@@ -14,7 +14,7 @@
 
 Relativní URL (`../lib.git`), `https://` a SSH jsou v pořádku. Nešifrované `http://` a `git://` hlásí kontrola `submodule-state`.
 
-**`.gitattributes`** (všechny sledované, i v podsložkách, včetně maker `[attr]`): vlastní ovladače `filter=`, `diff=` a `merge=`. Neohlásí se `lfs`, vestavěné diffy gitu (`diff=python`, `diff=markdown`…) ani vestavěné merge (`text`, `binary`, `union`). Atribut sám nic nespustí – program určuje až konfigurace gitu. Je-li ovladač nastavený v lokální nebo globální konfiguraci, nález je MED (git ho spustí), jinak LOW.
+**`.gitattributes`** (všechny sledované, i v podsložkách, včetně maker `[attr]`): vlastní ovladače `filter=`, `diff=` a `merge=`. Neohlásí se `lfs`, vestavěné diffy gitu (`diff=python`, `diff=markdown`…) ani vestavěné merge (`text`, `binary`, `union`). Atribut sám nic nespustí – program určuje až konfigurace gitu. Je-li ovladač nastavený v lokální nebo globální konfiguraci, nález je MED (git ho spustí), jinak LOW. Neohlásí se `merge=<x>`, jehož jediná nastavená volba v lokální i globální konfiguraci je `merge.<x>.driver` s hodnotou přesně `true` nebo `false` (ustálené `merge=ours`) – git tím nic nespustí; jakýkoli jiný příkaz vedle nebo místo ní se hlásí dál.
 
 Nic se neklonuje ani nespouští, `.gitmodules` se čte přes `git config --blob`.
 

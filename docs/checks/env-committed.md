@@ -1,16 +1,16 @@
 # env-committed – Commitnutý citlivý soubor
 
-**Kategorie:** Bezpečnost · **Severity:** HIGH (historie shellu MEDIUM, databáze a dumpy MEDIUM/LOW, `.env` a `*.tfvars` jen se zástupnými hodnotami LOW) · **Automatická oprava:** ano
+**Kategorie:** Bezpečnost · **Severity:** HIGH (historie shellu MEDIUM, databáze a dumpy MEDIUM/LOW, `.env` a `*.tfvars` jen se zástupnými hodnotami LOW, ladicí keystore Androidu LOW) · **Automatická oprava:** ano
 
 ## Co kontrola hledá
 
 Hledá ve verzovaných souborech v každém repu, veřejném i privátním:
 
 - `.env`, `.env.*` (kromě `.env.example`/`.sample`/`.template`);
-- privátní klíče a úložiště klíčů: `*.pem`, `*.key` (kromě veřejných částí jako `ca.pem`, `fullchain.pem`), `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.ovpn`, `id_rsa`, `id_ed25519` a podobné;
+- privátní klíče a úložiště klíčů: `*.pem`, `*.key` (kromě veřejných částí jako `ca.pem`, `fullchain.pem`), `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.ovpn`, `id_rsa`, `id_ed25519` a podobné. Výjimkou je ladicí keystore Androidu – přesně `debug.keystore` vedle `build.gradle`/`build.gradle.kts` modulu nebo ve složce `.android`: Android Gradle plugin ho generuje s veřejně známým heslem `android` (alias `androiddebugkey`), takže nic netají a hlásí se jen jako LOW, pravděpodobný (nepodepisuj jím vydání). Keystore s jiným názvem (`release.keystore`, `Debug.keystore`, `my-debug.keystore`) nebo jinde je podpisový klíč a zůstává HIGH;
 - přihlašovací údaje: `credentials.json`, `credentials` (i `.aws/credentials`), `.netrc`, `.pgpass`, `.pypirc`, `.git-credentials`, `.htpasswd`, `secrets.yml`, `service-account.json`, `terraform.tfvars`;
 - `.npmrc` jen s tokenem (`_authToken`, `_auth`, `_password`; odkaz na proměnnou `${NPM_TOKEN}` nevadí), `.docker/config.json` jen s položkou `auth` nebo `identitytoken`;
-- stav Terraformu (`*.tfstate`, `*.tfstate.backup`), kubeconfig (`kubeconfig`, `*.kubeconfig`, `.kube/config`) a konfigurace WireGuardu (soubor `*.conf` se sekcí `[Interface]` a `PrivateKey`);
+- stav Terraformu (`*.tfstate`, `*.tfstate.backup`), kubeconfig (`kubeconfig`, `kubeconfig.yaml`, `kubeconfig.yml`, `*.kubeconfig`, `*.kubeconfig.yaml`, `*.kubeconfig.yml`, `.kube/config`; podle názvu, obsah se neposuzuje) a konfigurace WireGuardu (soubor `*.conf` se sekcí `[Interface]` a `PrivateKey`);
 - historii shellu (`.bash_history`, `.zsh_history`) – MEDIUM;
 - databáze a dumpy: `*.sqlite`, `*.sqlite3`, `*.db`, `*.dump` od 64 kB (MEDIUM) a `*.sql` od 1 MB (LOW). Menší soubory, `Thumbs.db` a soubory ve složkách `migrations/` nebo `schema/` se nehlásí – obvykle jde o schéma nebo prázdnou databázi.
 

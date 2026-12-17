@@ -300,11 +300,75 @@ def image_risk(image: str) -> Severity | None:
     return Severity.MEDIUM if tag in ("", "latest") else Severity.LOW
 
 
+# `[[ … ]]` bashe (#273): proměnná uvnitř se nedělí na slova ani nerozbaluje jako glob, takže
+# bez uvozovek nevadí – jen když test neobsahuje nic, co by obsah proměnné vyhodnotilo jako
+# kód: aritmetiku (`-eq` a spol., `$((…))`, `$[…]`), `-v`/`-R` (index pole `a[$(příkaz)]`),
+# substituci příkazu nebo procesu ani rozšířené `${…}` (posun `${X:$VAR}` je aritmetika).
+TEST_UNSAFE = re.compile(
+    r"\$\(|`|[<>]\(|\$\[|\$\{(?![A-Za-z_][A-Za-z0-9_]*\})"
+    r"|(?<!\S)-(?:eq|ne|lt|le|gt|ge|v|R)(?!\S)"
+)
+TEST_AFTER = frozenset(";&|(")
+TEST_AFTER_WORDS = frozenset({"if", "elif", "while", "until", "then", "do", "else", "!", "{"})
+TEST_END_FOLLOW = frozenset(" \t;&|)")
+MAX_KEYWORDS = 3
+
+
+def _command_position(line: str, i: int) -> bool:
+    """Začíná na `i` příkaz (`[[` je test, ne argument jako v `echo [[ $X ]]`)?"""
+    for _depth in range(MAX_KEYWORDS + 1):
+        k = i - 1
+        while k >= 0 and line[k] in " \t":
+            k -= 1
+        if k < 0:
+            return True
+        if k > 0 and line[k - 1] == "\\":
+            return False  # `\;` je obyčejný znak
+        if line[k] in TEST_AFTER:
+            return True
+        j = k
+        while j >= 0 and line[j] not in " \t":
+            j -= 1
+        if line[j + 1 : k + 1] not in TEST_AFTER_WORDS:
+            return False
+        i = j + 1  # klíčové slovo (`if [[ … ]]`) musí být samo na místě příkazu
+    return False
+
+
+def _test_end(line: str, start: int) -> int | None:
+    """Index za `]]`, které uzavírá `[[` na `start` (mimo uvozovky), nebo None."""
+    quote = ""
+    i, n = start + 2, len(line)
+    while i < n:
+        ch = line[i]
+        if ch == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif (
+            ch == "]"
+            and line.startswith("]]", i)
+            and line[i - 1] in " \t"
+            and (i + 2 == n or line[i + 2] in TEST_END_FOLLOW)
+        ):
+            return i + 2
+        i += 1
+    return None
+
+
 def unquoted_vars(line: str) -> list[str]:
-    """Nedůvěryhodné proměnné na řádku skriptu mimo dvojité uvozovky (v jednoduchých se neexpandují)."""
+    """Nedůvěryhodné proměnné na řádku skriptu mimo dvojité uvozovky (v jednoduchých se neexpandují).
+
+    Proměnné uvnitř bezpečného `[[ … ]]` (viz `TEST_UNSAFE`) se nepočítají. Lineárně: každý
+    znak projde hledání konce testu nejvýš jednou."""
     found: list[str] = []
     quote = ""
     i = 0
+    scanned_to = 0  # kam už hledání `]]` došlo; před tímhle místem se nový test nehledá
     while i < len(line):
         ch = line[i]
         if ch == "\\" and quote != "'":
@@ -319,6 +383,19 @@ def unquoted_vars(line: str) -> list[str]:
             found.append(m.group(1))
             i = m.end()
             continue
+        elif (
+            ch == "["
+            and i >= scanned_to
+            and line.startswith("[[", i)
+            and i + 2 < len(line)
+            and line[i + 2] in " \t"
+            and _command_position(line, i)
+        ):
+            end = _test_end(line, i)
+            scanned_to = len(line) if end is None else end
+            if end is not None and not TEST_UNSAFE.search(line, i, end):
+                i = end
+                continue
         i += 1
     return found
 
