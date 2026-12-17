@@ -486,6 +486,8 @@ SENSITIVE_NAMES = frozenset(
         ".git-credentials",
         ".npmrc.secret",
         "kubeconfig",
+        "kubeconfig.yaml",
+        "kubeconfig.yml",
     }
 )
 SENSITIVE_EXT = (
@@ -501,6 +503,8 @@ SENSITIVE_EXT = (
     ".tfstate",
     ".tfstate.backup",
     ".kubeconfig",
+    ".kubeconfig.yaml",
+    ".kubeconfig.yml",
 )
 # soubory, které jdou do .gitignore obecným vzorem (ne jen cestou k nalezenému souboru)
 IGNORE_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -556,6 +560,24 @@ def is_sensitive_file(path: str) -> bool:
         stem = lowered.rsplit(".", 1)[0]
         return lowered.endswith((".tfstate", ".tfstate.backup")) or not SAFE_PUBLIC.search(stem)
     return False
+
+
+# Ladicí keystore Androidu (#273): Android Gradle plugin ho vygeneruje s veřejně známým heslem
+# `android` (alias `androiddebugkey`), takže nic netají. Výjimka jen pro přesný název
+# `debug.keystore` vedle `build.gradle(.kts)` modulu nebo ve složce `.android`; keystore
+# s jiným názvem nebo jinde je podpisový klíč a zůstává HIGH.
+DEBUG_KEYSTORE = "debug.keystore"
+GRADLE_BUILD_FILES = ("build.gradle", "build.gradle.kts")
+
+
+def android_debug_keystore(path: str, tracked: frozenset[str]) -> bool:
+    p = PurePosixPath(path)
+    if p.name != DEBUG_KEYSTORE:
+        return False
+    parent = p.parent
+    if parent.name == ".android":
+        return True
+    return any(str(parent / build) in tracked for build in GRADLE_BUILD_FILES)
 
 
 def _content_sensitive(repo: RepoContext, path: str) -> bool:
@@ -816,7 +838,13 @@ class EnvCommitted(Check):
         for path in repo.tracked_files:
             name = PurePosixPath(path).name.lower()
             confidence = Confidence.CERTAIN
-            if is_sensitive_file(path) or _content_sensitive(repo, path):
+            severity: Severity | None = None  # None = výchozí závažnost kontroly (HIGH)
+            if android_debug_keystore(path, repo.tracked_set):
+                severity, confidence = Severity.LOW, Confidence.LIKELY
+                msg = _(
+                    "{path} je v gitu – ladicí keystore Androidu má veřejně známé heslo „android“, sám nic netají; nepodepisuj jím vydání a skutečný podpisový klíč do gitu nedávej"
+                )
+            elif is_sensitive_file(path) or _content_sensitive(repo, path):
                 severity = Severity.MEDIUM if name in HISTORY_NAMES else None
                 msg = _("{path} je v gitu – soubor s tajemstvími nemá být verzovaný")
                 if (judged := env_content(repo, path)) is not None:

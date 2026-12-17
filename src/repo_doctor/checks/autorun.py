@@ -82,7 +82,16 @@ AI_INSTRUCTIONS = {
 }
 AI_DIRS = (".cursor/rules/", ".clinerules/", ".github/instructions/", ".windsurf/rules/")
 MCP_FILES = {".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json"}
-CLAUDE_SETTINGS = {".claude/settings.json", ".claude/settings.local.json"}
+VSCODE_TASKS = frozenset({"tasks.json"})
+VSCODE_SETTINGS = frozenset({"settings.json"})
+CLAUDE_SETTINGS_NAMES = frozenset({"settings.json", "settings.local.json"})
+
+
+def _in_dir(parts: tuple[str, ...], folder: str, names: frozenset[str]) -> bool:
+    """Soubor `names` přímo ve složce `folder` (celá složka cesty, v kořeni i v podsložce).
+
+    `foo.vscode/tasks.json` ani `.vscode.bak/tasks.json` nastavení VS Code nejsou (#273)."""
+    return len(parts) >= 2 and parts[-2] == folder and parts[-1] in names
 
 
 def strip_jsonc(text: str) -> str:
@@ -164,10 +173,11 @@ class AutorunFiles(Check):
         findings: list[Finding] = []
         for path in repo.tracked_files:
             lower = path.lower()
-            name = PurePosixPath(lower).name
-            if lower.endswith(".vscode/tasks.json"):
+            parts = PurePosixPath(lower).parts
+            name = parts[-1] if parts else ""
+            if _in_dir(parts, ".vscode", VSCODE_TASKS):
                 findings.extend(self._tasks(repo, path))
-            elif lower.endswith(".vscode/settings.json"):
+            elif _in_dir(parts, ".vscode", VSCODE_SETTINGS):
                 findings.extend(self._vscode_settings(repo, path))
             elif name in {"devcontainer.json", ".devcontainer.json"}:
                 findings.extend(self._devcontainer(repo, path))
@@ -182,7 +192,8 @@ class AutorunFiles(Check):
                         key=f"envrc:{path}",
                     )
                 )
-            elif lower in CLAUDE_SETTINGS:
+            elif _in_dir(parts, ".claude", CLAUDE_SETTINGS_NAMES):
+                # i v podsložce monorepa: agent spuštěný v ní načte její nastavení (#273)
                 findings.extend(self._claude_settings(repo, path))
             elif lower in MCP_FILES:
                 findings.extend(self._mcp(repo, path))

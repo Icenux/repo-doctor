@@ -1,16 +1,16 @@
 # env-committed – Committed sensitive file
 
-**Category:** Security · **Severity:** HIGH (shell history MEDIUM, databases and dumps MEDIUM/LOW, `.env` and `*.tfvars` with placeholders only LOW) · **Automatic fix:** yes
+**Category:** Security · **Severity:** HIGH (shell history MEDIUM, databases and dumps MEDIUM/LOW, `.env` and `*.tfvars` with placeholders only LOW, Android debug keystore LOW) · **Automatic fix:** yes
 
 ## What the check looks for
 
 Looks among versioned files in every repo, public or private, for:
 
 - `.env`, `.env.*` (except `.env.example`/`.sample`/`.template`);
-- private keys and key stores: `*.pem`, `*.key` (except public parts such as `ca.pem`, `fullchain.pem`), `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.ovpn`, `id_rsa`, `id_ed25519` and similar;
+- private keys and key stores: `*.pem`, `*.key` (except public parts such as `ca.pem`, `fullchain.pem`), `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.ovpn`, `id_rsa`, `id_ed25519` and similar. The exception is the Android debug keystore – exactly `debug.keystore` next to a module's `build.gradle`/`build.gradle.kts` or in an `.android` folder: the Android Gradle plugin generates it with the publicly known password `android` (alias `androiddebugkey`), so it hides nothing and is reported only as LOW, likely (do not sign releases with it). A keystore with any other name (`release.keystore`, `Debug.keystore`, `my-debug.keystore`) or elsewhere is a signing key and stays HIGH;
 - credentials: `credentials.json`, `credentials` (also `.aws/credentials`), `.netrc`, `.pgpass`, `.pypirc`, `.git-credentials`, `.htpasswd`, `secrets.yml`, `service-account.json`, `terraform.tfvars`;
 - `.npmrc` only with a token (`_authToken`, `_auth`, `_password`; a reference to a variable such as `${NPM_TOKEN}` is fine), `.docker/config.json` only with an `auth` or `identitytoken` entry;
-- Terraform state (`*.tfstate`, `*.tfstate.backup`), kubeconfig (`kubeconfig`, `*.kubeconfig`, `.kube/config`) and WireGuard configurations (a `*.conf` file with an `[Interface]` section and `PrivateKey`);
+- Terraform state (`*.tfstate`, `*.tfstate.backup`), kubeconfig (`kubeconfig`, `kubeconfig.yaml`, `kubeconfig.yml`, `*.kubeconfig`, `*.kubeconfig.yaml`, `*.kubeconfig.yml`, `.kube/config`; by name, the content is not assessed) and WireGuard configurations (a `*.conf` file with an `[Interface]` section and `PrivateKey`);
 - shell history (`.bash_history`, `.zsh_history`) – MEDIUM;
 - databases and dumps: `*.sqlite`, `*.sqlite3`, `*.db`, `*.dump` from 64 kB (MEDIUM) and `*.sql` from 1 MB (LOW). Smaller files, `Thumbs.db` and files in `migrations/` or `schema/` folders are not reported – they are usually a schema or an empty database.
 

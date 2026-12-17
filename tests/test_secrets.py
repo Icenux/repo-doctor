@@ -13,7 +13,7 @@ from repo_doctor.checks.secrets import is_sensitive_file
 from repo_doctor.config import Config, ConfigError, LimitsConfig, RootConfig, load_repo_overrides
 from repo_doctor.forges.urls import SshConfig
 from repo_doctor.gitwrap import Git, GitTimeout
-from repo_doctor.models import Severity
+from repo_doctor.models import Confidence, Severity
 from repo_doctor.reports import html, jsonreport, markdown
 from repo_doctor.scanner import Scanner, ScanOptions
 from repo_doctor.secrets_scan import entropy, is_excluded_path, parse_log_patch, scan_text
@@ -486,6 +486,11 @@ def test_gitleaks_bad_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         ("kubeconfig", True),
         ("clusters/prod.kubeconfig", True),
         (".kube/config", True),
+        ("deploy/kubeconfig.yaml", True),
+        ("kubeconfig.yml", True),
+        ("clusters/prod.kubeconfig.yaml", True),
+        ("deploy/kubeconfig.yaml.example", False),
+        ("deploy/kubeconfig-notes.yaml", False),
         ("config", False),
         (".npmrc", False),  # jen s tokenem, posuzuje se obsah
         ("infra/terraform.tfstate.example", False),
@@ -502,6 +507,57 @@ def test_env_committed(tmp_path: Path) -> None:
     assert sorted(f.location.path or "" for f in findings) == [".env", "keys/id_rsa"]
     assert all(f.fixable for f in findings)
     assert run("env-committed", fx.healthy_python_repo(tmp_path / "ok").path) == []
+
+
+def test_android_debug_keystore_is_low(tmp_path: Path) -> None:
+    # #273: jen přesně `debug.keystore` vedle build.gradle modulu nebo v `.android/`
+    rb = RepoBuilder.create(tmp_path / "r")
+    store = b"\xfe\xed\xfe\xed" + bytes(range(64))
+    for module in ("android/app", "lib", ""):
+        rb.write(f"{module}/debug.keystore".lstrip("/"), store)
+    rb.write("android/app/build.gradle", "android {}\n")
+    rb.write("lib/build.gradle.kts", "android {}\n").write("build.gradle", "\n")
+    rb.write("home/.android/debug.keystore", store)
+    # jiný název, jiná velikost písmen nebo složka bez modulu Gradle zůstávají HIGH
+    rb.write("android/app/release.keystore", store)
+    rb.write("android/app/Debug.keystore", store)
+    rb.write("android/app/debug.keystore.jks", store)
+    rb.write("android/app/my-debug.keystore", store)
+    rb.write("keys/debug.keystore", store)
+    rb.write("android/debug.keystore", store)  # build.gradle je až v android/app
+    rb.write("keys/android/debug.keystore", store)
+    rb.commit()
+    findings = {f.location.path: f for f in run("env-committed", rb.path)}
+    low = {p for p, f in findings.items() if f.severity is Severity.LOW}
+    assert low == {
+        "android/app/debug.keystore",
+        "lib/debug.keystore",
+        "debug.keystore",
+        "home/.android/debug.keystore",
+    }
+    assert all(findings[p].confidence is Confidence.LIKELY for p in low)
+    assert "android" in findings["lib/debug.keystore"].message
+    high = {p for p, f in findings.items() if f.severity is Severity.HIGH}
+    assert high == {
+        "android/app/release.keystore",
+        "android/app/Debug.keystore",
+        "android/app/debug.keystore.jks",
+        "android/app/my-debug.keystore",
+        "keys/debug.keystore",
+        "android/debug.keystore",
+        "keys/android/debug.keystore",
+    }
+    assert all(findings[p].confidence is Confidence.CERTAIN for p in high)
+
+
+def test_kubeconfig_yaml_is_sensitive(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    kube = "apiVersion: v1\nkind: Config\nusers:\n- name: a\n  user:\n    token: x\n"
+    rb.write("deploy/kubeconfig.yaml", kube).write("ops/kubeconfig.yml", kube)
+    rb.write("deploy/kubeconfig.yaml.example", kube).commit()
+    findings = {f.location.path: f for f in run("env-committed", rb.path)}
+    assert set(findings) == {"deploy/kubeconfig.yaml", "ops/kubeconfig.yml"}
+    assert all(f.severity is Severity.HIGH for f in findings.values())
 
 
 def test_env_committed_by_content(tmp_path: Path) -> None:

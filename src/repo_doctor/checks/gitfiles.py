@@ -10,6 +10,7 @@ import re
 from pathlib import PurePosixPath
 
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.git_config import HARMLESS_MERGE_DRIVERS
 from repo_doctor.gitwrap import GitError
 from repo_doctor.i18n import N_, _
 from repo_doctor.masking import redact_url_credentials
@@ -145,7 +146,9 @@ class GitFilesRisks(Check):
                 ):
                     continue
                 seen.add((kind, driver))
-                defined = _driver_defined(repo, kind, driver)
+                defined, entries = _driver_config(repo, kind, driver)
+                if kind == "merge" and _harmless_merge(driver, entries):
+                    continue  # `merge=ours` s ovladačem `true`: git nic cizího nespustí
                 if defined:
                     message = _(
                         "{attr}={driver}: ovladač je nastavený v konfiguraci gitu ({where}) "
@@ -178,21 +181,41 @@ def _when(kind: str) -> str:
     }[kind]
 
 
-def _driver_defined(repo: RepoContext, kind: str, driver: str) -> str | None:
-    """Je ovladač nastavený v lokální nebo globální konfiguraci? Vrací rozsah, nebo None.
+def _driver_config(
+    repo: RepoContext, kind: str, driver: str
+) -> tuple[str | None, list[tuple[str, str | None]]]:
+    """Nastavení ovladače v lokální a globální konfiguraci.
 
-    `--local`/`--global` čtou jen daný soubor, takže je neovlivní neutralizace přes `-c`."""
+    Vrací rozsah, kde je ovladač nastavený (první z `local`, `global`, jinak None), a všechny
+    jeho příkazové volby z obou rozsahů. `--local`/`--global` čtou jen daný soubor, takže je
+    neovlivní neutralizace přes `-c`."""
     pattern = (
         "^" + re.escape(f"{kind}.{driver}.") + "(clean|smudge|process|command|textconv|driver)$"
     )
+    defined: str | None = None
+    entries: list[tuple[str, str | None]] = []
     for scope in ("--local", "--global"):
         try:
-            out = repo.git.run("config", scope, "--get-regexp", pattern, check=False)
+            out = repo.git.run("config", scope, "-z", "--get-regexp", pattern, check=False)
         except GitError:
             continue
-        if out.strip():
-            return scope.lstrip("-")
-    return None
+        found = [entry for entry in out.split("\0") if entry]
+        if found and defined is None:
+            defined = scope.lstrip("-")
+        for entry in found:
+            key, sep, value = entry.partition("\n")
+            entries.append((key.lower(), value if sep else None))
+    return defined, entries
+
+
+def _harmless_merge(driver: str, entries: list[tuple[str, str | None]]) -> bool:
+    """Ovladač merge nastavený jen jako `driver = true`/`false` (#273), nic jiného.
+
+    Nenastavený ovladač výjimku nemá (hlásí se jako LOW: návod z repa by ho mohl nastavit)."""
+    return bool(entries) and all(
+        key == f"merge.{driver.lower()}.driver" and value in HARMLESS_MERGE_DRIVERS
+        for key, value in entries
+    )
 
 
 def _url_problem(url: str) -> tuple[Severity, str] | None:

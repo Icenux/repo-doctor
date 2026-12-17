@@ -586,15 +586,9 @@ CASES: tuple[Case, ...] = (
         "Android projekt s commitnutým debug.keystore (veřejně známé heslo)",
         _android_debug_keystore,
         focus=("env-committed", "secrets-tree"),
-        forbid=(
-            Expect(
-                "env-committed",
-                "android/app/debug.keystore",
-                H,
-                defect="ladicí keystore Androidu (známé heslo „android“) je HIGH jistý"
-                " jako skutečný podpisový klíč",
-            ),
-        ),
+        # pořád je v gitu, ale jen jako LOW: heslo je veřejné, nic netají
+        expect=(Expect("env-committed", "android/app/debug.keystore", L, LIKELY),),
+        forbid=(Expect("env-committed", "android/app/debug.keystore", H),),
     ),
     Case(
         "npm-library-no-lock",
@@ -712,8 +706,6 @@ CASES: tuple[Case, ...] = (
             Expect(
                 "ci-security",
                 key="inject:.gitlab-ci.yml:release:CI_COMMIT_BRANCH",
-                defect="proměnná uvnitř [[ ]] se nedělí na slova ani nerozbaluje,"
-                " uvozovky tam nejsou potřeba",
             ),
         ),
     ),
@@ -726,20 +718,15 @@ CASES: tuple[Case, ...] = (
             Expect(
                 "git-config-risks",
                 key="command:core.editor",
-                defect="běžný editor z PATH bez cesty a voleb (core.editor = vim) je MED"
-                " jako příkaz podstrčený do konfigurace",
             ),
             Expect(
                 "git-config-risks",
                 key="command:merge.ours.driver",
-                defect="ustálený ovladač merge=ours (driver = true) je MED jako cizí příkaz",
             ),
             Expect(
                 "gitmodules-gitattributes",
                 ".gitattributes",
                 key="gitattributes:.gitattributes:merge:ours",
-                defect="merge=ours s ovladačem `true` se hlásí jako vlastní ovladač,"
-                " který git spustí",
             ),
         ),
     ),
@@ -786,8 +773,6 @@ CASES: tuple[Case, ...] = (
             Expect(
                 "autorun-files",
                 "templates/foo.vscode/tasks.json",
-                defect="cesta se porovnává přes endswith('.vscode/tasks.json'),"
-                " takže sedí i na složku foo.vscode/",
             ),
         ),
     ),
@@ -837,8 +822,6 @@ CASES: tuple[Case, ...] = (
                 "env-committed",
                 "deploy/kubeconfig.yaml",
                 H,
-                defect="citlivé jméno se pozná jen jako `kubeconfig` / `*.kubeconfig`,"
-                " ne `kubeconfig.yaml`",
             ),
         ),
     ),
@@ -851,8 +834,6 @@ CASES: tuple[Case, ...] = (
             Expect(
                 "autorun-files",
                 "packages/web/.claude/settings.json",
-                defect="nastavení agenta se hledá jen v kořeni repa; spuštěný v podsložce"
-                " monorepa ho agent načte taky",
             ),
         ),
     ),

@@ -14,7 +14,7 @@
 
 Relative URLs (`../lib.git`), `https://` and SSH are fine. Unencrypted `http://` and `git://` are reported by the `submodule-state` check.
 
-**`.gitattributes`** (all tracked ones, also in subfolders, including `[attr]` macros): custom `filter=`, `diff=` and `merge=` drivers. `lfs`, git's built-in diffs (`diff=python`, `diff=markdown`...) and built-in merges (`text`, `binary`, `union`) are not reported. The attribute alone runs nothing – the program is set by git configuration. If the driver is set in the local or global configuration, the finding is MED (git runs it), otherwise LOW.
+**`.gitattributes`** (all tracked ones, also in subfolders, including `[attr]` macros): custom `filter=`, `diff=` and `merge=` drivers. `lfs`, git's built-in diffs (`diff=python`, `diff=markdown`...) and built-in merges (`text`, `binary`, `union`) are not reported. The attribute alone runs nothing – the program is set by git configuration. If the driver is set in the local or global configuration, the finding is MED (git runs it), otherwise LOW. Not reported: `merge=<x>` whose only setting in the local and global configuration is `merge.<x>.driver` with the value exactly `true` or `false` (the usual `merge=ours`) – git runs nothing with it; any other command next to it or instead of it is still reported.
 
 Nothing is cloned or run; `.gitmodules` is read with `git config --blob`.
 

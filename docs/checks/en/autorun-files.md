@@ -10,10 +10,10 @@ Files tracked by git that make an editor, terminal or AI assistant run a command
 - `.vscode/settings.json` – settings that choose the program or environment that gets run (`python.defaultInterpreterPath`, `git.path`, `terminal.integrated.shell.*`, `terminal.integrated.profiles.*`, `terminal.integrated.env.*`, language server paths...), and settings that turn protection off (`task.allowAutomaticTasks: "on"`, `security.workspace.trust.enabled: false`).
 - `devcontainer.json` (`.devcontainer/`, `.devcontainer.json`) – `initializeCommand` (runs on the host), `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, `postStartCommand`, `postAttachCommand`.
 - `.envrc` – after `direnv allow`, direnv runs it as a shell script every time you enter the folder.
-- `.claude/settings.json` – Claude Code hooks and `statusLine`; `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json` – MCP server commands.
+- `.claude/settings.json` and `.claude/settings.local.json` – Claude Code hooks and `statusLine`, also in subfolders of a monorepo (an agent started in a subfolder loads its settings); `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json` – MCP server commands.
 - Instructions for AI assistants (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.cursor/rules/`, `.github/copilot-instructions.md`) – informational only (LOW): they run nothing, but the assistant reads them as instructions.
 
-The files are only read (JSON with comments, as in VS Code); nothing is run. Untracked files are not reported – what matters is what arrives with someone else's repository. The message shows a shortened command without credentials; if it contains a secret, a notice is shown instead of the command (the secret is reported by `secrets-tree`).
+The `.vscode` and `.claude` folders must be a whole path component (at the root or in a subfolder, e.g. `packages/web/.claude/`); `foo.vscode/` or `x.claude/` do not count. The files are only read (JSON with comments, as in VS Code); nothing is run. Untracked files are not reported – what matters is what arrives with someone else's repository. The message shows a shortened command without credentials; if it contains a secret, a notice is shown instead of the command (the secret is reported by `secrets-tree`).
 
 ## Why it matters
 

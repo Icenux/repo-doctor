@@ -24,8 +24,8 @@ from tests.helpers import NOW
 # `defect` v tests/corpus.py a hodnotu tady zvedni.
 PRECISION_FLOOR = 1.0
 RECALL_FLOOR = 1.0
-RAW_PRECISION_FLOOR = 0.85
-RAW_RECALL_FLOOR = 0.94
+RAW_PRECISION_FLOOR = 1.0
+RAW_RECALL_FLOOR = 1.0
 
 _SCAN: dict[str, list[Finding]] = {}
 
