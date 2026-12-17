@@ -122,7 +122,8 @@ class RepoDoctorApp(App[int]):
         # uložený sken v jiném jazyce (texty nálezů se skládají při skenu) se neukáže –
         # TUI místo něj hned po startu skenuje znovu (#230)
         self.stale_cache = False
-        if initial_result is None and load_cache:
+        # složky z příkazové řádky: uložený sken patří jiným složkám
+        if initial_result is None and load_cache and not roots_override:
             cached = history.load_last_scan(language=language())
             if cached is not None:
                 self.result = cached
@@ -325,7 +326,9 @@ class RepoDoctorApp(App[int]):
             from repo_doctor.tui.screens.wizard import WizardScreen
 
             self.push_screen(WizardScreen())
-        elif self.auto_scan and (self.config.ui.scan_on_start or self.stale_cache):
+        elif self.auto_scan and (
+            self.config.ui.scan_on_start or self.stale_cache or self.roots_override
+        ):
             self.start_scan()
         if self.update_checker is not None and self.config.updates.check and not self.offline:
             self.run_worker(self._check_update, thread=True, group="update", exit_on_error=False)
@@ -485,13 +488,15 @@ class RepoDoctorApp(App[int]):
             self.result = result
             self._results_changed(None)
             try:
-                history.save_last_scan(result)
-                history.record(
-                    result,
-                    keep=self.config.limits.history_size,
-                    no_pulse_days=self.config.limits.no_pulse_days,
-                )
-                self.history_delta = history.previous_delta()
+                # jednorázové složky z příkazové řádky: poslední sken ani historie se nemění
+                if not self.roots_override:
+                    history.save_last_scan(result)
+                    history.record(
+                        result,
+                        keep=self.config.limits.history_size,
+                        no_pulse_days=self.config.limits.no_pulse_days,
+                    )
+                    self.history_delta = history.previous_delta()
             except OSError as err:  # pragma: no cover
                 self.notify(
                     _("Výsledek skenu nejde uložit: {err}").format(err=err), severity="warning"

@@ -723,8 +723,9 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             repo.findings = [f for f in repo.findings if f.fingerprint(repo.name) != fp]
             repo.allowlisted += 1
             # MCP server (jiný proces) čte poslední sken z disku, ať vidí i tuhle výjimku
-            with contextlib.suppress(OSError):
-                history.save_last_scan(self.rd.result)
+            if not self.rd.roots_override:  # jednorázové složky: poslední sken se nemění
+                with contextlib.suppress(OSError):
+                    history.save_last_scan(self.rd.result)
             self.rd.config_changed(config)
             self.notify(_("{check_id} přidán do allowlistu.").format(check_id=finding.check_id))
             self.render_all()

@@ -1379,3 +1379,28 @@ async def test_remote_list_arriving_after_screen_closed_does_not_crash(tmp_path:
         screen.loaded = True
         screen.render_view()
         await pilot.pause()
+
+
+async def test_cli_folders_scan_at_start_and_keep_saved_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`repo-doctor ~/slozka`: skenuje hned a uložený poslední sken ani historii nemění."""
+    from repo_doctor import history
+
+    saved: list[object] = []
+    monkeypatch.setattr(history, "save_last_scan", lambda *a, **k: saved.append(a))
+    monkeypatch.setattr(history, "record", lambda *a, **k: saved.append(a))
+    repos = sample_result().repos[:1]
+    app = make_app(
+        tmp_path,
+        scanner_factory=fake_factory(repos, 0.01),
+        roots_override=[str(tmp_path)],
+        auto_scan=True,
+    )
+    async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.pause()
+        assert app.scan_worker is not None
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert [r.name for r in app.result.repos] == [r.name for r in repos]
+    assert saved == []
