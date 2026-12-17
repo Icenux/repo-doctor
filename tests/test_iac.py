@@ -7,6 +7,7 @@ from repo_doctor.checks.iac import walk
 from repo_doctor.models import Finding, Severity
 from tests.factory import RepoBuilder, fake_generic_secret, healthy_python_repo
 from tests.helpers import run
+from tests.timing import cpu_budget
 
 # Manifesty, HCL a playbooky jsou jen text pro detektor – nic se nenasazuje ani nespouští.
 
@@ -244,7 +245,7 @@ def test_hostile_yaml_stays_fast(tmp_path: Path) -> None:
     started = time.process_time()
     run(CHECK, rb.path)
     run("compose-risks", rb.path)
-    assert time.process_time() - started < 5
+    assert time.process_time() - started < cpu_budget(5)
 
 
 def test_walk_visits_shared_nodes_once() -> None:
@@ -399,4 +400,4 @@ def test_key_values_regex_is_linear() -> None:
     start = time.process_time()
     for text in crafted:
         key_values(text)
-    assert time.process_time() - start < 1
+    assert time.process_time() - start < cpu_budget(1)

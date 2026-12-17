@@ -18,6 +18,7 @@ from repo_doctor.models import Finding
 from repo_doctor.scanner import NetServices, Scanner, ScanOptions
 from tests.factory import RepoBuilder, git
 from tests.helpers import ctx
+from tests.timing import cpu_budget
 
 SHA = "08eba0b27e820071cde6df949e0beb9ba4906955"
 
@@ -570,7 +571,7 @@ def test_pipe_to_shell_and_echo_mask_are_linear() -> None:
     start = time.process_time()
     for text in crafted:
         pipe_to_shell(text)
-    assert time.process_time() - start < 2
+    assert time.process_time() - start < cpu_budget(2)
 
 
 ENV_WRITES = """\
@@ -641,7 +642,7 @@ def test_github_env_write_regex_is_linear() -> None:
     for text in crafted:
         assert not GITHUB_FILE_WRITE.search(text)
     assert not HEREDOC.search("<<" + " " * 100_000)
-    assert time.process_time() - start < 1
+    assert time.process_time() - start < cpu_budget(1)
 
 
 @pytest.mark.parametrize(
@@ -691,4 +692,4 @@ def test_echo_mask_with_unbalanced_substitutions_is_linear() -> None:
     start = time.process_time()
     for text in crafted:
         pipe_to_shell(text)
-    assert time.process_time() - start < 2
+    assert time.process_time() - start < cpu_budget(2)
