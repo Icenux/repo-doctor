@@ -10,7 +10,14 @@ If you are on a branch other than the default one, it also reads the GitHub Acti
 
 GitHub Actions, Forgejo and Gitea:
 
-- **Action not pinned to a commit SHA** – `uses: owner/action@v4` instead of `@<40 hex>`. Medium; **high** for a third-party action (outside `actions/` and `github/`) in a workflow that uses secrets. Local actions (`./…`) and owners listed in `[ci] trusted_action_owners` are not reported.
+- **Action not pinned to a commit SHA** – `uses: owner/action@v4` instead of `@<40 hex>`. Severity depends on who owns the action and what the ref points to:
+
+  | | version tag (`@v4`, `@v1.2.3`, `@v2.0.0-rc.1`, short SHA) | branch (`@master`, `@main`, `@stable`, anything that is not a version) |
+  |---|---|---|
+  | GitHub (`actions/…`, `github/…`) | low | medium |
+  | third party | medium; **high** in a workflow that uses secrets | medium; **high** in a workflow that uses secrets |
+
+  A branch changes with every push to the action's repo, with no release and no way to tell afterwards which code ran – so it is more serious than a tag. High is reserved for foreign code that gets secrets (or `secrets: inherit` for a called workflow); a third-party branch without secrets (e.g. the recommended `dtolnay/rust-toolchain@master`) is medium like a tag. The branch is marked by the message ("master is a branch, not a version"), by the order (branches come first among a workflow's unpinned actions) and by the finding data: `owner` (`first-party` / `third-party`) and `ref_type` (`version` / `branch`). The finding key does not change with the severity, so allowlist entries keep matching. Local actions (`./…`) and owners listed in `[ci] trusted_action_owners` are not reported.
 - **Called (reusable) workflow not pinned to a SHA** – `jobs.<id>.uses: owner/repo/.github/workflows/x.yml@v1`. Same rules as actions; **high** when the job passes secrets to it (`secrets: inherit`).
 - **`pull_request_target` checking out PR code** (`ref: ${{ github.event.pull_request.head.sha }}`) – high. The same for `issue_comment`: there the PR head is looked up in another step, so a checkout with any expression in `ref:` (`${{ steps.pr.outputs.head_sha }}`), `refs/pull/…` or `gh pr checkout` is enough.
 - **Expression injection into `run:`** from fields controlled by the PR or issue author (`github.event.issue.title`, `…pull_request.title`, `github.head_ref`, `…comment.body` …) – high.

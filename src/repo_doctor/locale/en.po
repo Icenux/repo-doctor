@@ -541,13 +541,9 @@ msgstr " (from git only)"
 msgid " (offline)"
 msgstr " (offline)"
 
-#: repo_doctor/checks/secrets.py:596
+#: repo_doctor/checks/secrets.py:599
 msgid " (v gitu se smažou, soubory v pracovním stromu zůstanou)"
 msgstr " (removed from git, the files stay in the working tree)"
-
-#: repo_doctor/checks/ci_security.py:417
-msgid " (workflow pracuje s tajemstvími)"
-msgstr " (the workflow uses secrets)"
 
 #: repo_doctor/tui/widgets/triage.py:312
 msgid " ({key} karta repa)"
@@ -609,7 +605,7 @@ msgstr " Edit folder "
 msgid " a "
 msgstr " and "
 
-#: repo_doctor/checks/deps.py:150
+#: repo_doctor/checks/deps.py:193
 msgid " a {count} další"
 msgstr " and {count} more"
 
@@ -743,6 +739,10 @@ msgstr " – **interrupted**"
 msgid " – použij --apply."
 msgstr " – use --apply."
 
+#: repo_doctor/checks/deps.py:78
+msgid " – závažnost o stupeň nižší ({severity} v OSV)"
+msgstr " – severity one level lower ({severity} in OSV)"
+
 #: repo_doctor/tui/screens/settings.py:435
 msgid " – ⚠ není nainstalovaný, vyber jiný"
 msgstr " – ⚠ not installed, choose another"
@@ -865,7 +865,7 @@ msgstr ""
 "# Documentation: README.md, Configuration section. Tokens do not belong here (use token_env,\n"
 "# token_cmd or token_source = \"keyring\").\n"
 
-#: repo_doctor/checks/secrets.py:576
+#: repo_doctor/checks/secrets.py:579
 msgid "# repo-doctor: citlivé soubory ({now:%Y-%m-%d})"
 msgstr "# repo-doctor: sensitive files ({now:%Y-%m-%d})"
 
@@ -877,7 +877,7 @@ msgstr "# repo-doctor: added {now:%Y-%m-%d}"
 msgid "# repo-doctor: jednotné konce řádků ({now:%Y-%m-%d})"
 msgstr "# repo-doctor: consistent line endings ({now:%Y-%m-%d})"
 
-#: repo_doctor/checks/quality.py:549
+#: repo_doctor/checks/quality.py:562
 msgid "# repo-doctor: týdenní aktualizace závislostí"
 msgstr "# repo-doctor: weekly dependency updates"
 
@@ -973,7 +973,7 @@ msgstr ""
 "+++ /dev/null\n"
 "@@ removed from git (the file stays on disk) @@\n"
 
-#: repo_doctor/checks/supply_chain.py:224
+#: repo_doctor/checks/supply_chain.py:232
 msgid "--extra-index-url {host}: pip vybírá z obou indexů vyšší verzi – stejnojmenný balíček z veřejného PyPI přebije privátní"
 msgstr "--extra-index-url {host}: pip picks the higher version from both indexes – a package with the same name on the public PyPI wins over the private one"
 
@@ -1057,7 +1057,7 @@ msgstr "the hosting API cannot tell branch protection"
 msgid "API hostingu {kind} tohle nastavení neposkytuje"
 msgstr "the {kind} hosting API does not provide this setting"
 
-#: repo_doctor/checks/ci_security.py:420
+#: repo_doctor/checks/ci_security.py:456
 msgid "Akce nepřipnutá na commit"
 msgstr "Action not pinned to a commit"
 
@@ -1085,7 +1085,7 @@ msgstr "Update"
 msgid "Aktualizovat nástroje"
 msgstr "Update tools"
 
-#: repo_doctor/checks/deps.py:123 repo_doctor/checks/deps.py:113
+#: repo_doctor/checks/deps.py:166 repo_doctor/checks/deps.py:156
 msgid "Aktualizovat zranitelné závislosti"
 msgstr "Update vulnerable dependencies"
 
@@ -1133,7 +1133,7 @@ msgstr "The {name} archive does not have the expected content."
 msgid "Archivované repo s lokální aktivitou"
 msgstr "Archived repo with local activity"
 
-#: repo_doctor/checks/ci_security.py:714
+#: repo_doctor/checks/ci_security.py:753
 msgid "Artefakty z workflow_run bez ověření"
 msgstr "workflow_run artifacts without verification"
 
@@ -1145,7 +1145,7 @@ msgstr "The assistant (Claude Code, Claude Desktop…) starts `repo-doctor mcp` 
 msgid "Audit a údržba git repozitářů. Bez příkazu spustí TUI (jen na terminálu). Jazyk: --lang cs|en (jinak podle systému)."
 msgstr "Audit and maintenance of git repositories. Without a command it starts the TUI (terminal only). Language: --lang cs|en (otherwise from the system)."
 
-#: repo_doctor/checks/quality.py:585
+#: repo_doctor/checks/quality.py:598
 msgid "Automatické aktualizace závislostí"
 msgstr "Automatic dependency updates"
 
@@ -1177,7 +1177,7 @@ msgstr "The package contains version {packaged}, not {version}."
 msgid "Bez PR/MR není co sledovat."
 msgstr "Without a PR/MR there is nothing to watch."
 
-#: repo_doctor/checks/quality.py:565
+#: repo_doctor/checks/quality.py:578
 msgid "Bez automatických aktualizací závislostí"
 msgstr "No automated dependency updates"
 
@@ -1229,11 +1229,11 @@ msgstr "RUNNING AND WAITING"
 msgid "BĚŽÍ A ČEKÁ · {n}: "
 msgstr "RUNNING AND WAITING · {n}: "
 
-#: repo_doctor/checks/static_code.py:756
+#: repo_doctor/checks/static_code.py:772
 msgid "C#: Process.Start přes shell se skládaným příkazem (vstřikování příkazů)."
 msgstr "C#: Process.Start through a shell with a composed command (command injection)."
 
-#: repo_doctor/checks/static_code.py:760
+#: repo_doctor/checks/static_code.py:776
 msgid "C#: ověření certifikátu serveru vždy vrací true."
 msgstr "C#: server certificate validation always returns true."
 
@@ -1363,7 +1363,7 @@ msgstr "No CI"
 msgid "Chybí README"
 msgstr "No README"
 
-#: repo_doctor/checks/quality.py:185
+#: repo_doctor/checks/quality.py:198
 msgid "Chybí konfigurace linteru nebo formátovače"
 msgstr "Linter or formatter configuration missing"
 
@@ -1371,7 +1371,7 @@ msgstr "Linter or formatter configuration missing"
 msgid "Chybí licence"
 msgstr "No license"
 
-#: repo_doctor/checks/deps.py:166
+#: repo_doctor/checks/deps.py:209
 msgid "Chybí lockfile"
 msgstr "No lockfile"
 
@@ -1379,7 +1379,7 @@ msgstr "No lockfile"
 msgid "Chybí ochrana proti pushnutí tajemství"
 msgstr "No protection against pushing secrets"
 
-#: repo_doctor/checks/ci_security.py:543
+#: repo_doctor/checks/ci_security.py:582
 msgid "Chybí omezení oprávnění tokenu"
 msgstr "Token permissions not restricted"
 
@@ -1387,7 +1387,7 @@ msgstr "Token permissions not restricted"
 msgid "Chybí pre-commit"
 msgstr "No pre-commit"
 
-#: repo_doctor/checks/quality.py:447
+#: repo_doctor/checks/quality.py:460
 msgid "Chybí projektové dokumenty"
 msgstr "Project documents missing"
 
@@ -1423,7 +1423,7 @@ msgstr "What the treatment does"
 msgid "Co zbývá na tobě"
 msgstr "What is left to you"
 
-#: repo_doctor/checks/supply_chain.py:468
+#: repo_doctor/checks/supply_chain.py:476
 msgid "Commitnutá binárka"
 msgstr "Committed binary"
 
@@ -1431,7 +1431,7 @@ msgstr "Committed binary"
 msgid "Commitnuté build artefakty a cache"
 msgstr "Committed build artifacts and caches"
 
-#: repo_doctor/checks/secrets.py:544
+#: repo_doctor/checks/secrets.py:547
 msgid "Commitnutý citlivý soubor"
 msgstr "Committed sensitive file"
 
@@ -1471,7 +1471,7 @@ msgstr "NEXT STEP"
 msgid "DEBUG = True v nastavení, v produkci musí být vypnuté."
 msgstr "DEBUG = True in the settings; it must be off in production."
 
-#: repo_doctor/checks/static_code.py:1137
+#: repo_doctor/checks/static_code.py:1153
 msgid "Databáze bude dostupná jen z tohoto počítače; ostatní kontejnery ve stejné síti Compose ji vidí dál."
 msgstr "The database will be reachable only from this computer; other containers in the same Compose network still see it."
 
@@ -1479,15 +1479,15 @@ msgstr "The database will be reachable only from this computer; other containers
 msgid "Dependabot alerty jsou vypnuté – o zranitelných závislostech se nedozvíš"
 msgstr "Dependabot alerts are disabled – you will not learn about vulnerable dependencies"
 
-#: repo_doctor/checks/ci_security.py:392
+#: repo_doctor/checks/ci_security.py:419
 msgid "Dependabot bez github-actions"
 msgstr "Dependabot without github-actions"
 
-#: repo_doctor/checks/quality.py:577
+#: repo_doctor/checks/quality.py:590
 msgid "Dependabot zapne GitHub sám, jakmile soubor dorazí na výchozí větev."
 msgstr "GitHub turns Dependabot on by itself once the file reaches the default branch."
 
-#: repo_doctor/checks/supply_chain.py:227 repo_doctor/checks/supply_chain.py:212 repo_doctor/checks/supply_chain.py:380
+#: repo_doctor/checks/supply_chain.py:235 repo_doctor/checks/supply_chain.py:220 repo_doctor/checks/supply_chain.py:388
 msgid "Dependency confusion"
 msgstr "Dependency confusion"
 
@@ -1515,7 +1515,7 @@ msgstr "Up to 130 columns the tabs get shorter and the Next step column shows on
 msgid "Do koše"
 msgstr "To trash"
 
-#: repo_doctor/checks/quality.py:479
+#: repo_doctor/checks/quality.py:492
 msgid "Do repa přispívá {people}, ale chybí CONTRIBUTING."
 msgstr "{people} contribute to the repo, but there is no CONTRIBUTING."
 
@@ -1663,11 +1663,11 @@ msgstr "Global"
 msgid "GnuPG nezvládl načíst podpisový klíč."
 msgstr "GnuPG could not load the signing key."
 
-#: repo_doctor/checks/static_code.py:731
+#: repo_doctor/checks/static_code.py:747
 msgid "Go: InsecureSkipVerify: true vypíná ověření TLS certifikátu."
 msgstr "Go: InsecureSkipVerify: true disables TLS certificate verification."
 
-#: repo_doctor/checks/static_code.py:735
+#: repo_doctor/checks/static_code.py:751
 msgid "Go: exec.Command přes sh -c spouští příkaz v shellu (vstřikování příkazů)."
 msgstr "Go: exec.Command through sh -c runs the command in a shell (command injection)."
 
@@ -1847,15 +1847,15 @@ msgstr "Ignored paths in repos (glob, comma-separated)"
 msgid "Ignorované repozitáře (název nebo glob, čárkami)"
 msgstr "Ignored repositories (name or glob, comma-separated)"
 
-#: repo_doctor/checks/ci_platforms.py:481 repo_doctor/checks/ci_platforms.py:288 repo_doctor/checks/ci_security.py:667
+#: repo_doctor/checks/ci_platforms.py:481 repo_doctor/checks/ci_platforms.py:288 repo_doctor/checks/ci_security.py:706
 msgid "Image bez digestu v CI"
 msgstr "Image without a digest in CI"
 
-#: repo_doctor/checks/static_code.py:926
+#: repo_doctor/checks/static_code.py:942
 msgid "Image bez tagu nebo s :latest – build ani nasazení nejsou reprodukovatelné."
 msgstr "Image without a tag or with :latest – neither the build nor the deployment is reproducible."
 
-#: repo_doctor/checks/ci_security.py:491
+#: repo_doctor/checks/ci_security.py:530
 msgid "Injekce výrazu do run:"
 msgstr "Expression injection into run:"
 
@@ -1875,11 +1875,11 @@ msgstr "JSON copied – paste it into claude_desktop_config.json."
 msgid "JWT s algoritmem none: podpis se neověřuje, token si kdokoli vyrobí sám."
 msgstr "JWT with the none algorithm: the signature is not verified, anyone can make their own token."
 
-#: repo_doctor/checks/static_code.py:743
+#: repo_doctor/checks/static_code.py:759
 msgid "Java/Kotlin: ověření názvu serveru nebo certifikátu je vypnuté."
 msgstr "Java/Kotlin: server name or certificate verification is disabled."
 
-#: repo_doctor/checks/static_code.py:739
+#: repo_doctor/checks/static_code.py:755
 msgid "Java/Kotlin: příkaz přes sh -c nebo skládaný řetězec v Runtime.exec()."
 msgstr "Java/Kotlin: a command through sh -c or a composed string in Runtime.exec()."
 
@@ -1899,7 +1899,7 @@ msgstr "Version {latest} is available (you have {current}) – {how}."
 msgid "Je dostupná verze {version} (máš {version2})."
 msgstr "Version {version} is available (you have {version2})."
 
-#: repo_doctor/checks/quality.py:89
+#: repo_doctor/checks/quality.py:91
 msgid "Je tu {files}, ale žádné testy (adresář tests/, test_*.py, *.test.ts…)."
 msgstr "There are {files} but no tests (a tests/ directory, test_*.py, *.test.ts…)."
 
@@ -2001,7 +2001,7 @@ msgstr "CRLF line endings in git: {files}, the rest LF, and no rule in .gitattri
 msgid "Konec"
 msgstr "Quit"
 
-#: repo_doctor/checks/quality.py:217
+#: repo_doctor/checks/quality.py:230
 msgid "Konfigurace linteru a formátovače"
 msgstr "Linter and formatter configuration"
 
@@ -2013,15 +2013,15 @@ msgstr "Configuration does not exist ({path}) – defaults will be used."
 msgid "Konfigurace."
 msgstr "Configuration."
 
-#: repo_doctor/checks/static_code.py:896
+#: repo_doctor/checks/static_code.py:912
 msgid "Kontejner běží s privileged: true (skoro root na hostiteli)."
 msgstr "The container runs with privileged: true (almost root on the host)."
 
-#: repo_doctor/checks/static_code.py:900
+#: repo_doctor/checks/static_code.py:916
 msgid "Kontejner má připojený docker.sock, kdo ho ovládne, ovládne hostitele."
 msgstr "The container has docker.sock mounted; whoever controls it controls the host."
 
-#: repo_doctor/checks/static_code.py:922
+#: repo_doctor/checks/static_code.py:938
 msgid "Kontejner má připojený kořen hostitele (/), tedy celý jeho disk."
 msgstr "The container has the host root (/) mounted, i.e. its whole disk."
 
@@ -2089,11 +2089,11 @@ msgstr "Dependency license may not be compatible"
 msgid "Limity"
 msgstr "Limits"
 
-#: repo_doctor/checks/supply_chain.py:367
+#: repo_doctor/checks/supply_chain.py:375
 msgid "Lockfile bez integrity"
 msgstr "Lockfile without integrity"
 
-#: repo_doctor/checks/supply_chain.py:410 repo_doctor/checks/supply_chain.py:340
+#: repo_doctor/checks/supply_chain.py:418 repo_doctor/checks/supply_chain.py:348
 msgid "Lockfile mimo registr"
 msgstr "Lockfile outside the registry"
 
@@ -2349,7 +2349,7 @@ msgstr "Untrusted variable in a script"
 msgid "Nedůvěryhodný vlastník"
 msgstr "Untrusted owner"
 
-#: repo_doctor/checks/ci_security.py:620
+#: repo_doctor/checks/ci_security.py:659
 msgid "Nedůvěryhodný vstup v {file}"
 msgstr "Untrusted input in {file}"
 
@@ -2429,11 +2429,11 @@ msgstr "No channel is configured ([notify] in config.toml)."
 msgid "Není připojený žádný hosting – přidej ho na obrazovce Hostingy ({key})."
 msgstr "No hosting is connected – add one on the Hostings screen ({key})."
 
-#: repo_doctor/checks/quality.py:337
+#: repo_doctor/checks/quality.py:350
 msgid "Není určená podporovaná verze Pythonu (requires-python, .python-version nebo .tool-versions)."
 msgstr "No supported Python version is declared (requires-python, .python-version or .tool-versions)."
 
-#: repo_doctor/checks/quality.py:350
+#: repo_doctor/checks/quality.py:363
 msgid "Není určená verze Node.js (engines v package.json, .nvmrc nebo .tool-versions)."
 msgstr "No Node.js version is declared (engines in package.json, .nvmrc or .tool-versions)."
 
@@ -2475,7 +2475,7 @@ msgstr "Unpushed commits"
 msgid "Nepřevedeno (binární soubor): {paths}"
 msgstr "Not converted (binary file): {paths}"
 
-#: repo_doctor/checks/quality.py:288
+#: repo_doctor/checks/quality.py:301
 msgid "Nepřipnutá verze jazyka"
 msgstr "Language version not pinned"
 
@@ -2495,7 +2495,7 @@ msgstr "Do not connect to hostings."
 msgid "Nesledované nebo ignorované soubory by se přepsaly: {files}"
 msgstr "Untracked or ignored files would be overwritten: {files}"
 
-#: repo_doctor/checks/static_code.py:642
+#: repo_doctor/checks/static_code.py:658
 msgid "Neviditelný znak (U+200B, U+2060, U+FEFF uprostřed souboru, Hangul filler): identifikátory nebo řetězce, které vypadají stejně, se liší."
 msgstr "An invisible character (U+200B, U+2060, U+FEFF in the middle of a file, Hangul filler): identifiers or strings that look the same differ."
 
@@ -2557,7 +2557,7 @@ msgstr "Nothing is pushed – sending is a separate step on the repo card."
 msgid "Nic se nezmění, dokud nepotvrdíš. Pracovní strom ani větev {default} se nedotkne, nic se nepushne."
 msgstr "Nothing changes until you confirm. The working tree and branch {default} stay untouched, nothing is pushed."
 
-#: repo_doctor/checks/quality.py:252
+#: repo_doctor/checks/quality.py:265
 msgid "Node projekt bez konfigurace linteru či formátovače (eslint, prettier, biome)."
 msgstr "Node project without a linter or formatter configuration (eslint, prettier, biome)."
 
@@ -2605,7 +2605,7 @@ msgstr "Follow symlinks"
 msgid "Nástr."
 msgstr "Tools"
 
-#: repo_doctor/checks/quality.py:221
+#: repo_doctor/checks/quality.py:234
 msgid "Nástroj spustíš jako ruff check / ruff format (Python) a biome check (Node); do CI nebo pre-commitu ho přidej podle zvyklostí projektu."
 msgstr "Run the tool as ruff check / ruff format (Python) and biome check (Node); add it to CI or pre-commit the way the project does things."
 
@@ -2717,7 +2717,7 @@ msgstr "Sending failed"
 msgid "Odeslání selhalo"
 msgstr "Sending failed"
 
-#: repo_doctor/checks/quality.py:652
+#: repo_doctor/checks/quality.py:665
 msgid "Odkaz na „{target}“ vede na soubor, který v repu není."
 msgstr "The link to \"{target}\" leads to a file that is not in the repo."
 
@@ -2781,11 +2781,11 @@ msgstr "Abandoned or deprecated packages"
 msgid "Osobní e-mail v historii veřejného repa"
 msgstr "Personal e-mail in a public repo's history"
 
-#: repo_doctor/checks/personal.py:168
+#: repo_doctor/checks/personal.py:198
 msgid "Osobní údaje v souborech a historii"
 msgstr "Personal data in files and history"
 
-#: repo_doctor/checks/ci_security.py:762
+#: repo_doctor/checks/ci_security.py:801
 msgid "Ostatní nálezy ci-security je potřeba opravit ručně – viz explain ci-security."
 msgstr "The other ci-security findings must be fixed by hand – see explain ci-security."
 
@@ -2829,19 +2829,19 @@ msgstr "Tests the connection to configured hostings. Never prints the token."
 msgid "P pošle větev, C vytvoří PR/MR, M ho mergne – každý krok zvlášť a s potvrzením (výchozí Zrušit)."
 msgstr "P pushes the branch, C creates the PR/MR, M merges it – each step separately and with confirmation (default Cancel)."
 
-#: repo_doctor/checks/static_code.py:727
+#: repo_doctor/checks/static_code.py:743
 msgid "PHP: CURLOPT_SSL_VERIFYPEER/HOST vypíná ověření TLS certifikátu."
 msgstr "PHP: CURLOPT_SSL_VERIFYPEER/HOST disables TLS certificate verification."
 
-#: repo_doctor/checks/static_code.py:716
+#: repo_doctor/checks/static_code.py:732
 msgid "PHP: eval() spouští řetězec jako kód."
 msgstr "PHP: eval() runs a string as code."
 
-#: repo_doctor/checks/static_code.py:719
+#: repo_doctor/checks/static_code.py:735
 msgid "PHP: system()/exec()/shell_exec() s proměnnou v příkazu (vstřikování příkazů)."
 msgstr "PHP: system()/exec()/shell_exec() with a variable in the command (command injection)."
 
-#: repo_doctor/checks/static_code.py:723
+#: repo_doctor/checks/static_code.py:739
 msgid "PHP: unserialize() dat od uživatele umí vytvořit libovolné objekty."
 msgstr "PHP: unserialize() of user data can create arbitrary objects."
 
@@ -3021,7 +3021,7 @@ msgstr "After checking out the branch, run `pre-commit install`."
 msgid "Po merge na hostingu stáhne výchozí větev Synchronizace (7); obnoví i soubory, které oprava přestala verzovat."
 msgstr "After the merge on the hosting, Sync (7) pulls the default branch; it also restores files the fix stopped tracking."
 
-#: repo_doctor/checks/secrets.py:584
+#: repo_doctor/checks/secrets.py:587
 msgid "Po merge opravné větve git soubory z disku smaže. Lokální merge a Synchronizace v repo-doctoru je vrátí samy, po git pull, merge nebo checkoutu jinde je obnov: {cmds}"
 msgstr "Merging the fix branch makes git delete the files from disk. Local merge and Sync in repo-doctor restore them automatically; after git pull, merge or checkout elsewhere restore them with: {cmds}"
 
@@ -3029,7 +3029,7 @@ msgstr "Merging the fix branch makes git delete the files from disk. Local merge
 msgid "Po merge opravné větve git soubory z disku smaže; lokální merge a Synchronizace v repo-doctoru je vrátí. Jinde je stačí znovu vygenerovat (např. npm install, nový build)."
 msgstr "After the fix branch is merged, git deletes the files from disk; local merge and Sync in repo-doctor restore them. Elsewhere just regenerate them (e.g. npm install, a new build)."
 
-#: repo_doctor/checks/deps.py:120
+#: repo_doctor/checks/deps.py:163
 msgid "Po mergi spusť testy projektu – aktualizace mohou změnit chování."
 msgstr "Run the project's tests after merging – updates can change behaviour."
 
@@ -3073,11 +3073,11 @@ msgstr "Continue?"
 msgid "Pokud je server v důvěryhodné síti (Tailscale), přidej {what} do pole „Hosty s povoleným nešifrovaným http“ (allow_http_hosts) {where}. Zadej jen host, bez portu a bez http://."
 msgstr "If the server is on a trusted network (Tailscale), add {what} to the “Hosts with unencrypted http allowed” field (allow_http_hosts) {where}. Enter only the host, without a port and without http://."
 
-#: repo_doctor/checks/static_code.py:1132
+#: repo_doctor/checks/static_code.py:1148
 msgid "Port databáze jen na 127.0.0.1"
 msgstr "Database port on 127.0.0.1 only"
 
-#: repo_doctor/checks/static_code.py:909
+#: repo_doctor/checks/static_code.py:925
 msgid "Port databáze nebo cache je otevřený na všech rozhraních (chybí 127.0.0.1:)."
 msgstr "A database or cache port is open on all interfaces (127.0.0.1: is missing)."
 
@@ -3181,7 +3181,7 @@ msgid ""
 msgstr ""
 "Problems from the last scan:\n"
 
-#: repo_doctor/checks/quality.py:78
+#: repo_doctor/checks/quality.py:80
 msgid "Projekt bez testů"
 msgstr "Project without tests"
 
@@ -3233,7 +3233,7 @@ msgstr "Push failed: {why}"
 msgid "Push {branch} → {remote} ({url}), {commits}:"
 msgstr "Push {branch} → {remote} ({url}), {commits}:"
 
-#: repo_doctor/checks/quality.py:239
+#: repo_doctor/checks/quality.py:252
 msgid "Python projekt bez konfigurace linteru či formátovače (ruff, flake8, black…)."
 msgstr "Python project without a linter or formatter configuration (ruff, flake8, black…)."
 
@@ -3309,7 +3309,7 @@ msgstr "No longer tracked, kept on disk (repo-doctor restores them from the orig
 msgid "Přestat verzovat build artefakty a cache"
 msgstr "Stop tracking build artifacts and caches"
 
-#: repo_doctor/checks/secrets.py:593
+#: repo_doctor/checks/secrets.py:596
 msgid "Přestat verzovat citlivé soubory"
 msgstr "Stop versioning sensitive files"
 
@@ -3349,7 +3349,7 @@ msgstr "Credential in a HAR recording ({header})"
 msgid "Přihlašovací údaje k Docker registru"
 msgstr "Docker registry credentials"
 
-#: repo_doctor/checks/quality.py:314
+#: repo_doctor/checks/quality.py:327
 msgid "Připnout verzi jazyka"
 msgstr "Pin the language version"
 
@@ -3393,7 +3393,7 @@ msgstr "RUN downloads a script and runs it right away ({cmd})"
 msgid "RUČNĚ"
 msgstr "BY HAND"
 
-#: repo_doctor/checks/supply_chain.py:398 repo_doctor/checks/supply_chain.py:353
+#: repo_doctor/checks/supply_chain.py:406 repo_doctor/checks/supply_chain.py:361
 msgid "Registr přes http://"
 msgstr "Registry over http://"
 
@@ -3413,7 +3413,7 @@ msgstr "Remote {remote} does not belong to any configured host – add it on the
 msgid "Remote {remote} z nastavení [publish] v repu není."
 msgstr "Remote {remote} from the [publish] settings does not exist in the repo."
 
-#: repo_doctor/checks/quality.py:580
+#: repo_doctor/checks/quality.py:593
 msgid "Renovate musí na hostingu běžet (aplikace Renovate, Forgejo/GitLab runner nebo vlastní instance) – soubor jen určuje pravidla."
 msgstr "Renovate has to run on the host (the Renovate app, a Forgejo/GitLab runner or your own instance) – the file only sets the rules."
 
@@ -3449,11 +3449,11 @@ msgstr "The repo has uncommitted changes – file fixes will not run."
 msgid "Repo má nevyřešené konflikty – nejdřív je vyřeš."
 msgstr "The repo has unresolved conflicts – resolve them first."
 
-#: repo_doctor/checks/quality.py:460
+#: repo_doctor/checks/quality.py:473
 msgid "Repo má tagy (poslední {tag}), ale žádný CHANGELOG ani poznámky k vydání."
 msgstr "The repo has tags (latest {tag}) but no CHANGELOG or release notes."
 
-#: repo_doctor/checks/quality.py:142
+#: repo_doctor/checks/quality.py:155
 msgid "Repo má testy, ale v CI konfiguraci není žádný příkaz, který je spouští."
 msgstr "The repo has tests, but no command in the CI configuration runs them."
 
@@ -3465,7 +3465,7 @@ msgstr "The repo has its own filters/drivers in .git/config – merge manually (
 msgid "Repo má víc remotů ({names}) – vyber jeden v nastavení [publish] remote."
 msgstr "The repo has several remotes ({names}) – pick one in the [publish] remote setting."
 
-#: repo_doctor/checks/quality.py:603
+#: repo_doctor/checks/quality.py:616
 msgid "Repo má závislosti, ale žádný Dependabot ani Renovate, takže aktualizace a bezpečnostní opravy hlídá jen člověk."
 msgstr "The repo has dependencies but neither Dependabot nor Renovate, so updates and security fixes depend on a human remembering."
 
@@ -3541,7 +3541,7 @@ msgstr "The repository has no remote – the commits exist only on this disk."
 msgid "Repozitáře na hostingu, které nemáš lokálně, a naopak."
 msgstr "Repositories on the hosting service that you do not have locally, and the other way round."
 
-#: repo_doctor/checks/supply_chain.py:139
+#: repo_doctor/checks/supply_chain.py:147
 msgid "Rizika dodavatelského řetězce"
 msgstr "Supply chain risks"
 
@@ -3549,11 +3549,11 @@ msgstr "Supply chain risks"
 msgid "Riziková nastavení GitHub Actions"
 msgstr "Risky GitHub Actions settings"
 
-#: repo_doctor/checks/ci_security.py:302
+#: repo_doctor/checks/ci_security.py:329
 msgid "Rizikové nastavení CI workflow"
 msgstr "Risky CI workflow settings"
 
-#: repo_doctor/checks/static_code.py:1106
+#: repo_doctor/checks/static_code.py:1122
 msgid "Rizikové nastavení Docker Compose"
 msgstr "Risky Docker Compose settings"
 
@@ -3569,7 +3569,7 @@ msgstr "Risky local git settings"
 msgid "Rizikové vzory v JavaScriptu a TypeScriptu"
 msgstr "Risky patterns in JavaScript and TypeScript"
 
-#: repo_doctor/checks/static_code.py:882
+#: repo_doctor/checks/static_code.py:898
 msgid "Rizikové vzory v PHP, Go, Javě, Kotlinu, Ruby a C#"
 msgstr "Risky patterns in PHP, Go, Java, Kotlin, Ruby and C#"
 
@@ -3577,7 +3577,7 @@ msgstr "Risky patterns in PHP, Go, Java, Kotlin, Ruby and C#"
 msgid "Rizikové vzory v Pythonu"
 msgstr "Risky patterns in Python"
 
-#: repo_doctor/checks/static_code.py:621
+#: repo_doctor/checks/static_code.py:637
 msgid "Rizikové vzory v shell skriptech"
 msgstr "Risky patterns in shell scripts"
 
@@ -3585,7 +3585,7 @@ msgstr "Risky patterns in shell scripts"
 msgid "Rozbité nebo nezabezpečené submoduly"
 msgstr "Broken or insecure submodules"
 
-#: repo_doctor/checks/quality.py:624
+#: repo_doctor/checks/quality.py:637
 msgid "Rozbité odkazy v README"
 msgstr "Broken links in README"
 
@@ -3593,15 +3593,15 @@ msgstr "Broken links in README"
 msgid "Rozbité symlinky"
 msgstr "Broken symlinks"
 
-#: repo_doctor/checks/static_code.py:752
+#: repo_doctor/checks/static_code.py:768
 msgid "Ruby: OpenSSL::SSL::VERIFY_NONE vypíná ověření TLS certifikátu."
 msgstr "Ruby: OpenSSL::SSL::VERIFY_NONE disables TLS certificate verification."
 
-#: repo_doctor/checks/static_code.py:749
+#: repo_doctor/checks/static_code.py:765
 msgid "Ruby: eval s daty z požadavku (params, request)."
 msgstr "Ruby: eval with request data (params, request)."
 
-#: repo_doctor/checks/static_code.py:747
+#: repo_doctor/checks/static_code.py:763
 msgid "Ruby: příkaz v system/exec/`…` s interpolací #{} (vstřikování příkazů)."
 msgstr "Ruby: a command in system/exec/`…` with #{} interpolation (command injection)."
 
@@ -3669,7 +3669,7 @@ msgstr "STATE"
 msgid "SYNC"
 msgstr "SYNC"
 
-#: repo_doctor/checks/ci_security.py:571
+#: repo_doctor/checks/ci_security.py:610
 msgid "Self-hosted runner ve veřejném repu"
 msgstr "Self-hosted runner in a public repo"
 
@@ -3753,7 +3753,7 @@ msgstr "Hidden by the allowlist: {n}"
 msgid "Skryto jako zjevně vymyšlené hodnoty: {n}"
 msgstr "Hidden as obviously made-up values: {n}"
 
-#: repo_doctor/checks/static_code.py:704
+#: repo_doctor/checks/static_code.py:720
 msgid "Skryté Unicode znaky ve zdrojovém kódu"
 msgstr "Hidden Unicode characters in source code"
 
@@ -3813,7 +3813,7 @@ msgstr "Folders with repos (without them, folders from the configuration)."
 msgid "Složky, ve kterých repo-doctor hledá repozitáře."
 msgstr "Folders where repo-doctor looks for repositories."
 
-#: repo_doctor/checks/static_code.py:1177
+#: repo_doctor/checks/static_code.py:1193
 msgid "Služba {service}: "
 msgstr "Service {service}: "
 
@@ -4039,19 +4039,19 @@ msgstr "Secret (gitleaks rule {rule})"
 msgid "Tajemství jsou v reportu vždy maskovaná."
 msgstr "Secrets are always masked in the report."
 
-#: repo_doctor/checks/secrets.py:101
+#: repo_doctor/checks/secrets.py:102
 msgid "Tajemství v aktuálních souborech"
 msgstr "Secrets in current files"
 
-#: repo_doctor/checks/secrets.py:238
+#: repo_doctor/checks/secrets.py:241
 msgid "Tajemství v historii commitů"
 msgstr "Secrets in commit history"
 
-#: repo_doctor/checks/ci_platforms.py:361 repo_doctor/checks/ci_security.py:514
+#: repo_doctor/checks/ci_platforms.py:361 repo_doctor/checks/ci_security.py:553
 msgid "Tajemství v logu CI"
 msgstr "Secret in the CI log"
 
-#: repo_doctor/checks/secrets.py:600
+#: repo_doctor/checks/secrets.py:603
 msgid "Tajemství z těchto souborů zůstávají v historii – považuj je za prozrazená a rotuj je."
 msgstr "The secrets in these files stay in history – treat them as leaked and rotate them."
 
@@ -4071,7 +4071,7 @@ msgstr "The terminal cannot be suspended – run manually: {join}"
 msgid "Test upozornění"
 msgstr "Test notification"
 
-#: repo_doctor/checks/quality.py:122
+#: repo_doctor/checks/quality.py:125
 msgid "Testy existují, ale CI je nespouští"
 msgstr "Tests exist but CI does not run them"
 
@@ -4091,7 +4091,7 @@ msgstr "A token or password from the random module is predictable, use the secre
 msgid "Token nemá právo zápisu při: {action}. Potřebuje Contents a Pull requests: read & write (GitLab scope api)."
 msgstr "The token has no write permission while: {action}. It needs Contents and Pull requests: read & write (GitLab scope api)."
 
-#: repo_doctor/checks/ci_security.py:693
+#: repo_doctor/checks/ci_security.py:732
 msgid "Token po checkoutu zůstává v .git/config"
 msgstr "Token stays in .git/config after checkout"
 
@@ -4213,7 +4213,7 @@ msgstr ""
 "User systemd is not available here – scheduling will not be installed. You can add this to crontab -e:\n"
 "  {line}"
 
-#: repo_doctor/checks/static_code.py:913
+#: repo_doctor/checks/static_code.py:929
 msgid "V environment: je natvrdo zapsané heslo nebo token (patří do .env nebo secrets:)."
 msgstr "A password or token is hard-coded in environment: (it belongs in .env or secrets:)."
 
@@ -4245,7 +4245,7 @@ msgstr "Large regenerable folders in an inactive repo"
 msgid "Velké soubory mimo Git LFS"
 msgstr "Large files outside Git LFS"
 
-#: repo_doctor/checks/quality.py:374
+#: repo_doctor/checks/quality.py:387
 msgid "Verze jazyka bez podpory"
 msgstr "Unsupported language version"
 
@@ -4253,7 +4253,7 @@ msgstr "Unsupported language version"
 msgid "Verze {version} není novější než {current}."
 msgstr "Version {version} is not newer than {current}."
 
-#: repo_doctor/checks/quality.py:469
+#: repo_doctor/checks/quality.py:482
 msgid "Veřejné repo bez SECURITY.md: nahlašovatelé zranitelností nevědí, kam psát."
 msgstr "Public repo without SECURITY.md: people who find a vulnerability do not know where to report it."
 
@@ -4265,7 +4265,7 @@ msgstr "Public repo contains infrastructure configuration"
 msgid "Vlastní šablony oprav (složka, volitelné)"
 msgstr "Custom fix templates (folder, optional)"
 
-#: repo_doctor/checks/ci_security.py:418
+#: repo_doctor/checks/ci_security.py:454
 msgid "Volaný workflow nepřipnutý na commit"
 msgstr "Called workflow not pinned to a commit"
 
@@ -4599,11 +4599,11 @@ msgstr "A forgotten debugger statement."
 msgid "Zastaralé lokální branche"
 msgstr "Stale local branches"
 
-#: repo_doctor/checks/deps.py:133
+#: repo_doctor/checks/deps.py:176
 msgid "Zastaralé závislosti"
 msgstr "Outdated dependencies"
 
-#: repo_doctor/checks/deps.py:154
+#: repo_doctor/checks/deps.py:197
 msgid "Zastaralé závislosti ({level})"
 msgstr "Outdated dependencies ({level})"
 
@@ -4645,7 +4645,7 @@ msgstr ""
 msgid "Zjišťuji stav…"
 msgstr "Checking status…"
 
-#: repo_doctor/checks/quality.py:318
+#: repo_doctor/checks/quality.py:331
 msgid "Zkontroluj, že verze odpovídá té, na které projekt vyvíjíš a testuješ (verze z Dockerfile, jinak nejnovější řada s podporou, která je venku aspoň rok, u Node LTS)."
 msgstr "Check that the version matches the one you develop and test the project on (the version from the Dockerfile, otherwise the newest supported series out for at least a year, LTS for Node)."
 
@@ -4681,7 +4681,7 @@ msgstr "Changes: {text}"
 msgid "Změní se {files} v pracovním stromě."
 msgstr "{files} will change in the working tree."
 
-#: repo_doctor/checks/deps.py:28
+#: repo_doctor/checks/deps.py:55
 msgid "Zranitelné závislosti"
 msgstr "Vulnerable dependencies"
 
@@ -4749,11 +4749,11 @@ msgstr "a hides the finding in the allowlist, o opens the file in an editor, w o
 msgid "a umí bezpečně připravit opravy. Jen čte; cokoli změní nebo odešle, až po tvém potvrzení."
 msgstr "and can safely prepare fixes. It only reads; anything it changes or sends happens only after you confirm."
 
-#: repo_doctor/checks/secrets.py:229 repo_doctor/checks/secrets.py:229
+#: repo_doctor/checks/secrets.py:232 repo_doctor/checks/secrets.py:232
 msgid "a {n} další"
 msgstr "and {n} more"
 
-#: repo_doctor/checks/secrets.py:229
+#: repo_doctor/checks/secrets.py:232
 msgid "a {n} dalších"
 msgstr "and {n} more"
 
@@ -4765,19 +4765,19 @@ msgstr "100.x addresses (Tailscale)"
 msgid "adresy fd7a:115c:a1e0:: (Tailscale)"
 msgstr "fd7a:115c:a1e0:: addresses (Tailscale)"
 
-#: repo_doctor/checks/ci_security.py:757
+#: repo_doctor/checks/ci_security.py:796
 msgid "akce"
 msgstr "actions"
 
-#: repo_doctor/checks/ci_security.py:415
+#: repo_doctor/checks/ci_security.py:451
 msgid "akce {uses} není připnutá na commit SHA"
 msgstr "action {uses} is not pinned to a commit SHA"
 
-#: repo_doctor/checks/ci_security.py:757
+#: repo_doctor/checks/ci_security.py:796
 msgid "akci"
 msgstr "action"
 
-#: repo_doctor/checks/ci_security.py:757
+#: repo_doctor/checks/ci_security.py:796
 msgid "akcí"
 msgstr "actions"
 
@@ -4825,7 +4825,7 @@ msgstr "archive"
 msgid "archivované repo"
 msgstr "archived repo"
 
-#: repo_doctor/checks/secrets.py:165
+#: repo_doctor/checks/secrets.py:168
 msgid "archivy a balíčky se neprohledávají ({count}): {files}"
 msgstr "archives and packages are not scanned ({count}): {files}"
 
@@ -4845,7 +4845,7 @@ msgstr "automatic (system language)"
 msgid "autoři {authors}"
 msgstr "authors {authors}"
 
-#: repo_doctor/checks/supply_chain.py:483
+#: repo_doctor/checks/supply_chain.py:491
 msgid "balíček"
 msgstr "package"
 
@@ -4869,11 +4869,11 @@ msgstr "the package is not from the npmjs.org registry (git, private registry, f
 msgid "balíček v lockfilu nelze najít"
 msgstr "the package cannot be found in the lockfile"
 
-#: repo_doctor/checks/supply_chain.py:483
+#: repo_doctor/checks/supply_chain.py:491
 msgid "balíčky"
 msgstr "packages"
 
-#: repo_doctor/checks/supply_chain.py:483
+#: repo_doctor/checks/supply_chain.py:491
 msgid "balíčků"
 msgstr "packages"
 
@@ -4981,6 +4981,10 @@ msgstr "branch {name}: {commits} {where}"
 msgid "bucket nebo objekt je veřejný (public-read, allUsers, vypnutý public access block)"
 msgstr "the bucket or object is public (public-read, allUsers, public access block turned off)"
 
+#: repo_doctor/checks/deps.py:23
+msgid "běhová"
+msgstr "runtime"
+
 #: repo_doctor/checks/forge_security.py:197
 msgid "běhy z forků se schvalují jen u úplně nových účtů – cizí kód z PR spustí workflow bez schválení"
 msgstr "fork runs need approval only for brand new accounts – foreign code from a PR runs workflows without approval"
@@ -5013,7 +5017,7 @@ msgstr "hosting API cache (min)"
 msgid "cache registrů a OSV (h)"
 msgstr "registry and OSV cache (h)"
 
-#: repo_doctor/checks/static_code.py:905
+#: repo_doctor/checks/static_code.py:921
 msgid "cap_add: ALL nebo SYS_ADMIN dává kontejneru skoro root práva."
 msgstr "cap_add: ALL or SYS_ADMIN gives the container almost root privileges."
 
@@ -5029,7 +5033,7 @@ msgstr "path"
 msgid "cesta nesmí být prázdná"
 msgstr "the path must not be empty"
 
-#: repo_doctor/checks/ci_security.py:690
+#: repo_doctor/checks/ci_security.py:729
 msgid "checkout bez persist-credentials: false nechá token v .git/config ({why}) · job {job}"
 msgstr "checkout without persist-credentials: false leaves the token in .git/config ({why}) · job {job}"
 
@@ -5089,7 +5093,7 @@ msgstr "foreign owner – see finding"
 msgid "commit"
 msgstr "commit"
 
-#: repo_doctor/checks/personal.py:314
+#: repo_doctor/checks/personal.py:344
 msgid "commit {commit} přidal tvůj výraz {term} · {path}"
 msgstr "commit {commit} added your term {term} · {path}"
 
@@ -5129,11 +5133,11 @@ msgstr "ctrl+s saves the form, Esc closes it without saving."
 msgid "ctrl+s uloží a spustí sken, ctrl+n přidá hosting, Esc průvodce přeskočí."
 msgstr "ctrl+s saves and starts a scan, ctrl+n adds a hosting service, Esc skips the wizard."
 
-#: repo_doctor/checks/supply_chain.py:448
+#: repo_doctor/checks/supply_chain.py:456
 msgid "curl | sh při sestavení"
 msgstr "curl | sh during the build"
 
-#: repo_doctor/checks/ci_platforms.py:399 repo_doctor/checks/ci_security.py:593
+#: repo_doctor/checks/ci_platforms.py:399 repo_doctor/checks/ci_security.py:632
 msgid "curl | sh v CI"
 msgstr "curl | sh in CI"
 
@@ -5177,7 +5181,7 @@ msgstr "daily"
 msgid "denně {time}"
 msgstr "daily at {time}"
 
-#: repo_doctor/checks/ci_security.py:389
+#: repo_doctor/checks/ci_security.py:416
 msgid "dependabot.yml neaktualizuje akce ve workflow (chybí package-ecosystem: github-actions)"
 msgstr "dependabot.yml does not update the actions in workflows (package-ecosystem: github-actions is missing)"
 
@@ -5381,11 +5385,11 @@ msgstr "git failed: {err}"
 msgid "git spustí program při každém `status` a dalších příkazech"
 msgstr "git runs the program on every `status` and other commands"
 
-#: repo_doctor/checks/secrets.py:119
+#: repo_doctor/checks/secrets.py:120
 msgid "gitleaks nestihl proběhnout v časovém limitu"
 msgstr "gitleaks did not finish within the time limit"
 
-#: repo_doctor/checks/secrets.py:253
+#: repo_doctor/checks/secrets.py:256
 msgid "gitleaks nestihl projít historii v časovém limitu"
 msgstr "gitleaks did not get through the history within the time limit"
 
@@ -5405,7 +5409,7 @@ msgstr "a password or token in plain text – it belongs in ansible-vault"
 msgid "historie je příliš velká, velké soubory v ní nebyly prověřeny celé"
 msgstr "the history is too large, it was not fully checked for large files"
 
-#: repo_doctor/checks/personal.py:330 repo_doctor/checks/secrets.py:294
+#: repo_doctor/checks/personal.py:360 repo_doctor/checks/secrets.py:297
 msgid "historie neprošla celá za {timeout:g} s"
 msgstr "the history was not fully scanned within {timeout:g} s"
 
@@ -5549,7 +5553,7 @@ msgstr "network checks too (OSV, hosts)"
 msgid "image {image} ({where}) nemá pevný tag ani digest · job {job}"
 msgstr "image {image} ({where}) has neither a fixed tag nor a digest · job {job}"
 
-#: repo_doctor/checks/ci_platforms.py:285 repo_doctor/checks/ci_security.py:664
+#: repo_doctor/checks/ci_platforms.py:285 repo_doctor/checks/ci_security.py:703
 msgid "image {image} ({where}) není připnutý na digest · job {job}"
 msgstr "image {image} ({where}) is not pinned to a digest · job {job}"
 
@@ -5577,7 +5581,7 @@ msgstr "interval must be daily or weekly"
 msgid "issue"
 msgstr "issue"
 
-#: repo_doctor/checks/ci_security.py:457
+#: repo_doctor/checks/ci_security.py:496
 msgid "issue_comment s kódem z PR"
 msgstr "issue_comment with PR code"
 
@@ -5661,7 +5665,7 @@ msgstr "another fix variant"
 msgid "jméno"
 msgstr "name"
 
-#: repo_doctor/checks/ci_security.py:645
+#: repo_doctor/checks/ci_security.py:684
 msgid "job {job} předává volanému workflow {uses} všechna tajemství repa (secrets: inherit)"
 msgstr "job {job} passes all repo secrets to the called workflow {uses} (secrets: inherit)"
 
@@ -5813,15 +5817,15 @@ msgstr "trash {d} belongs to another user – will not use it"
 msgid "krok"
 msgstr "step"
 
-#: repo_doctor/checks/ci_platforms.py:396 repo_doctor/checks/ci_security.py:590
+#: repo_doctor/checks/ci_platforms.py:396 repo_doctor/checks/ci_security.py:629
 msgid "krok stahuje skript a rovnou ho spouští ({cmd}) · job {job}"
 msgstr "step downloads a script and runs it right away ({cmd}) · job {job}"
 
-#: repo_doctor/checks/ci_security.py:511
+#: repo_doctor/checks/ci_security.py:550
 msgid "krok vypisuje tajemství do logu (echo nebo set -x) · job {job}"
 msgstr "a step prints a secret to the log (echo or set -x) · job {job}"
 
-#: repo_doctor/checks/ci_security.py:615
+#: repo_doctor/checks/ci_security.py:654
 msgid "krok zapisuje nedůvěryhodný vstup ({value}) do {file} · job {job}"
 msgstr "step writes untrusted input ({value}) to {file} · job {job}"
 
@@ -5837,11 +5841,11 @@ msgstr "license "
 msgid "licence závislostí nejsou zjištěné (offline)"
 msgstr "dependency licenses are not known (offline)"
 
-#: repo_doctor/checks/quality.py:480
+#: repo_doctor/checks/quality.py:493
 msgid "lidé"
 msgstr "people"
 
-#: repo_doctor/checks/quality.py:480
+#: repo_doctor/checks/quality.py:493
 msgid "lidí"
 msgstr "people"
 
@@ -5965,7 +5969,7 @@ msgstr "merged"
 msgid "metadata balíčku nejdou přečíst"
 msgstr "the package metadata cannot be read"
 
-#: repo_doctor/checks/personal.py:259
+#: repo_doctor/checks/personal.py:289
 msgid "metadata souboru {path} obsahují autora {author}"
 msgstr "the metadata of {path} contain the author {author}"
 
@@ -6009,7 +6013,7 @@ msgstr "n adds a folder, e edits it, d removes it (files on disk are not deleted
 msgid "na hostiteli"
 msgstr "on the host"
 
-#: repo_doctor/checks/ci_security.py:346
+#: repo_doctor/checks/ci_security.py:373
 msgid "na výchozí větvi {branch}: {message}"
 msgstr "on the default branch {branch}: {message}"
 
@@ -6025,7 +6029,7 @@ msgstr "on no remote"
 msgid "nahoru"
 msgstr "up"
 
-#: repo_doctor/checks/ci_security.py:687
+#: repo_doctor/checks/ci_security.py:726
 msgid "nahrává artefakty"
 msgstr "uploads artifacts"
 
@@ -6243,9 +6247,17 @@ msgstr "untracked or ignored files would be overwritten: {files}"
 msgid "nesledované: {untracked}"
 msgstr "untracked: {untracked}"
 
-#: repo_doctor/checks/static_code.py:902
+#: repo_doctor/checks/static_code.py:918
 msgid "network_mode: host obchází izolaci sítě kontejneru."
 msgstr "network_mode: host bypasses the container network isolation."
+
+#: repo_doctor/checks/deps.py:20
+msgid "nezjištěno, zda přímá"
+msgstr "unknown if direct"
+
+#: repo_doctor/checks/deps.py:25
+msgid "nezjištěno, zda vývojová"
+msgstr "unknown if development"
 
 #: repo_doctor/checks/privacy.py:97
 msgid "neznám tvůj e-mail – nastav git config --global user.email nebo my_emails"
@@ -6419,7 +6431,7 @@ msgstr "restores files on disk"
 msgid "obrátit řazení"
 msgstr "reverse sorting"
 
-#: repo_doctor/checks/personal.py:256
+#: repo_doctor/checks/personal.py:286
 msgid "obrázek {path} obsahuje GPS souřadnice místa pořízení"
 msgstr "image {path} contains the GPS coordinates of where it was taken"
 
@@ -6479,7 +6491,7 @@ msgstr "publishing: {what}"
 msgid "offline"
 msgstr "offline"
 
-#: repo_doctor/checks/deps.py:19 repo_doctor/scanner.py:494 repo_doctor/scanner.py:493
+#: repo_doctor/checks/deps.py:46 repo_doctor/scanner.py:494 repo_doctor/scanner.py:493
 msgid "offline režim"
 msgstr "offline mode"
 
@@ -6627,7 +6639,7 @@ msgstr "palette"
 msgid "paramiko AutoAddPolicy přijme klíč jakéhokoli serveru (útok MITM)."
 msgstr "paramiko AutoAddPolicy accepts the key of any server (MITM attack)."
 
-#: repo_doctor/checks/ci_security.py:528
+#: repo_doctor/checks/ci_security.py:567
 msgid "permissions: write-all – token workflow smí zapisovat úplně všude"
 msgstr "permissions: write-all – the workflow token may write absolutely everywhere"
 
@@ -6635,7 +6647,7 @@ msgstr "permissions: write-all – the workflow token may write absolutely every
 msgid "pickle/marshal.load() z nedůvěryhodných dat spustí kód."
 msgstr "pickle/marshal.load() on untrusted data runs code."
 
-#: repo_doctor/checks/static_code.py:915
+#: repo_doctor/checks/static_code.py:931
 msgid "pid: host – kontejner vidí a ovládá procesy hostitele."
 msgstr "pid: host – the container sees and controls the host's processes."
 
@@ -6795,7 +6807,7 @@ msgstr "empty entry"
 msgid "prázdný (nález skryješ klávesou a v kartě repa)"
 msgstr "empty (hide a finding with key a in the repo card)"
 
-#: repo_doctor/checks/ci_security.py:459
+#: repo_doctor/checks/ci_security.py:498
 msgid "pull_request_target s kódem z PR"
 msgstr "pull_request_target with PR code"
 
@@ -6931,11 +6943,11 @@ msgstr "comes with the system update (sudo apt update && sudo apt upgrade)"
 msgid "přijde s aktualizací systému (sudo dnf upgrade)"
 msgstr "comes with the system update (sudo dnf upgrade)"
 
-#: repo_doctor/checks/ci_security.py:756
+#: repo_doctor/checks/ci_security.py:795
 msgid "připne {count} na SHA (původní tag zůstane v komentáři)"
 msgstr "pins {count} to a SHA (the original tag stays in a comment)"
 
-#: repo_doctor/checks/ci_security.py:755
+#: repo_doctor/checks/ci_security.py:794
 msgid "připnutí akcí na commit SHA"
 msgstr "pin actions to commit SHAs"
 
@@ -6971,6 +6983,10 @@ msgstr "command palette"
 msgid "příkazy"
 msgstr "commands"
 
+#: repo_doctor/checks/deps.py:18
+msgid "přímá"
+msgstr "direct"
+
 #: repo_doctor/httpclient.py:295
 msgid "přístup odepřen (403) – {short}"
 msgstr "access denied (403) – {short}"
@@ -6987,7 +7003,7 @@ msgstr "half page up"
 msgid "původ"
 msgstr "source"
 
-#: repo_doctor/checks/supply_chain.py:443
+#: repo_doctor/checks/supply_chain.py:451
 msgid "recept"
 msgstr "recipe"
 
@@ -6999,7 +7015,7 @@ msgstr "the registry did not respond: {err}"
 msgid "registr neposkytl ověřitelný odkaz a kontrolní součet"
 msgstr "the registry did not provide a verifiable link and checksum"
 
-#: repo_doctor/checks/supply_chain.py:395
+#: repo_doctor/checks/supply_chain.py:403
 msgid "registr přes http:// ({host}) – balíčky může cestou kdokoli podvrhnout"
 msgstr "registry over http:// ({host}) – anyone on the way can swap the packages"
 
@@ -7099,7 +7115,7 @@ msgstr "repositories"
 msgid "repozitářů"
 msgstr "repositories"
 
-#: repo_doctor/checks/supply_chain.py:188
+#: repo_doctor/checks/supply_chain.py:196
 msgid "requirements bez hashů"
 msgstr "requirements without hashes"
 
@@ -7127,7 +7143,7 @@ msgstr "the token scope cannot be verified (older GitLab or another token type)"
 msgid "rozsah {low}–{high}"
 msgstr "range {low}–{high}"
 
-#: repo_doctor/checks/ci_security.py:479
+#: repo_doctor/checks/ci_security.py:518
 msgid "run: vkládá"
 msgstr "run: inserts"
 
@@ -7163,7 +7179,7 @@ msgstr "collapse"
 msgid "sbalit / rozbalit skupinu"
 msgstr "collapse / expand group"
 
-#: repo_doctor/checks/ci_security.py:477
+#: repo_doctor/checks/ci_security.py:516
 msgid "script: (github-script) vkládá"
 msgstr "script: (github-script) inserts"
 
@@ -7171,11 +7187,11 @@ msgstr "script: (github-script) inserts"
 msgid "secret scanning je vypnutý (u veřejného repa zdarma)"
 msgstr "secret scanning is disabled (free for a public repo)"
 
-#: repo_doctor/checks/ci_security.py:648
+#: repo_doctor/checks/ci_security.py:687
 msgid "secrets: inherit u cizího workflow"
 msgstr "secrets: inherit for a foreign workflow"
 
-#: repo_doctor/checks/static_code.py:918
+#: repo_doctor/checks/static_code.py:934
 msgid "security_opt: …unconfined vypíná seccomp nebo AppArmor, ochranu jádra hostitele."
 msgstr "security_opt: …unconfined turns off seccomp or AppArmor, the protection of the host kernel."
 
@@ -7243,7 +7259,7 @@ msgstr "script inserts ${var} (content chosen by the MR author) {how} · job {jo
 msgid "skript vypisuje proměnnou s tajemstvím do logu ({cmd}) · job {job}"
 msgstr "script prints a secret variable to the log ({cmd}) · job {job}"
 
-#: repo_doctor/checks/supply_chain.py:443
+#: repo_doctor/checks/supply_chain.py:451
 msgid "skript {name}"
 msgstr "script {name}"
 
@@ -7287,15 +7303,15 @@ msgstr "merged with the fix {other} into one file"
 msgid "služba"
 msgstr "service"
 
-#: repo_doctor/checks/static_code.py:1075
+#: repo_doctor/checks/static_code.py:1091
 msgid "služba {service}: port databáze změň ručně na 127.0.0.1."
 msgstr "service {service}: bind the database port to 127.0.0.1 by hand."
 
-#: repo_doctor/checks/static_code.py:1072
+#: repo_doctor/checks/static_code.py:1088
 msgid "služba {service}: port {port} je zapsaný tak, že ho léčba neumí upravit (např. seznam v hranatých závorkách na jednom řádku) – změň ho ručně na \"127.0.0.1:{port}:…\"."
 msgstr "service {service}: port {port} is written in a form the treatment cannot rewrite (e.g. a list in square brackets on one line) – change it by hand to \"127.0.0.1:{port}:…\"."
 
-#: repo_doctor/checks/static_code.py:1069
+#: repo_doctor/checks/static_code.py:1085
 msgid "služba {service}: port {port} v dlouhém zápisu – doplň host_ip: 127.0.0.1 ručně."
 msgstr "service {service}: port {port} in the long form – add host_ip: 127.0.0.1 by hand."
 
@@ -7327,7 +7343,7 @@ msgstr "the token file cannot be read: {error}"
 msgid "soubory"
 msgstr "files"
 
-#: repo_doctor/checks/secrets.py:174
+#: repo_doctor/checks/secrets.py:177
 msgid "soubory nad limit {limit} kB se neprohledaly ({count}): {files}"
 msgstr "files over the {limit} kB limit were not scanned ({count}): {files}"
 
@@ -7459,7 +7475,7 @@ msgstr "system"
 msgid "systémová klíčenka (doporučeno)"
 msgstr "system keyring (recommended)"
 
-#: repo_doctor/checks/deps.py:21
+#: repo_doctor/checks/deps.py:48
 msgid "síťová data nejsou k dispozici"
 msgstr "network data is not available"
 
@@ -7567,6 +7583,10 @@ msgstr "token_source = \"cmd\" requires token_cmd"
 msgid "token_source = \"env\" vyžaduje token_env (název proměnné)"
 msgstr "token_source = \"env\" requires token_env (the variable name)"
 
+#: repo_doctor/checks/deps.py:19
+msgid "tranzitivní"
+msgstr "transitive"
+
 #: repo_doctor/tui/triage_model.py:27
 msgid "triáž"
 msgstr "triage"
@@ -7631,7 +7651,7 @@ msgstr "user.email in this repo is already {noreply}, new commits use it. The ol
 msgid "user.email v tomto repu → {noreply} (jen .git/config, historie se nemění)"
 msgstr "user.email in this repo → {noreply} (.git/config only, history does not change)"
 
-#: repo_doctor/checks/supply_chain.py:209
+#: repo_doctor/checks/supply_chain.py:217
 msgid "uv: index-strategy = {value} – balíček se stejným názvem se může vzít z veřejného indexu místo privátního"
 msgstr "uv: index-strategy = {value} – a package with the same name can be taken from the public index instead of the private one"
 
@@ -7687,7 +7707,7 @@ msgstr "v switches the table of checks to the CI progress: a job graph like GitH
 msgid "v přepíná pohled „chybí lokálně“ ↔ „jen lokálně“."
 msgstr "v switches the view “missing locally” ↔ “local only”."
 
-#: repo_doctor/checks/supply_chain.py:465
+#: repo_doctor/checks/supply_chain.py:473
 msgid "v repu je spustitelná binárka {name} – nejde zkontrolovat, co dělá, ani odkud je"
 msgstr "the repo contains the executable binary {name} – there is no way to check what it does or where it came from"
 
@@ -7735,7 +7755,7 @@ msgstr "public"
 msgid "veřejné repo obsahuje {join} · {path}"
 msgstr "public repo contains {join} · {path}"
 
-#: repo_doctor/checks/ci_security.py:568
+#: repo_doctor/checks/ci_security.py:607
 msgid "veřejné repo používá self-hosted runner · job {job} – cizí PR může spustit kód na tvém stroji"
 msgstr "public repo uses a self-hosted runner · job {job} – a foreign PR can run code on your machine"
 
@@ -7779,7 +7799,7 @@ msgstr "paste the token – saved to the keyring, or to a file if it is unavaila
 msgid "vlož token – uloží se do souboru s právy 600 (prázdné = beze změny)"
 msgstr "paste the token – saved to a file with 600 permissions (empty = unchanged)"
 
-#: repo_doctor/checks/ci_security.py:413
+#: repo_doctor/checks/ci_security.py:449
 msgid "volaný workflow {uses} není připnutý na commit SHA"
 msgstr "called workflow {uses} is not pinned to a commit SHA"
 
@@ -7899,6 +7919,10 @@ msgstr "the default branch does not exist locally"
 msgid "výjimka do allowlistu (allowlist_add)"
 msgstr "allowlist exception (allowlist_add)"
 
+#: repo_doctor/checks/deps.py:24
+msgid "vývojová"
+msgstr "development"
+
 #: repo_doctor/update.py:94
 msgid "vývojová instalace – stáhni změny (git pull)"
 msgstr "development install – pull the changes (git pull)"
@@ -7971,15 +7995,19 @@ msgstr "webhook to {target} does not verify the certificate"
 msgid "webhook na {target} posílá data nešifrovaně (http)"
 msgstr "webhook to {target} sends data unencrypted (http)"
 
+#: repo_doctor/checks/ci_security.py:445
+msgid "workflow pracuje s tajemstvími"
+msgstr "the workflow uses secrets"
+
 #: repo_doctor/checks/forge_security.py:189
 msgid "workflow smí schvalovat pull requesty – obejde tak povinné review"
 msgstr "workflows may approve pull requests – that bypasses required review"
 
-#: repo_doctor/checks/ci_security.py:540
+#: repo_doctor/checks/ci_security.py:579
 msgid "workflow spouštěný cizími PR ({join}) nemá omezená oprávnění tokenu (permissions)"
 msgstr "a workflow triggered by foreign PRs ({join}) has unrestricted token permissions (permissions)"
 
-#: repo_doctor/checks/ci_security.py:711
+#: repo_doctor/checks/ci_security.py:750
 msgid "workflow_run stahuje artefakty z běhu, který mohl spustit cizí PR, a neověřuje jejich původ"
 msgstr "workflow_run downloads artifacts from a run a foreign PR may have triggered and does not verify their origin"
 
@@ -8051,15 +8079,15 @@ msgstr "health"
 msgid "zdraví "
 msgstr "health "
 
-#: repo_doctor/checks/quality.py:91
+#: repo_doctor/checks/quality.py:93
 msgid "zdrojové soubory"
 msgstr "source files"
 
-#: repo_doctor/checks/quality.py:91
+#: repo_doctor/checks/quality.py:93
 msgid "zdrojový soubor"
 msgstr "source file"
 
-#: repo_doctor/checks/quality.py:91
+#: repo_doctor/checks/quality.py:93
 msgid "zdrojových souborů"
 msgstr "source files"
 
@@ -8219,7 +8247,7 @@ msgstr "{display}: the repo has {mb} MB, more than scan_max_mb = {limit} – ski
 msgid "{display}: repo z hostingu nejde stáhnout ({err})"
 msgstr "{display}: the repo cannot be downloaded from the hosting ({err})"
 
-#: repo_doctor/checks/ci_security.py:454
+#: repo_doctor/checks/ci_security.py:493
 msgid "{event} spouští kód z PR (checkout {what}) s právy repa · job {job}"
 msgstr "{event} runs PR code (checkout {what}) with the repo's permissions · job {job}"
 
@@ -8329,27 +8357,27 @@ msgstr "{key} mark all read"
 msgid "{key}: v URL je uložené heslo nebo token ({url}) – leží v čistém textu v .git/config a git ho ukáže v chybových hláškách"
 msgstr "{key}: a password or token is stored in the URL ({url}) – it lies in plain text in .git/config and git shows it in error messages"
 
-#: repo_doctor/checks/secrets.py:59
+#: repo_doctor/checks/secrets.py:60
 msgid "{kind} v anotaci tagu {tag}"
 msgstr "{kind} in the annotation of tag {tag}"
 
-#: repo_doctor/checks/secrets.py:65
+#: repo_doctor/checks/secrets.py:66
 msgid "{kind} v commitu mimo větve {commit} · {path}"
 msgstr "{kind} in commit {commit} outside branches · {path}"
 
-#: repo_doctor/checks/secrets.py:69
+#: repo_doctor/checks/secrets.py:70
 msgid "{kind} v commitu {commit} · {path}"
 msgstr "{kind} in commit {commit} · {path}"
 
-#: repo_doctor/checks/secrets.py:73
+#: repo_doctor/checks/secrets.py:74
 msgid "{kind} v souboru {path}"
 msgstr "{kind} in file {path}"
 
-#: repo_doctor/checks/secrets.py:61
+#: repo_doctor/checks/secrets.py:62
 msgid "{kind} ve stashi {stash} · {path}"
 msgstr "{kind} in stash {stash} · {path}"
 
-#: repo_doctor/checks/secrets.py:57
+#: repo_doctor/checks/secrets.py:58
 msgid "{kind} ve zprávě commitu {commit}"
 msgstr "{kind} in the message of commit {commit}"
 
@@ -8365,15 +8393,15 @@ msgstr "{label}: the latest release is from {date}, {years} years ago."
 msgid "{len} lokálních rep bez zálohy nebo s remote, který hosting nezná · v přepne pohled"
 msgstr "{len} local repos without a backup or with a remote the hosting does not know · v switches the view"
 
-#: repo_doctor/checks/deps.py:91
+#: repo_doctor/checks/deps.py:134
 msgid "{lock}: aktualizace se nepovedla ({error})"
 msgstr "{lock}: the update failed ({error})"
 
-#: repo_doctor/checks/deps.py:99
+#: repo_doctor/checks/deps.py:142
 msgid "{lock}: {dep} zůstává na zranitelné verzi ({reason}) – uprav ručně"
 msgstr "{lock}: {dep} stays on a vulnerable version ({reason}) – update it manually"
 
-#: repo_doctor/checks/deps.py:192
+#: repo_doctor/checks/deps.py:235
 msgid "{manifest} deklaruje závislosti, ale chybí {lock} – verze nejsou připnuté a zranitelnosti nejde ověřit"
 msgstr "{manifest} declares dependencies, but {lock} is missing – versions are not pinned and vulnerabilities cannot be checked"
 
@@ -8381,7 +8409,7 @@ msgstr "{manifest} declares dependencies, but {lock} is missing – versions are
 msgid "{manifest} deklaruje {names}, ale v {lock} nejsou: lockfile je zastaralý a instalace z něj tyto balíčky nezíská."
 msgstr "{manifest} declares {names}, but they are missing from {lock}: the lockfile is stale and installing from it will not get these packages."
 
-#: repo_doctor/checks/deps.py:180
+#: repo_doctor/checks/deps.py:223
 msgid "{manifest} popisuje publikovanou knihovnu bez {lock} – uživatelům knihovny lockfile nic nepřipne, ale vývoj a CI se bez něj nedají zopakovat se stejnými verzemi"
 msgstr "{manifest} describes a published library without {lock} – a lockfile pins nothing for the library's users, but development and CI cannot be repeated with the same versions without it"
 
@@ -8569,11 +8597,11 @@ msgstr "{path}  {human}  (whole duplicate clone)"
 msgid "{path} je symlink – nemažu"
 msgstr "{path} is a symlink – not deleting"
 
-#: repo_doctor/checks/secrets.py:558
+#: repo_doctor/checks/secrets.py:561
 msgid "{path} je v gitu – databáze nebo dump často obsahuje osobní údaje a hesla"
 msgstr "{path} is in git – a database or dump often contains personal data and passwords"
 
-#: repo_doctor/checks/secrets.py:555
+#: repo_doctor/checks/secrets.py:558
 msgid "{path} je v gitu – soubor s tajemstvími nemá být verzovaný"
 msgstr "{path} is in git – a file with secrets should not be versioned"
 
@@ -8597,11 +8625,11 @@ msgstr "{path} is not a folder"
 msgid "{path} není složka – přeskočena."
 msgstr "{path} is not a folder – skipped."
 
-#: repo_doctor/checks/supply_chain.py:185
+#: repo_doctor/checks/supply_chain.py:193
 msgid "{path} připíná verze, ale bez hashů – podvržený balíček se stejnou verzí se nainstaluje bez varování"
 msgstr "{path} pins versions but has no hashes – a tampered package with the same version installs without a warning"
 
-#: repo_doctor/checks/quality.py:371
+#: repo_doctor/checks/quality.py:384
 msgid "{path} připíná {lang} {series}, který od {date} nedostává bezpečnostní opravy."
 msgstr "{path} pins {lang} {series}, which has not received security fixes since {date}."
 
@@ -8609,7 +8637,7 @@ msgstr "{path} pins {lang} {series}, which has not received security fixes since
 msgid "{path} se nepodařilo naskenovat."
 msgstr "{path} could not be scanned."
 
-#: repo_doctor/checks/supply_chain.py:337
+#: repo_doctor/checks/supply_chain.py:345
 msgid "{path} stahuje {packages} z {host}, který není v .npmrc – podvržený lockfile? ({names})"
 msgstr "{path} downloads {packages} from {host}, which is not in .npmrc – tampered lockfile? ({names})"
 
@@ -8617,31 +8645,31 @@ msgstr "{path} downloads {packages} from {host}, which is not in .npmrc – tamp
 msgid "{path} · větev {branch} · poslední commit {last} · necommitnuté {uncommitted} · nepushnuté {unpushed}"
 msgstr "{path} · branch {branch} · last commit {last} · uncommitted {uncommitted} · unpushed {unpushed}"
 
-#: repo_doctor/checks/supply_chain.py:350
+#: repo_doctor/checks/supply_chain.py:358
 msgid "{path}: balíčky se stahují přes http:// ({names})"
 msgstr "{path}: packages are downloaded over http:// ({names})"
 
-#: repo_doctor/checks/supply_chain.py:407
+#: repo_doctor/checks/supply_chain.py:415
 msgid "{path}: balíčky z indexu {host}, který pyproject.toml neuvádí – podvržený lockfile?"
 msgstr "{path}: packages from the index {host}, which pyproject.toml does not list – tampered lockfile?"
 
-#: repo_doctor/checks/supply_chain.py:362
+#: repo_doctor/checks/supply_chain.py:370
 msgid "{path}: chybí integrity ({packages}) – obsah se při instalaci neověří ({names})"
 msgstr "{path}: integrity is missing ({packages}) – the content is not verified on install ({names})"
 
-#: repo_doctor/checks/supply_chain.py:377
+#: repo_doctor/checks/supply_chain.py:385
 msgid "{path}: neskopované balíčky z privátního registru ({names}) – stejný název na veřejném npm může instalaci přebrat"
 msgstr "{path}: unscoped packages from a private registry ({names}) – the same name on the public npm can take over the installation"
 
-#: repo_doctor/checks/static_code.py:1125
+#: repo_doctor/checks/static_code.py:1141
 msgid "{path}: {reason}"
 msgstr "{path}: {reason}"
 
-#: repo_doctor/checks/personal.py:214
+#: repo_doctor/checks/personal.py:244
 msgid "{path}:{line} obsahuje cestu do domovské složky {home}"
 msgstr "{path}:{line} contains a path into a home folder {home}"
 
-#: repo_doctor/checks/personal.py:200
+#: repo_doctor/checks/personal.py:230
 msgid "{path}:{line} obsahuje tvůj výraz {term}"
 msgstr "{path}:{line} contains your term {term}"
 
@@ -8664,6 +8692,10 @@ msgstr "{reason} – {count} repos ({names})"
 #: repo_doctor/checks/git_state.py:184
 msgid "{ref} ({age} dní): {message}"
 msgstr "{ref} ({age} days): {message}"
+
+#: repo_doctor/checks/ci_security.py:442
+msgid "{ref} je větev, ne verze – mění se s každým pushem"
+msgstr "{ref} is a branch, not a version – it changes with every push"
 
 #: repo_doctor/tui/screens/remote.py:173
 msgid "{repos} bez lokálního klonu · c naklonuje vybrané · v přepne pohled"
@@ -8737,11 +8769,11 @@ msgstr "{v} keyring · {detail}"
 msgid "{where} má silně copyleftovou licenci {dep_shown} – projekt je {shown}; ověř, jestli ji smíš takto použít ({DISCLAIMER})"
 msgstr "{where} has the strong copyleft license {dep_shown} – the project is {shown}; check whether you may use it this way ({DISCLAIMER})"
 
-#: repo_doctor/checks/ci_security.py:488
+#: repo_doctor/checks/ci_security.py:527
 msgid "{where} nedůvěryhodný vstup {expr} přímo do kódu · job {job}"
 msgstr "{where} untrusted input {expr} directly into code · job {job}"
 
-#: repo_doctor/checks/supply_chain.py:445
+#: repo_doctor/checks/supply_chain.py:453
 msgid "{where} stahuje skript a rovnou ho spouští ({cmd})"
 msgstr "{where} downloads a script and runs it right away ({cmd})"
 
@@ -8865,11 +8897,11 @@ msgstr "čeština"
 msgid "čisté"
 msgstr "clean"
 
-#: repo_doctor/checks/quality.py:480
+#: repo_doctor/checks/quality.py:493
 msgid "člověk"
 msgstr "person"
 
-#: repo_doctor/checks/static_code.py:635
+#: repo_doctor/checks/static_code.py:651
 msgid "Řídicí znaky směru textu (bidi, U+202A–U+202E, U+2066–U+2069): kód se zobrazí jinak, než jak se provede (Trojan Source)."
 msgstr "Text direction control characters (bidi, U+202A–U+202E, U+2066–U+2069): the code is displayed differently from how it runs (Trojan Source)."
 
@@ -8881,7 +8913,7 @@ msgstr "sort by column"
 msgid "řazeno: {v} {v2}"
 msgstr "sorted: {v} {v2}"
 
-#: repo_doctor/checks/ci_security.py:529
+#: repo_doctor/checks/ci_security.py:568
 msgid "Široká oprávnění tokenu"
 msgstr "Broad token permissions"
 

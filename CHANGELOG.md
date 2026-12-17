@@ -4,6 +4,10 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Změněno
+- **ci-security: nepřipnuté akce podle vlastníka a refu (#254):** všechny nepřipnuté akce byly dřív stejně MED, ať šlo o `actions/checkout@v4`, nebo o akci třetí strany na větvi `@master`. Teď je akce GitHubu (`actions/…`, `github/…`) na tagu LOW a na větvi MED, akce třetí strany MED na tagu i na větvi a HIGH jen ve workflow s tajemstvími (jako dřív). Větev se mění s každým pushem bez vydání: zpráva to u ní říká, mezi nepřipnutými akcemi workflow je první a data nálezu mají `owner` a `ref_type`. Klíč nálezu se nemění, takže výjimky v allowlistu dál platí, a připnutí na SHA v Léčbě funguje pro všechny.
+- **deps-vulnerable: přímá a tranzitivní, běhová a vývojová závislost (#254):** zpráva i data nálezu říkají, jestli je zranitelný balíček přímá, nebo tranzitivní závislost a jestli je běhová, nebo jen vývojová – podle `package-lock.json`, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `composer.lock`, `pubspec.lock` a manifestů; kde to nejde poznat, stojí tam „nezjištěno“. Zranitelnost jen vývojové závislosti je o stupeň níž než v OSV; tranzitivní běhová si závažnost nechává a škodlivé balíčky (`MAL-…`) zůstávají vždy HIGH.
+
 ### Opraveno
 - **TUI: pád po zavření obrazovky, než doběhla práce ve vlákně:** stejná chyba jako u Odeslání oprav a Vzdálených rep zůstala na obrazovkách Synchronizace, Úklid, Nástroje, Složky, Léčba, Nastavení a v dialogu složky i v průvodci. Kdo obrazovku zavřel dřív, než doběhlo načítání, shodil aplikaci (`NoMatches` nebo `NoActiveAppError`). Teď všechny obrazovky předávají výsledek z vlákna jednou společnou cestou: zavřená obrazovka ho nekreslí a hotový krok (úklid, dohnání, léčba, klon) aspoň oznámí. Hotová léčba po zavření obrazovky už nikam nepřepíná. Test hlídá, že nová obrazovka s prací ve vlákně jinou cestu nepoužije.
 - **TUI: jednorázový sken ukazoval změnu „od včerejška“ z uložené historie:** se složkami z příkazové řádky ukázal stavový řádek změnu počtu nálezů, která patří obvyklým složkám. Teď se u jednorázového skenu neukazuje.
