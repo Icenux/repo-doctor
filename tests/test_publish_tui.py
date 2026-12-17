@@ -31,7 +31,7 @@ from tests.test_publish import (
     repo_json,
 )
 from tests.test_thread_results import run_after_close
-from tests.tui_helpers import CONFIG, make_app, notes, screen_text
+from tests.tui_helpers import CONFIG, make_app, notes, screen_text, settle, wait_until
 
 pytestmark = pytest.mark.usefixtures("allow_file")
 
@@ -40,12 +40,6 @@ def result_for(path: Path) -> Any:
     result = sample_result()
     result.repos[0].path = str(path)
     return result
-
-
-async def settle(app: RepoDoctorApp, pilot: Any) -> None:
-    await pilot.pause(0.3)
-    await app.workers.wait_for_complete()
-    await pilot.pause()
 
 
 async def open_detail(app: RepoDoctorApp, pilot: Any) -> PublishScreen:
@@ -63,6 +57,7 @@ async def open_detail(app: RepoDoctorApp, pilot: Any) -> PublishScreen:
 async def confirm(app: RepoDoctorApp, pilot: Any) -> ConfirmDialog:
     """Počká na dialog; ověří, že výchozí volba je Zrušit."""
     await settle(app, pilot)
+    await wait_until(pilot, lambda: isinstance(app.screen, ConfirmDialog), "potvrzovací dialog")
     dialog = app.screen
     assert isinstance(dialog, ConfirmDialog)
     assert app.focused is not None and app.focused.id == "cancel"

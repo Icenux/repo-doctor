@@ -11,6 +11,7 @@ import pytest
 from repo_doctor import cli
 from repo_doctor.sync import fast_forward, status
 from tests.factory import RepoBuilder, git
+from tests.tui_helpers import settle
 
 pytestmark = pytest.mark.usefixtures("allow_file")
 
@@ -149,9 +150,7 @@ def test_sync_screen_snapshot(snap_compare: object, tmp_path: Path, size: tuple[
 
     async def run_before(pilot: object) -> None:
         await pilot.press("7")  # type: ignore[attr-defined]
-        await pilot.pause(0.3)  # type: ignore[attr-defined]
-        await pilot.app.workers.wait_for_complete()  # type: ignore[attr-defined]
-        await pilot.pause()  # type: ignore[attr-defined]
+        await settle(pilot.app, pilot)  # type: ignore[attr-defined]
 
     app = make_app(tmp_path, result=result)
     assert snap_compare(app, terminal_size=size, run_before=run_before)  # type: ignore[operator]
@@ -168,16 +167,12 @@ async def test_sync_screen_confirm_default_cancel_then_apply(tmp_path: Path) -> 
     app = make_app(tmp_path, result=result)
     async with app.run_test(size=(140, 40)) as pilot:
         await pilot.press("7")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         screen = app.screen
         assert isinstance(screen, SyncScreen)
         assert screen.chosen() == []  # bez fetch je repo „aktuální“
         await pilot.press("f")
-        await pilot.pause(0.5)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         assert [s.name for s in screen.chosen()] == ["obet"]
         await pilot.press("enter")
         await pilot.pause()
@@ -188,7 +183,5 @@ async def test_sync_screen_confirm_default_cancel_then_apply(tmp_path: Path) -> 
         await pilot.press("enter")
         await pilot.pause()
         await pilot.press("tab", "enter")
-        await pilot.pause(0.5)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
     assert local.head() == other.head()

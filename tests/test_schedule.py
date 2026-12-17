@@ -15,6 +15,7 @@ from repo_doctor.config import ConfigError, NotifyConfig, parse_config
 from repo_doctor.models import Category, Finding, RepoResult, ScanResult, Severity
 from tests import factory as fx
 from tests.factory import RepoBuilder
+from tests.tui_helpers import settle
 
 
 class FakeSystemctl:
@@ -233,9 +234,7 @@ def test_settings_schedule_snapshot(
 
     async def run_before(pilot: Any) -> None:
         await pilot.press("4")
-        await pilot.pause(0.3)
-        await pilot.app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(pilot.app, pilot)
 
     fixed = Path("/tmp/repo-doctor-snapshot")  # cesta ke konfiguraci je vidět v nastavení
     fixed.mkdir(exist_ok=True)
@@ -266,15 +265,12 @@ async def test_settings_install_and_remove(tmp_path: Path) -> None:
         settings.query_one("#schedule-install", Button).press()
         await pilot.pause()
         app.screen.query_one("#ok", Button).press()
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         assert backend.installed == ("weekly", "06:45")
         status = str(settings.query_one("#schedule-status").render())
         assert "zapnutý" in status and "týdně v pondělí 06:45" in status
         settings.query_one("#schedule-remove", Button).press()
         await pilot.pause()
         app.screen.query_one("#ok", Button).press()
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
+        await settle(app, pilot)
         assert backend.installed is None

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from repo_doctor.tui.screens.wizard import WizardScreen
 from repo_doctor.tui.theme import PALETTE, THEME_NAME
 from tests import factory as fx
 from tests.sample import sample_result
-from tests.tui_helpers import CONFIG, fake_factory, make_app, screen_text
+from tests.tui_helpers import CONFIG, fake_factory, make_app, screen_text, settle, wait_until
 
 
 def dash(app: RepoDoctorApp) -> DashboardScreen:
@@ -306,35 +307,35 @@ async def test_progressive_scan_and_cancel(tmp_path: Path) -> None:
     async with app.run_test(size=(100, 31)) as pilot:
         await pilot.pause()
         await pilot.press("R")
-        await pilot.pause(0.5)
+        await wait_until(pilot, lambda: len(app.result.repos) > 0, "první hotové repo")
         partial = len(app.result.repos)
         assert 0 < partial < len(repos)
         assert "sken" in screen_text(app)
         await pilot.press("R")  # druhý sken během běžícího se odmítne
         await pilot.press("x")
-        await pilot.pause(0.3)
-        assert not app.scanning
+        await wait_until(pilot, lambda: not app.scanning, "sken zrušen")
         assert len(app.result.repos) < len(repos)
         await pilot.press("x")  # nic neběží
 
 
 async def test_cancel_hint_only_while_scanning(tmp_path: Path) -> None:
     repos = sample_result().repos[:4]
+    hold = asyncio.Event()  # sken běží, dokud ho test nepustí (pevná pauza pod zátěží nestačila)
     app = make_app(
         tmp_path,
         result=sample_result().model_copy(update={"repos": []}),
-        scanner_factory=fake_factory(repos, 0.2),
+        scanner_factory=fake_factory(repos, 0.01, hold),
     )
     async with app.run_test(size=(100, 31)) as pilot:
         await pilot.pause()
         assert "zruší sken" not in screen_text(app)
         await pilot.press("R")
-        await pilot.pause(0.3)
-        assert "zruší sken" in screen_text(app)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
-        assert not app.scanning
-        assert "zruší sken" not in screen_text(app)
+        await wait_until(pilot, lambda: app.scanning, "sken běží")
+        await wait_until(pilot, lambda: "zruší sken" in screen_text(app), "nápověda zrušení")
+        hold.set()
+        await wait_until(pilot, lambda: not app.scanning, "sken doběhl")
+        # po skutečném skončení workeru přijde poslední překreslení (on_worker_state_changed)
+        await wait_until(pilot, lambda: "zruší sken" not in screen_text(app), "nápověda zmizí")
 
 
 async def test_full_scan_updates_and_saves(tmp_path: Path) -> None:
@@ -343,9 +344,7 @@ async def test_full_scan_updates_and_saves(tmp_path: Path) -> None:
     async with app.run_test(size=(100, 31)) as pilot:
         await pilot.pause()
         app.start_scan()
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         assert len(app.result.repos) == 4
         from repo_doctor import paths
 
@@ -370,9 +369,7 @@ async def test_auto_scan_with_real_scanner(tmp_path: Path) -> None:
     )
     app.config.ui.scan_on_start = True
     async with app.run_test(size=(100, 31)) as pilot:
-        await pilot.pause(0.5)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         assert {r.name for r in app.result.repos} == {"ok", "leak"}
         text = screen_text(app)
         assert fx.fake_aws_key() not in text
@@ -408,9 +405,7 @@ async def test_fix_cancel_then_apply(tmp_path: Path) -> None:
     async with app.run_test(size=(100, 31)) as pilot:
         await pilot.pause()
         await pilot.press("f")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         fix = app.screen
         assert isinstance(fix, FixScreen)
         assert [p.check_id for p in fix.patches] == [
@@ -438,9 +433,7 @@ async def test_fix_cancel_then_apply(tmp_path: Path) -> None:
         await pilot.press("tab")
         assert app.focused is not None and app.focused.id == "ok"
         await pilot.press("enter")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         from repo_doctor.tui.screens.publish import PublishScreen
 
         # po léčbě rovnou Odeslání oprav, ne přehled, kde `p` znamená filtr (#199)
@@ -460,9 +453,7 @@ async def test_fix_refuses_dirty(tmp_path: Path) -> None:
     async with app.run_test(size=(100, 31)) as pilot:
         await pilot.pause()
         await pilot.press("f")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         assert "necommitnuté" in screen_text(app)
         await pilot.press("enter")
         assert isinstance(app.screen, FixScreen)
@@ -520,7 +511,7 @@ async def test_folders_crud(tmp_path: Path) -> None:
             await pilot.press(ch)
         await pilot.pause(0.2)
         await pilot.press("enter")
-        await pilot.pause(0.3)
+        await settle(app, pilot)
         assert str(newdir) in app.store.path.read_text()
         assert app.config.roots[-1].depth == 1  # návrh hloubky se propsal do pole (#28)
         assert "# testovací konfigurace" in app.store.path.read_text()  # komentáře zůstaly
@@ -574,9 +565,7 @@ async def test_forges_crud_and_test(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert app.config.forges[0].token_env == "GH_TUI_TOKEN"
         assert token not in app.store.path.read_text()
         await pilot.press("T")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         text = screen_text(app)
         assert "✓ nekdo" in text
         assert token not in text
@@ -667,13 +656,10 @@ async def test_wizard_first_run(tmp_path: Path) -> None:
         for ch in str(root):
             await pilot.press(ch)
         await pilot.press("enter")
-        await pilot.pause(0.5)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         assert app.screen.query_one("#depth").value == "2"  # type: ignore[attr-defined]
         await pilot.press("ctrl+s")
-        await pilot.pause(0.2)
-        assert isinstance(app.screen, DashboardScreen)
+        await wait_until(pilot, lambda: isinstance(app.screen, DashboardScreen), "přehled")
         await app.workers.wait_for_complete()
     cfg = ConfigStore(tmp_path / "config.toml").load()
     assert cfg.roots[0].path == str(root) and cfg.roots[0].depth == 2
@@ -734,7 +720,7 @@ async def test_command_palette_open_repo(tmp_path: Path) -> None:
             await pilot.press(ch if ch != " " else "space")
         await pilot.pause(0.5)
         await pilot.press("enter")
-        await pilot.pause(0.2)
+        await wait_until(pilot, lambda: isinstance(app.screen, DetailScreen), "karta repa")
         assert isinstance(app.screen, DetailScreen)
         assert app.screen.path.endswith("blog")
 
@@ -901,9 +887,7 @@ async def test_remote_repos_and_clone(tmp_path: Path) -> None:
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         await pilot.press("3")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         screen = app.screen
         assert isinstance(screen, RemoteScreen)
         assert [r.full_name for _, r in screen.missing] == ["ja/novy"]
@@ -922,9 +906,7 @@ async def test_remote_repos_and_clone(tmp_path: Path) -> None:
         await pilot.pause()
         await pilot.press("tab")
         await pilot.press("enter")
-        await pilot.pause(0.5)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         assert dlg is not None
         assert (target_root / "novy" / "a").exists()
         await pilot.press("v")
@@ -936,8 +918,7 @@ async def test_remote_offline(tmp_path: Path) -> None:
     async with app.run_test(size=(100, 31)) as pilot:
         await pilot.pause()
         await pilot.press("3")
-        await pilot.pause(0.2)
-        assert "Offline" in screen_text(app)
+        await wait_until(pilot, lambda: "Offline" in screen_text(app), "obrazovka Vzdálená")
         await pilot.press("c")
 
 
@@ -984,9 +965,7 @@ async def test_wizard_guards(tmp_path: Path) -> None:
         await pilot.press("tab")  # přijme návrh cesty
         assert path.value.endswith("/zz-repos/")  # type: ignore[attr-defined]
         await pilot.press("enter")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
         await pilot.press("escape")
         assert isinstance(app.screen, ConfirmDialog)
         await pilot.press("enter")  # Zrušit
@@ -1049,8 +1028,7 @@ async def test_wizard_keys_are_remappable(tmp_path: Path) -> None:
         app.keymap_ids["wizard_finish"] = "f2"
         app.screen.query_one("#path").value = str(root)  # type: ignore[attr-defined]
         await pilot.press("f2")
-        await pilot.pause(0.3)
-        assert isinstance(app.screen, DashboardScreen)
+        await wait_until(pilot, lambda: isinstance(app.screen, DashboardScreen), "přehled")
         await app.workers.wait_for_complete()
     assert cfg.exists()
 
@@ -1104,8 +1082,7 @@ async def test_quit_stops_running_scan(tmp_path: Path) -> None:
     async with app.run_test(size=(100, 31)) as pilot:
         await pilot.pause()
         await pilot.press("R")
-        await pilot.pause(0.3)
-        assert app.scanning
+        await wait_until(pilot, lambda: app.scanning, "sken běží")
         scanner = app.scanner
         await pilot.press("ctrl+q")
     assert scanner is not None and scanner.cancelled

@@ -48,7 +48,8 @@ code{background:var(--sel);padding:0 4px;border-radius:4px;overflow-wrap:anywher
 .stripe{border-left:4px solid var(--border)}.stripe.s-bad{border-color:var(--high)}
 .stripe.s-warn{border-color:var(--med)}.stripe.s-ok{border-color:var(--ok)}
 .hidden{display:none}
-@media (max-width:640px){td:nth-child(4),th:nth-child(4){display:none}}
+@media (max-width:640px){thead{display:none}tr.f:not(.hidden){display:grid;grid-template-columns:auto 1fr;
+border-bottom:1px solid var(--border)}tr.f>td{border-bottom:0}tr.f>td:nth-child(n+3){grid-column:1/-1;padding-top:0}}
 """
 
 JS = """

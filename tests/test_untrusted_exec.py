@@ -9,15 +9,17 @@ from __future__ import annotations
 
 import http.server
 import stat
+import subprocess
 import sys
 import threading
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from repo_doctor import cli
+from repo_doctor import cli, gitwrap
 from repo_doctor.fixes import apply
 from repo_doctor.gitwrap import Git, GitError, _allow_protocols, reset_ssh_cache
 from repo_doctor.models import FileChange, Patch
@@ -224,6 +226,36 @@ def test_local_credential_helpers_never_run_global_ones_do(
         Git(victim.path).fetch(timeout=20)
     assert not local_marker.exists() and not url_marker.exists()
     assert global_marker.exists()  # helper uživatele z globální konfigurace funguje dál
+
+
+def test_slow_global_config_is_not_remembered_as_no_helpers(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pod zátěží stroje `git config --global` nestihl limit 5 s; prázdný výsledek se pak
+    pamatoval a fetch běžel bez helperů uživatele (#277). Nezdařený dotaz se nepamatuje."""
+    with (home / ".gitconfig").open("a") as fh:
+        fh.write('[credential]\n\thelper = "cache --timeout=60"\n')
+    reset_ssh_cache()
+    real = gitwrap.run_process
+    limits: list[float] = []
+    slow = True
+
+    def run(args: list[str], **kw: Any) -> Any:
+        if args[:2] == ["git", "config"]:
+            limits.append(kw["timeout"])
+            if slow:
+                raise subprocess.TimeoutExpired(args, kw["timeout"])
+        return real(args, **kw)
+
+    monkeypatch.setattr(gitwrap, "run_process", run)
+    assert gitwrap.user_credential_helpers() == []
+    slow = False
+    assert ("credential.helper", "cache --timeout=60") in gitwrap.user_credential_helpers()
+    assert set(limits) == {gitwrap.DEFAULT_TIMEOUT}  # stejný limit jako ostatní příkazy gitu
+    calls = len(limits)
+    gitwrap.user_credential_helpers()
+    assert len(limits) == calls  # úspěšný výsledek se pamatuje
+    reset_ssh_cache()
 
 
 def test_credential_reset_only_when_repo_defines_helper(tmp_path: Path) -> None:

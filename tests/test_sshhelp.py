@@ -18,6 +18,7 @@ from repo_doctor.sshhelp import (
     friendly_git_error,
 )
 from tests.factory import RepoBuilder
+from tests.tui_helpers import settle
 
 PORT_URL = "ssh://git@git.example.ts.net:2222/ja/repo.git"
 SCP_URL = "git@git.example.ts.net:ja/repo.git"
@@ -289,9 +290,7 @@ async def test_tui_forge_test_notifies_ssh_problem(
         await pilot.press("2")
         await pilot.pause()
         await pilot.press("T")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
     ssh = [(m, s) for m, s in messages if "SSH:" in m]
     assert ssh == [
         (
@@ -329,9 +328,7 @@ async def test_tui_scan_with_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         assert seen == [] and "Fetch potřebuje síť" in messages[-1][0]
         app.offline = False
         await pilot.press("F")
-        await pilot.pause(0.2)
-        await app.workers.wait_for_complete()
-        await pilot.pause()
+        await settle(app, pilot)
     assert [o.fetch for o in seen] == [True]
     assert (
         f"Fetch selhal u 1 rep ({repos[0].name}) – důvod je v kartě repa.",

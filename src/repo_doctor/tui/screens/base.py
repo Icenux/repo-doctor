@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Callable
 from functools import partial
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from rich.text import Text
-from textual._context import active_app
 from textual.app import App
 from textual.binding import Binding
 from textual.dom import DOMNode
 from textual.screen import ModalScreen, Screen
+from textual.types import NoActiveAppError
 from textual.widget import Widget
 from textual.widgets import DataTable, OptionList, SelectionList, Tree
 
@@ -66,34 +65,30 @@ def _jump(widget: Widget | None, delta: int | None, *, to_end: bool = False) -> 
             widget.scroll_relative(y=delta)
 
 
-def _with_app(app: App[Any], work: Callable[[], Any]) -> Callable[[], Any]:
-    """Práce ve vlákně zná svou aplikaci i po zavření obrazovky.
-
-    Vlákno pracovníka nemá kontext aplikace a `self.app` ho hledá přes rodiče v DOM – na
-    zavřené obrazovce tedy selže (NoActiveAppError) a pád shodí aplikaci (#260)."""
-
-    def run() -> Any:
-        token = active_app.set(app)
-        try:
-            return work()
-        finally:
-            active_app.reset(token)
-
-    return run
-
-
 class ThreadWorkMixin:
-    """Obrazovka s prací ve vlákně: výsledky předává jen přes `deliver` (#260)."""
+    """Obrazovka s prací ve vlákně: výsledky předává jen přes `deliver` (#260).
 
-    def run_worker(self, work: Any, *args: Any, thread: bool = False, **kwargs: Any) -> Any:
-        sync_callable = (
-            callable(work)
-            and not inspect.iscoroutinefunction(work)
-            and not inspect.iscoroutinefunction(getattr(work, "func", None))
-        )
-        if thread and sync_callable:
-            work = _with_app(cast(DOMNode, self).app, work)
-        return cast(Any, super()).run_worker(work, *args, thread=thread, **kwargs)
+    Vlákno pracovníka nemá kontext aplikace a `self.app` ji hledá přes rodiče v DOM – na
+    zavřené obrazovce by tedy selhalo (NoActiveAppError) a pád shodil aplikaci. Obrazovka si
+    proto aplikaci zapamatuje při spuštění práce (to je vždy v hlavním vlákně) a `app` ji
+    vrátí, když ji kontext ani DOM nenajdou. Jen veřejné API Textualu (#277)."""
+
+    _bound_app: App[Any] | None = None
+
+    if not TYPE_CHECKING:  # pro typy zůstává `app` z Textualu (tam je to deskriptor)
+
+        @property
+        def app(self) -> App[Any]:
+            try:
+                return super().app
+            except NoActiveAppError:
+                if self._bound_app is None:
+                    raise
+                return self._bound_app
+
+    def run_worker(self, work: Any, *args: Any, **kwargs: Any) -> Any:
+        self._bound_app = cast(DOMNode, self).app
+        return cast(Any, super()).run_worker(work, *args, **kwargs)
 
 
 def deliver(

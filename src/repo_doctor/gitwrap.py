@@ -280,6 +280,12 @@ _credential_helpers: list[tuple[str, str]] | None = None
 
 
 def _user_config_query(scope: str, *args: str, timeout: float = 5.0) -> str:
+    return _user_config_lookup(scope, *args, timeout=timeout) or ""
+
+
+def _user_config_lookup(scope: str, *args: str, timeout: float = 5.0) -> str | None:
+    """Hodnota z globální/systémové konfigurace; `None`, když se git nepodařilo spustit nebo
+    nestihl odpovědět (na rozdíl od prázdného textu, kdy klíč není nastavený)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_PARAMETERS")}
     env.update({"GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
     try:
@@ -290,7 +296,9 @@ def _user_config_query(scope: str, *args: str, timeout: float = 5.0) -> str:
             cwd=Path.home() if Path.home().is_dir() else Path("/"),
         )
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError, GitAborted):
-        return ""
+        return None
+    if proc.returncode not in (0, 1):  # 1 = klíč není nastavený
+        return None
     return proc.stdout.decode("utf-8", "replace") if proc.returncode == 0 else ""
 
 
@@ -298,18 +306,29 @@ def user_credential_helpers() -> list[tuple[str, str]]:
     """`credential.helper` a `credential.<url>.helper` ze systémové a globální konfigurace.
 
     Pořadí odpovídá gitu (systém, pak uživatel). Slouží k obnovení helperů uživatele po
-    resetu, kterým se ruší helpery z lokální konfigurace cizího repa. Cachuje se na běh.
+    resetu, kterým se ruší helpery z lokální konfigurace cizího repa. Cachuje se na běh –
+    jen úspěšný dotaz: když git nestihne odpovědět (pod zátěží stroje), fetch tentokrát běží
+    bez helperů uživatele a příště se zeptá znovu (#277). Limit je stejný jako u ostatních
+    příkazů gitu.
     """
     global _credential_helpers
     with _SSH_LOCK:
         if _credential_helpers is None:
             pairs: list[tuple[str, str]] = []
+            complete = True
             for scope in ("--system", "--global"):
-                out = _user_config_query(scope, "--get-regexp", r"^credential\..*helper$")
+                out = _user_config_lookup(
+                    scope, "--get-regexp", r"^credential\..*helper$", timeout=DEFAULT_TIMEOUT
+                )
+                if out is None:
+                    complete = False
+                    continue
                 for line in out.splitlines():
                     key, _, value = line.partition(" ")
                     if key and _SAFE_KEY.fullmatch(key) and "\n" not in value:
                         pairs.append((key, value))
+            if not complete:
+                return pairs
             _credential_helpers = pairs
         return list(_credential_helpers)
 
