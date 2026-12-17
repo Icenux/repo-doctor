@@ -117,3 +117,10 @@ def test_legacy_keys_point_to_real_actions() -> None:
         assert ctx in action.contexts and old != action.key
         # stará klávesa nesmí v kontextu zakrýt jinou akci
         assert not any(a.key == old and ctx in a.contexts for a in ACTIONS)
+
+
+def test_textual_keys_alt_digit_alias() -> None:
+    from repo_doctor.keymap import textual_keys
+
+    assert textual_keys("alt+1") == "alt+1,inverted_exclamation_mark"
+    assert textual_keys("alt+g") == "alt+g"

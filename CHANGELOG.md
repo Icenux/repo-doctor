@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **TUI: filtry alt+1/2/3 v linuxovém terminálu nefungovaly:** terminál posílá Alt jako ESC + znak a Textual 8 sekvence ESC 1/2/3 převádí na znaky ¡ ™ £ (zkratky Option z macOS), takže filtr ▲ HIGH, ◆ MED a ● LOW nikdy nepřišel. Zkratky s Alt a číslicí teď reagují i na tyto znaky (i po přemapování v `[keys]`).
+
 ## [0.4.9] – 2026-12-16
 
 ### Opraveno
