@@ -837,6 +837,85 @@ def guard_cmd(
 
 
 @app.command(
+    "verify-token",
+    help=_(
+        "Ověří u poskytovatele, jestli token z jednoho nálezu tajemství ještě platí (GitHub, GitLab, npm, Slack, Hugging Face, DigitalOcean, Stripe). Bez --finding jen vypíše nálezy s otiskem. Před odesláním ukáže, kam token půjde, a čeká na potvrzení (výchozí ne).\n\nExit: 0 = ověřeno (výsledek ve výpisu), 1 = zrušeno nebo nejde ověřit, 2 = chyba zadání."
+    ),
+)
+def verify_token_cmd(
+    path: Annotated[Path, typer.Argument(help=_("Složka repa (výchozí aktuální)."))] = Path(),
+    finding: Annotated[
+        str | None,
+        typer.Option("--finding", help=_("Otisk nálezu (fingerprint z výpisu nebo JSON reportu).")),
+    ] = None,
+    offline: Annotated[
+        bool, typer.Option("--offline", help=_("Offline režim – nic se neodešle."))
+    ] = False,
+) -> None:
+    from repo_doctor import liveness
+    from repo_doctor.scanner import Scanner, ScanOptions
+
+    config = _load_config()
+    if offline:
+        _err(_("Offline režim: ověření tokenu potřebuje síť, nic se neodeslalo."))
+        raise typer.Exit(1)
+    git = _publish_git(path)
+    top = git.path
+    result = asyncio.run(
+        Scanner(
+            config, ScanOptions(offline=True, use_forges=False, only=list(liveness.SECRET_CHECKS))
+        ).run([RootConfig(path=str(top), depth=0)])
+    )
+    repo = next((r for r in result.repos if Path(r.path) == top), None)
+    if repo is None:
+        _err(_("{path} se nepodařilo naskenovat.").format(path=path))
+        raise typer.Exit(2)
+    secrets = [f for f in repo.findings if liveness.supports(f)]
+    if finding is None:
+        if not secrets:
+            typer.echo(_("Žádný nález tajemství."))
+            return
+        for f in secrets:
+            where = f.location.render()
+            typer.echo(
+                f"{f.fingerprint(repo.name)}  {f.kind or f.check_id} · {where}  {f.snippet or ''}"
+            )
+        typer.echo(
+            _("\nOvěření jednoho: repo-doctor verify-token {path} --finding <otisk>").format(
+                path=path
+            )
+        )
+        return
+    chosen = next((f for f in secrets if f.fingerprint(repo.name) == finding.strip()), None)
+    if chosen is None:
+        _err(_("Nález s otiskem {fp} v repu není (vypiš je bez --finding).").format(fp=finding))
+        raise typer.Exit(2)
+    try:
+        plan = liveness.prepare(repo, chosen, config, offline=False)
+    except liveness.LivenessRefused as err:
+        _err(str(err))
+        raise typer.Exit(1) from None
+    typer.echo(liveness.preview(plan) + "\n")
+    if not typer.confirm(_("Odeslat token?"), default=False):
+        typer.echo(_("Zrušeno – nic se neodeslalo."))
+        raise typer.Exit(1)
+    try:
+        verdict = asyncio.run(liveness.verify(plan, config))
+    except liveness.LivenessRefused as err:
+        _err(str(err))
+        raise typer.Exit(1) from None
+    typer.echo(
+        _("Token {masked}: {verdict} – {reason}").format(
+            masked=plan.masked, verdict=verdict.verdict.label, reason=verdict.reason
+        )
+    )
+    if verdict.verdict is liveness.Verdict.DEAD:
+        typer.echo(_("Nález zůstává – rotuj ho tak jako tak."))
+    elif verdict.verdict is liveness.Verdict.LIVE:
+        typer.echo(_("Rotuj ho hned."))
+
+
+@app.command(
     "sbom", help=_("SBOM repozitáře (CycloneDX 1.5) z lockfilů. Bez sítě – licence jen z cache.")
 )
 def sbom_cmd(

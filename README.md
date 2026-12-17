@@ -359,6 +359,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `w` | open on the web |
 | `y` | copy path |
 | `b` | export SBOM (CycloneDX) |
+| `t` | ask the provider whether the token still works |
 | `p` | publishing fixes: push, PR, merge and CI state |
 
 **Hiding a finding**
