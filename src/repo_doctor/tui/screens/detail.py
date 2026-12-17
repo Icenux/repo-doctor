@@ -17,10 +17,11 @@ from textual.events import Resize
 from textual.widgets import Static, Tree
 
 from repo_doctor import history
+from repo_doctor.allowstats import kind_label
 from repo_doctor.checkdocs import left_steps
 from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.cleanup import human
-from repo_doctor.config import AllowEntry, ConfigError
+from repo_doctor.config import ALLOW_KINDS, AllowEntry, AllowKind, ConfigError
 from repo_doctor.czech import commits, files
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Confidence, Finding, RepoResult, Severity
@@ -38,7 +39,7 @@ from repo_doctor.scoring import (
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.next_step import fixes_text
 from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin, notify_from_thread
-from repo_doctor.tui.screens.dialogs import InputDialog
+from repo_doctor.tui.screens.dialogs import AllowReasonDialog, InputDialog
 from repo_doctor.tui.suspend import suspended
 from repo_doctor.tui.util import (
     editor_command,
@@ -753,12 +754,14 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             return
         fp = finding.fingerprint(repo.name)
 
-        def done(reason: str | None) -> None:
+        def save(reason: str | None, kind: AllowKind | None = None) -> None:
             if not reason:
                 return
             try:
                 config = self.rd.store.add_allow(
-                    AllowEntry(hash=fp, reason=reason, check=finding.check_id, repo=repo.name)
+                    AllowEntry(
+                        hash=fp, reason=reason, check=finding.check_id, repo=repo.name, kind=kind
+                    )
                 )
             except ConfigError as err:
                 self.notify(str(err), severity="error")
@@ -773,16 +776,22 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             self.notify(_("{check_id} přidán do allowlistu.").format(check_id=finding.check_id))
             self.render_all()
 
-        self.app.push_screen(
-            InputDialog(
-                _("Allowlist"),
-                _("Proč skrýt nález {check_id}? (uloží se do config.toml)").format(
-                    check_id=finding.check_id
-                ),
-                placeholder=_("např. testovací fixtura, falešný poplach"),
-            ),
-            done,
-        )
+        def chosen(choice: str | None) -> None:
+            if choice in ALLOW_KINDS:  # druh důvodu jednou klávesou (#257)
+                save(kind_label(choice), choice)
+            elif choice == "custom":
+                self.app.push_screen(
+                    InputDialog(
+                        _("Allowlist"),
+                        _("Proč skrýt nález {check_id}? (uloží se do config.toml)").format(
+                            check_id=finding.check_id
+                        ),
+                        placeholder=_("např. testovací fixtura, falešný poplach"),
+                    ),
+                    save,
+                )
+
+        self.app.push_screen(AllowReasonDialog(finding.check_id), chosen)
 
     def action_open_editor(self) -> None:
         repo, finding = self.repo, self.current

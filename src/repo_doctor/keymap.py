@@ -17,6 +17,7 @@ CONTEXTS: dict[str, str] = {
     "nav": _("Pohyb"),
     "dashboard": _("Přehled (triáž)"),
     "detail": _("Karta repa"),
+    "allow": _("Skrytí nálezu"),
     "publish": _("Odeslání oprav"),
     "fix": _("Léčba"),
     "folders": _("Složky"),
@@ -134,6 +135,11 @@ ACTIONS: tuple[KeyAction, ...] = (
         _("odeslání oprav: push, PR, merge a stav CI"),
         also=("dashboard",),
     ),
+    # skrytí nálezu (#257): důvod jednou klávesou
+    _a("allow_false_positive", "p", "allow", _("planý poplach"), "choose('false_positive')"),
+    _a("allow_accepted_risk", "a", "allow", _("přijaté riziko"), "choose('accepted_risk')"),
+    _a("allow_test_data", "t", "allow", _("testovací data"), "choose('test_data')"),
+    _a("allow_custom", "v", "allow", _("vlastní důvod (text)"), "choose('custom')"),
     # odeslání oprav (push, PR/MR, merge, stav CI)
     _a("publish_push", "P", "publish", _("poslat opravnou větev (push)")),
     _a("publish_pr", "C", "publish", _("vytvořit PR/MR z opravné větve")),

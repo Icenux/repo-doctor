@@ -361,6 +361,15 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `b` | export SBOM (CycloneDX) |
 | `p` | publishing fixes: push, PR, merge and CI state |
 
+**Hiding a finding**
+
+| Key | Action |
+|---|---|
+| `p` | false positive |
+| `a` | accepted risk |
+| `t` | test data |
+| `v` | own reason (text) |
+
 **Publishing fixes**
 
 | Key | Action |
@@ -583,6 +592,7 @@ history_size = 30
 [[allowlist]]
 hash = "0123456789abcdef" # finding fingerprint (the repo card adds it for you)
 reason = "test fixture"
+kind = "test_data"        # optional: false_positive | accepted_risk | test_data (one key on the repo card)
 
 ignore_paths = ["vendor/**"]
 ignore_repos = ["*-fork"]
@@ -831,6 +841,7 @@ repo-doctor schedule install|status|remove|test   # scheduled scan (systemd --us
 repo-doctor checks
 repo-doctor forges test [NAME]      # never prints the token
 repo-doctor config path|validate
+repo-doctor config allowlist [--top N]   # reasons for hiding; checks most often hidden as false positives (local only)
 repo-doctor update [--check]        # new version; also updates a tarball installation
 repo-doctor tools [--install] [--yes] # optional tools: state and installation
 repo-doctor tools --update | --remove TOOL  # downloaded tools: update / removal

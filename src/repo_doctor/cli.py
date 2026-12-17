@@ -1205,6 +1205,39 @@ def config_validate() -> None:
     )
 
 
+@config_app.command(
+    "allowlist",
+    help=_(
+        "Statistika allowlistu: důvody skrytí a kontroly nejčastěji skrývané jako plané "
+        "(jen z config.toml, nic se neodesílá)."
+    ),
+)
+def config_allowlist(
+    top: Annotated[
+        int, typer.Option("--top", min=1, help=_("Kolik nejhlučnějších kontrol vypsat."))
+    ] = 10,
+) -> None:
+    from repo_doctor.allowstats import allow_stats, kind_label
+
+    stats = allow_stats(_load_config().allowlist)
+    if not stats.total:
+        typer.echo(_("Allowlist je prázdný."))
+        return
+    kinds = ", ".join(
+        f"{kind_label(kind) if kind else _('jiný důvod')} {n}" for kind, n in stats.by_kind.items()
+    )
+    noun = czech.plural(stats.total, _("výjimka"), _("výjimky"), _("výjimek"))
+    typer.echo(_("Allowlist: {n} {noun} – {kinds}").format(n=stats.total, noun=noun, kinds=kinds))
+    if stats.noisy:
+        typer.echo(_("Nejčastěji skrývané jako plané:"))
+        width = max(len(check) for check, _n in stats.noisy[:top])
+        for check, n in stats.noisy[:top]:
+            typer.echo(f"  {check:<{width}}  {n}×")
+    else:
+        typer.echo(_("Žádný nález není skrytý jako planý."))
+    typer.echo(_("Počítá se jen z config.toml na tomto počítači, nic se nikam neodesílá."))
+
+
 def _print_help() -> None:
     with contextlib.suppress(SystemExit):
         app(["--help"], prog_name="repo-doctor", standalone_mode=True)

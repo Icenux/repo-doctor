@@ -329,4 +329,17 @@ PAGES: dict[str, Page] = {
             N_("ctrl+s formulář uloží, Esc ho zavře bez uložení."),
         ),
     ),
+    "allow": Page(
+        N_("Skrytí nálezu (a na kartě repa): proč nález skrýváš, zvolíš jednou klávesou."),
+        (
+            N_(
+                "Druh důvodu se uloží u výjimky v config.toml; vlastní důvod napíšeš textem, "
+                "Esc nic neskryje."
+            ),
+            N_(
+                "Nastavení (4) a příkaz repo-doctor config allowlist ukážou, které kontroly "
+                "skrýváš nejčastěji jako plané – jen z config.toml, nic se neodesílá."
+            ),
+        ),
+    ),
 }
