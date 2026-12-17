@@ -4,6 +4,8 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+## [0.4.11] – 2026-12-17
+
 ### Opraveno
 - **TUI: chybějící editor zablokoval aplikaci:** `o` na kartě repa s editorem, který není nainstalovaný (např. výchozí `vi`), nechal terminál prázdný a aplikace nereagovala ani na `Esc` a `Ctrl+C`. Textual obnoví obrazovku po pozastavení jen při normálním konci, ne po výjimce. Obrazovka se teď obnoví vždy a ukáže chybu „Editor … není nainstalovaný“. Totéž platí pro instalaci nástroje v terminálu na obrazovce Nástroje.
 - **TUI: složky z příkazové řádky přepsaly uložený sken:** `repo-doctor ~/jina-slozka` slibuje, že se nic neukládá, ale nejdřív ukázal starý výsledek všech složek a sken zadané složky (po `R`) uložil jako poslední výsledek i do historie. Další obyčejné spuštění pak ukázalo jen tu složku. Teď se zadané složky skenují hned po startu a uložený sken ani historie se nemění.
