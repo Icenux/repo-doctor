@@ -144,6 +144,8 @@ class RemoteScreen(BaseScreen):
         return out
 
     def render_view(self) -> None:
+        if not self.is_attached:  # seznam doběhl až po zavření obrazovky – není co kreslit
+            return
         p = self.rd.palette
         page = self.query_one("#remote-page")
         table = self.query_one(DataTable)
