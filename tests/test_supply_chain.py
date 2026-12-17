@@ -142,6 +142,7 @@ def test_binaries_and_makefile(tmp_path: Path) -> None:
             "lib/nastroj.jar": b"PK\x03\x04",
             "bin/app.exe": b"MZ",
             "gradle/wrapper/gradle-wrapper.jar": b"PK",
+            "gradle/wrapper/gradle-wrapper.properties": "distributionUrl=x\n",
             "tests/fixtures/x.so": b"\x7fELF",
             "src/test/resources/y.dll": b"MZ",
             "Makefile": "install:\n\tcurl -sSL https://example.com/x.sh | sh\n",
@@ -326,13 +327,18 @@ def test_long_lines_do_not_hang(tmp_path: Path) -> None:
     assert [f.location.line for f in k["pipe-to-shell"]] == [4]  # dlouhý řádek přeskočen
 
 
+_GRADLE_PROPS = "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.10-bin.zip\n"
+
+
 def test_wrapper_jars_allowed_in_subfolders(tmp_path: Path) -> None:
     """Wrapper v podsložce monorepa je pořád wrapper (#253); jinde stejné jméno ne."""
     rb = _repo(
         tmp_path,
         {
             "services/ads/gradle/wrapper/gradle-wrapper.jar": b"PK\x03\x04",
+            "services/ads/gradle/wrapper/gradle-wrapper.properties": _GRADLE_PROPS,
             "a/b/.mvn/wrapper/maven-wrapper.jar": b"PK\x03\x04",
+            "a/b/.mvn/wrapper/maven-wrapper.properties": "wrapperVersion=3.3.2\n",
             "libs/gradle-wrapper.jar": b"PK\x03\x04",
             "services/x/gradle/gradle-wrapper.jar": b"PK\x03\x04",
             "services/y/mygradle/wrapper/gradle-wrapper.jar": b"PK\x03\x04",
@@ -344,6 +350,42 @@ def test_wrapper_jars_allowed_in_subfolders(tmp_path: Path) -> None:
         "services/x/gradle/gradle-wrapper.jar",
         "services/y/mygradle/wrapper/gradle-wrapper.jar",
     ]
+
+
+def test_wrapper_jar_without_its_properties_is_reported(tmp_path: Path) -> None:
+    """Výjimka platí jen s očekávaným rozložením (#265): bez `*-wrapper.properties` ve stejné
+    složce (v gitu) je jar obyčejná binárka – v kořeni i v podsložce."""
+    rb = _repo(
+        tmp_path,
+        {
+            "gradle/wrapper/gradle-wrapper.jar": b"PK\x03\x04",
+            "svc/.mvn/wrapper/maven-wrapper.jar": b"PK\x03\x04",
+            "svc/.mvn/maven-wrapper.properties": "wrapperVersion=3.3.2\n",  # jinde než jar
+            "other/gradle/wrapper/gradle-wrapper.jar": b"PK\x03\x04",
+            "other/gradle/wrapper/gradle-wrapper.properties.bak": _GRADLE_PROPS,
+            "ok/gradle/wrapper/gradle-wrapper.jar": b"PK\x03\x04",
+            "ok/gradle/wrapper/gradle-wrapper.properties": _GRADLE_PROPS,
+        },
+    )
+    (rb.path / "gradle/wrapper/gradle-wrapper.properties").write_text(_GRADLE_PROPS)  # mimo git
+    k = _kinds(run("supply-chain", rb.path))
+    assert sorted(f.location.path or "" for f in k["binary"]) == [
+        "gradle/wrapper/gradle-wrapper.jar",
+        "other/gradle/wrapper/gradle-wrapper.jar",
+        "svc/.mvn/wrapper/maven-wrapper.jar",
+    ]
+
+
+def test_is_build_wrapper() -> None:
+    from repo_doctor.checks.supply_chain import is_build_wrapper
+
+    jar = "gradle/wrapper/gradle-wrapper.jar"
+    props = "gradle/wrapper/gradle-wrapper.properties"
+    assert is_build_wrapper(jar, {jar, props})
+    assert is_build_wrapper("a/" + jar, {"a/" + jar, "a/" + props})
+    assert not is_build_wrapper(jar, {jar})
+    assert not is_build_wrapper("a/" + jar, {"a/" + jar, props})  # nastavení jiného wrapperu
+    assert not is_build_wrapper("lib/x.jar", {"lib/x.jar", "lib/gradle-wrapper.properties"})
 
 
 def test_pipe_to_shell_bounded() -> None:

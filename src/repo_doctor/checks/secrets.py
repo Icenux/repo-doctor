@@ -159,7 +159,7 @@ class SecretsTree(Check):
             rel
             for rel in repo.all_files
             if rel.lower().endswith(ARCHIVE_EXT)
-            and not is_build_wrapper(rel)  # jar Gradle/Maven wrapperu tajemství neobsahuje
+            and not is_build_wrapper(rel, repo.tracked_set)  # jar wrapperu tajemství nemá
             and _binary(repo, rel) is True
         ]
         if archives:

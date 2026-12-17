@@ -9,8 +9,10 @@ Soubory se jen čtou (text, JSON, TOML), nic se nespouští ani nestahuje.
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import tomllib
+from collections.abc import Collection
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -41,13 +43,24 @@ MAX_LINE = 4096  # delší řádky (recept v Makefile) se nehodnotí – vygener
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 BINARY_SUFFIXES = (".jar", ".war", ".so", ".dll", ".exe", ".dylib", ".msi")
 # běžné a ověřitelné wrappery (Gradle wrapper validation, Maven wrapper) – v kořeni i v podsložce
-# monorepa (`služba/gradle/wrapper/gradle-wrapper.jar`), vždy jen na svém místě
-BINARY_ALLOWED = frozenset({"gradle/wrapper/gradle-wrapper.jar", ".mvn/wrapper/maven-wrapper.jar"})
+# monorepa (`služba/gradle/wrapper/gradle-wrapper.jar`), vždy jen na svém místě a jen s nastavením
+# wrapperu vedle (jar → soubor `*.properties`, který generátor zapisuje do stejné složky)
+BINARY_ALLOWED = {
+    "gradle/wrapper/gradle-wrapper.jar": "gradle-wrapper.properties",
+    ".mvn/wrapper/maven-wrapper.jar": "maven-wrapper.properties",
+}
 
 
-def is_build_wrapper(path: str) -> bool:
-    """Jar Gradle/Maven wrapperu na místě, kam ho nástroj generuje (i v podsložce)."""
-    return any(path == a or path.endswith("/" + a) for a in BINARY_ALLOWED)
+def is_build_wrapper(path: str, tracked: Collection[str]) -> bool:
+    """Jar Gradle/Maven wrapperu na místě, kam ho nástroj generuje (i v podsložce).
+
+    Platí jen s očekávaným rozložením: ve stejné složce je v gitu i `*-wrapper.properties`.
+    Samotné jméno a cesta nestačí – podvržený jar by se jinak schoval za výjimku.
+    """
+    for jar, props in BINARY_ALLOWED.items():
+        if path == jar or path.endswith("/" + jar):
+            return f"{posixpath.dirname(path)}/{props}" in tracked
+    return False
 
 
 TEST_DIRS = SKIP_DIRS | {"test", "tests", "__tests__", "spec", "testing", "samples", "examples"}
@@ -462,9 +475,10 @@ class SupplyChain(Check):
 
     def _binaries(self, repo: RepoContext) -> list[Finding]:
         out: list[Finding] = []
+        tracked = repo.tracked_set
         for path in repo.tracked_files:
             lower = path.lower()
-            if not lower.endswith(BINARY_SUFFIXES) or is_build_wrapper(path):
+            if not lower.endswith(BINARY_SUFFIXES) or is_build_wrapper(path, tracked):
                 continue
             if TEST_DIRS & {p.lower() for p in PurePosixPath(path).parts[:-1]}:
                 continue

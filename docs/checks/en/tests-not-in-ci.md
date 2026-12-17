@@ -12,7 +12,7 @@ Tests run indirectly are traced through task runner files – only by reading th
 - `npm run script`, `npm test`, `pnpm`/`yarn`/`bun` `script` (including `pre`/`post` scripts) – `scripts` in `package.json`,
 - `just recipe` (also the default recipe, dependencies and `alias`) – the `justfile`.
 
-If the call leads (directly or through further targets) to a test command, CI runs the tests. `tox` and `nox` count as running tests directly and inside a target or script too. Nesting depth (6), number of steps (300) and file size (256 kB) are limited; when CI runs the runner from a subfolder (`working-directory`), runner files down to depth 3 are tried. A Makefile with tests is not enough: CI must actually call the target that runs them.
+If the call leads (directly or through further targets) to a test command, CI runs the tests. `tox` and `nox` count as running tests directly and inside a target or script too. Nesting depth (6), number of steps (300) and file size (256 kB) are limited, a line longer than 4096 characters (also one joined from `\` continuations) is not read; when CI runs the runner from a subfolder (`working-directory`), runner files down to depth 3 are tried. A Makefile with tests is not enough: CI must actually call the target that runs them.
 
 ## Why it matters
 

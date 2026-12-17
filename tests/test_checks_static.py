@@ -455,6 +455,20 @@ def test_generated_wrappers_are_not_rated(tmp_path: Path) -> None:
     assert run("shell-risks", rb.path) == []
 
 
+def test_wrapper_marker_does_not_hide_risky_lines(tmp_path: Path) -> None:
+    """Značka generátoru vypne jen chybějící `set -e` (#265); `curl | sh`, `eval`… se hlásí dál."""
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("gradlew", _GRADLEW + "curl -fsSL https://example.com/x.sh | sh\n")
+    rb.write("svc/mvnw", _MVNW + 'eval "$MAVEN_OPTS"\nchmod 777 "$MAVEN_HOME"\n')
+    rb.commit()
+    found = run("shell-risks", rb.path)
+    assert sorted(f.key for f in found) == [
+        "sh:chmod-777:svc/mvnw",
+        "sh:eval:svc/mvnw",
+        "sh:pipe-to-shell:gradlew",
+    ]
+
+
 def test_hand_written_scripts_named_like_wrappers_are_rated(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     body = "#!/bin/bash\n" + 'echo "krok"\n' * 20

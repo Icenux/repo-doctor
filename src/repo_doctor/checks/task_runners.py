@@ -22,6 +22,7 @@ MAX_KB = 256  # větší Makefile/package.json/justfile se nečte
 MAX_FALLBACK = 10  # kolik souborů daného typu se zkusí, když CI nespouští runner z kořene
 MAX_INCLUDES = 20  # `include` v Makefile
 MAX_ARGS = 20  # argumentů jednoho volání
+MAX_LINE = 4096  # delší řádek (i spojený z pokračování `\`) se nečte – vyrobený obsah
 
 MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 JUSTFILES = ("justfile", "Justfile", ".justfile", "JUSTFILE")
@@ -34,9 +35,13 @@ _MAKE_CALL = re.compile(_START + r"(?:\$\(MAKE\)|\$\{MAKE\}|g?make" + _END + ")"
 _PKG_CALL = re.compile(_START + r"(npm|pnpm|yarn|bun)" + _END + _ARGS, re.M)
 _JUST_CALL = re.compile(_START + r"just" + _END + _ARGS, re.M)
 
-_MAKE_RULE = re.compile(r"^([^\t#\s=:][^=:#]*?)\s*::?(?!=)\s*(.*)$")
-_MAKE_INCLUDE = re.compile(r"^-?s?include\s+(.+)$")
-_JUST_RECIPE = re.compile(r"^@?([A-Za-z_][\w-]*)(?:\s+[^:=]*?)?\s*:(?!=)\s*(.*)$")
+# Výrazy nad řádky souborů (cizí repo = nedůvěryhodný vstup): žádné dvě sousední opakované části
+# nesmí umět pohltit stejné znaky, jinak se na vyrobeném řádku (tisíce mezer) zaseknou (#265).
+# Mezery okolo jmen a `:` se neřeší výrazem, ale až `split()`/`strip()` nad skupinami.
+_MAKE_RULE = re.compile(r"^([^\t#\s=:][^=:#]*+)::?(?!=)(.*)$")
+_MAKE_INCLUDE = re.compile(r"^-?s?include\s++(\S.*)$")
+# jméno receptu, za ním parametry (bez `:` a `=`) a `:`, ne `:=` (přiřazení)
+_JUST_RECIPE = re.compile(r"^@?([A-Za-z_][\w-]*+)(?=[\s:])[^:=]*+:(?!=)(.*)$")
 _JUST_ALIAS = re.compile(r"^alias\s+([A-Za-z_][\w-]*)\s*:=\s*([A-Za-z_][\w-]*)")
 
 # volby s hodnotou v dalším argumentu
@@ -213,6 +218,10 @@ class TaskResolver:
         lines = text.replace("\\\n", " ").splitlines()
         current: list[str] = []
         for line in lines:
+            if len(line) > MAX_LINE:  # dlouhé pravidlo ani řádek receptu se nehodnotí
+                if not line.startswith("\t"):
+                    current = []
+                continue
             if line.startswith("\t"):
                 for t in current:
                     deps, body = mk.rules[t]
@@ -383,6 +392,10 @@ class TaskResolver:
             aliases: dict[str, str] = {}
             current: str | None = None
             for line in text.splitlines():
+                if len(line) > MAX_LINE:
+                    if line[:1] not in (" ", "\t"):
+                        current = None
+                    continue
                 if line[:1] in (" ", "\t"):
                     if current is not None:
                         deps, body = jf.recipes[current]
