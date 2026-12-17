@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import inspect
+from collections.abc import Callable
+from functools import partial
 from typing import Any, cast
 
 from rich.text import Text
+from textual._context import active_app
+from textual.app import App
 from textual.binding import Binding
+from textual.dom import DOMNode
 from textual.screen import ModalScreen, Screen
 from textual.widget import Widget
 from textual.widgets import DataTable, OptionList, SelectionList, Tree
@@ -58,6 +64,66 @@ def _jump(widget: Widget | None, delta: int | None, *, to_end: bool = False) -> 
             _call(widget, "scroll_end" if to_end else "scroll_home")
         else:
             widget.scroll_relative(y=delta)
+
+
+def _with_app(app: App[Any], work: Callable[[], Any]) -> Callable[[], Any]:
+    """Práce ve vlákně zná svou aplikaci i po zavření obrazovky.
+
+    Vlákno pracovníka nemá kontext aplikace a `self.app` ho hledá přes rodiče v DOM – na
+    zavřené obrazovce tedy selže (NoActiveAppError) a pád shodí aplikaci (#260)."""
+
+    def run() -> Any:
+        token = active_app.set(app)
+        try:
+            return work()
+        finally:
+            active_app.reset(token)
+
+    return run
+
+
+class ThreadWorkMixin:
+    """Obrazovka s prací ve vlákně: výsledky předává jen přes `deliver` (#260)."""
+
+    def run_worker(self, work: Any, *args: Any, thread: bool = False, **kwargs: Any) -> Any:
+        sync_callable = (
+            callable(work)
+            and not inspect.iscoroutinefunction(work)
+            and not inspect.iscoroutinefunction(getattr(work, "func", None))
+        )
+        if thread and sync_callable:
+            work = _with_app(cast(DOMNode, self).app, work)
+        return cast(Any, super()).run_worker(work, *args, thread=thread, **kwargs)
+
+
+def deliver(
+    node: DOMNode,
+    fn: Callable[..., object],
+    *args: object,
+    closed: Callable[..., object] | None = None,
+    **kwargs: Any,
+) -> None:
+    """Předá výsledek z pracovního vlákna obrazovce (#260) – jediná cesta pro obrazovky.
+
+    Volá se z vlákna. V hlavním vlákně zavolá `fn(*args, **kwargs)`, jen když je obrazovka
+    (widget) pořád v aplikaci. Když se mezitím zavřela, její widgety už nejsou: `fn` se
+    nezavolá a místo ní `closed` se stejnými argumenty (např. jen zapamatovat stav nebo
+    oznámit výsledek), pokud je zadaná. Na otevřené obrazovce chyba (i chybějící widget)
+    projde dál jako dřív."""
+    later = None if closed is None else partial(closed, *args, **kwargs)
+    node.app.call_from_thread(_land, node, partial(fn, *args, **kwargs), later)
+
+
+def _land(node: DOMNode, call: Callable[[], object], closed: Callable[[], object] | None) -> None:
+    if node.is_attached:
+        call()
+    elif closed is not None:
+        closed()
+
+
+def notify_from_thread(node: Widget, message: str, **kwargs: Any) -> None:
+    """Hláška z pracovního vlákna – dojde i po zavření obrazovky (`notify` patří aplikaci)."""
+    node.app.call_from_thread(partial(node.notify, message, **kwargs))
 
 
 class NavMixin:
@@ -192,12 +258,12 @@ class RepoChromeMixin(ChromeMixin):
                 status = publish.local_status(Git(Path(self.path)), app.config)
             except (GitError, OSError):
                 status = None
-            app.call_from_thread(self.set_progress, status)
+            deliver(cast(DOMNode, self), self.set_progress, status)
 
         cast(Any, self).run_worker(work, thread=True, group="chrome-progress", exit_on_error=False)
 
 
-class BaseScreen(ChromeMixin, NavMixin, Screen[Any]):
+class BaseScreen(ChromeMixin, NavMixin, ThreadWorkMixin, Screen[Any]):
     """Obrazovka, kterou jde zavřít Esc (a globálně `q`)."""
 
     BINDINGS = [
@@ -209,11 +275,21 @@ class BaseScreen(ChromeMixin, NavMixin, Screen[Any]):
         self.app.pop_screen()
 
 
-class BaseModal(NavMixin, ModalScreen[Any]):
+class BaseModal(NavMixin, ThreadWorkMixin, ModalScreen[Any]):
     BINDINGS = [*bindings("nav"), Binding("escape", "cancel", _("zrušit"), key_display="esc")]
 
     def action_cancel(self) -> None:
         self.dismiss(None)
 
 
-__all__ = ["BaseModal", "BaseScreen", "ChromeMixin", "NavMixin", "RepoChromeMixin", "SelectionList"]
+__all__ = [
+    "BaseModal",
+    "BaseScreen",
+    "ChromeMixin",
+    "NavMixin",
+    "RepoChromeMixin",
+    "SelectionList",
+    "ThreadWorkMixin",
+    "deliver",
+    "notify_from_thread",
+]

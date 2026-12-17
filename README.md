@@ -35,7 +35,7 @@ push them, open a PR/MR and merge it.
 - **Works fully offline** and without any host; network checks (OSV.dev, PyPI, npm, host APIs) are an add-on.
 - **Minimal CLI** for CI (`repo-doctor scan --report md|json|html`).
 - **What's new in 0.3:** a standalone application that needs no Python or other runtime – `.deb`, `.rpm`,
-  AUR and tarball packages; updates arrive with system updates and the TUI notifies you about a new version.
+  a `PKGBUILD` for Arch and tarball packages; updates arrive with system updates and the TUI notifies you about a new version.
 - **What's new in 0.2:** the checks `ci-security` (GitHub Actions), `email-exposure`, `duplicate-clone`,
   `license-compat`, `disk-usage` and `prepush-guard`; SBOM (CycloneDX), disk **Cleanup** via the trash,
   **Sync** by fast-forward only, a scheduled scan with notifications and an MCP server for AI
@@ -341,6 +341,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `alt+1` | filter ▲ HIGH |
 | `alt+2` | filter ◆ MED |
 | `alt+3` | filter ● LOW |
+| `alt+4` | category filter (cycles) |
 | `P` | problem repos only |
 | `alt+g` | group: triage / folder / hosting / remote; on the repo card by action / category |
 | `N` | notifications: mark all as read |

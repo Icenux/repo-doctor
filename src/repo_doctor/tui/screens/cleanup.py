@@ -33,7 +33,7 @@ from repo_doctor.cleanup import (
 )
 from repo_doctor.i18n import _
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, deliver
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.util import home_path
 from repo_doctor.tui.widgets.chrome import TopBar
@@ -146,7 +146,7 @@ class CleanupScreen(BaseScreen):
                 and not item.candidate.busy
             )
         items.sort(key=lambda i: (-i.candidate.size, i.key))
-        self.app.call_from_thread(self._loaded, items)
+        deliver(self, self._loaded, items)
 
     def _loaded(self, items: list[Item]) -> None:
         self.items, self.loaded = items, True
@@ -328,9 +328,16 @@ class CleanupScreen(BaseScreen):
     @work(thread=True, exclusive=True, group="cleanup-apply")
     def do_apply(self, chosen: list[Item], permanent: bool) -> None:
         result = apply_cleanup([i.candidate for i in chosen], permanent=permanent)
-        self.app.call_from_thread(self._applied, result, permanent)
+        deliver(self, self._applied, result, permanent, closed=self._report_applied)
 
     def _applied(self, result: CleanResult, permanent: bool) -> None:
+        self._report_applied(result, permanent)
+        removed = {str(p) for p, _ in result.removed}
+        self.items = [i for i in self.items if i.key not in removed]
+        self.refresh_table()
+
+    def _report_applied(self, result: CleanResult, permanent: bool) -> None:
+        """Výsledek úklidu – oznámí se i po zavření obrazovky."""
         where = _("Trvale smazáno") if permanent else _("Přesunuto do koše")
         msg = _("{where}: {items}, uvolněno {human}.").format(
             where=where, items=czech.items(len(result.removed)), human=human(result.freed)
@@ -343,9 +350,6 @@ class CleanupScreen(BaseScreen):
             timeout=12,
             severity="warning" if result.skipped else "information",
         )
-        removed = {str(p) for p, _ in result.removed}
-        self.items = [i for i in self.items if i.key not in removed]
-        self.refresh_table()
 
 
 __all__ = ["CleanupScreen"]

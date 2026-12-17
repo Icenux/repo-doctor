@@ -132,6 +132,32 @@ async def test_sidebar_filters(tmp_path: Path) -> None:
         assert all(r.root == "~/git-archiv" and r.forge == "forgejo" for r in d.visible_repos())
 
 
+async def test_category_filter_shows_key_and_state(tmp_path: Path) -> None:
+    """#260: řádek „kategorie“ v bloku FILTR má klávesu a zaškrtávátko jako ostatní filtry."""
+    from repo_doctor.models import Category
+
+    app = make_app(tmp_path)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        d = dash(app)
+        sidebar = d.query_one("#sidebar")
+
+        def row() -> str:
+            ids = [o.id for o in sidebar.options]  # type: ignore[attr-defined]
+            option = sidebar.options[ids.index("f:category")]  # type: ignore[attr-defined]
+            return str(option.prompt)
+
+        assert row().startswith("□ kategorie ") and row().endswith("  alt+4")
+        await pilot.press("alt+4")
+        first = next(iter(Category))
+        assert d.state.filters.category is first
+        assert row().startswith(f"■ {first.label} ") and row().endswith("  alt+4")
+        for _ in Category:  # dokola zpět na „vše“
+            await pilot.press("cent_sign")  # ESC 4 z linuxového terminálu
+        assert d.state.filters.category is None
+        assert row().startswith("□ kategorie ")
+
+
 async def test_search(tmp_path: Path) -> None:
     app = make_app(tmp_path)
     async with app.run_test(size=(100, 31)) as pilot:
@@ -1404,3 +1430,70 @@ async def test_cli_folders_scan_at_start_and_keep_saved_scan(
         await pilot.pause()
         assert [r.name for r in app.result.repos] == [r.name for r in repos]
     assert saved == []
+
+
+@pytest.mark.parametrize("one_off", [True, False], ids=["cli-folders", "saved-folders"])
+async def test_cli_folders_do_not_show_delta_from_saved_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, one_off: bool
+) -> None:
+    """Změna „od včerejška“ z uložené historie patří uloženým složkám, ne jednorázovému skenu."""
+    from repo_doctor import history
+
+    monkeypatch.setattr(history, "previous_delta", lambda *a, **k: {"high": 3})
+    monkeypatch.setattr(history, "save_last_scan", lambda *a, **k: None)
+    monkeypatch.setattr(history, "record", lambda *a, **k: None)
+    app = make_app(
+        tmp_path,
+        scanner_factory=fake_factory(sample_result().repos[:1], 0.01),
+        roots_override=[str(tmp_path)] if one_off else None,
+        auto_scan=True,
+        history_delta=None,  # jako při skutečném spuštění: z historie
+    )
+    async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.pause()
+        if not one_off:
+            app.start_scan()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        status = app.screen.status_default()  # type: ignore[attr-defined]
+    assert status is not None
+    if one_off:
+        assert app.history_delta == {}
+        assert "včerejška" not in status.text
+    else:
+        assert "od včerejška: +3 ▲ HIGH" in status.text
+
+
+def test_cli_folders_do_not_load_saved_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Uložený poslední sken patří jiným složkám: při složkách z příkazové řádky se nenačte."""
+    from repo_doctor import history
+
+    loaded: list[object] = []
+
+    def load_last_scan(*a: object, **k: object) -> object:
+        loaded.append(a)
+        return sample_result()
+
+    monkeypatch.setattr(history, "load_last_scan", load_last_scan)
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(CONFIG)
+
+    def start(roots: list[str] | None) -> RepoDoctorApp:
+        return RepoDoctorApp(
+            store=ConfigStore(cfg),
+            roots_override=roots,
+            auto_scan=False,
+            load_cache=True,
+            update_checker=lambda: None,
+            history_delta={},
+        )
+
+    one_off = start([str(tmp_path)])
+    assert loaded == []
+    assert one_off.result.repos == []
+    assert not one_off.stale_cache
+    saved = start(None)  # kontrola: bez složek z příkazové řádky se uložený sken načte
+    assert loaded
+    assert saved.result.repos

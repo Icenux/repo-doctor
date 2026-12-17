@@ -35,7 +35,7 @@ from repo_doctor.scoring import (
 )
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.next_step import fixes_text
-from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
+from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin, notify_from_thread
 from repo_doctor.tui.screens.dialogs import InputDialog
 from repo_doctor.tui.suspend import suspended
 from repo_doctor.tui.util import (
@@ -820,22 +820,22 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         try:
             write_sbom(repo_path, out)
         except FileExistsError:
-            self.app.call_from_thread(
-                self.notify,
+            notify_from_thread(
+                self,
                 _("{out} už existuje – nepřepisuji.").format(out=out),
                 severity="error",
                 timeout=8,
             )
             return
         except (OSError, ValueError) as err:
-            self.app.call_from_thread(
-                self.notify,
+            notify_from_thread(
+                self,
                 _("SBOM nejde uložit: {err}").format(err=err),
                 severity="error",
                 timeout=8,
             )
             return
-        self.app.call_from_thread(self.notify, _("SBOM uložen: {out}").format(out=out))
+        notify_from_thread(self, _("SBOM uložen: {out}").format(out=out))
 
     def action_copy_path(self) -> None:
         repo = self.repo

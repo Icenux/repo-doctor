@@ -21,7 +21,7 @@ from repo_doctor.httpclient import HttpError
 from repo_doctor.i18n import _
 from repo_doctor.sshhelp import explain_ssh_error
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, deliver, notify_from_thread
 from repo_doctor.tui.screens.forms import CloneDialog, CloneRequest
 from repo_doctor.tui.util import git_state, home_path
 from repo_doctor.tui.widgets.chrome import TopBar
@@ -225,9 +225,7 @@ class RemoteScreen(BaseScreen):
 
     @work(thread=True, group="clone")
     def do_clone(self, req: CloneRequest, forge: str, repo: ForgeRepo) -> None:
-        self.app.call_from_thread(
-            self.notify, _("Klonuji {full_name}…").format(full_name=repo.full_name)
-        )
+        notify_from_thread(self, _("Klonuji {full_name}…").format(full_name=repo.full_name))
         try:
             Git.clone(req.url, req.dest)
         except (GitError, FileExistsError) as err:
@@ -240,17 +238,21 @@ class RemoteScreen(BaseScreen):
                 )
             else:
                 msg = str(err)
-            self.app.call_from_thread(
-                self.notify, _("Klon selhal: {msg}").format(msg=msg), severity="error", timeout=10
+            notify_from_thread(
+                self, _("Klon selhal: {msg}").format(msg=msg), severity="error", timeout=10
             )
             return
-        self.app.call_from_thread(self._cloned, req.dest, forge, repo)
+        deliver(self, self._cloned, req.dest, forge, repo, closed=self._report_cloned)
 
     def _cloned(self, dest: Path, forge: str, repo: ForgeRepo) -> None:
         self.missing = [
             (f, r) for f, r in self.missing if not (f == forge and r.full_name == repo.full_name)
         ]
         self.render_view()
+        self._report_cloned(dest, forge, repo)
+
+    def _report_cloned(self, dest: Path, forge: str, repo: ForgeRepo) -> None:
+        """Hotový klon – oznámí se i po zavření obrazovky."""
         self.notify(
             _("Naklonováno do {home_path}. {key} spustí sken.").format(
                 home_path=home_path(str(dest)), key=self.rd.key("scan_all")

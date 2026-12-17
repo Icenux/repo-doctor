@@ -539,10 +539,14 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             mark=False,
             key=app.key("group_cycle"),
         )
-        cat = (
-            _("kat.: {label}").format(label=f.category.label) if f.category else _("kategorie: vše")
+        # vypnuto „kategorie“, zapnuto jen název kategorie – s klávesou se delší text nevejde
+        item(
+            ("■ " + f.category.label) if f.category is not None else "□ " + _("kategorie"),
+            "",
+            "f:category",
+            mark=False,
+            key=app.key("filter_category"),
         )
-        item("  " + cat, "", "f:category", active=f.category is not None, mark=False)
         sb.clear_options()
         sb.add_options(opts)
         if hl is not None and hl < len(opts) and not opts[hl].disabled:
@@ -671,8 +675,8 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             self._severity_filter(Severity(oid[6:]))
             return
         elif oid == "f:category":
-            cats: list[Category | None] = [None, *Category]
-            f.category = cats[(cats.index(f.category) + 1) % len(cats)]
+            self.action_filter_category()
+            return
         self.refresh_data()
 
     @on(Input.Changed, "#search")
@@ -795,6 +799,13 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
     def action_group_cycle(self) -> None:
         order = ["triage", "root", "forge", "remote"]
         self.state.group_by = order[(order.index(self.state.group_by) + 1) % len(order)]  # type: ignore[assignment]
+        self.refresh_data()
+
+    def action_filter_category(self) -> None:
+        """Kategorie dokola: vše → první → … → poslední → vše."""
+        cats: list[Category | None] = [None, *Category]
+        f = self.state.filters
+        f.category = cats[(cats.index(f.category) + 1) % len(cats)]
         self.refresh_data()
 
     def set_category(self, category: Category | None) -> None:
