@@ -33,6 +33,27 @@ PLACEHOLDER_USERS = frozenset(
         "example",
         "foo",
         "bar",
+        "baz",
+        "qux",
+        "quux",
+        "foobar",
+        "foobaz",
+        "hello",
+        "world",
+        "someone",
+        "somebody",
+        "myuser",
+        "myname",
+        "yourusername",
+        "your-username",
+        "your_username",
+        "testuser",
+        "demo",
+        "sample",
+        "xxx",
+        "johndoe",
+        "janedoe",
+        "jane",
         "john",
         "jdoe",
         "alice",
@@ -66,6 +87,15 @@ PLACEHOLDER_USERS = frozenset(
         "tester",
     }
 )
+# číslované varianty vzorových jmen (`user1`, `test2`, `foo3`)
+_NUMBERED_PLACEHOLDER = re.compile(r"(?:user|test|demo|foo|bar)\d{1,3}", re.IGNORECASE)
+
+
+def is_placeholder_user(name: str) -> bool:
+    """Jméno z ukázek a testů (domovská složka `user`, `foobar`), ne skutečný účet."""
+    return name.casefold() in PLACEHOLDER_USERS or bool(_NUMBERED_PLACEHOLDER.fullmatch(name))
+
+
 HOME_PATH = re.compile(
     r"(?<![\w.-])(?:/home|/Users|[A-Za-z]:\\{1,2}Users)[/\\]{1,2}([A-Za-z0-9][\w.-]{0,63})(?=[/\\])"
 )
@@ -117,7 +147,7 @@ def home_users(text: str) -> Iterator[tuple[int, str]]:
             continue
         for m in HOME_PATH.finditer(line):
             name = m.group(1)
-            if name.casefold() not in PLACEHOLDER_USERS and not name.startswith("$"):
+            if not is_placeholder_user(name) and not name.startswith("$"):
                 yield lineno, name
 
 
@@ -127,7 +157,7 @@ def _own_home_term() -> str | None:
     for root in HOME_ROOTS:
         if home.startswith(root):
             name = home[len(root) :].split("/", 1)[0]
-            if name and name.casefold() not in PLACEHOLDER_USERS:
+            if name and not is_placeholder_user(name):
                 return root + name
     return None
 

@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.supply_chain import is_build_wrapper
 from repo_doctor.czech import plural
 from repo_doctor.gitwrap import GitError, GitTimeout
 from repo_doctor.i18n import N_, _
@@ -157,7 +158,9 @@ class SecretsTree(Check):
         archives = [
             rel
             for rel in repo.all_files
-            if rel.lower().endswith(ARCHIVE_EXT) and _binary(repo, rel) is True
+            if rel.lower().endswith(ARCHIVE_EXT)
+            and not is_build_wrapper(rel)  # jar Gradle/Maven wrapperu tajemství neobsahuje
+            and _binary(repo, rel) is True
         ]
         if archives:
             findings.append(

@@ -14,6 +14,12 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 - **TUI: pád Vzdálených rep po rychlém odchodu:** když se obrazovka zavřela dřív, než hosting vrátil seznam rep, aplikace spadla na chybějícím widgetu (`NoMatches '#remote-page'`). Pozdě doběhlý seznam se teď nekreslí.
 - **TUI: příkaz Theme v paletě shodil aplikaci:** paleta (`ctrl+p`) nabízela vestavěný příkaz Textualu „Theme“. Styly repo-doctoru znají jen vlastní téma, takže jiné (např. `textual-light`) skončilo chybou stylesheetu a pádem. Příkaz v paletě už není.
 - **TUI: allowlist v Nastavení ukázal jen hlavičku:** tabulka skrytých nálezů na konci posuvné obrazovky dostala jen zbytek místa, takže řádky nebyly vidět a `d` odebíralo naslepo. Tabulka teď roste podle počtu záznamů (nejvýš 12 řádků).
+- **Méně planých nálezů (#253):** sken veřejných projektů ukázal nálezy, které nic neznamenají.
+  - `deps-lockfile-missing` hlásil MED u npm a Python knihovny (express). Publikovaná knihovna (npm balíček s `files`/`main` bez `private`, Python balíček s `[build-system]` bez spouštěcího bodu) teď dostane LOW s vysvětlením. Odhad je opatrný: v pochybnostech jde o aplikaci a zůstává MED.
+  - `tests-not-in-ci` nepoznal testy spouštěné přes `make richtest` (cobra). Kontrola teď čte cíle v Makefile (i závislosti, `$(MAKE) -C`, `include`), skripty v `package.json` (`npm run`, `pnpm`, `yarn`, `bun`) a recepty v `justfile` a dohledá, kam volání vede. Nic se nespouští, hloubka i velikost souborů jsou omezené. CI, které testy opravdu nevolá, se hlásí dál.
+  - `personal-data` hlásil zástupná jména v cestách (domovská složka uživatele `hello` nebo `foobar`). Seznam vzorových jmen je delší (`foobar`, `hello`, `someone`, `user1`…).
+  - `shell-risks` hodnotil vygenerované `gradlew` a `mvnw`. Poznají se podle jména a hlavičky generátoru a přeskakují se; ručně psaný skript stejného jména se hodnotí dál.
+  - `supply-chain` a `scan-incomplete` hlásily jar Gradle/Maven wrapperu v podsložce monorepa (`služba/gradle/wrapper/gradle-wrapper.jar`). Výjimka teď platí i v podsložkách, ale jen na místě wrapperu.
 - **TUI: texty odkazovaly na zrušené „Notifikace“:** dialogy „Vyléčit a dotáhnout“ a „Dotáhnout automaticky“, hláška po spuštění workflow a nápověda posílaly uživatele do bloku Notifikace, který od #215 nahradil blok „Běží a čeká“. Texty teď jmenují blok „Běží a čeká“ (anglicky Running and waiting).
 
 ## [0.4.8] – 2026-12-16

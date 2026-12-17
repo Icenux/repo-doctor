@@ -326,6 +326,26 @@ def test_long_lines_do_not_hang(tmp_path: Path) -> None:
     assert [f.location.line for f in k["pipe-to-shell"]] == [4]  # dlouhý řádek přeskočen
 
 
+def test_wrapper_jars_allowed_in_subfolders(tmp_path: Path) -> None:
+    """Wrapper v podsložce monorepa je pořád wrapper (#253); jinde stejné jméno ne."""
+    rb = _repo(
+        tmp_path,
+        {
+            "services/ads/gradle/wrapper/gradle-wrapper.jar": b"PK\x03\x04",
+            "a/b/.mvn/wrapper/maven-wrapper.jar": b"PK\x03\x04",
+            "libs/gradle-wrapper.jar": b"PK\x03\x04",
+            "services/x/gradle/gradle-wrapper.jar": b"PK\x03\x04",
+            "services/y/mygradle/wrapper/gradle-wrapper.jar": b"PK\x03\x04",
+        },
+    )
+    k = _kinds(run("supply-chain", rb.path))
+    assert sorted(f.location.path or "" for f in k["binary"]) == [
+        "libs/gradle-wrapper.jar",
+        "services/x/gradle/gradle-wrapper.jar",
+        "services/y/mygradle/wrapper/gradle-wrapper.jar",
+    ]
+
+
 def test_pipe_to_shell_bounded() -> None:
     from repo_doctor.checks.ci_security import PIPE_TO_SHELL
 
