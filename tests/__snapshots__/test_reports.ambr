@@ -28,8 +28,9 @@
   border-radius:6px;padding:4px 8px}
   table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--border);
   vertical-align:top}th{color:var(--accent);font-weight:600}
-  .repo summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
-  .repo summary::before{content:'▸';color:var(--muted)}.repo[open] summary::before{content:'▾'}
+  .repo>summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+  .repo>summary::before{content:'▸';color:var(--muted)}.repo[open]>summary::before{content:'▾'}
+  .places>summary{cursor:pointer;color:var(--accent)}.places ul{margin:4px 0;padding-left:18px}
   .score{font-weight:700}.s-bad{color:var(--high)}.s-warn{color:var(--med)}.s-ok{color:var(--ok)}
   code{background:var(--sel);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
   .stripe{border-left:4px solid var(--border)}.stripe.s-bad{border-color:var(--high)}
@@ -357,6 +358,7 @@
             }
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -598,6 +600,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -796,6 +799,7 @@
             }
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -973,6 +977,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1133,6 +1138,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1291,6 +1297,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1449,6 +1456,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1563,6 +1571,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1683,6 +1692,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1765,6 +1775,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1827,6 +1838,7 @@
           "low": 0
         },
         "findings": [],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1909,6 +1921,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -1971,6 +1984,7 @@
           "low": 0
         },
         "findings": [],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},
@@ -2053,6 +2067,7 @@
             "data": {}
           }
         ],
+        "groups": [],
         "allowlisted": 0,
         "hidden_fakes": 0,
         "skipped": {},

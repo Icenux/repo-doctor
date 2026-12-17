@@ -22,7 +22,8 @@ from repo_doctor.checkdocs import left_steps
 from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.cleanup import human
 from repo_doctor.config import ALLOW_KINDS, AllowEntry, AllowKind, ConfigError
-from repo_doctor.czech import commits, files
+from repo_doctor.czech import commits, files, more, places
+from repo_doctor.grouping import FindingGroup, group
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Confidence, Finding, RepoResult, Severity
 from repo_doctor.scoring import (
@@ -87,6 +88,71 @@ def short_desc(f: Finding) -> str:
     if f.kind and where:
         return f"{f.kind} · {where}"
     return f.message
+
+
+def place_desc(f: Finding) -> str:
+    """Místo ve skupině stejných nálezů (#255): kde a zpráva („ci.yml:18 · akce … “)."""
+    where = f.location.render()
+    return f"{where} · {f.message}" if where else f.message
+
+
+GROUP_PLACES = 12  # kolik míst skupiny vypíše diagnóza, zbytek je v rozbaleném seznamu
+
+
+def group_diagnosis(g: FindingGroup, app: RepoDoctorApp) -> Text:
+    """Diagnóza skupiny stejných nálezů (#255): počet, místa a postup jednou pro všechny."""
+    p = app.palette
+    muted = Style(color=p.muted)
+    head = Style(color=p.accent, bold=True)
+    t = Text()
+    t.append(
+        f"{g.severity.symbol} {g.severity.short}",
+        style=Style(color=p.severity(g.severity), bold=True),
+    )
+    t.append(f"  {_(g.title)}\n\n", style=Style(color=p.text, bold=True))
+
+    def row(label: str, value: str | Text) -> None:
+        t.append(f"{label:<8}", style=muted)
+        t.append(value if isinstance(value, Text) else Text(value, style=Style(color=p.text)))
+        t.append("\n")
+
+    row(_("skupina"), _("{places} · stejná kontrola i pravidlo").format(places=places(g.count)))
+    if g.confidence is not None:
+        row(_("jistota"), confidence_text(g.first, p))
+    if g.kind:
+        row(_("typ"), g.kind)
+    fixable = sum(1 for f in g.findings if f.fixable)
+    if fixable:
+        fix = Text(
+            _("✓ léčba") if fixable == g.count else _("✓ léčba u {n}").format(n=places(fixable)),
+            style=Style(color=p.ok, bold=True),
+        )
+        fix.append(f" · {app.key('open_fix')}", style=muted)
+        row(_("oprava"), fix)
+    else:
+        row(_("oprava"), Text(_("ručně – postup níže"), style=Style(color=p.med)))
+    t.append(_("\nMÍSTA\n"), style=head)
+    for f in g.findings[:GROUP_PLACES]:
+        mark = f.severity.symbol + ("?" if f.band_severity is not f.severity else "")
+        t.append(f"{mark} ", style=Style(color=p.severity(f.severity)))
+        t.append(place_desc(f) + "\n", style=Style(color=p.text))
+    if g.count > GROUP_PLACES:
+        t.append(more(g.count - GROUP_PLACES) + "\n", style=muted)
+    doc = load_doc(g.check_id)
+    if doc and doc.why:
+        t.append(_("\nPROČ TO VADÍ\n"), style=head)
+        t.append(doc.why + "\n", style=Style(color=p.text))
+    steps = (left_steps(doc, list(g.findings)) if fixable else doc.steps) if doc else []
+    if steps:
+        t.append(_("\nCO ZBÝVÁ NA TOBĚ\n"), style=Style(color=p.med, bold=True))
+        for i, step in enumerate(steps, start=1):
+            t.append(f"{i}  ", style=Style(color=p.med, bold=True))
+            t.append(step.replace("`", "") + "\n", style=Style(color=p.text))
+    t.append(
+        _("\nEnter rozbalí místa – otevřít soubor nebo skrýt (allowlist) jde jednotlivé místo."),
+        style=muted,
+    )
+    return t
 
 
 def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
@@ -533,6 +599,7 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         super().__init__()
         self.path = path
         self.current: Finding | None = None
+        self.current_group: FindingGroup | None = None  # vybraný řádek se stejnými nálezy (#255)
         self.by_action = True  # #216: nálezy podle toho, co s nimi; alt+g přepne na kategorie
 
     @property
@@ -548,7 +615,7 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         yield Static(id="card-header")
         with Horizontal(id="card-body"):
             with Vertical(id="findings-panel"):
-                tree: Tree[Finding | str | None] = Tree(_("nálezy"), id="findings")
+                tree: Tree[Finding | FindingGroup | str | None] = Tree(_("nálezy"), id="findings")
                 tree.show_root = False
                 tree.guide_depth = 2
                 yield tree
@@ -585,7 +652,14 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         header.update(card_header(repo, app, self.app.size.width))
         tree = self.query_one(Tree)
         keep = self.current.fingerprint(repo.name) if self.current else None
+        keep_group = self.current_group.key if self.current_group else None
         collapsed = {n.data for n in tree.root.children if not n.is_expanded and n.children}
+        opened = {  # rozbalené skupiny stejných nálezů (#255) zůstanou rozbalené
+            c.data.key
+            for n in tree.root.children
+            for c in n.children
+            if isinstance(c.data, FindingGroup) and c.is_expanded
+        }
         tree.clear()
         panel = self.query_one("#findings-panel")
         how = _("podle toho, co s nimi") if self.by_action else _("podle kategorií")
@@ -598,23 +672,53 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         mark_w = (
             2 if any(f.severity is Severity.HIGH and not f.sets_band for f in repo.findings) else 1
         )
+        desc_w = inner - id_w - mark_w + 1 - (2 if self.by_action else 4)  # „ ✓“
+
+        def leaf_text(f: Finding | FindingGroup, head: str, desc: str, width: int) -> Text:
+            mark = f.severity.symbol + ("?" if f.band_severity is not f.severity else "")
+            leaf = Text(f"{mark:<{mark_w}} ", style=Style(color=p.severity(f.severity)))
+            leaf.append(head, style=Style(color=p.text))
+            if width >= 8:
+                text = Text(desc, style=Style(color=p.muted))
+                text.truncate(width, overflow="ellipsis")
+                leaf.append_text(text)
+            fixable = f.all_fixable if isinstance(f, FindingGroup) else f.fixable
+            if not self.by_action and fixable:
+                leaf.append(" ✓", style=Style(color=p.ok))
+            return leaf
+
         for key, mark, title, items, hint in self._groups(repo):
             label = Text(f"{mark} {_(title)} · {len(items)}", style=Style(color=p.text, bold=True))
             if hint:
                 label.append(f"   {hint}", style=Style(color=p.muted))
             node = tree.root.add(label, data=key, expand=bool(items) and key not in collapsed)
-            for f in items:
-                mark = f.severity.symbol + ("?" if f.band_severity is not f.severity else "")
-                leaf = Text(f"{mark:<{mark_w}} ", style=Style(color=p.severity(f.severity)))
-                leaf.append(f"{f.check_id:<{id_w}}", style=Style(color=p.text))
-                desc_w = inner - id_w - mark_w + 1 - (2 if self.by_action else 4)  # „ ✓“
-                if desc_w >= 8:
-                    desc = Text(short_desc(f), style=Style(color=p.muted))
-                    desc.truncate(desc_w, overflow="ellipsis")
-                    leaf.append_text(desc)
-                if not self.by_action and f.fixable:
-                    leaf.append(" ✓", style=Style(color=p.ok))
-                n = node.add_leaf(leaf, data=f)
+            for item in group(items):
+                if isinstance(item, FindingGroup):
+                    # stejné nálezy (#255): jeden řádek s počtem, místa se rozbalí pod ním
+                    g = item
+                    count = f"{places(g.count)} · {_(g.title)}"  # počet první, název se zkrátí
+                    # značka rozbalení (2 znaky) posune řádek; popis začne pod popisy nálezů
+                    head_w = max(len(g.check_id) + 1, id_w - 2)
+                    gnode = node.add(
+                        leaf_text(g, f"{g.check_id:<{head_w}}", count, desc_w - head_w + id_w - 2),
+                        data=g,
+                        expand=g.key in opened,
+                    )
+                    if first is None:
+                        first = gnode
+                    if keep_group is not None and g.key == keep_group:
+                        kept = gnode
+                    for f in g.findings:
+                        n = gnode.add_leaf(
+                            leaf_text(f, "", place_desc(f), desc_w + id_w - 2), data=f
+                        )
+                        if keep is not None and f.fingerprint(repo.name) == keep:
+                            kept = n
+                    continue
+                f = item
+                n = node.add_leaf(
+                    leaf_text(f, f"{f.check_id:<{id_w}}", short_desc(f), desc_w), data=f
+                )
                 if first is None:
                     first = n
                 if keep is not None and f.fingerprint(repo.name) == keep:
@@ -625,24 +729,26 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         )
         hint_text.append(_("a allowlist · skryje nález"), style=Style(color=p.muted))
         self.query_one("#findings-hint", Static).update(hint_text)
-        self.query_one("#diagnosis").border_title = (
-            _(" DIAGNÓZA · {id} ").format(id=self.current.check_id)
-            if self.current
-            else _(" DIAGNÓZA ")
-        )
         target = kept or first
         if target is not None:
-            if target.parent is not None:
-                target.parent.expand()
+            parent = target.parent
+            while parent is not None:  # i skupina stejných nálezů, ve které je vybrané místo
+                parent.expand()
+                parent = parent.parent
             if kept is not None:
                 # Řádky stromu se přepočítají až po překreslení – dřív by kurzor skočil na první řádek (#135)
                 tree.call_after_refresh(tree.move_cursor, target)
             else:
                 tree.move_cursor(target)
-            self.current = target.data
+            self._select(target.data)
         else:
-            self.current = None
+            self._select(None)
         self._show()
+
+    def _select(self, data: object) -> None:
+        """Vybraný nález, nebo skupina stejných nálezů (#255) – pak `current` není žádný."""
+        self.current = data if isinstance(data, Finding) else None
+        self.current_group = data if isinstance(data, FindingGroup) else None
 
     def _groups(self, repo: RepoResult) -> list[tuple[str, str, str, list[Finding], str]]:
         """Skupiny stromu: (klíč, značka, název, nálezy, nápověda s klávesou)."""
@@ -714,11 +820,13 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         self.render_all()
 
     def _show(self) -> None:
-        self.query_one("#diag", Static).update(diagnosis(self.current, self.rd))
+        g = self.current_group
+        shown = self.current or (g.first if g else None)
+        self.query_one("#diag", Static).update(
+            group_diagnosis(g, self.rd) if g else diagnosis(self.current, self.rd)
+        )
         self.query_one("#diagnosis").border_title = (
-            _(" DIAGNÓZA · {id} ").format(id=self.current.check_id)
-            if self.current
-            else _(" DIAGNÓZA ")
+            _(" DIAGNÓZA · {id} ").format(id=shown.check_id) if shown else _(" DIAGNÓZA ")
         )
         if self.is_mounted:
             with contextlib.suppress(Exception):
@@ -726,10 +834,10 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             self.rd.refresh_chrome()
 
     @on(Tree.NodeHighlighted)
-    def _node(self, event: Tree.NodeHighlighted[Finding | None]) -> None:
-        # uzly skupin nesou klíč skupiny (str), nález jen listy
-        if isinstance(event.node.data, Finding):
-            self.current = event.node.data
+    def _node(self, event: Tree.NodeHighlighted[Finding | FindingGroup | None]) -> None:
+        # uzly skupin nesou klíč skupiny (str), nález listy, stejné nálezy FindingGroup (#255)
+        if isinstance(event.node.data, Finding | FindingGroup):
+            self._select(event.node.data)
             self._show()
 
     # ------------------------------------------------------------------ akce
@@ -740,9 +848,9 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         if not any(f.fixable for f in repo.findings):
             self.notify(_("Repo nemá žádné automaticky opravitelné nálezy."), severity="warning")
             return
-        self.rd.open_fix(
-            repo.path, self.current.check_id if self.current and self.current.fixable else None
-        )
+        f, g = self.current, self.current_group  # i skupina stejných nálezů (#255)
+        check = f.check_id if f and f.fixable else g.check_id if g and g.fixable else None
+        self.rd.open_fix(repo.path, check)
 
     def action_publish_open(self) -> None:
         self.rd.open_publish(self.path)

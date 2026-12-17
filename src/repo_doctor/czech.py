@@ -47,6 +47,11 @@ def files(n: int) -> str:
     return count(n, _("soubor"), _("soubory"), _("souborů"))
 
 
+def places(n: int) -> str:
+    """`1 místo`, `3 místa`, `5 míst` – skupina stejných nálezů (#255)."""
+    return count(n, _("místo"), _("místa"), _("míst"))
+
+
 def more(n: int) -> str:
     """`… a 1 další`, `… a 5 dalších`."""
     return _("… a {n} {dalsi}").format(n=n, dalsi=plural(n, _("další"), _("další"), _("dalších")))

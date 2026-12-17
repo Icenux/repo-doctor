@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from tests import factory as fx
-from tests.sample import sample_result
+from tests.sample import grouped_result, sample_result
 from tests.tui_helpers import make_app
 
 SIZES = [(80, 24), (100, 30), (160, 48)]  # #220: úzký, střední a široký terminál
@@ -50,6 +50,14 @@ def test_fix_confirm(snap_compare: Any, tmp_path: Path, size: tuple[int, int]) -
         await pilot.pause()
 
     assert snap_compare(_fix_app(tmp_path), terminal_size=size, run_before=run_before)
+
+
+@pytest.mark.parametrize("expand", [False, True], ids=["sbaleno", "rozbaleno"])
+def test_detail_grouped(snap_compare: Any, tmp_path: Path, expand: bool) -> None:
+    """Stejné nálezy jako jeden řádek s počtem míst; Enter rozbalí seznam míst (#255)."""
+    press = ["enter", "enter", "j"] if expand else ["enter"]
+    app = make_app(tmp_path, result=grouped_result())
+    assert snap_compare(app, terminal_size=(100, 30), press=press)
 
 
 # Velikost wireframů (100×31) – zdroj obrázků v dokumentaci.

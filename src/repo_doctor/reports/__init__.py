@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
+from repo_doctor.grouping import FindingGroup
 from repo_doctor.i18n import _
 from repo_doctor.masking import redact
 from repo_doctor.models import Confidence, Finding, ScanResult
@@ -32,6 +33,24 @@ def visibility_label(visibility: str) -> str:
 def confidence_note(f: Finding) -> str:
     """Jistota u závažnosti (#252): „ · odhad“, „ · pravděpodobný“; jistý nález nic nepřidává."""
     return "" if f.confidence is Confidence.CERTAIN else f" · {f.confidence.label}"
+
+
+def group_confidence_note(g: FindingGroup) -> str:
+    """Jistota u skupiny (#255): jen když je u všech nálezů stejná, jinak ji nese každé místo."""
+    c = g.confidence
+    return "" if c is None or c is Confidence.CERTAIN else f" · {c.label}"
+
+
+def place_note(f: Finding, g: FindingGroup) -> str:
+    """Co se u místa ve skupině liší od skupiny: závažnost, jistota, oprava léčbou."""
+    parts = []
+    if g.mixed_severity:
+        parts.append(f.severity.short)
+    if g.confidence is None and f.confidence is not Confidence.CERTAIN:
+        parts.append(f.confidence.label)
+    if f.fixable and not g.all_fixable:
+        parts.append("✓")
+    return f" ({', '.join(parts)})" if parts else ""
 
 
 def confidence_legend() -> str:
