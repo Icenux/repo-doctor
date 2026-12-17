@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Projde celou historii (`git log --all -p`) a skenuje přidané řádky stejnými pravidly jako `secrets-tree` (včetně notebooků a záznamů HAR). Nález ukazuje commit, který tajemství přidal. Kromě větví a tagů prohledá i místa, kam se tajemství snadno dostane a odkud se nedostane pryč samo:
+Projde celou historii (`git log --all -p`) a skenuje přidané řádky stejnými pravidly jako `secrets-tree` (včetně notebooků a záznamů HAR). Nález ukazuje commit, který tajemství přidal. Jistota nálezu (jistý / pravděpodobný / odhad) a označení „(vypadá jako ukázka)“ se řídí stejnými pravidly jako u `secrets-tree`. Kromě větví a tagů prohledá i místa, kam se tajemství snadno dostane a odkud se nedostane pryč samo:
 
 - **zprávy commitů a anotace tagů**,
 - **všechny stashe** (`stash@{0}`, `stash@{1}`…) včetně změn v pracovním stromu, indexu a nesledovaných souborů uložených přes `git stash -u`,

@@ -18,6 +18,7 @@ from textual.events import Resize
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
+from repo_doctor.checkdocs import left_steps
 from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.checks.base import RepoContext
 from repo_doctor.config import ConfigError, effective_for_repo, load_repo_overrides
@@ -336,8 +337,10 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         if notes:
             t.append("\n" + wrapped(" · ".join(notes), width), style=Style(color=p.muted))
         doc = load_doc(check_id)
-        if doc and doc.left:
-            left = _("ručně: {step}").format(step=doc.left[0].replace("`", ""))
+        repo = self.repo
+        mine = [f for f in (repo.findings if repo else []) if f.check_id == check_id]
+        if doc and (steps := left_steps(doc, mine)):
+            left = _("ručně: {step}").format(step=steps[0].replace("`", ""))
             t.append("\n" + wrapped(left, width), style=Style(color=p.med))
         t.append("\n")  # mezera mezi položkami
         return t

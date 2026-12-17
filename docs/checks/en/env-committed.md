@@ -1,6 +1,6 @@
 # env-committed – Committed sensitive file
 
-**Category:** Security · **Severity:** HIGH (shell history MEDIUM, databases and dumps MEDIUM/LOW) · **Automatic fix:** yes
+**Category:** Security · **Severity:** HIGH (shell history MEDIUM, databases and dumps MEDIUM/LOW, `.env` and `*.tfvars` with placeholders only LOW) · **Automatic fix:** yes
 
 ## What the check looks for
 
@@ -13,6 +13,14 @@ Looks among versioned files in every repo, public or private, for:
 - Terraform state (`*.tfstate`, `*.tfstate.backup`), kubeconfig (`kubeconfig`, `*.kubeconfig`, `.kube/config`) and WireGuard configurations (a `*.conf` file with an `[Interface]` section and `PrivateKey`);
 - shell history (`.bash_history`, `.zsh_history`) – MEDIUM;
 - databases and dumps: `*.sqlite`, `*.sqlite3`, `*.db`, `*.dump` from 64 kB (MEDIUM) and `*.sql` from 1 MB (LOW). Smaller files, `Thumbs.db` and files in `migrations/` or `schema/` folders are not reported – they are usually a schema or an empty database.
+
+For `.env`, `.env.*`, `*.env` and `terraform.tfvars` the content counts too (#252); a file over `limits.max_file_kb` or a binary one is judged by its name only (HIGH, certain):
+
+- if the `secrets-tree` scanner (the same rules and entropy) finds a secret in it, the finding is HIGH with the same confidence as in `secrets-tree` (one step lower in tests and examples);
+- a value under a key such as `PASSWORD`, `SECRET`, `TOKEN`, `API_KEY`, `client_secret`, also glued together (`DBPASSWORD`, `GITHUBTOKEN`, `MYSQLPWD`) or ending in `_KEY` (`LICENSE_KEY`; not data keys such as `PRIMARY_KEY`, `SORT_KEY`), a password in a URL (everything between `://` and the last `@`, including `/`, `@` or `:`; only an empty, default development, whole placeholder or variable reference password is innocent), a random user (token) in a URL, or a long random value under another key → HIGH, **likely**. Under a key whose last word is a password (`DB_PASSWORD`, `PIN`, `API_KEY`, `DBPASSWORD`) even a small number is a secret (`DB_PASSWORD=1234`, `PIN=4821`); where the secret word only qualifies another value (`PASSWORD_MIN_LENGTH`, `TOKEN_TTL`, `PIN_LENGTH`), a number is fine. Short ambiguous words (`pass`, `auth`, `salt`, `pin`) count only as a whole word, so `BYPASS_CACHE`, `COMPASS_MODE`, `AUTHOR`, `PING` and `SPINNER` are not secrets; `TOKENIZER` is a setting, not a token, and a bare `PWD`/`OLDPWD` is the shell working directory (`DB_PWD` is a password);
+- only empty, placeholder (the whole value: `<project_id_here>`, `{{ token }}`, `xxxx`, `changeme`, `your-…-here`; `changeme-<token>` is not a placeholder), variable references (`$VAR`, `${VAR}`, `$(…)`, `${VAR:-default}` only with an innocent default), boolean and null (`true`, `false`, `none`, `null`) or small numeric values under a key that is not a password, short words and default development passwords (`postgres`) → **LOW, guess**: the current content gives nothing away, it just does not belong in git (an earlier version of the file in history may still have held real secrets). It does not put the repo into the HIGH band.
+
+Private keys, Terraform state, kubeconfig and other files that are sensitive by nature are always reported as HIGH, certain – their content is not judged. The finding fingerprint (allowlist) does not change with the severity or confidence.
 
 ## Why it matters
 
@@ -27,6 +35,11 @@ These files almost always contain passwords, tokens or private keys. Terraform s
 
 1. Treat the passwords and keys from the file as leaked and replace them with the provider.
 2. To get them out of history too, see `explain secrets-history` (repo-doctor does not rewrite history).
+
+## What is left to you for a guess
+
+1. The current content looks harmless, but if the file ever held real values, they stay in history – rotate them. The `secrets-history` check looks for them there (`explain secrets-history`).
+2. Do not put real secrets into the file; they belong in environment variables, a password manager or a file outside the repo.
 
 ## Steps
 

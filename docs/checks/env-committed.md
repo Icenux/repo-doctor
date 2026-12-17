@@ -1,6 +1,6 @@
 # env-committed – Commitnutý citlivý soubor
 
-**Kategorie:** Bezpečnost · **Severity:** HIGH (historie shellu MEDIUM, databáze a dumpy MEDIUM/LOW) · **Automatická oprava:** ano
+**Kategorie:** Bezpečnost · **Severity:** HIGH (historie shellu MEDIUM, databáze a dumpy MEDIUM/LOW, `.env` a `*.tfvars` jen se zástupnými hodnotami LOW) · **Automatická oprava:** ano
 
 ## Co kontrola hledá
 
@@ -13,6 +13,14 @@ Hledá ve verzovaných souborech v každém repu, veřejném i privátním:
 - stav Terraformu (`*.tfstate`, `*.tfstate.backup`), kubeconfig (`kubeconfig`, `*.kubeconfig`, `.kube/config`) a konfigurace WireGuardu (soubor `*.conf` se sekcí `[Interface]` a `PrivateKey`);
 - historii shellu (`.bash_history`, `.zsh_history`) – MEDIUM;
 - databáze a dumpy: `*.sqlite`, `*.sqlite3`, `*.db`, `*.dump` od 64 kB (MEDIUM) a `*.sql` od 1 MB (LOW). Menší soubory, `Thumbs.db` a soubory ve složkách `migrations/` nebo `schema/` se nehlásí – obvykle jde o schéma nebo prázdnou databázi.
+
+U `.env`, `.env.*`, `*.env` a `terraform.tfvars` rozhoduje i obsah (#252); soubor nad `limits.max_file_kb` nebo binární se posuzuje jen podle názvu (HIGH, jistý):
+
+- najde-li v něm tajemství skener ze `secrets-tree` (stejná pravidla i entropie), je nález HIGH se stejnou jistotou jako u `secrets-tree` (v testech a příkladech o stupeň nižší);
+- hodnota pod klíčem jako `PASSWORD`, `SECRET`, `TOKEN`, `API_KEY`, `client_secret`, i slepeným (`DBPASSWORD`, `GITHUBTOKEN`, `MYSQLPWD`) nebo končícím na `_KEY` (`LICENSE_KEY`; ne datové klíče jako `PRIMARY_KEY`, `SORT_KEY`), heslo v URL (vše mezi `://` a posledním `@`, i s `/`, `@` nebo `:`; nevinné je jen prázdné, výchozí vývojové, celé zástupné nebo odkaz na proměnnou), náhodný uživatel (token) v URL nebo dlouhá náhodná hodnota pod jiným klíčem → HIGH, **pravděpodobný**. Pod klíčem, jehož poslední slovo je heslo (`DB_PASSWORD`, `PIN`, `API_KEY`, `DBPASSWORD`), je tajemstvím i malé číslo (`DB_PASSWORD=1234`, `PIN=4821`); kde tajné slovo jen upřesňuje jiný údaj (`PASSWORD_MIN_LENGTH`, `TOKEN_TTL`, `PIN_LENGTH`), číslo nevadí. Krátká víceznačná slova (`pass`, `auth`, `salt`, `pin`) platí jen jako celé slovo, takže `BYPASS_CACHE`, `COMPASS_MODE`, `AUTHOR`, `PING` ani `SPINNER` tajemství nejsou; `TOKENIZER` je nastavení, ne token, a samotné `PWD`/`OLDPWD` je pracovní složka shellu (`DB_PWD` heslo je);
+- jen prázdné, zástupné (celá hodnota: `<project_id_here>`, `{{ token }}`, `xxxx`, `changeme`, `your-…-here`; `changeme-<token>` zástupné není), odkazy na proměnnou (`$VAR`, `${VAR}`, `$(…)`, `${VAR:-výchozí}` jen s nevinnou výchozí hodnotou), logické a nulové (`true`, `false`, `none`, `null`) či malé číselné hodnoty pod klíčem, který heslo není, krátká slova a výchozí vývojová hesla (`postgres`) → **LOW, odhad**: současný obsah nic neprozrazuje, jen do gitu nepatří (dřívější verze souboru v historii ale skutečná tajemství mít mohla). Do pásma HIGH repo nesrazí.
+
+Privátní klíče, stav Terraformu, kubeconfig a další soubory citlivé už svou podstatou se hlásí vždy jako HIGH, jistý – obsah se u nich neposuzuje. Otisk nálezu (allowlist) se změnou závažnosti ani jistoty nemění.
 
 ## Proč to vadí
 
@@ -27,6 +35,11 @@ Tyto soubory téměř vždy obsahují hesla, tokeny nebo privátní klíče. Sta
 
 1. Hesla a klíče ze souboru považuj za prozrazená a vyměň je u poskytovatele.
 2. Chceš-li je dostat i z historie, viz `explain secrets-history` (přepis historie repo-doctor nedělá).
+
+## Co zbývá na tobě u odhadu
+
+1. Současný obsah vypadá neškodně, ale pokud soubor někdy obsahoval skutečné hodnoty, zůstávají v historii – rotuj je. V historii je hledá kontrola `secrets-history` (`explain secrets-history`).
+2. Do souboru nepiš skutečná tajemství; patří do proměnných prostředí, správce hesel nebo souboru mimo repo.
 
 ## Postup
 

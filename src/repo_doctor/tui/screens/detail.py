@@ -17,12 +17,13 @@ from textual.events import Resize
 from textual.widgets import Static, Tree
 
 from repo_doctor import history
+from repo_doctor.checkdocs import left_steps
 from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.cleanup import human
 from repo_doctor.config import AllowEntry, ConfigError
 from repo_doctor.czech import commits, files
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Category, Finding, RepoResult, Severity
+from repo_doctor.models import Category, Confidence, Finding, RepoResult, Severity
 from repo_doctor.scoring import (
     HIGH_BAND_TOP,
     MINOR_MAX,
@@ -31,6 +32,7 @@ from repo_doctor.scoring import (
     breakdown,
     deductions,
     gauge,
+    guessed_high,
     score_label,
 )
 from repo_doctor.tui.bindings import bindings
@@ -106,13 +108,17 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
             style=text,
         )
         return t
-    parts = [(sev, n, lost) for sev, (n, lost) in breakdown(repo.findings).items() if n]
+    parts = [(sev, "", n, lost) for sev, (n, lost) in breakdown(repo.findings).items() if n]
+    guesses, guess_lost = guessed_high(repo.findings)
+    if guesses:  # HIGH odhady (#252) hned za jistými HIGH
+        at = 1 if parts and parts[0][0] is Severity.HIGH else 0
+        parts.insert(at, (Severity.HIGH, "?", guesses, guess_lost))
     if parts:
         t.append(_("  proč: "), style=muted)
-        for i, (sev, n, lost) in enumerate(parts):
+        for i, (sev, mark, n, lost) in enumerate(parts):
             if i:
                 t.append("  ")
-            t.append(f"{n} {sev.symbol}", style=Style(color=p.severity(sev)))
+            t.append(f"{n} {sev.symbol}{mark}", style=Style(color=p.severity(sev)))
             t.append(f" −{lost}", style=muted)
         # pravidla skládání: co se nevejde na řádek skóre, pokračuje na dalším (užší terminál)
         dim = Style(color=p.dim)
@@ -219,8 +225,9 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
 
 def _score_rule(repo: RepoResult, p: Palette) -> list[tuple[str, Text]]:
     """Jak se srážky skládají do skóre (#230), stejně jako `scoring.score`: jedna kontrola
-    sráží nejvýš strop, MED a LOW se sčítají se zpomalením (nejvýš MINOR_MAX) a s HIGH
-    nálezem je skóre v pásmu 1–39. Bez HIGH tedy platí 100 − srážka.
+    sráží nejvýš strop, MED a LOW (i HIGH odhady, #252) se sčítají se zpomalením (nejvýš
+    MINOR_MAX) a s jistým či pravděpodobným HIGH nálezem je skóre v pásmu 1–39. Jinak tedy
+    platí 100 − srážka.
 
     Vrací části s oddělovačem před nimi – hlavička je podle šířky skládá na řádky."""
     d = deductions(repo.findings)
@@ -230,6 +237,9 @@ def _score_rule(repo: RepoResult, p: Palette) -> list[tuple[str, Text]]:
     capped = [
         sev for sev, (n, lost) in breakdown(repo.findings).items() if n and lost < n * PENALTY[sev]
     ]
+    guesses, guess_lost = guessed_high(repo.findings)
+    if guess_lost < guesses * PENALTY[Severity.HIGH] and Severity.HIGH not in capped:
+        capped.insert(0, Severity.HIGH)
     if capped:
         caps = " ".join(f"{sev.symbol}−{PER_CHECK_CAP[sev]}" for sev in capped)
         parts.append(
@@ -240,7 +250,21 @@ def _score_rule(repo: RepoResult, p: Palette) -> list[tuple[str, Text]]:
             (
                 " → ",
                 Text(
-                    _("◆● dohromady −{minor} (nejvýš −{cap})").format(minor=d.minor, cap=MINOR_MAX),
+                    (
+                        _("◆●▲? dohromady −{minor} (nejvýš −{cap})")
+                        if d.guessed
+                        else _("◆● dohromady −{minor} (nejvýš −{cap})")
+                    ).format(minor=d.minor, cap=MINOR_MAX),
+                    style=muted,
+                ),
+            )
+        )
+    if d.guessed:
+        parts.append(
+            (
+                " · ",
+                Text(
+                    _("▲? odhad – do 1–{top} nesráží").format(top=HIGH_BAND_TOP),
                     style=muted,
                 ),
             )
@@ -409,6 +433,7 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
 
     doc = load_doc(finding.check_id)
     row(_("nález"), finding.message)
+    row(_("jistota"), confidence_text(finding, p))
     where = finding.location.render()
     if where:
         row(_("kde"), where)
@@ -440,7 +465,7 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
             n += 1
             t.append(f"{n}  ", style=Style(color=p.ok))
             t.append(step.replace("`", "") + "\n", style=Style(color=p.text))
-    left = (doc.left if finding.fixable else doc.steps) if doc else []
+    left = (left_steps(doc, [finding]) if finding.fixable else doc.steps) if doc else []
     if left or finding.fixable:
         t.append(_("\nCO ZBÝVÁ NA TOBĚ\n"), style=Style(color=p.med, bold=True))
     for step in left:
@@ -458,6 +483,19 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
         t.append("\n" + doc.note + "\n", style=Style(color=p.med))
     t.append("\n")
     t.append_text(finding_actions(finding, app))
+    return t
+
+
+def confidence_text(finding: Finding, p: Palette) -> Text:
+    """Jistota nálezu (#252); u HIGH odhadu i to, že repo do pásma HIGH nesráží."""
+    c = finding.confidence
+    color = {Confidence.CERTAIN: p.text, Confidence.LIKELY: p.med, Confidence.GUESS: p.muted}[c]
+    t = Text(c.label, style=Style(color=color))
+    if finding.severity is Severity.HIGH and not finding.sets_band:
+        t.append(
+            _(" · strhne body, repo do pásma HIGH (1–{top}) nedá").format(top=HIGH_BAND_TOP),
+            style=Style(color=p.dim),
+        )
     return t
 
 
@@ -555,15 +593,20 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         kept = None
         inner = max(24, (panel.size.width or self.app.size.width * 2 // 5) - 8)
         id_w = min(24, max((len(f.check_id) for f in repo.findings), default=8) + 1)
+        # HIGH odhad má v seznamu ▲? jako v řádku skóre (#252); sloupec se rozšíří jen tehdy
+        mark_w = (
+            2 if any(f.severity is Severity.HIGH and not f.sets_band for f in repo.findings) else 1
+        )
         for key, mark, title, items, hint in self._groups(repo):
             label = Text(f"{mark} {_(title)} · {len(items)}", style=Style(color=p.text, bold=True))
             if hint:
                 label.append(f"   {hint}", style=Style(color=p.muted))
             node = tree.root.add(label, data=key, expand=bool(items) and key not in collapsed)
             for f in items:
-                leaf = Text(f"{f.severity.symbol} ", style=Style(color=p.severity(f.severity)))
+                mark = f.severity.symbol + ("?" if f.band_severity is not f.severity else "")
+                leaf = Text(f"{mark:<{mark_w}} ", style=Style(color=p.severity(f.severity)))
                 leaf.append(f"{f.check_id:<{id_w}}", style=Style(color=p.text))
-                desc_w = inner - id_w - (2 if self.by_action else 4)  # místo na „ ✓“
+                desc_w = inner - id_w - mark_w + 1 - (2 if self.by_action else 4)  # „ ✓“
                 if desc_w >= 8:
                     desc = Text(short_desc(f), style=Style(color=p.muted))
                     desc.truncate(desc_w, overflow="ellipsis")

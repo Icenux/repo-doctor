@@ -4,11 +4,13 @@ text pro `explain` i detail v TUI."""
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 from repo_doctor.i18n import _, language
+from repo_doctor.models import Confidence, Finding
 
 
 @dataclass(frozen=True)
@@ -56,8 +58,21 @@ class CheckDoc:
         return self._numbered(_("Co zbývá na tobě"))
 
     @property
+    def left_guess(self) -> list[str]:
+        """Co zbývá ručně, když jsou všechny nálezy kontroly jen odhad (#252) – nepovinné."""
+        return self._numbered(_("Co zbývá na tobě u odhadu"))
+
+    @property
     def note(self) -> str:
         return self.section(_("Poznámka"))
+
+
+def left_steps(doc: CheckDoc, findings: Sequence[Finding]) -> list[str]:
+    """Kroky „Co zbývá na tobě“ k nálezům; jsou-li všechny jen odhad a popis kontroly má vlastní
+    sekci pro odhad, platí ta (např. `.env` jen se zástupnými hodnotami nic neprozradil)."""
+    if findings and all(f.confidence is Confidence.GUESS for f in findings) and doc.left_guess:
+        return doc.left_guess
+    return doc.left
 
 
 def _candidates() -> list[Path]:

@@ -8,7 +8,7 @@ from html import escape
 from repo_doctor.czech import repositories
 from repo_doctor.i18n import _, language
 from repo_doctor.models import Category, RepoResult, ScanResult, Severity
-from repo_doctor.reports import local_time, visibility_label
+from repo_doctor.reports import confidence_legend, confidence_note, local_time, visibility_label
 from repo_doctor.reports.markdown import fix_legend
 from repo_doctor.scoring import band, gauge, score_label, sort_score
 
@@ -100,9 +100,13 @@ def _repo(r: RepoResult) -> str:
         if f.snippet:
             where += f" <code>{escape(f.snippet)}</code>"
         fix = " ✓" if f.fixable else ""
+        note = confidence_note(f)
+        conf = f"<span class=muted>{escape(note)}</span>" if note else ""
         rows.append(
-            f'<tr class=f data-sev="{f.severity.value}" data-cat="{f.category.value}">'
-            f'<td class="sev-{f.severity.value}">{f.severity.symbol} {f.severity.short}</td>'
+            f'<tr class=f data-sev="{f.severity.value}" data-cat="{f.category.value}" '
+            f'data-confidence="{f.confidence.value}">'
+            f'<td class="sev-{f.severity.value}">{f.severity.symbol} {f.severity.short}'
+            f"{conf}</td>"
             f"<td><code>{escape(f.check_id)}</code>{fix}</td><td>{escape(f.message)}</td><td>{where}</td></tr>"
         )
     body = (
@@ -191,7 +195,7 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
 <main>
 {"".join(_repo(r) for r in repos)}
 </main>
-<footer class=muted>{fix_legend(lambda cmd: f"<code>{escape(cmd)}</code>", escape)}</footer>
+<footer class=muted>{fix_legend(lambda cmd: f"<code>{escape(cmd)}</code>", escape)}<br>{escape(confidence_legend())}</footer>
 <script>{JS}</script>
 </body>
 </html>

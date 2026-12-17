@@ -81,6 +81,10 @@ GENERAL: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             N_("▲ HIGH / ◆ MED / ● LOW – závažnost nálezu; skóre repa je z nich odvozené."),
             N_(
+                "Jistota nálezu – jistý / pravděpodobný / odhad; odhad (např. ukázkový klíč "
+                "v návodu) strhne body, ale repo do pásma HIGH (1–39) nedá."
+            ),
+            N_(
                 "Allowlist (a na kartě) skryje nález, který bereš jako záměr; "
                 "odebrat ho jde v Nastavení (4)."
             ),

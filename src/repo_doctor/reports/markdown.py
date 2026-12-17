@@ -8,7 +8,7 @@ from datetime import datetime
 
 from repo_doctor.i18n import _
 from repo_doctor.models import RepoResult, ScanResult, Severity
-from repo_doctor.reports import local_time, visibility_label
+from repo_doctor.reports import confidence_legend, confidence_note, local_time, visibility_label
 from repo_doctor.scoring import band, gauge, score_label, sort_score
 
 
@@ -96,7 +96,7 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
                     where = f"{where} · {_code(f.snippet)}" if where else _code(f.snippet)
                 fix = " ✓" if f.fixable else ""
                 lines.append(
-                    f"| {f.severity.symbol} {f.severity.short} | `{f.check_id}`{fix} | {_cell(f.message)} | {_cell(where)} |"
+                    f"| {f.severity.symbol} {f.severity.short}{confidence_note(f)} | `{f.check_id}`{fix} | {_cell(f.message)} | {_cell(where)} |"
                 )
             lines.append("")
         if r.skipped:
@@ -116,5 +116,5 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
             lines += [_("Skryto jako zjevně vymyšlené hodnoty: {n}").format(n=r.hidden_fakes), ""]
     if clean:
         lines += [_("## Bez nálezů ✓"), "", ", ".join(f"`{_cell(r.name)}`" for r in clean), ""]
-    lines += ["---", fix_legend(lambda cmd: f"`{cmd}`"), ""]
+    lines += ["---", fix_legend(lambda cmd: f"`{cmd}`"), "", confidence_legend(), ""]
     return "\n".join(lines)

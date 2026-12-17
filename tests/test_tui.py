@@ -484,7 +484,7 @@ async def test_export(tmp_path: Path) -> None:
         await pilot.press("e")
         await pilot.pause()
     data = json.loads(target.read_text())
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
     assert "AKIA…(20 znaků)" in target.read_text()
 
 

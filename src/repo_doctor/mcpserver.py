@@ -132,6 +132,11 @@ class FindingOut(BaseModel):
     repo: str
     check_id: str
     severity: str
+    confidence: str = Field(
+        "certain",
+        description="certain | likely | guess. A guess (e.g. a secret in docs, a .env with "
+        "placeholders only) never puts the repo into the HIGH band.",
+    )
     category: str
     title: str
     message: str
@@ -216,6 +221,7 @@ def _finding(repo: RepoResult, f: Finding) -> FindingOut:
         repo=repo.name,
         check_id=f.check_id,
         severity=f.severity.value,
+        confidence=f.confidence.value,
         category=f.category.value,
         title=_text(f.title, 200),
         message=_text(f.message),

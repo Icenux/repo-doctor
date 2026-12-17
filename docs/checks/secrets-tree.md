@@ -8,6 +8,8 @@ Prochází sledované i nesledované (neignorované) soubory a hledá API klíč
 
 Jedno tajemství je jeden nález. Je-li stejné tajemství i v historii, nález má pole `in_history_since` (commit, od kterého v historii je) a `secrets-history` ho zvlášť nehlásí. Hlásí-li stejné tajemství na stejném řádku i jiná kontrola (`ENV`/`ARG` v Dockerfile u `docker-hygiene`, tajemství ve výchozí hodnotě proměnné Terraformu nebo heslo mimo vault u `iac-risks`, natvrdo zapsaný `SECRET_KEY` u `python-risks`), její zpráva je v poli `also_reported_by` a do počtu nálezů ani skóre se nepočítá podruhé. Otisky nálezů se nemění, existující záznamy v allowlistu platí dál.
 
+Jistota nálezu (#252): tajemství s jednoznačným formátem poskytovatele (token s prefixem, privátní klíč) je **jisté**, obecné pravidlo podle klíčového slova a entropie (i `generic-api-key` z gitleaksu) **pravděpodobné**. V návodu, příkladu nebo testu – složky `docs/`, `examples/`, `samples/`, `demo/`, `tests/`, `spec/`…, soubory `.md`, `.rst`, `.adoc` a testy jako `test_*.py`, `*_test.go`, `*.spec.ts` – je jistota o stupeň nižší a zpráva končí „(vypadá jako ukázka)“. Nález se nezahazuje. Formát poskytovatele zůstává i tam aspoň pravděpodobný: skutečný token vložený do README je běžný únik, zjevné výmysly už odfiltroval skener. Obecné tajemství v ukázce je tedy **odhad** – ukáže se a strhne body, ale repo do pásma HIGH (skóre 1–39) nedá. S gitleaksem i bez něj je jistota stejná.
+
 ## Proč to vadí
 
 Tajemství ve verzovaném souboru se dostane do každého klonu, zálohy a forku. Jakmile je jednou commitnuté, zůstává v historii i po smazání.

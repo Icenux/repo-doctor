@@ -18,6 +18,15 @@
       "title": "AuthorCount",
       "type": "object"
     },
+    "Confidence": {
+      "enum": [
+        "certain",
+        "likely",
+        "guess"
+      ],
+      "title": "Confidence",
+      "type": "string"
+    },
     "EcosystemInfo": {
       "properties": {
         "name": {
@@ -62,6 +71,11 @@
         },
         "severity": {
           "$ref": "#/$defs/Severity"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence",
+          "default": "certain",
+          "description": "How sure the check is: certain, likely or guess. A guess is shown and deducts points, but never puts the repository into the HIGH band (score 1–39)."
         },
         "category": {
           "title": "Category",
@@ -232,6 +246,7 @@
           "type": "boolean"
         },
         "band": {
+          "description": "Triage group by the most severe finding; a HIGH guess counts as medium",
           "title": "Band",
           "type": "string"
         },
@@ -723,7 +738,7 @@
   },
   "properties": {
     "schema_version": {
-      "default": 2,
+      "default": 3,
       "title": "Schema Version",
       "type": "integer"
     },
@@ -797,5 +812,5 @@
   ],
   "title": "JReport",
   "type": "object",
-  "$id": "https://github.com/Luquas95/repo-doctor/report-schema-v2.json"
+  "$id": "urn:repo-doctor:report-schema:v3"
 }

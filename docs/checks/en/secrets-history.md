@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Goes through the whole history (`git log --all -p`) and scans added lines with the same rules as `secrets-tree` (including notebooks and HAR recordings). The finding shows the commit that added the secret. Besides branches and tags it also searches places where secrets easily end up and do not go away on their own:
+Goes through the whole history (`git log --all -p`) and scans added lines with the same rules as `secrets-tree` (including notebooks and HAR recordings). The finding shows the commit that added the secret. The confidence (certain / likely / guess) and the “(looks like an example)” note follow the same rules as in `secrets-tree`. Besides branches and tags it also searches places where secrets easily end up and do not go away on their own:
 
 - **commit messages and tag annotations**,
 - **all stashes** (`stash@{0}`, `stash@{1}`…) including working tree changes, the index and untracked files saved with `git stash -u`,
