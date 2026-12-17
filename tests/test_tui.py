@@ -12,7 +12,7 @@ from repo_doctor.config import ConfigStore
 from repo_doctor.tui.app import RepoDoctorApp
 from repo_doctor.tui.screens.dashboard import DashboardScreen, TriageList
 from repo_doctor.tui.screens.detail import DetailScreen
-from repo_doctor.tui.screens.dialogs import ConfirmDialog, InputDialog
+from repo_doctor.tui.screens.dialogs import AllowReasonDialog, ConfirmDialog, InputDialog
 from repo_doctor.tui.screens.export import ExportScreen
 from repo_doctor.tui.screens.fix import FixScreen
 from repo_doctor.tui.screens.folders import FoldersScreen
@@ -245,6 +245,8 @@ async def test_detail_actions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         assert copied and copied[0].endswith("infra-notes")
         before = len(detail.repo.findings)  # type: ignore[union-attr]
         await pilot.press("a")
+        assert isinstance(app.screen, AllowReasonDialog)
+        await pilot.press("v")  # vlastní důvod textem (#257)
         assert isinstance(app.screen, InputDialog)
         await pilot.press("enter")  # prázdný důvod se nepřijme
         assert isinstance(app.screen, InputDialog)

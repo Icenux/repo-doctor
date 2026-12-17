@@ -11,6 +11,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static
 
 from repo_doctor.i18n import _
+from repo_doctor.keymap import BY_ID, key_label
+from repo_doctor.tui.bindings import bindings
 
 
 class ConfirmDialog(ModalScreen[bool]):
@@ -116,6 +118,64 @@ class InputDialog(ModalScreen[str | None]):
     @on(Button.Pressed, "#cancel")
     def _cancel(self) -> None:
         self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+# (id akce v keymap.py, volba) – pořadí v dialogu skrytí nálezu (#257)
+ALLOW_CHOICES: tuple[tuple[str, str], ...] = (
+    ("allow_false_positive", "false_positive"),
+    ("allow_accepted_risk", "accepted_risk"),
+    ("allow_test_data", "test_data"),
+    ("allow_custom", "custom"),
+)
+
+
+class AllowReasonDialog(ModalScreen[str | None]):
+    """Proč skrýt nález (#257): druh důvodu jednou klávesou, `custom` = vlastní text.
+
+    Vrací druh (`false_positive`, `accepted_risk`, `test_data`), `custom`, nebo None (zrušeno).
+    """
+
+    BINDINGS = [Binding("escape", "cancel", _("zrušit"), key_display="esc"), *bindings("allow")]
+    # výchozí tlačítko je Zrušit: enter nic neskryje, důvod se volí klávesou nebo myší
+    AUTO_FOCUS = "#cancel"
+
+    def __init__(self, check_id: str) -> None:
+        super().__init__()
+        self.check_id = check_id
+
+    def compose(self) -> ComposeResult:
+        keymap = getattr(self.app, "keymap_ids", None)
+        with Vertical(classes="dialog", id="allow-reason") as box:
+            box.border_title = " {title} ".format(title=_("Skrýt nález"))
+            yield Static(
+                _("Proč skrýt nález {check_id}? (uloží se do config.toml)").format(
+                    check_id=self.check_id
+                )
+            )
+            with Vertical(id="allow-choices"):
+                for action_id, choice in ALLOW_CHOICES:
+                    key = key_label(action_id, keymap)
+                    yield Button(
+                        f"{key}  {BY_ID[action_id].description}",
+                        id=f"kind-{choice}",
+                        compact=True,
+                    )
+            with Horizontal(classes="buttons"):
+                yield Button(_("Zrušit"), id="cancel")
+            yield Static(_("klávesa = zvolit důvod · esc zrušit"), classes="hint")
+
+    @on(Button.Pressed)
+    def _pressed(self, event: Button.Pressed) -> None:
+        if event.button.id and event.button.id.startswith("kind-"):
+            self.dismiss(event.button.id.removeprefix("kind-"))
+        else:
+            self.dismiss(None)
+
+    def action_choose(self, choice: str) -> None:
+        self.dismiss(choice)
 
     def action_cancel(self) -> None:
         self.dismiss(None)

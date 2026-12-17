@@ -13,6 +13,7 @@ from textual.widgets import Button, DataTable, Input, Label, Select, SelectionLi
 from textual.widgets.selection_list import Selection
 
 from repo_doctor import schedule
+from repo_doctor.allowstats import allow_stats, kind_label, noisy_summary
 from repo_doctor.checks import all_checks
 from repo_doctor.config import MCP_WRITES, ConfigError, LimitsConfig
 from repo_doctor.i18n import N_, _
@@ -293,6 +294,7 @@ class SettingsScreen(BaseScreen):
             )
             yield Label(_("Allowlist nálezů (d odebere vybraný)"))
             yield DataTable(id="allowlist", cursor_type="row")
+            yield Static("", classes="hint", id="allow-stats")
             yield Static("", classes="error", id="settings-error")
         yield KeyBar(
             [
@@ -425,7 +427,7 @@ class SettingsScreen(BaseScreen):
 
     def on_mount(self) -> None:
         table = self.query_one("#allowlist", DataTable)
-        table.add_columns("hash", _("kontrola"), "repo", _("důvod"))
+        table.add_columns("hash", _("kontrola"), "repo", _("druh"), _("důvod"))
         self._fill_allowlist()
         self.refresh_schedule()
         self._show_editor()
@@ -443,10 +445,29 @@ class SettingsScreen(BaseScreen):
         table.clear()
         for entry in self.rd.config.allowlist:
             table.add_row(
-                entry.hash, entry.check or "—", entry.repo or "—", entry.reason, key=entry.hash
+                entry.hash,
+                entry.check or "—",
+                entry.repo or "—",
+                kind_label(entry.kind),
+                entry.reason,
+                key=entry.hash,
             )
         if not self.rd.config.allowlist:
-            table.add_row("—", "", "", _("prázdný (nález skryješ klávesou a v kartě repa)"))
+            table.add_row("—", "", "", "", _("prázdný (nález skryješ klávesou a v kartě repa)"))
+        self._fill_allow_stats()
+
+    def _fill_allow_stats(self) -> None:
+        """Které kontroly se skrývají nejčastěji jako plané (#257) – jen z config.toml."""
+        stats = allow_stats(self.rd.config.allowlist)
+        if stats.noisy:
+            text = _("Nejčastěji skrývané jako plané: {checks}").format(checks=noisy_summary(stats))
+        elif stats.total:
+            text = _("Žádný nález není skrytý jako planý.")
+        else:
+            text = ""
+        if text:
+            text += _(" (počítá se jen z config.toml, nic se neodesílá)")
+        self.query_one("#allow-stats", Static).update(text)
 
     def _save(self, fn: Any, *args: Any) -> bool:
         err = self.query_one("#settings-error", Static)

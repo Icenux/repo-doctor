@@ -20,6 +20,9 @@ from repo_doctor.models import Severity
 ForgeType = Literal["github", "gitea", "forgejo", "gitlab"]
 TokenSource = Literal["keyring", "file", "env", "cmd", "none"]
 LicenseId = Literal["MIT", "ISC", "BSD-2-Clause", "Unlicense"]
+# Proč je nález skrytý (#257); starší záznamy allowlistu druh nemají (None).
+AllowKind = Literal["false_positive", "accepted_risk", "test_data"]
+ALLOW_KINDS: tuple[AllowKind, ...] = ("false_positive", "accepted_risk", "test_data")
 
 # Název platformy, jak ho uživatel zná (sloupec HOSTING, levý panel).
 FORGE_TYPE_LABELS: dict[str, str] = {
@@ -152,6 +155,7 @@ class AllowEntry(_Model):
     reason: str = Field(min_length=1)
     check: str | None = None
     repo: str | None = None
+    kind: AllowKind | None = None
 
 
 # Klíče `[ui]` zrušené v #89 (jediné téma, levý panel bez přepínače); ve starých configech
