@@ -128,6 +128,7 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("open_web", "w", "detail", _("otevřít na webu"), meaning="web"),
     _a("copy_path", "y", "detail", _("kopírovat cestu")),
     _a("export_sbom", "b", "detail", _("export SBOM (CycloneDX)"), show=False),
+    _a("verify_token", "t", "detail", _("ověřit u poskytovatele, jestli token platí"), show=False),
     _a(
         "publish_open",
         "p",

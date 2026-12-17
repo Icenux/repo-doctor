@@ -25,6 +25,7 @@ from repo_doctor.config import ALLOW_KINDS, AllowEntry, AllowKind, ConfigError
 from repo_doctor.czech import commits, files, more, places
 from repo_doctor.grouping import FindingGroup, group
 from repo_doctor.i18n import N_, _
+from repo_doctor.liveness import DATA_KEY, SECRET_CHECKS, Verdict
 from repo_doctor.models import Category, Confidence, Finding, RepoResult, Severity
 from repo_doctor.scoring import (
     HIGH_BAND_TOP,
@@ -490,7 +491,7 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
     t.append(f"  {_(finding.title)}\n\n", style=Style(color=p.text, bold=True))
 
     # názvy polí z `data` bývají delší (fixed_in, package) – sloupec podle nejdelšího + mezera
-    shown_keys = [k for k in finding.data if k not in ("count", "rule")]
+    shown_keys = [k for k in finding.data if k not in ("count", "rule", DATA_KEY)]
     width = max([8, *(len(k) + 1 for k in shown_keys)])
 
     def row(label: str, value: str | Text) -> None:
@@ -510,8 +511,12 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
         sn = Text(finding.snippet, style=Style(color=p.med))
         sn.append(_("   odmaskovat nejde · o otevře soubor"), style=Style(color=p.dim))
         row(_("ukázka"), sn)
+    if (verdict := finding.data.get(DATA_KEY)) in tuple(Verdict):  # ověření tokenu (#258)
+        v = Verdict(str(verdict))
+        color = {Verdict.LIVE: p.high, Verdict.DEAD: p.ok, Verdict.UNKNOWN: p.muted}[v]
+        row(_("token"), Text(v.label, style=Style(color=color, bold=True)))
     for key, value in finding.data.items():
-        if key in ("count", "rule"):
+        if key in ("count", "rule", DATA_KEY):
             continue
         shown = ", ".join(map(str, value[:8])) if isinstance(value, list) else str(value)
         row(key, shown)
@@ -578,6 +583,8 @@ def finding_actions(finding: Finding, app: RepoDoctorApp) -> Text:
     elif finding.category is Category.FORGE:
         actions.append(("open_web", _("otevřít na webu")))
     actions.append(("allowlist", _("skrýt (allowlist)")))
+    if finding.check_id in SECRET_CHECKS:
+        actions.append(("verify_token", _("ověřit, jestli platí")))
     if finding.location.path:
         actions.append(("copy_path", _("kopírovat cestu")))
     t = Text()
@@ -900,6 +907,11 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
                 )
 
         self.app.push_screen(AllowReasonDialog(finding.check_id), chosen)
+
+    def action_verify_token(self) -> None:
+        from repo_doctor.tui.screens import liveness  # jen na výslovnou akci (#258)
+
+        liveness.start(self.rd, self.repo, self.current)
 
     def action_open_editor(self) -> None:
         repo, finding = self.repo, self.current
