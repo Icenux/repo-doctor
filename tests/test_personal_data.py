@@ -286,3 +286,26 @@ def test_one_broken_file_does_not_stop_check(
     findings = run("personal-data", repo.path, config=_cfg(), visibility="private")
     kinds = {f.key.split(":", 1)[0] for f in findings}
     assert kinds == {"term", "home", "term-history"}
+
+
+@pytest.mark.parametrize(
+    "name", ["hello", "foobar", "baz", "user1", "Test2", "yourusername", "someone", "demo"]
+)
+def test_placeholder_home_names_are_skipped(name: str) -> None:
+    """Zástupná jména z návodů a testů (#253), např. domovská složka `hello` nebo `foobar`."""
+    text = f"sudo {H}/{name}/.venv/bin/app\nconst ROOT = '{H}/{name}/rust/rg';\n"
+    assert list(personal.home_users(text)) == []
+    assert personal.is_placeholder_user(name)
+
+
+@pytest.mark.parametrize("name", ["nekdo", "hellokitty", "foobarovic", "user1234", "karel"])
+def test_real_looking_home_names_still_reported(name: str) -> None:
+    assert list(personal.home_users(f"{H}/{name}/src\n")) == [(1, name)]
+    assert not personal.is_placeholder_user(name)
+
+
+def test_placeholder_and_real_name_in_one_repo(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("docs/deploy.rst", f"{H}/hello/wsgi.py\n{H}/nekdo/projekty/app\n").commit()
+    (f,) = run("personal-data", rb.path, config=_cfg(), visibility="private")
+    assert f.key == "home:n***:docs/deploy.rst" and f.location.line == 2

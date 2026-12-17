@@ -326,3 +326,94 @@ def test_collect_reads_workflow_actions() -> None:
         ("GitHub Actions", "actions/checkout", "4")
     ]
     assert data.dependencies == []  # akce nejdou do SBOM ani lockfilových kontrol
+
+
+# ------------------------------------------------------------------ knihovna vs. aplikace (#253)
+_LIB_PKG: dict[str, object] = {
+    "name": "knihovna",
+    "version": "1.0.0",
+    "files": ["index.js", "lib/"],
+    "dependencies": {"a": "^1"},
+    "scripts": {"test": "mocha"},
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "library"),
+    [
+        ({}, True),
+        ({"files": None, "main": "index.js"}, True),
+        ({"private": False}, True),
+        ({"private": True}, False),  # aplikace v npm
+        ({"private": "true"}, False),
+        ({"files": None}, False),  # nic nepublikuje → nejisté, bere se jako aplikace
+        ({"version": None}, False),
+        ({"scripts": {"start": "node server.js"}}, False),
+        ({"workspaces": ["packages/*"]}, False),
+    ],
+)
+def test_package_json_library_heuristic(change: dict[str, object], library: bool) -> None:
+    pkg = {k: v for k, v in {**_LIB_PKG, **change}.items() if v is not None}
+    assert D.package_json_is_library(json.dumps(pkg), set()) is library
+
+
+def test_package_json_with_deploy_files_is_app() -> None:
+    assert D.package_json_is_library(json.dumps(_LIB_PKG), set())
+    assert not D.package_json_is_library(json.dumps(_LIB_PKG), {"Dockerfile"})
+    assert not D.package_json_is_library("{nejde", set())
+    assert not D.package_json_is_library("[]", set())
+
+
+_PYLIB = (
+    '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
+    '[project]\nname = "knihovna"\nversion = "1"\ndependencies = ["requests>=2"]\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("extra", "library"),
+    [
+        ("", True),
+        ('[project.scripts]\nnastroj = "knihovna.cli:main"\n', False),  # spouštěcí bod
+        ('[project.gui-scripts]\nokno = "knihovna.gui:main"\n', False),
+        ("[tool.uv]\npackage = false\n", False),
+        ('[tool.poetry.scripts]\nnastroj = "knihovna.cli:main"\n', False),
+    ],
+)
+def test_pyproject_library_heuristic(extra: str, library: bool) -> None:
+    assert D.pyproject_is_library(_PYLIB + extra, set()) is library
+
+
+def test_pyproject_application_signals() -> None:
+    no_build = _PYLIB.split("[project]", 1)[1]
+    assert not D.pyproject_is_library("[project]" + no_build, set())  # bez build-system
+    private = _PYLIB.replace(
+        'version = "1"', 'version = "1"\nclassifiers = ["Private :: Do Not Upload"]'
+    )
+    assert not D.pyproject_is_library(private, set())
+    assert not D.pyproject_is_library(_PYLIB, {"manage.py"})
+    assert not D.pyproject_is_library("[project\n", set())
+
+
+def test_lockfile_missing_library_is_low(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "lib")
+    rb.write("package.json", json.dumps(_LIB_PKG))
+    rb.write("py/pyproject.toml", _PYLIB)
+    rb.commit()
+    found = {f.location.path: f for f in run("deps-lockfile-missing", rb.path)}
+    assert set(found) == {"package.json", "py/pyproject.toml"}
+    for f in found.values():
+        assert f.severity is Severity.LOW
+        assert f.data["library"]
+        assert "knihovn" in f.message
+    assert found["package.json"].key == "package.json"  # stejný otisk jako dřív (allowlist)
+
+
+def test_lockfile_missing_application_stays_medium(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "app")
+    rb.write("package.json", json.dumps({**_LIB_PKG, "private": True}))
+    rb.write("svc/pyproject.toml", _PYLIB + '[project.scripts]\nsvc = "svc:main"\n')
+    rb.commit()
+    found = run("deps-lockfile-missing", rb.path)
+    assert len(found) == 2
+    assert all(f.severity is Severity.MEDIUM and "library" not in f.data for f in found)

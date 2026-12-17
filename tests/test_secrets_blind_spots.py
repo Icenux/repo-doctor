@@ -266,6 +266,20 @@ def test_archives_and_large_files_are_reported(tmp_path: Path) -> None:
     assert all(f.check_id == "scan-incomplete" for f in found)
 
 
+def test_wrapper_jars_do_not_make_scan_incomplete(tmp_path: Path) -> None:
+    """Jar Gradle/Maven wrapperu (i v podsložce) není „neprohledaný archiv“ (#253)."""
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("gradle/wrapper/gradle-wrapper.jar", b"PK\x03\x04\0\0")
+    rb.write("src/ads/gradle/wrapper/gradle-wrapper.jar", b"PK\x03\x04\0\0")
+    rb.write("src/ads/.mvn/wrapper/maven-wrapper.jar", b"PK\x03\x04\0\0")
+    rb.commit()
+    assert run("secrets-tree", rb.path) == []
+    rb.write("lib/gradle-wrapper.jar", b"PK\x03\x04\0\0").commit()  # mimo gradle/wrapper/
+    (f,) = run("secrets-tree", rb.path)
+    assert f.key == "secrets-tree:archives" and "lib/gradle-wrapper.jar" in f.message
+    assert "src/ads" not in f.message
+
+
 def test_large_notebook_still_scanned(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("nb.ipynb", _notebook() + " " * 2000).commit()

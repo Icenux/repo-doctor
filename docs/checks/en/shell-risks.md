@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Reads `*.sh`, `*.bash` and files without an extension that start with an `sh`/`bash`/`zsh`/`dash`/`ksh` shebang (e.g. `bin/install`) line by line (comments are skipped). Looks for: a downloaded script piped straight into a shell (`curl ... | sh`, `wget ... | sudo bash`), `chmod 777`, `rm -rf` with a path starting with a variable (`rm -rf "$DIR"/*`) and `eval` with a variable (all MED). LOW: a script with at least 15 command lines and an `sh`/`bash`/`zsh` shebang that has no `set -e`, `set -u` or `set -o pipefail`.
+Reads `*.sh`, `*.bash` and files without an extension that start with an `sh`/`bash`/`zsh`/`dash`/`ksh` shebang (e.g. `bin/install`) line by line (comments are skipped). Looks for: a downloaded script piped straight into a shell (`curl ... | sh`, `wget ... | sudo bash`), `chmod 777`, `rm -rf` with a path starting with a variable (`rm -rf "$DIR"/*`) and `eval` with a variable (all MED). LOW: a script with at least 15 command lines and an `sh`/`bash`/`zsh` shebang that has no `set -e`, `set -u` or `set -o pipefail`. Generated `gradlew` and `mvnw` launchers (recognized by their name and the Gradle/Maven generator header) are not rated – the project does not write them, it copies them from the tool; a hand-written script with the same name is rated as usual.
 
 ## Why it matters
 

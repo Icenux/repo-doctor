@@ -9,7 +9,9 @@ import re
 from collections.abc import Iterator
 from urllib.parse import unquote
 
+from repo_doctor.checks import task_runners
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.task_runners import TaskResolver
 from repo_doctor.czech import count
 from repo_doctor.ecosystem import Ecosystem
 from repo_doctor.eol import runtime_eol, suggested_runtime
@@ -110,7 +112,8 @@ _CI_NAMES = frozenset(
 _TEST_CMD = re.compile(
     r"\b(pytest|py\.test|tox|nox|unittest|vitest|jest|mocha|ava|playwright test|ctest|rspec|"
     r"phpunit|mvn|gradle|gradlew|npm (run )?test|npm t|yarn (run )?test|pnpm (run )?test|"
-    r"bun test|deno test|cargo (test|nextest)|go test|make (test|check)|dotnet test)\b",
+    r"bun test|deno test|cargo (test|nextest)|go test|richgo test|gotestsum|node --test|"
+    r"make (test|check)|dotnet test)\b",
     re.IGNORECASE,
 )
 _REUSED = re.compile(r"^\s*(uses:\s*\./|include:|extends:|workflow_call)", re.MULTILINE)
@@ -133,10 +136,20 @@ class TestsNotInCi(Check):
         ]
         if not ci or not _has_tests(repo):
             return []
+        texts = []
         for path in ci:
             text = repo.read_text(path)
             if text is None or _TEST_CMD.search(text) or _REUSED.search(text):
                 return []  # nečitelné nebo složené z jiných souborů → nehádáme
+            texts.append(text)
+        # testy spouštěné nepřímo: `make cíl`, `npm run skript`, `just recept` (jen čtení souborů)
+        resolver = TaskResolver(
+            repo.tracked_set,
+            lambda rel: repo.read_text(rel, limit_kb=task_runners.MAX_KB),
+            lambda text: bool(_TEST_CMD.search(text)),
+        )
+        if any(resolver.runs_tests(text) for text in texts):
+            return []
         return [
             self.finding(
                 _("Repo má testy, ale v CI konfiguraci není žádný příkaz, který je spouští."),

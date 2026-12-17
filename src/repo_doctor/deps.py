@@ -94,6 +94,9 @@ class DepsData:
     missing_locks: list[tuple[str, str]] = field(
         default_factory=list
     )  # (manifest, doporučený lock)
+    # manifesty z `missing_locks`, které popisují publikovanou knihovnu (npm, PyPI) – lockfile
+    # se do balíčku nedostane, chybějící zámek je u nich jen slabší nález (#253)
+    library_manifests: set[str] = field(default_factory=set)
     vulns: dict[Dependency, list[Vuln]] = field(default_factory=dict)
     outdated: list[Outdated] = field(default_factory=list)
     licenses: dict[Dependency, str | None] = field(default_factory=dict)  # přímé závislosti
@@ -717,6 +720,70 @@ def package_json_direct(text: str) -> tuple[set[str], bool]:
     return names, bool(names)
 
 
+# Soubory, podle kterých se projekt nasazuje jako aplikace (kontejner, Django, PaaS).
+_APP_SIBLINGS = frozenset(
+    {"Dockerfile", "Containerfile", "docker-compose.yml", "compose.yaml", "manage.py", "Procfile"}
+)
+_NPM_ENTRY = ("main", "exports", "module", "types", "typings", "files")
+
+
+def package_json_is_library(text: str, siblings: set[str]) -> bool:
+    """npm balíček určený k publikování (záměrně opatrně – v pochybnostech aplikace).
+
+    Knihovna: má `name` a `version`, není `private`, popisuje, co se publikuje (`main`, `exports`,
+    `module`, `types` nebo `files`), nemá `workspaces` ani skript `start` a vedle neleží soubory
+    nasazení (Dockerfile, compose, Procfile).
+    """
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    if not isinstance(data, dict) or siblings & _APP_SIBLINGS:
+        return False
+    if data.get("private") not in (None, False):
+        return False  # `"private": true` (i jako řetězec) = aplikace, ne balíček
+    if not (isinstance(data.get("name"), str) and isinstance(data.get("version"), str)):
+        return False
+    if "workspaces" in data:
+        return False
+    scripts = data.get("scripts")
+    if isinstance(scripts, dict) and "start" in scripts:
+        return False
+    return any(data.get(key) for key in _NPM_ENTRY)
+
+
+def pyproject_is_library(text: str, siblings: set[str]) -> bool:
+    """Python balíček k publikování bez spouštěcího bodu (záměrně opatrně).
+
+    Knihovna: má `[build-system]` a `[project]` s názvem, nemá `[project.scripts]`,
+    `[project.gui-scripts]` ani `[tool.poetry.scripts]`, nemá klasifikátor
+    `Private :: Do Not Upload`, `[tool.uv] package = false` a vedle neleží soubory nasazení.
+    """
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    project = data.get("project")
+    if not isinstance(project, dict) or not isinstance(project.get("name"), str):
+        return False
+    if "build-system" not in data or siblings & _APP_SIBLINGS:
+        return False
+    if project.get("scripts") or project.get("gui-scripts"):
+        return False
+
+    def table(parent: dict[str, Any], key: str) -> dict[str, Any]:
+        value = parent.get(key)
+        return value if isinstance(value, dict) else {}
+
+    tool = table(data, "tool")
+    if table(tool, "poetry").get("scripts") or table(tool, "uv").get("package") is False:
+        return False
+    classifiers = project.get("classifiers") or []
+    return not any(
+        isinstance(c, str) and c.startswith("Private :: Do Not Upload") for c in classifiers
+    )
+
+
 def cargo_direct(text: str) -> set[str]:
     """Názvy přímých závislostí z Cargo.toml (i přejmenované přes `package = "…"`)."""
     try:
@@ -863,6 +930,8 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
             ):
                 data.missing_locks.append((f, "uv.lock"))
                 data.dependencies.extend(pinned)
+                if pyproject_is_library(text, siblings):
+                    data.library_manifests.add(f)
         elif name == "package.json":
             dev.update(("npm", n) for n in dev_names(name, text))
             names_npm, has = package_json_direct(text)
@@ -876,6 +945,8 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
                 "bun.lock",
             }:
                 data.missing_locks.append((f, "package-lock.json"))
+                if package_json_is_library(text, siblings):
+                    data.library_manifests.add(f)
         elif name == "Cargo.toml":
             dev.update(("crates.io", n) for n in dev_names(name, text))
             direct_other.update(("crates.io", n) for n in cargo_direct(text))

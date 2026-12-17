@@ -599,9 +599,25 @@ _NOT_SCRIPTS = frozenset(
 )
 
 
+# Vygenerované spouštěče Gradle a Maven wrapperu: projekt je nepíše, jen kopíruje z nástroje
+# (`gradle wrapper`, `mvn wrapper:wrapper`). Pozná se podle názvu a hlavičky generátoru.
+_WRAPPER_MARKERS = {
+    "gradlew": re.compile(r"Gradle start up script for (?:POSIX|UN\*X)|GradleWrapperMain"),
+    "mvnw": re.compile(r"Maven\d?\s+(?:Wrapper\s+)?Start\s*Up\s+(?:Batch\s+)?script", re.I),
+}
+
+
+def generated_wrapper(path: str, text: str) -> bool:
+    """`gradlew`/`mvnw` vygenerovaný nástrojem (ručně psaný skript stejného jména se hodnotí)."""
+    marker = _WRAPPER_MARKERS.get(PurePosixPath(path).name)
+    return marker is not None and bool(marker.search(text[:20000]))
+
+
 def _scan_shell(path: str, text: str) -> Hits:
     lines = text.splitlines()
     if not path.endswith((".sh", ".bash")) and not (lines and _SHEBANG.match(lines[0])):
+        return {}
+    if generated_wrapper(path, text):
         return {}
     hits = _scan_lines(text, _SH_PATTERNS, ("#",))
     code = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]

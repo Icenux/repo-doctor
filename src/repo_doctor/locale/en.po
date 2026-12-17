@@ -8377,13 +8377,17 @@ msgstr "{lock}: the update failed ({error})"
 msgid "{lock}: {dep} zůstává na zranitelné verzi ({reason}) – uprav ručně"
 msgstr "{lock}: {dep} stays on a vulnerable version ({reason}) – update it manually"
 
-#: repo_doctor/checks/deps.py:176
+#: repo_doctor/checks/deps.py:192
 msgid "{manifest} deklaruje závislosti, ale chybí {lock} – verze nejsou připnuté a zranitelnosti nejde ověřit"
 msgstr "{manifest} declares dependencies, but {lock} is missing – versions are not pinned and vulnerabilities cannot be checked"
 
 #: repo_doctor/checks/deps_deep.py:192
 msgid "{manifest} deklaruje {names}, ale v {lock} nejsou: lockfile je zastaralý a instalace z něj tyto balíčky nezíská."
 msgstr "{manifest} declares {names}, but they are missing from {lock}: the lockfile is stale and installing from it will not get these packages."
+
+#: repo_doctor/checks/deps.py:180
+msgid "{manifest} popisuje publikovanou knihovnu bez {lock} – uživatelům knihovny lockfile nic nepřipne, ale vývoj a CI se bez něj nedají zopakovat se stejnými verzemi"
+msgstr "{manifest} describes a published library without {lock} – a lockfile pins nothing for the library's users, but development and CI cannot be repeated with the same versions without it"
 
 #: repo_doctor/config.py:219
 msgid "{name!r}: jen název složky (bez cesty, ne .git)"
