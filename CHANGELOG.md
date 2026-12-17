@@ -29,6 +29,10 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
   - `personal-data` hlásil zástupná jména v cestách (domovská složka uživatele `hello` nebo `foobar`). Seznam vzorových jmen je delší (`foobar`, `hello`, `someone`, `user1`…).
   - `shell-risks` hodnotil vygenerované `gradlew` a `mvnw`. Poznají se podle jména a hlavičky generátoru a přeskakují se; ručně psaný skript stejného jména se hodnotí dál.
   - `supply-chain` a `scan-incomplete` hlásily jar Gradle/Maven wrapperu v podsložce monorepa (`služba/gradle/wrapper/gradle-wrapper.jar`). Výjimka teď platí i v podsložkách, ale jen na místě wrapperu.
+- **Zpevnění po #253 (#265):** obsah skenovaného repa je nedůvěryhodný vstup a tři nové výjimky šly zneužít.
+  - `tests-not-in-ci` se na vyrobeném Makefile nebo justfile zasekl: výrazy pro pravidla a recepty byly na dlouhém řádku kvadratické až kubické (řádek s pár tisíci mezer = desítky sekund, delší minuty). Výrazy teď nemají překrývající se části a řádek delší než 4096 znaků (i spojený z pokračování `\`) se nečte.
+  - `shell-risks`: hlavička generátoru v `gradlew`/`mvnw` vypnula celou kontrolu souboru, takže stačilo dopsat komentář a schovat `curl … | sh` nebo `eval`. Hlavička teď vypne jen pravidlo o chybějícím `set -e`, rizikové vzory se hlásí dál.
+  - `supply-chain` a `scan-incomplete`: jar wrapperu se přeskočí, jen když je ve stejné složce v gitu i `gradle-wrapper.properties`, resp. `maven-wrapper.properties` (i v kořeni). Jar jen se jménem a cestou wrapperu se hlásí jako dřív.
 - **TUI: texty odkazovaly na zrušené „Notifikace“:** dialogy „Vyléčit a dotáhnout“ a „Dotáhnout automaticky“, hláška po spuštění workflow a nápověda posílaly uživatele do bloku Notifikace, který od #215 nahradil blok „Běží a čeká“. Texty teď jmenují blok „Běží a čeká“ (anglicky Running and waiting).
 
 ## [0.4.8] – 2026-12-16

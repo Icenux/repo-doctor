@@ -240,10 +240,11 @@ def test_hostile_yaml_stays_fast(tmp_path: Path) -> None:
     rb.write("roles/x/tasks/main.yml", bomb + "\nt: *a9\n")
     rb.write("big.tf", ('resource "a" "b" {\n' + '  x = "{{{{"\n' * 5000) * 3)
     rb.commit()
-    started = time.monotonic()
+    # čas procesoru (ne hodin): vytížený stroj test neshodí, nechráněná bomba trvá řádově déle
+    started = time.process_time()
     run(CHECK, rb.path)
     run("compose-risks", rb.path)
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
 
 
 def test_walk_visits_shared_nodes_once() -> None:

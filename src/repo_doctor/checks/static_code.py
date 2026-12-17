@@ -608,7 +608,7 @@ _WRAPPER_MARKERS = {
 
 
 def generated_wrapper(path: str, text: str) -> bool:
-    """`gradlew`/`mvnw` vygenerovaný nástrojem (ručně psaný skript stejného jména se hodnotí)."""
+    """`gradlew`/`mvnw` se značkou generátoru – nehodnotí se u něj jen chybějící `set -e`."""
     marker = _WRAPPER_MARKERS.get(PurePosixPath(path).name)
     return marker is not None and bool(marker.search(text[:20000]))
 
@@ -617,12 +617,13 @@ def _scan_shell(path: str, text: str) -> Hits:
     lines = text.splitlines()
     if not path.endswith((".sh", ".bash")) and not (lines and _SHEBANG.match(lines[0])):
         return {}
-    if generated_wrapper(path, text):
-        return {}
     hits = _scan_lines(text, _SH_PATTERNS, ("#",))
     code = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+    # značka generátoru vypne jen stylové pravidlo: komentář s ní dopíše kdokoli, takže
+    # rizikové vzory (`curl | sh`, `eval`…) se v `gradlew`/`mvnw` hledají dál
     if (
         lines
+        and not generated_wrapper(path, text)
         and _SHEBANG.match(lines[0])
         and len(code) >= STRICT_MIN_LINES
         and not _STRICT.search(text)

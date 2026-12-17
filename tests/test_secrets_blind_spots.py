@@ -269,15 +269,28 @@ def test_archives_and_large_files_are_reported(tmp_path: Path) -> None:
 def test_wrapper_jars_do_not_make_scan_incomplete(tmp_path: Path) -> None:
     """Jar Gradle/Maven wrapperu (i v podsložce) není „neprohledaný archiv“ (#253)."""
     rb = RepoBuilder.create(tmp_path / "r")
-    rb.write("gradle/wrapper/gradle-wrapper.jar", b"PK\x03\x04\0\0")
-    rb.write("src/ads/gradle/wrapper/gradle-wrapper.jar", b"PK\x03\x04\0\0")
-    rb.write("src/ads/.mvn/wrapper/maven-wrapper.jar", b"PK\x03\x04\0\0")
+    for jar in (
+        "gradle/wrapper/gradle-wrapper.jar",
+        "src/ads/gradle/wrapper/gradle-wrapper.jar",
+        "src/ads/.mvn/wrapper/maven-wrapper.jar",
+    ):
+        rb.write(jar, b"PK\x03\x04\0\0")
+        rb.write(jar.removesuffix(".jar") + ".properties", "distributionUrl=x\n")
     rb.commit()
     assert run("secrets-tree", rb.path) == []
     rb.write("lib/gradle-wrapper.jar", b"PK\x03\x04\0\0").commit()  # mimo gradle/wrapper/
     (f,) = run("secrets-tree", rb.path)
     assert f.key == "secrets-tree:archives" and "lib/gradle-wrapper.jar" in f.message
     assert "src/ads" not in f.message
+
+
+def test_wrapper_jar_without_properties_makes_scan_incomplete(tmp_path: Path) -> None:
+    """Jar jen se jménem a cestou wrapperu, bez `*-wrapper.properties` vedle, se hlásí (#265)."""
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("gradle/wrapper/gradle-wrapper.jar", b"PK\x03\x04\0\0")
+    rb.write("svc/.mvn/wrapper/maven-wrapper.jar", b"PK\x03\x04\0\0").commit()
+    (f,) = run("secrets-tree", rb.path)
+    assert f.key == "secrets-tree:archives" and "(2)" in f.message
 
 
 def test_large_notebook_still_scanned(tmp_path: Path) -> None:

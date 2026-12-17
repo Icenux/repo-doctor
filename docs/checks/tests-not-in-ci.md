@@ -12,7 +12,7 @@ Testy spouštěné nepřímo se dohledají v souborech task runnerů – jen jej
 - `npm run skript`, `npm test`, `pnpm`/`yarn`/`bun` `skript` (i `pre`/`post` skripty) – `scripts` v `package.json`,
 - `just recept` (i výchozí recept, závislosti a `alias`) – `justfile`.
 
-Vede-li volání (přímo nebo přes další cíle) k příkazu s testy, CI testy spouští. `tox` a `nox` se počítají jako spouštění testů přímo i v cíli nebo skriptu. Hloubka zanoření (6), počet kroků (300) i velikost souboru (256 kB) jsou omezené; když CI spouští runner z podsložky (`working-directory`), zkusí se soubory runneru do hloubky 3. Makefile s testy nestačí: CI musí cíl s testy opravdu volat.
+Vede-li volání (přímo nebo přes další cíle) k příkazu s testy, CI testy spouští. `tox` a `nox` se počítají jako spouštění testů přímo i v cíli nebo skriptu. Hloubka zanoření (6), počet kroků (300) i velikost souboru (256 kB) jsou omezené, řádek delší než 4096 znaků (i spojený z pokračování `\`) se nečte; když CI spouští runner z podsložky (`working-directory`), zkusí se soubory runneru do hloubky 3. Makefile s testy nestačí: CI musí cíl s testy opravdu volat.
 
 ## Proč to vadí
 

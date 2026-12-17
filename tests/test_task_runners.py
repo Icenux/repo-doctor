@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 
 from repo_doctor.checks import task_runners
@@ -137,3 +138,143 @@ def test_unreadable_or_huge_runner_files_are_ignored(tmp_path: Path) -> None:
     assert len(run("tests-not-in-ci", rb.path)) == 1
     assert not _resolver({"package.json": "{nejde"}).runs_tests("npm run x")
     assert not _resolver({}).runs_tests("make test-all && just ci && npm run t")
+
+
+# Vyrobené řádky pro výrazy nad obsahem souborů (#265): mezery, opakované ` x`, dlouhé seznamy
+# cílů, řádky bez dvojtečky. Původní `_MAKE_RULE` / `_JUST_RECIPE` na nich běžely kvadraticky
+# až kubicky (řádek o pár tisících mezer = sekundy až minuty), opravené lineárně.
+def _hostile_lines(n: int) -> list[str]:
+    half = n // 2
+    bodies = [" " * n, "\t" * n, " x" * half, "a " * half, "a-" * half, "a:" * half]
+    bodies += ["$(" * half, " :" * half, "\\\n" * half]
+    prefixes = ("", "a", "@a", "a ", "include ", "alias a ", "make", "npm run ", "just ")
+    return [
+        prefix + body + suffix
+        for body in bodies
+        for prefix in prefixes
+        for suffix in ("", "!", "=", ":=", " =")
+    ]
+
+
+_LINE_PATTERNS = {
+    "_MAKE_RULE": "match",
+    "_MAKE_INCLUDE": "match",
+    "_JUST_RECIPE": "match",
+    "_JUST_ALIAS": "match",
+    "_MAKE_CALL": "finditer",
+    "_PKG_CALL": "finditer",
+    "_JUST_CALL": "finditer",
+}
+
+
+def test_every_line_regex_is_linear_on_crafted_lines() -> None:
+    """Každý výraz modulu na vyrobených řádcích délky MAX_LINE skončí hned (#265).
+
+    Měří se čas procesoru, ne hodin – na vytíženém stroji test nezačne padat. Mez je štědrá:
+    neopravené výrazy potřebují na stejném vstupu minuty.
+    """
+    names = {n for n, v in vars(task_runners).items() if isinstance(v, re.Pattern)}
+    assert names == set(_LINE_PATTERNS)  # nový výraz v modulu → doplnit sem
+    lines = _hostile_lines(task_runners.MAX_LINE)
+    started = time.process_time()
+    for name, mode in _LINE_PATTERNS.items():
+        pattern = getattr(task_runners, name)
+        for line in lines:
+            if mode == "match":
+                pattern.match(line)
+                pattern.search(line)
+            else:
+                for _m in pattern.finditer(line):
+                    pass
+    assert time.process_time() - started < 10
+
+
+def test_crafted_makefile_and_justfile_stay_fast(tmp_path: Path) -> None:
+    """Celý průchod přes vyrobený Makefile a justfile i kontrolou `tests-not-in-ci` (#265)."""
+    long_targets = " ".join(f"t{i}" for i in range(5000))  # nad MAX_LINE → přeskočí se
+    hostile = "\n".join(_hostile_lines(400)) + "\n"  # soubor pod MAX_KB
+    makefile = "a" + " " * 20000 + "\n" + hostile + long_targets + ": x\nunit:\n\tgo test\n"
+    makefile += "x: \\\n" + " \\\n" * 5000 + "y\n"  # pokračování řádku spojená do jednoho
+    justfile = "a" + " x" * 10000 + "\n" + hostile + "ci:\n    pytest\n"
+    files = {"Makefile": makefile, "justfile": justfile}
+    started = time.process_time()
+    assert _resolver(files).runs_tests("make unit")
+    assert _resolver(files).runs_tests("just ci")
+    assert not _resolver(files).runs_tests("make t1 && just a")
+    assert time.process_time() - started < 10
+    rb = _repo(tmp_path, "steps:\n  - run: make unit && just ci\n", files)
+    started = time.process_time()
+    assert run("tests-not-in-ci", rb.path) == []
+    assert time.process_time() - started < 10
+
+
+def test_long_lines_are_skipped_but_rules_around_them_work() -> None:
+    long_recipe = "\techo " + "x" * task_runners.MAX_LINE + "\n"
+    big_rule = "big: " + "d " * task_runners.MAX_LINE + "\n\tgo test\n"
+    files = {
+        "Makefile": "unit:\n" + long_recipe + "\tgo test\n" + big_rule,
+        "justfile": "ci:\n    echo " + "x" * task_runners.MAX_LINE + "\n    pytest\n",
+    }
+    assert _resolver(files).runs_tests("make unit")  # dlouhý řádek receptu nevadí zbytku
+    assert not _resolver(files).runs_tests("make big")  # dlouhé pravidlo se nečte
+    assert _resolver(files).runs_tests("just ci")
+
+
+# Původní výrazy z #253 (kvadratické / kubické) – jen jako vzor chování pro krátké řádky.
+_OLD_MAKE_RULE = re.compile(r"^([^\t#\s=:][^=:#]*?)\s*::?(?!=)\s*(.*)$")
+_OLD_MAKE_INCLUDE = re.compile(r"^-?s?include\s+(.+)$")
+_OLD_JUST_RECIPE = re.compile(r"^@?([A-Za-z_][\w-]*)(?:\s+[^:=]*?)?\s*:(?!=)\s*(.*)$")
+_SAMPLE_LINES = [
+    "all test  ::  dep1 dep2 ; pytest",
+    "test: install_deps",
+    "a::=b",
+    "X := 1",
+    "X ::= 1",
+    "X=1",
+    "X ?= 1",
+    "\tcmd: x",
+    "foo.o: foo.c | dir",
+    "%.o: %.c",
+    "$(warning x: y)",
+    ".PHONY: test",
+    "check: ; pytest",
+    "include mk/*.mk",
+    "-include   a.mk b.mk",
+    "sinclude x.mk",
+    "include",
+    "@test *ARGS  :  lint build",
+    "test *ARGS:",
+    "default: lint",
+    "x := 1",
+    "x:=1",
+    "foo$x: a",
+    "test arg='1': a",
+    "ci: lint test",
+    "a :",
+    "a",
+    "a b c",
+    "ci: (build 'x') && after",
+]
+
+
+def _norm(m: re.Match[str] | None) -> tuple[list[str], list[str]] | None:
+    return None if m is None else (m.group(1).split(), m.group(2).split())
+
+
+def test_rewritten_rule_regexes_behave_like_the_old_ones() -> None:
+    """Přepsané výrazy (#265) dávají na běžných řádcích totéž co původní (až na mezery)."""
+    pairs = [
+        (_OLD_MAKE_RULE, task_runners._MAKE_RULE),
+        (_OLD_JUST_RECIPE, task_runners._JUST_RECIPE),
+    ]
+    for old, new in pairs:
+        for line in _SAMPLE_LINES:
+            assert _norm(old.match(line)) == _norm(new.match(line)), (new.pattern, line)
+    for line in _SAMPLE_LINES:
+        old_inc = _OLD_MAKE_INCLUDE.match(line)
+        new_inc = task_runners._MAKE_INCLUDE.match(line)
+        assert (old_inc and old_inc.group(1).split()) == (new_inc and new_inc.group(1).split())
+    m = task_runners._MAKE_RULE.match("all test  ::  dep1 dep2 ; pytest")
+    assert m and m.group(1).split() == ["all", "test"]
+    assert task_runners._MAKE_RULE.match("X := 1") is None
+    assert task_runners._JUST_RECIPE.match("x := 1") is None
