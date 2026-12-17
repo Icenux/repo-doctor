@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -29,6 +30,7 @@ from tests.test_publish import (
     remote_branches,
     repo_json,
 )
+from tests.test_thread_results import run_after_close
 from tests.tui_helpers import CONFIG, make_app, notes, screen_text
 
 pytestmark = pytest.mark.usefixtures("allow_file")
@@ -401,7 +403,9 @@ async def test_publish_opens_from_dashboard(tmp_path: Path) -> None:
         assert isinstance(app.screen, PublishScreen)
 
 
-async def test_status_arriving_after_the_page_closed_is_only_remembered(tmp_path: Path) -> None:
+async def test_status_arriving_after_the_page_closed_is_only_remembered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Stav doběhne až po zavření stránky (Esc hned po `p`): nesmí spadnout na chybějící widgety."""
     from repo_doctor import publish
 
@@ -412,9 +416,10 @@ async def test_status_arriving_after_the_page_closed_is_only_remembered(tmp_path
         screen = PublishScreen(path)
         app.push_screen(screen)
         await pilot.pause()
-        app.pop_screen()
-        await pilot.pause()
+        await app.workers.wait_for_complete()
         status = publish.PublishStatus(local_note="bez opravné větve")
-        screen._loaded(status)  # dřív NoMatches: '#pub-head'
-        await pilot.pause()
+        monkeypatch.setattr(publish, "publish_status", AsyncMock(return_value=status))
+        # načítání ve vlákně doběhne až po zavření stránky (dřív NoMatches: '#pub-head')
+        body = getattr(PublishScreen.load, "__wrapped__")  # noqa: B009
+        assert await run_after_close(app, pilot, screen, body) == []
         assert app.publish_cache[path] is status

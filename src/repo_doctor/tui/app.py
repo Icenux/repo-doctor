@@ -142,9 +142,11 @@ class RepoDoctorApp(App[int]):
         # stav a instalace volitelných nástrojů (testy podstrčí náhradu)
         self.tools_backend: Any = tools_backend or tools
         self.tools_hint = load_cache if tools_hint is None else tools_hint
-        self.history_delta = (
-            history_delta if history_delta is not None else history.previous_delta()
-        )
+        # změna „od včerejška“ patří uloženým složkám, ne jednorázovému skenu z příkazové řádky
+        if history_delta is not None:
+            self.history_delta = history_delta
+        else:
+            self.history_delta = {} if roots_override else history.previous_delta()
         self.scanner: Scanner | None = None
         self.scan_worker: Worker[Any] | None = None
         self.scan_total = 0

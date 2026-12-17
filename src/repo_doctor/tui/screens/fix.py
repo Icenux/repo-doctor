@@ -36,7 +36,12 @@ from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Patch, RepoResult, Severity, decode_blob
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
+from repo_doctor.tui.screens.base import (
+    BaseScreen,
+    RepoChromeMixin,
+    deliver,
+    notify_from_thread,
+)
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.theme import Palette
 from repo_doctor.tui.widgets.chrome import TopBar
@@ -199,7 +204,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
     def prepare(self) -> None:
         repo = self.repo
         if repo is None:
-            self.app.call_from_thread(self._header, _("Repo už není ve výsledcích skenu."))
+            deliver(self, self._header, _("Repo už není ve výsledcích skenu."))
             return
         try:
             ctx = self._repo_context(repo)
@@ -208,7 +213,8 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             branch = branch_name(ctx.git, self.rd.now().date())
             self.head_files = _head_files(ctx.git, planned.patches)
         except (GitError, OSError) as err:
-            self.app.call_from_thread(
+            deliver(
+                self,
                 self._header,
                 Text(
                     _("Opravy nejde připravit: {err}").format(err=err),
@@ -216,7 +222,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
                 ),
             )
             return
-        self.app.call_from_thread(self._prepared, planned.patches, dirty, branch, planned.blocked)
+        deliver(self, self._prepared, planned.patches, dirty, branch, planned.blocked)
 
     def _prepared(
         self, patches: list[Patch], dirty: int, branch: str, blocked: list[Blocked] | None = None
@@ -674,13 +680,24 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             )
         except (FixRefused, GitError) as err:
             message = str(err) if isinstance(err, FixRefused) else f"git selhal: {err.stderr}"
-            self.app.call_from_thread(
-                self.notify, message, title=_("Léčba se nepovedla"), severity="error", timeout=10
+            notify_from_thread(
+                self, message, title=_("Léčba se nepovedla"), severity="error", timeout=10
             )
             return
-        self.app.call_from_thread(self._applied, result)
+        deliver(self, self._applied, result, closed=self._report_applied)
 
     def _applied(self, result: ApplyResult) -> None:
+        self._report_applied(result)
+        if result.branch:
+            # rovnou na Odeslání oprav – z přehledu by `p` znamenalo filtr, ne odeslání (#199)
+            from repo_doctor.tui.screens.publish import PublishScreen
+
+            self.app.switch_screen(PublishScreen(self.path))
+        else:
+            self.app.pop_screen()
+
+    def _report_applied(self, result: ApplyResult) -> None:
+        """Výsledek léčby – oznámí se i po zavření obrazovky (pak už se nikam nepřepíná)."""
         n = len(result.commits)
         parts = []
         if result.branch:
@@ -696,10 +713,3 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         for note in result.notes:
             msg += f"\n! {note}"
         self.notify(msg, title=_("Léčba hotová"), timeout=15)
-        if result.branch:
-            # rovnou na Odeslání oprav – z přehledu by `p` znamenalo filtr, ne odeslání (#199)
-            from repo_doctor.tui.screens.publish import PublishScreen
-
-            self.app.switch_screen(PublishScreen(self.path))
-        else:
-            self.app.pop_screen()

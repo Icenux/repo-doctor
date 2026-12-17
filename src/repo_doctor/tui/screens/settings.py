@@ -17,7 +17,7 @@ from repo_doctor.checks import all_checks
 from repo_doctor.config import MCP_WRITES, ConfigError, LimitsConfig
 from repo_doctor.i18n import N_, _
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, deliver, notify_from_thread
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.util import available_editors, editor_installed, home_path, resolve_editor
 from repo_doctor.tui.widgets.chrome import TopBar
@@ -318,7 +318,7 @@ class SettingsScreen(BaseScreen):
                 ) + f" · {schedule.describe(st.schedule)}"
                 parsed = schedule.parse_calendar(st.schedule)
                 if parsed:
-                    self.app.call_from_thread(self._show_schedule, *parsed)
+                    deliver(self, self._show_schedule, *parsed)
                 if st.next_run:
                     text += _(" · další běh {next_run}").format(next_run=st.next_run)
             elif not st.systemd:
@@ -332,7 +332,10 @@ class SettingsScreen(BaseScreen):
             text += _("\nposlední běh {replace} · {v}").format(
                 replace=last.ts[:16].replace("T", " "), v=last.changes or _("beze změn")
             )
-        self.app.call_from_thread(self.query_one("#schedule-status", Static).update, text)
+        deliver(self, self._schedule_status, text)
+
+    def _schedule_status(self, text: str) -> None:
+        self.query_one("#schedule-status", Static).update(text)
 
     def _show_schedule(self, interval: str, time: str) -> None:
         """Pole ukazují skutečně nainstalovaný rozvrh, ne výchozí hodnoty."""
@@ -417,7 +420,7 @@ class SettingsScreen(BaseScreen):
                     severity = "information" if all(d.ok for d in results) else "warning"
         except backend.ScheduleError as err:
             message, severity = str(err), "error"
-        self.app.call_from_thread(self.notify, message, severity=severity, timeout=12)
+        notify_from_thread(self, message, severity=severity, timeout=12)
         self.refresh_schedule()
 
     def on_mount(self) -> None:

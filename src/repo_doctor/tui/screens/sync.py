@@ -30,7 +30,7 @@ from repo_doctor.sync import (
     status,
 )
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, deliver, notify_from_thread
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
@@ -107,8 +107,8 @@ class SyncScreen(BaseScreen):
     @work(thread=True, exclusive=True, group="sync-load")
     def load(self, fetch: bool) -> None:
         if fetch and self.rd.offline:
-            self.app.call_from_thread(
-                self.notify,
+            notify_from_thread(
+                self,
                 _("Fetch potřebuje síť – vypni offline režim ({key}).").format(
                     key=self.rd.key("toggle_offline")
                 ),
@@ -127,7 +127,7 @@ class SyncScreen(BaseScreen):
             "clean": 7,
         }
         statuses.sort(key=lambda s: (order.get(s.state, 9), s.name))
-        self.app.call_from_thread(self._loaded, statuses, fetch)
+        deliver(self, self._loaded, statuses, fetch)
 
     def _loaded(self, statuses: list[SyncStatus], fetched: bool) -> None:
         self.rows = [Row(s, s.can_fast_forward) for s in statuses]
@@ -262,9 +262,14 @@ class SyncScreen(BaseScreen):
     @work(thread=True, exclusive=True, group="sync-apply")
     def do_apply(self, paths: list[Path]) -> None:
         result = fast_forward(paths)
-        self.app.call_from_thread(self._applied, result)
+        deliver(self, self._applied, result, closed=self._report_applied)
 
     def _applied(self, result: SyncResult) -> None:
+        self._report_applied(result)
+        self.load(fetch=False)
+
+    def _report_applied(self, result: SyncResult) -> None:
+        """Výsledek dohnání – oznámí se i po zavření obrazovky."""
         msg = _("Dohnáno: {repos} ({commits}). Nic se nepushnulo.").format(
             repos=czech.repos(len(result.updated)),
             commits=czech.commits(sum(n for _, n in result.updated)),
@@ -279,7 +284,6 @@ class SyncScreen(BaseScreen):
             timeout=12,
             severity="warning" if result.skipped else "information",
         )
-        self.load(fetch=False)
 
 
 __all__ = ["SyncScreen"]

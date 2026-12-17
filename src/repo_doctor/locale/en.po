@@ -5305,6 +5305,10 @@ msgstr "f fetches updates and shows which repos are behind."
 msgid "fast-forward, bez hostingu"
 msgstr "fast-forward, no hosting"
 
+#: repo_doctor/keymap.py:113
+msgid "filtr kategorie (dokola)"
+msgstr "category filter (cycles)"
+
 #: repo_doctor/keymap.py:110
 msgid "filtr ▲ HIGH"
 msgstr "filter ▲ HIGH"
@@ -5685,17 +5689,9 @@ msgstr "card · {what}"
 msgid "karta: {what}"
 msgstr "card: {what}"
 
-#: repo_doctor/tui/screens/dashboard.py:543
-msgid "kat.: {label}"
-msgstr "cat.: {label}"
-
-#: repo_doctor/reports/html.py:187
+#: repo_doctor/reports/html.py:187 repo_doctor/tui/screens/dashboard.py:545
 msgid "kategorie"
 msgstr "category"
-
-#: repo_doctor/tui/screens/dashboard.py:543
-msgid "kategorie: vše"
-msgstr "category: all"
 
 #: repo_doctor/tui/screens/detail.py:414
 msgid "kde"

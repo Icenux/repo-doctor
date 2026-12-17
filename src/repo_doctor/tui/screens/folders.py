@@ -15,7 +15,7 @@ from repo_doctor.config import ConfigError, RootConfig
 from repo_doctor.discovery import discover
 from repo_doctor.i18n import _
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, deliver
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.screens.forms import RootDialog
 from repo_doctor.tui.util import home_path
@@ -127,7 +127,7 @@ class FoldersScreen(BaseScreen):
         for root in self.rd.config.roots:
             if root.enabled:
                 counts[root.path] = len(discover([root], self.rd.config.ignore_repos).repos)
-        self.app.call_from_thread(self._counted, counts)
+        deliver(self, self._counted, counts)
 
     def _counted(self, counts: dict[str, int | None]) -> None:
         self.counts = counts

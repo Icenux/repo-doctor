@@ -21,6 +21,7 @@ from repo_doctor.forges.base import ForgeRepo
 from repo_doctor.i18n import _
 from repo_doctor.paths import absolute_root, expand_path
 from repo_doctor.tui.bindings import bindings
+from repo_doctor.tui.screens.base import ThreadWorkMixin, deliver
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.widgets.forms import (
     ExistingDir,
@@ -31,7 +32,7 @@ from repo_doctor.tui.widgets.forms import (
 )
 
 
-class RootDialog(ModalScreen[RootConfig | None]):
+class RootDialog(ThreadWorkMixin, ModalScreen[RootConfig | None]):
     """Přidání / úprava sledované složky."""
 
     help_context = "dialog"
@@ -103,7 +104,7 @@ class RootDialog(ModalScreen[RootConfig | None]):
             if count
             else _("zatím žádné git repozitáře (do hloubky 5)")
         )
-        self.app.call_from_thread(self._probed, value, text, depth, count)
+        deliver(self, self._probed, value, text, depth, count)
 
     def _probed(self, value: str, text: str, depth: int, count: int) -> None:
         # vlákno jde zrušit až po doběhnutí: pozdní výsledek pro rozepsanou cestu nesmí přepsat aktuální

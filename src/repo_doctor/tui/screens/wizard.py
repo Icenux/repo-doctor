@@ -19,7 +19,7 @@ from repo_doctor.forges.tokens import TokenError, store_forge_token
 from repo_doctor.i18n import _
 from repo_doctor.paths import absolute_root, expand_path
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import NavMixin
+from repo_doctor.tui.screens.base import NavMixin, ThreadWorkMixin, deliver
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.screens.forms import ForgeDialog, ForgeFormResult
 from repo_doctor.tui.util import home_path
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from repo_doctor.tui.app import RepoDoctorApp
 
 
-class WizardScreen(NavMixin, Screen[None]):
+class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
     help_context = "wizard"
     BINDINGS = [
         *bindings("wizard"),
@@ -123,7 +123,7 @@ class WizardScreen(NavMixin, Screen[None]):
     @work(thread=True, group="wizard-probe")
     def probe(self, value: str) -> None:
         depth, count = suggest_depth(expand_path(value), max_depth=5)
-        self.app.call_from_thread(self._probed, value, depth, count)
+        deliver(self, self._probed, value, depth, count)
 
     def _probed(self, value: str, depth: int, count: int) -> None:
         self.folders.append((value, depth, count))

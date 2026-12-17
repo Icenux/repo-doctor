@@ -19,7 +19,7 @@ from textual.widgets import DataTable, Static
 
 from repo_doctor.i18n import _
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen
+from repo_doctor.tui.screens.base import BaseScreen, deliver, notify_from_thread
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.suspend import suspended
 from repo_doctor.tui.util import home_path
@@ -80,7 +80,7 @@ class ToolsScreen(BaseScreen):
         backend = self.rd.tools_backend
         statuses = backend.status()
         keyring = backend.keyring_status()
-        self.app.call_from_thread(self._show, statuses, keyring)
+        deliver(self, self._show, statuses, keyring)
 
     def _show(self, statuses: list[ToolStatus], keyring: tuple[bool, str]) -> None:
         p = self.rd.palette
@@ -145,14 +145,10 @@ class ToolsScreen(BaseScreen):
         backend = self.rd.tools_backend
         missing = [only] if only is not None else backend.missing()
         if not missing:
-            self.app.call_from_thread(
-                self.notify, _("Všechny volitelné nástroje jsou nainstalované.")
-            )
+            notify_from_thread(self, _("Všechny volitelné nástroje jsou nainstalované."))
             return
         plan = backend.plan(missing, backend.detect_manager())
-        self.app.call_from_thread(
-            self._confirm, plan, _("Nainstalovat nástroje"), _("Nainstalovat")
-        )
+        deliver(self, self._confirm, plan, _("Nainstalovat nástroje"), _("Nainstalovat"))
 
     def action_tools_update(self) -> None:
         backend = self.rd.tools_backend
@@ -193,16 +189,16 @@ class ToolsScreen(BaseScreen):
             try:
                 path = backend.install_download(d)
             except backend.ToolsError as err:
-                self.app.call_from_thread(self.notify, str(err), severity="error", timeout=15)
+                notify_from_thread(self, str(err), severity="error", timeout=15)
                 self.refresh_tools()
                 return
-            self.app.call_from_thread(
-                self.notify,
+            notify_from_thread(
+                self,
                 _("{name} {version} nainstalován do {path}.").format(
                     name=d.name, version=d.version, path=path
                 ),
             )
-        self.app.call_from_thread(self._run_command, plan)
+        deliver(self, self._run_command, plan)
 
     def _run_command(self, plan: Any) -> None:
         backend = self.rd.tools_backend

@@ -110,6 +110,7 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("filter_high", "alt+1", "dashboard", _("filtr ▲ HIGH"), show=False),
     _a("filter_medium", "alt+2", "dashboard", _("filtr ◆ MED"), show=False),
     _a("filter_low", "alt+3", "dashboard", _("filtr ● LOW"), show=False),
+    _a("filter_category", "alt+4", "dashboard", _("filtr kategorie (dokola)"), show=False),
     _a("problems_only", "P", "dashboard", _("jen problémová repa"), show=False),
     _a(
         "group_cycle",

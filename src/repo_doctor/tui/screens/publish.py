@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from rich.style import Style
 from rich.text import Text
@@ -34,7 +34,12 @@ from repo_doctor.i18n import N_, _
 from repo_doctor.sync import kept_note, restored_note
 from repo_doctor.tui import publish_view as pv
 from repo_doctor.tui.bindings import bindings
-from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
+from repo_doctor.tui.screens.base import (
+    BaseScreen,
+    RepoChromeMixin,
+    deliver,
+    notify_from_thread,
+)
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.util import open_url, printable
 from repo_doctor.tui.widgets.chrome import TopBar
@@ -82,8 +87,13 @@ class PublishFlow:
             partial(self._prepare, kind), thread=True, exclusive=True, group="publish"
         )
 
-    def _call(self, fn: Callable[..., object], *args: object, **kwargs: object) -> None:
-        self.screen.app.call_from_thread(partial(fn, *args, **kwargs))
+    def _call(self, fn: Callable[..., object], *args: object, **kwargs: Any) -> None:
+        """Z vlákna: krok na stránce (potvrzení, obnovení) – po zavření stránky se nedělá."""
+        deliver(self.screen, fn, *args, **kwargs)
+
+    def _tell(self, message: str, **kwargs: Any) -> None:
+        """Z vlákna: hláška o výsledku – dojde i po zavření stránky."""
+        notify_from_thread(self.screen, message, **kwargs)
 
     def _prepare(self, kind: Kind) -> None:
         config, git = self.rd.config, Git(Path(self.path))
@@ -96,8 +106,7 @@ class PublishFlow:
                 "merge_local": partial(self._merge_local, git, config),
             }[kind]()
         except Blocked as err:
-            self._call(
-                self.screen.notify,
+            self._tell(
                 str(err),
                 title=_("Merge zatím nejde"),
                 severity="warning",
@@ -105,8 +114,7 @@ class PublishFlow:
             )
             return
         except publish.PublishRefused as err:
-            self._call(
-                self.screen.notify,
+            self._tell(
                 str(err),
                 title=_("Odeslání nejde"),
                 severity="warning",
@@ -114,7 +122,7 @@ class PublishFlow:
             )
             return
         except (GitError, OSError) as err:
-            self._call(self.screen.notify, str(err), title=_("Odeslání selhalo"), severity="error")
+            self._tell(str(err), title=_("Odeslání selhalo"), severity="error")
             return
         self._call(self._confirm, prepared)
 
@@ -136,18 +144,18 @@ class PublishFlow:
         try:
             message = prepared.run()
         except publish.PublishRefused as err:
-            self._call(
-                self.screen.notify, str(err), title=_("Odeslání se nepovedlo"), severity="error",
+            self._tell(
+                str(err), title=_("Odeslání se nepovedlo"), severity="error",
                 timeout=20,
             )  # fmt: skip
             return
         except (GitError, OSError) as err:
-            self._call(self.screen.notify, str(err), title=_("Odeslání selhalo"), severity="error")
+            self._tell(str(err), title=_("Odeslání selhalo"), severity="error")
             return
         finally:
             if self.on_done is not None:
                 self._call(self.on_done)
-        self._call(self.screen.notify, message, title=prepared.done_title, timeout=20)
+        self._tell(message, title=prepared.done_title, timeout=20)
 
     # ------------------------------------------------------------------ kroky
     def _text(self, *parts: str) -> Text:
@@ -372,13 +380,15 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             )
         except (GitError, OSError) as err:
             status = publish.PublishStatus(local_note=str(err))
-        self.app.call_from_thread(self._loaded, status)
+        deliver(self, self._loaded, status, closed=self._remember)
 
-    def _loaded(self, status: publish.PublishStatus) -> None:
+    def _remember(self, status: publish.PublishStatus) -> None:
+        """Stav, který doběhl po zavření stránky, se jen zapamatuje (pro přehled)."""
         self.status = status
         self.rd.remember_publish(self.path, status)
-        if not self.is_attached:  # stránka se mezitím zavřela – stav jen zapamatovat
-            return
+
+    def _loaded(self, status: publish.PublishStatus) -> None:
+        self._remember(status)
         self.set_progress(status)
         self.render_status()
         if status.ci is not None and status.ci.state == "pending":
