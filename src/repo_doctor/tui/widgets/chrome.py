@@ -42,6 +42,13 @@ def tab_label(tab: str) -> str:
 def _tabs_text(app: RepoDoctorApp, active: str, width: int) -> Text:
     """Záložky, které se vejdou: plné názvy → zkrácené (i bez názvu aplikace, #220) → jen
     čísla (aktivní s názvem)."""
+    return _tabs_fit(app, active, width)[0]
+
+
+def _tabs_fit(app: RepoDoctorApp, active: str, width: int) -> tuple[Text, bool]:
+    """Jako `_tabs_text`, navíc jestli jsou to plné názvy s názvem aplikace.
+
+    Režim se nepozná z textu: anglicky má např. „Tools“ plný i zkrácený název stejný."""
     p = app.palette
     modes = (
         ("full", True),
@@ -69,12 +76,8 @@ def _tabs_text(app: RepoDoctorApp, active: str, width: int) -> Text:
                 else:
                     t.append(" ")
         if t.cell_len <= width or (mode, brand) == modes[-1]:
-            return t
+            return t, (mode, brand) == modes[0]
     raise AssertionError  # pragma: no cover
-
-
-def _tabs_mode(tabs: Text, app: RepoDoctorApp) -> str:
-    return "full" if _(TABS[-1][2]) in tabs.plain else "short"
 
 
 def connection_text(app: RepoDoctorApp, *, short: bool = False) -> Text:
@@ -163,8 +166,8 @@ class TopBar(Static):
         active = getattr(screen, "tab", "")
         # záložky mají přednost: když se plné nevejdou, zkrátí se nejdřív stav připojení
         for right in (connection_text(app), connection_text(app, short=True)):
-            tabs = _tabs_text(app, active, width - right.cell_len - 1)
-            if tabs.cell_len + right.cell_len + 1 <= width and _tabs_mode(tabs, app) == "full":
+            tabs, full = _tabs_fit(app, active, width - right.cell_len - 1)
+            if full:
                 break
         line1 = _justify(tabs, right, width)
         crumbs_fn = getattr(screen, "crumbs", None)

@@ -1337,6 +1337,26 @@ async def test_tabs_shorten_and_drop_brand_before_numbers(tmp_path: Path) -> Non
         assert "Host." not in narrow and "Přehled" in narrow
 
 
+async def test_tabs_full_mode_detected_in_english(tmp_path: Path) -> None:
+    """Anglicky má „Tools“ plný i krátký název stejný: zkrácené záložky bez názvu aplikace
+    se nesmí brát jako plné (lišta pak mezi 121 a 131 sloupci ztratila repo-doctor)."""
+    from repo_doctor import i18n
+    from repo_doctor.tui.widgets.chrome import TopBar
+
+    i18n.set_language("en")
+    try:
+        app = make_app(tmp_path)
+        async with app.run_test(size=(150, 35)) as pilot:
+            await pilot.pause()
+            for width in (131, 128, 125, 122):
+                await pilot.resize_terminal(width, 35)
+                await pilot.pause()
+                line = str(app.screen.query_one(TopBar).content).split("\n")[0]
+                assert line.startswith("repo-doctor") and "Hostings" in line, (width, line)
+    finally:
+        i18n.set_language("cs")
+
+
 def test_waiting_block_title_never_wraps() -> None:
     from repo_doctor.tui.screens.dashboard import fit_title
 
