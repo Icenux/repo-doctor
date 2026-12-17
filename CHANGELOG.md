@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **Mezera za popiskem v diagnóze na kartě repa:** v angličtině je popisek „confidence“ delší než sloupec počítaný pro české popisky, takže hodnota stála hned za ním (`confidencecertain`). Šířka sloupce se teď bere z nejdelšího přeloženého popisku, u jednoho nálezu i u skupiny stejných nálezů.
+
 ## [0.4.9] – 2026-12-17
 
 ### Přidáno

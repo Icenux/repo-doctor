@@ -97,6 +97,22 @@ def place_desc(f: Finding) -> str:
     return f"{where} · {f.message}" if where else f.message
 
 
+def label_width(*extra: str) -> int:
+    """Šířka sloupce popisků diagnózy: nejdelší popisek + mezera, i po překladu („confidence“)."""
+    labels = (
+        _("nález"),
+        _("skupina"),
+        _("jistota"),
+        _("kde"),
+        _("typ"),
+        _("ukázka"),
+        _("token"),
+        _("oprava"),
+        *extra,
+    )
+    return max(8, *(len(label) + 1 for label in labels))
+
+
 GROUP_PLACES = 12  # kolik míst skupiny vypíše diagnóza, zbytek je v rozbaleném seznamu
 
 
@@ -112,8 +128,10 @@ def group_diagnosis(g: FindingGroup, app: RepoDoctorApp) -> Text:
     )
     t.append(f"  {_(g.title)}\n\n", style=Style(color=p.text, bold=True))
 
+    width = label_width()
+
     def row(label: str, value: str | Text) -> None:
-        t.append(f"{label:<8}", style=muted)
+        t.append(f"{label:<{width}}", style=muted)
         t.append(value if isinstance(value, Text) else Text(value, style=Style(color=p.text)))
         t.append("\n")
 
@@ -492,7 +510,7 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
 
     # názvy polí z `data` bývají delší (fixed_in, package) – sloupec podle nejdelšího + mezera
     shown_keys = [k for k in finding.data if k not in ("count", "rule", DATA_KEY)]
-    width = max([8, *(len(k) + 1 for k in shown_keys)])
+    width = label_width(*shown_keys)
 
     def row(label: str, value: str | Text) -> None:
         t.append(f"{label:<{width}}", style=muted)
