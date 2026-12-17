@@ -7,6 +7,7 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 ### Opraveno
 - **TUI: filtry alt+1/2/3 v linuxovém terminálu nefungovaly:** terminál posílá Alt jako ESC + znak a Textual 8 sekvence ESC 1/2/3 převádí na znaky ¡ ™ £ (zkratky Option z macOS), takže filtr ▲ HIGH, ◆ MED a ● LOW nikdy nepřišel. Zkratky s Alt a číslicí teď reagují i na tyto znaky (i po přemapování v `[keys]`).
 - **TUI: pole organizace v dialogu hostingu nebylo vidět:** v dialogu Přidat / Upravit hosting vzalo pole „uživatel“ celou šířku (pravidlo `.dialog Input { width: 100% }`), takže pole „organizace / skupina“ vedle něj se nevykreslilo a psaný text nebyl vidět. Obě pole se teď dělí o řádek.
+- **Tajemství: `repo-doctor:allow` nefungoval s gitleaks:** s nainstalovaným gitleaks se komentář `repo-doctor:allow` na řádku neuplatnil (gitleaks zná jen `gitleaks:allow`), takže nález zůstal. Výsledky gitleaks se teď filtrují stejně jako vestavěný skener.
 
 ## [0.4.9] – 2026-12-16
 
