@@ -1364,3 +1364,18 @@ def test_waiting_block_title_never_wraps() -> None:
     assert fit_title("RUNNING AND WAITING", 1, 21) == "RUNNING AND WAITING 1"
     assert fit_title("RUNNING AND WAITING", 12, 21) == "RUNNING AND WAITING"
     assert fit_title("RUNNING AND WAITING", 0, 21) == "RUNNING AND WAITING"
+
+
+async def test_remote_list_arriving_after_screen_closed_does_not_crash(tmp_path: Path) -> None:
+    """Seznam vzdálených rep doběhne až po zavření obrazovky: dřív NoMatches '#remote-page'."""
+    app = make_app(tmp_path)
+    async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.pause()
+        screen = RemoteScreen()
+        app.push_screen(screen)
+        await pilot.pause()
+        app.pop_screen()
+        await pilot.pause()
+        screen.loaded = True
+        screen.render_view()
+        await pilot.pause()
