@@ -96,7 +96,7 @@ def test_risky_workflow(tmp_path: Path) -> None:
     before = rb.snapshot()
     findings = _run(rb.path, visibility="public")
     kinds = {(f.kind, f.severity.value) for f in findings}
-    assert ("unpinned", "medium") in kinds  # actions/checkout – první strana
+    assert ("unpinned", "low") in kinds  # actions/checkout@v4 – první strana, tag (#254)
     assert ("unpinned", "high") in kinds  # tj-actions s tajemstvími ve workflow
     assert ("pull_request_target", "high") in kinds
     assert ("injection", "high") in kinds
@@ -109,6 +109,109 @@ def test_risky_workflow(tmp_path: Path) -> None:
     assert inj.location.line == 14
     assert all(not f.fixable for f in findings)  # bez SHA z API se nic nepřipíná
     assert rb.snapshot() == before
+
+
+GRADED = """\
+on: push
+permissions:
+  contents: read
+jobs:
+  b:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3.28.0
+      - uses: actions/setup-node@main
+      - uses: nekdo/akce@v2
+      - uses: nekdo/toolchain@master
+      - uses: nekdo/rc@v2.0.0-rc.1
+      - uses: nekdo/kratke@1a2b3c4
+      - uses: nekdo/stabilni@stable
+  call:
+    uses: nekdo/proj/.github/workflows/ci.yml@main
+"""
+
+
+def test_unpinned_graded_by_owner_and_ref(tmp_path: Path) -> None:
+    """#254: akce GitHubu na tagu LOW, na větvi MED; třetí strana bez tajemství MED i na větvi
+    (HIGH jen s tajemstvími). Větve jsou v nálezech před tagy."""
+    rb = _repo(tmp_path, {".github/workflows/g.yml": GRADED})
+    unpinned = [f for f in _run(rb.path) if f.kind == "unpinned"]
+    found = {f.data["action"]: f for f in unpinned}
+    assert {a: f.severity.value for a, f in found.items()} == {
+        "actions/checkout@v4": "low",
+        "github/codeql-action/init@v3.28.0": "low",
+        "actions/setup-node@main": "medium",
+        "nekdo/akce@v2": "medium",
+        "nekdo/toolchain@master": "medium",
+        "nekdo/rc@v2.0.0-rc.1": "medium",
+        "nekdo/kratke@1a2b3c4": "medium",
+        "nekdo/stabilni@stable": "medium",
+        "nekdo/proj/.github/workflows/ci.yml@main": "medium",
+    }
+    kinds = [f.data["ref_type"] for f in unpinned]
+    assert kinds == sorted(kinds)  # „branch“ < „version“: větve první
+    assert [f.data["action"] for f in unpinned][:3] == [
+        "actions/setup-node@main",
+        "nekdo/toolchain@master",
+        "nekdo/stabilni@stable",
+    ]
+    branch = found["nekdo/toolchain@master"]
+    assert "master je větev" in branch.message
+    assert branch.data["owner"] == "third-party" and branch.data["ref_type"] == "branch"
+    assert found["actions/checkout@v4"].data == {
+        "action": "actions/checkout@v4",
+        "sha": "",
+        "owner": "first-party",
+        "ref_type": "version",
+    }
+    assert "větev" not in found["nekdo/akce@v2"].message
+
+
+def test_unpinned_secrets_still_high_and_keys_stable(tmp_path: Path) -> None:
+    """Tajemství dál zvedají akci třetí strany na HIGH; klíč (otisk pro allowlist) je stejný
+    jako před odstupňováním (#254), takže dřívější výjimky dál platí."""
+    text = GRADED.replace("permissions:", "env:\n  T: ${{ secrets.DEPLOY }}\npermissions:")
+    rb = _repo(tmp_path, {".github/workflows/g.yml": text})
+    found = {f.data["action"]: f for f in _run(rb.path) if f.kind == "unpinned"}
+    assert found["nekdo/akce@v2"].severity.value == "high"
+    assert "tajemstvími" in found["nekdo/akce@v2"].message
+    assert found["actions/checkout@v4"].severity.value == "low"  # první strana i s tajemstvími
+    both = found["nekdo/toolchain@master"]
+    assert both.severity.value == "high"  # větev třetí strany s tajemstvími
+    assert "větev" in both.message and "tajemstvími" in both.message
+    assert found["actions/setup-node@main"].severity.value == "medium"  # první strana, větev
+    assert found["nekdo/akce@v2"].key == "unpinned:.github/workflows/g.yml:nekdo/akce@v2"
+    assert found["actions/checkout@v4"].fingerprint("r") == Finding(
+        check_id="ci-security",
+        title="x",
+        message="jiný text",
+        severity="medium",
+        category="security",
+        location={"path": ".github/workflows/g.yml"},
+        key="unpinned:.github/workflows/g.yml:actions/checkout@v4",
+    ).fingerprint("r")
+
+
+def test_graded_unpinned_all_fixable(tmp_path: Path) -> None:
+    """Oprava (připnutí na SHA) funguje pro všechny stupně – tag, větev i první stranu."""
+    rb = _repo(tmp_path, {".github/workflows/g.yml": GRADED})
+    shas = {
+        "actions/checkout@v4": SHA,
+        "nekdo/toolchain@master": SHA,
+        "nekdo/akce@v2": SHA,
+    }
+    c = ctx(rb.path, action_shas=shas)
+    check = get_check("ci-security")
+    assert check is not None
+    findings = [f for f in check.run(c) if f.kind == "unpinned"]
+    assert {f.data["action"] for f in findings if f.fixable} == set(shas)
+    patch = check.fix(c, findings)
+    assert patch is not None
+    new = patch.changes[0].content or ""
+    assert f"actions/checkout@{SHA} # v4" in new
+    assert f"nekdo/toolchain@{SHA} # master" in new
+    assert f"nekdo/akce@{SHA} # v2" in new
 
 
 def test_private_repo_self_hosted_not_reported(tmp_path: Path) -> None:

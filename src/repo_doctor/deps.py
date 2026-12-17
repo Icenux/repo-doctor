@@ -12,7 +12,7 @@ import json
 import re
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any, Literal
@@ -38,6 +38,9 @@ OsvEcosystem = Literal[
 ]
 # Akce z workflow: OSV u nich neporovnává verze (vrací vše k balíčku), rozsahy se ověří tady.
 ACTIONS_ECOSYSTEM: OsvEcosystem = "GitHub Actions"
+# Vztah závislosti k projektu a k čemu slouží (#254). „unknown“, když to lockfile ani manifest neříká.
+Relation = Literal["direct", "transitive", "unknown"]
+Scope = Literal["runtime", "dev", "unknown"]
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 OSV_VULN_URL = "https://api.osv.dev/v1/vulns/{id}"
@@ -53,6 +56,9 @@ class Dependency:
     version: str
     source: str  # soubor, ze kterého pochází
     direct: bool = False
+    # jen popis – do rovnosti ani hashe nevstupuje (klíče `vulns`, `licenses`… zůstávají stejné)
+    relation: Relation = field(default="unknown", compare=False)
+    scope: Scope = field(default="unknown", compare=False)
 
 
 @dataclass
@@ -179,6 +185,7 @@ def parse_toml_packages(text: str, source: str, ecosystem: OsvEcosystem) -> list
     except tomllib.TOMLDecodeError:
         return []
     deps = []
+    uv_scopes = _uv_scopes(data) if ecosystem == "PyPI" else {}
     for pkg in data.get("package", []):
         name, version = pkg.get("name"), pkg.get("version")
         if not name or not version:
@@ -190,12 +197,80 @@ def parse_toml_packages(text: str, source: str, ecosystem: OsvEcosystem) -> list
             continue  # samotný projekt (uv.lock)
         if isinstance(src, dict) and str(src.get("type", "")).lower() in POETRY_LOCAL_SOURCES:
             continue  # poetry: lokální/git/url balíček – v registru nemusí existovat
-        deps.append(
-            Dependency(
-                ecosystem, _norm_py(name) if ecosystem == "PyPI" else name, str(version), source
-            )
-        )
+        name = _norm_py(name) if ecosystem == "PyPI" else name
+        scope = _lock_group_scope(pkg) or uv_scopes.get(name, "unknown")
+        deps.append(Dependency(ecosystem, name, str(version), source, scope=scope))
     return deps
+
+
+def _lock_group_scope(pkg: dict[str, Any]) -> Scope | None:
+    """poetry.lock a pdm.lock: `groups = ["main"]` (poetry 2), `["default"]` (pdm), nebo
+    starší `category = "dev"` (poetry < 1.5). Bez těch polí None."""
+    groups = pkg.get("groups")
+    if isinstance(groups, list) and groups:
+        return "runtime" if {"main", "default"} & {str(g) for g in groups} else "dev"
+    category = pkg.get("category")
+    if category in ("main", "dev"):
+        return "runtime" if category == "main" else "dev"
+    return None
+
+
+def _uv_edges(pkg: dict[str, Any], key: str) -> list[str]:
+    """Názvy balíčků z `dependencies` (seznam) nebo `optional-dependencies` / `dev-dependencies`
+    (tabulka skupina → seznam) jednoho balíčku v uv.lock."""
+    raw = pkg.get(key)
+    lists = [raw] if isinstance(raw, list) else list(raw.values()) if isinstance(raw, dict) else []
+    return [
+        _norm_py(str(e["name"]))
+        for items in lists
+        if isinstance(items, list)
+        for e in items
+        if isinstance(e, dict) and e.get("name")
+    ]
+
+
+def _uv_scopes(data: dict[str, Any]) -> dict[str, Scope]:
+    """uv.lock: co je běhová a co jen vývojová závislost (průchod grafem od projektu).
+
+    Běhové je vše dosažitelné z `dependencies` a `optional-dependencies` projektu (extras se
+    berou jako běhové), vývojové to, co je dosažitelné jen přes `dev-dependencies`. Balíček,
+    na který nic nevede, zůstane bez údaje. Jiné lockfily (poetry, pdm) prázdný slovník."""
+    packages = [p for p in data.get("package", []) if isinstance(p, dict) and p.get("name")]
+    by_name: dict[str, list[dict[str, Any]]] = {}
+    for pkg in packages:
+        by_name.setdefault(_norm_py(str(pkg["name"])), []).append(pkg)
+    roots = [
+        p
+        for p in packages
+        if isinstance(p.get("source"), dict) and {"editable", "virtual"} & set(p["source"])
+    ]
+    if not roots:
+        return {}
+
+    def reach(start: list[str]) -> set[str]:
+        seen: set[str] = set()
+        todo = list(start)
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            for pkg in by_name.get(name, []):
+                todo += _uv_edges(pkg, "dependencies") + _uv_edges(pkg, "optional-dependencies")
+        return seen
+
+    root_names = {_norm_py(str(p["name"])) for p in roots}
+    runtime = reach(
+        [
+            n
+            for p in roots
+            for n in _uv_edges(p, "dependencies") + _uv_edges(p, "optional-dependencies")
+        ]
+    )
+    dev = reach([n for p in roots for n in _uv_edges(p, "dev-dependencies")])
+    out: dict[str, Scope] = dict.fromkeys(dev - root_names, "dev")
+    out.update(dict.fromkeys(runtime - root_names, "runtime"))
+    return out
 
 
 _REQ_LINE = re.compile(
@@ -264,19 +339,41 @@ def parse_package_lock(text: str, source: str) -> list[Dependency]:
             name = info.get("name") or key.rsplit("node_modules/", 1)[1]
             entry = _npm_entry(name, str(info.get("version") or ""))
             if entry:
-                deps[entry] = Dependency("npm", entry[0], entry[1], source)
+                _add_npm(deps, entry, source, info, key.count("node_modules/") > 1)
     else:
 
-        def walk(tree: dict[str, Any]) -> None:
+        def walk(tree: dict[str, Any], nested: bool) -> None:
             for name, info in tree.items():
                 if isinstance(info, dict) and info.get("version"):
                     entry = _npm_entry(name, str(info["version"]))
                     if entry:
-                        deps[entry] = Dependency("npm", entry[0], entry[1], source)
-                    walk(info.get("dependencies", {}) or {})
+                        _add_npm(deps, entry, source, info, nested)
+                    walk(info.get("dependencies", {}) or {}, True)
 
-        walk(data.get("dependencies", {}) or {})
+        walk(data.get("dependencies", {}) or {}, False)
     return list(deps.values())
+
+
+def _add_npm(
+    deps: dict[tuple[str, str], Dependency],
+    entry: tuple[str, str],
+    source: str,
+    info: dict[str, Any],
+    nested: bool,
+) -> None:
+    """package-lock.json: `dev: true` = jen pro vývoj, jinak se instaluje i v produkci
+    (`devOptional` se bere jako běhová – může přijít jako volitelná závislost produkčního balíčku).
+    Stejný balíček na více místech stromu je běhový, je-li běhový kdekoli, a může být přímý,
+    je-li kdekoli na nejvyšší úrovni."""
+    scope: Scope = "dev" if info.get("dev") is True else "runtime"
+    # balíček vnořený v `node_modules` jiného balíčku vidí jen ten balíček – přímý být nemůže
+    relation: Relation = "transitive" if nested else "unknown"
+    if entry in deps:
+        if deps[entry].scope == "runtime":
+            scope = "runtime"
+        if deps[entry].relation == "unknown":
+            relation = "unknown"
+    deps[entry] = Dependency("npm", entry[0], entry[1], source, relation=relation, scope=scope)
 
 
 _PNPM_KEY = re.compile(r"""^\s{2}['"]?/?((?:@[^/@\s'"]+/)?[^@\s'"/(][^@\s'"(]*)@(\d[^:'"(\s]*)""")
@@ -435,7 +532,8 @@ def parse_pipfile_lock(text: str, source: str) -> list[Dependency]:
         for name, info in (table or {}).items() if isinstance(table, dict) else []:
             version = str(info.get("version") or "") if isinstance(info, dict) else ""
             if version.startswith("==") and "*" not in version:
-                deps.append(Dependency("PyPI", _norm_py(name), version[2:], source))
+                scope: Scope = "runtime" if section == "default" else "dev"
+                deps.append(Dependency("PyPI", _norm_py(name), version[2:], source, scope=scope))
     return deps
 
 
@@ -470,7 +568,10 @@ def parse_composer_lock(text: str, source: str) -> list[Dependency]:
                 continue
             version = _composer_version(str(pkg.get("version") or ""))
             if version:
-                deps.append(Dependency("Packagist", pkg["name"].lower(), version, source))
+                scope: Scope = "runtime" if section == "packages" else "dev"
+                deps.append(
+                    Dependency("Packagist", pkg["name"].lower(), version, source, scope=scope)
+                )
     return deps
 
 
@@ -580,7 +681,12 @@ def parse_pubspec_lock(text: str, source: str) -> tuple[list[Dependency], set[st
         kind = _scalar(info.get("dependency")) or ""
         if not version[:1].isdigit():
             continue
-        deps.append(Dependency("Pub", name, version, source, direct=kind.startswith("direct")))
+        scope: Scope = (
+            "runtime" if kind == "direct main" else "dev" if kind == "direct dev" else "unknown"
+        )
+        deps.append(
+            Dependency("Pub", name, version, source, direct=kind.startswith("direct"), scope=scope)
+        )
         if kind == "direct dev":
             dev.add(name)
     return deps, dev
@@ -957,22 +1063,60 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
             direct_other.update(("Go", n) for n in go_direct(text))
             if "require" in text and "go.sum" not in ancestors:
                 data.missing_locks.append((f, "go.sum"))
+    runtime = _runtime_names(files, read_text, present)
+    data.dev_only = dev - runtime
+    # ekosystémy, kde manifest nebo lockfile úplně říká, co je přímá závislost – ostatní jsou
+    # tam tranzitivní (#254). Maven ne: pom.xml a katalog verzí nemusí pokrýt build.gradle.
+    known = {e for e, _n in direct_other} | {d.ecosystem for d in data.dependencies if d.direct}
+    known |= ({"PyPI"} if direct_py else set()) | ({"npm"} if direct_npm else set())
+    known.discard("Maven")
     unique: dict[tuple[str, str, str], Dependency] = {}
+    scopes: dict[tuple[str, str, str], set[str]] = {}
+    nested: dict[tuple[str, str, str], bool] = {}  # všechny výskyty vnořené (package-lock)
     for d in data.dependencies:
+        key = (d.ecosystem, d.name, d.version)
+        scopes.setdefault(key, set()).add(d.scope)
+        nested[key] = nested.get(key, True) and d.relation == "transitive"
+        if key in unique:
+            continue
         direct = (
             (d.ecosystem == "PyPI" and d.name in direct_py)
             or (d.ecosystem == "npm" and d.name in direct_npm)
             or (d.ecosystem, d.name) in direct_other
         )
-        unique.setdefault(
-            (d.ecosystem, d.name, d.version),
-            Dependency(d.ecosystem, d.name, d.version, d.source, direct or d.direct),
+        unique[key] = Dependency(d.ecosystem, d.name, d.version, d.source, direct or d.direct)
+    data.dependencies = []
+    for k, first in unique.items():
+        d = replace(first, direct=first.direct and not nested[k])
+        transitive = nested[k] or d.ecosystem in known
+        data.dependencies.append(
+            replace(
+                d,
+                relation="direct" if d.direct else "transitive" if transitive else "unknown",
+                scope=_merged_scope(d, scopes[k], data.dev_only, runtime),
+            )
         )
-    data.dependencies = list(unique.values())
     data.actions = _workflow_actions(files, read_text)
-    runtime = _runtime_names(files, read_text, present)
-    data.dev_only = dev - runtime
     return data
+
+
+def _merged_scope(
+    dep: Dependency,
+    seen: set[str],
+    dev_only: set[tuple[str, str]],
+    runtime: set[tuple[str, str]],
+) -> Scope:
+    """Běhová, je-li běhová v kterémkoli lockfilu; vývojová, jen když to říkají všechny.
+    U přímé závislosti bez údaje z lockfilu rozhodne manifest (devDependencies, dependency-groups…)."""
+    if "runtime" in seen:
+        return "runtime"
+    if seen == {"dev"}:
+        return "dev"
+    if dep.direct and (dep.ecosystem, dep.name) in dev_only:
+        return "dev"
+    if dep.direct and (dep.ecosystem, dep.name) in runtime:
+        return "runtime"
+    return "unknown"
 
 
 def _workflow_actions(files: list[str], read_text: ReadText) -> list[Dependency]:

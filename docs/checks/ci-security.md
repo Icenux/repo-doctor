@@ -10,7 +10,14 @@ Jsi-li na jiné větvi než výchozí, projde i workflow GitHub Actions, Forgejo
 
 GitHub Actions, Forgejo a Gitea:
 
-- **Akce nepřipnutá na commit SHA** – `uses: owner/action@v4` místo `@<40 hex>`. Medium; **high**, jde-li o akci třetí strany (mimo `actions/` a `github/`) ve workflow, které pracuje s tajemstvími. Lokální akce (`./…`) a vlastníci z `[ci] trusted_action_owners` se nehlásí.
+- **Akce nepřipnutá na commit SHA** – `uses: owner/action@v4` místo `@<40 hex>`. Závažnost podle vlastníka akce a podle toho, na co ref ukazuje:
+
+  | | tag verze (`@v4`, `@v1.2.3`, `@v2.0.0-rc.1`, zkrácené SHA) | větev (`@master`, `@main`, `@stable`, cokoli, co není verze) |
+  |---|---|---|
+  | GitHub (`actions/…`, `github/…`) | low | medium |
+  | třetí strana | medium; **high** ve workflow, které pracuje s tajemstvími | medium; **high** ve workflow, které pracuje s tajemstvími |
+
+  Větev se mění s každým pushem do repa akce, bez vydání a bez toho, aby šlo zpětně zjistit, jaký kód běžel – proto je vážnější než tag. High je ale vyhrazené pro případ, kdy cizí kód dostane tajemství (nebo `secrets: inherit` u volaného workflow); větev třetí strany bez tajemství (např. doporučené `dtolnay/rust-toolchain@master`) je medium jako tag. Vážnost větve ukazuje zpráva („master je větev, ne verze“), pořadí (větve jsou mezi nepřipnutými akcemi workflow první) a data nálezu: `owner` (`first-party` / `third-party`) a `ref_type` (`version` / `branch`). Klíč nálezu se se závažností nemění, výjimky v allowlistu dál platí. Lokální akce (`./…`) a vlastníci z `[ci] trusted_action_owners` se nehlásí.
 - **Volaný (reusable) workflow nepřipnutý na SHA** – `jobs.<id>.uses: owner/repo/.github/workflows/x.yml@v1`. Stejná pravidla jako u akcí; **high**, pokud mu job předává tajemství (`secrets: inherit`).
 - **`pull_request_target` s checkoutem kódu z PR** (`ref: ${{ github.event.pull_request.head.sha }}`) – high. Totéž u `issue_comment`: tam se hlava PR zjišťuje v jiném kroku, takže stačí checkout s jakýmkoli výrazem v `ref:` (`${{ steps.pr.outputs.head_sha }}`), `refs/pull/…` nebo `gh pr checkout`.
 - **Injekce výrazu do `run:`** z polí, která ovládá autor PR nebo issue (`github.event.issue.title`, `…pull_request.title`, `github.head_ref`, `…comment.body` …) – high.
