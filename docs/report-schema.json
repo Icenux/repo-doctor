@@ -157,6 +157,58 @@
       "title": "JFinding",
       "type": "object"
     },
+    "JGroup": {
+      "properties": {
+        "id": {
+          "description": "Check ID shared by all findings of the group",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Rule (finding kind) shared by the group",
+          "title": "Kind"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "description": "Most severe finding of the group"
+        },
+        "count": {
+          "description": "Number of findings in the group (at least 2)",
+          "title": "Count",
+          "type": "integer"
+        },
+        "fingerprints": {
+          "description": "Fingerprints of the grouped findings, in the order of `findings`; the findings themselves stay in `findings`",
+          "items": {
+            "type": "string"
+          },
+          "title": "Fingerprints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "severity",
+        "count",
+        "fingerprints"
+      ],
+      "title": "JGroup",
+      "type": "object"
+    },
     "JLocation": {
       "properties": {
         "path": {
@@ -312,6 +364,14 @@
             "$ref": "#/$defs/JFinding"
           },
           "title": "Findings",
+          "type": "array"
+        },
+        "groups": {
+          "description": "Findings of the same check and rule, shown as one row in the Markdown and HTML reports and on the repository card (added in schema 3, #255). Only presentation: score and allowlist work with the individual findings.",
+          "items": {
+            "$ref": "#/$defs/JGroup"
+          },
+          "title": "Groups",
           "type": "array"
         },
         "allowlisted": {

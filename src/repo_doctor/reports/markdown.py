@@ -5,10 +5,21 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from datetime import datetime
+from html import escape
 
+from repo_doctor.czech import places
+from repo_doctor.grouping import FindingGroup, group
+from repo_doctor.grouping import ordered as by_severity
 from repo_doctor.i18n import _
 from repo_doctor.models import RepoResult, ScanResult, Severity
-from repo_doctor.reports import confidence_legend, confidence_note, local_time, visibility_label
+from repo_doctor.reports import (
+    confidence_legend,
+    confidence_note,
+    group_confidence_note,
+    local_time,
+    place_note,
+    visibility_label,
+)
 from repo_doctor.scoring import band, gauge, score_label, sort_score
 
 
@@ -30,6 +41,30 @@ def _code(text: str) -> str:
 
 def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ").replace("`", "'")
+
+
+def _html(text: str) -> str:
+    """Text do HTML uvnitř buňky tabulky (rozbalovací seznam míst)."""
+    return escape(text.replace("\n", " ")).replace("|", "&#124;")
+
+
+def _group_row(g: FindingGroup) -> str:
+    """Skupina stejných nálezů (#255): jeden řádek s počtem a rozbalovacím seznamem míst."""
+    sev = g.severity
+    fix = " ✓" if g.all_fixable else ""
+    n = places(g.count)
+    items = []
+    for f in g.findings:
+        where = f.location.render()
+        text = _html(f"{f.message} · {where}" if where else f.message)
+        if f.snippet:
+            text += f" <code>{_html(f.snippet)}</code>"
+        items.append(text + _html(place_note(f, g)))
+    summary = f"<details><summary>{n}</summary>{'<br>'.join(items)}</details>"
+    return (
+        f"| {sev.symbol} {sev.short}{group_confidence_note(g)} | `{g.check_id}`{fix} | "
+        f"{_cell(_(g.title))} · {n} | {summary} |"
+    )
 
 
 def _counts(repo: RepoResult) -> str:
@@ -90,7 +125,11 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
             lines += [_("Bez nálezů. ✓"), ""]
         else:
             lines += [_("| severity | kontrola | nález | kde |"), "|---|---|---|---|"]
-            for f in sorted(r.findings, key=lambda f: (-f.severity.rank, f.check_id)):
+            for item in group(by_severity(r.findings)):
+                if isinstance(item, FindingGroup):
+                    lines.append(_group_row(item))
+                    continue
+                f = item
                 where = f.location.render()
                 if f.snippet:
                     where = f"{where} · {_code(f.snippet)}" if where else _code(f.snippet)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import itertools
+
 import pytest
 
 from repo_doctor.forges.urls import host_label
@@ -95,3 +97,45 @@ def test_band_follows_worst_finding_not_score_or_activity() -> None:
     for findings, expected in cases:
         assert band(repo("r", "p", findings)) is expected
         assert band(repo("r", "p", findings, last_days=400)) is expected  # starý commit nevadí
+
+
+# ----------------------------------------------------------------------------- jeden strop (#255)
+def test_one_cap_per_check_across_severities() -> None:
+    """Rozdělení nálezů jedné kontroly mezi MED a LOW skóre nesrazí (#255).
+
+    Dřív měla strop každá závažnost zvlášť: 31 MED nálezů stálo 18 bodů, ale 2 MED a 29 LOW
+    téže kontroly 18 + 6 – po snížení závažnosti části nálezů skóre kleslo."""
+    all_med = _f("a", M, 31)
+    split = _f("a", M, 2) + _f("a", L, 29)
+    assert penalty(all_med) == penalty(split) == 18
+    assert score(split) == score(all_med)
+    # strop kontroly je strop jejího nejzávažnějšího nálezu; LOW ho doplní, nepřekročí
+    assert penalty(_f("a", M) + _f("a", L, 5)) == 18
+    assert penalty(_f("a", L, 5)) == 6
+
+
+def test_cap_stays_separate_for_different_checks() -> None:
+    assert penalty(_f("a", M, 2) + _f("b", L, 2)) == 18 + 6
+    assert penalty(_f("a", H) + _f("b", M, 3)) == 25 + 18
+
+
+def test_high_and_minor_findings_of_one_check_share_its_cap() -> None:
+    assert penalty(_f("a", H) + _f("a", M, 10)) == 50  # strop HIGH, ne 25 + 18 navíc
+    assert penalty(_f("a", H) + _f("a", M)) == 25 + 9
+
+
+@pytest.mark.parametrize("combo", list(itertools.product((H, M, L), repeat=4)))
+def test_lowering_a_findings_severity_never_lowers_the_score(combo: tuple[Severity, ...]) -> None:
+    """Snížení závažnosti jednoho nálezu kontroly skóre nikdy nesníží."""
+    findings = [
+        _f("a", sev)[0].model_copy(update={"message": f"a {i}"}) for i, sev in enumerate(combo)
+    ]
+    for i, sev in enumerate(combo):
+        if sev is L:
+            continue
+        lower = L if sev is M else M
+        changed = [
+            f.model_copy(update={"severity": lower}) if j == i else f
+            for j, f in enumerate(findings)
+        ]
+        assert score(changed) >= score(findings)

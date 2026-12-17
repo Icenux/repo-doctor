@@ -295,8 +295,14 @@ def test_guess_shares_the_per_check_cap() -> None:
 # ------------------------------------------------------------------ výstupy
 def _guess_result() -> ScanResult:
     findings = [
-        F("secrets-tree", "Obecné tajemství v souboru docs/a.rst", path="docs/a.rst", confidence=G),
-        F("secrets-tree", "GitHub token v souboru app.py", path="app.py"),
+        F(
+            "secrets-tree",
+            "Obecné tajemství v souboru docs/a.rst",
+            path="docs/a.rst",
+            confidence=G,
+            kind="Obecné tajemství",
+        ),
+        F("secrets-tree", "GitHub token v souboru app.py", path="app.py", kind="GitHub token"),
         F("docker-hygiene", "něco", confidence=L_),
     ]
     r = repo("proj", "projekty", findings)
@@ -526,8 +532,14 @@ def test_number_under_qualifier_key_stays_guess(tmp_path: Path, content: str) ->
 # ------------------------------------------------------------------ karta: ▲? a co zbývá
 async def test_card_list_marks_high_guess(tmp_path: Path) -> None:
     findings = [
-        F("secrets-tree", "Obecné tajemství v souboru docs/a.rst", path="docs/a.rst", confidence=G),
-        F("secrets-tree", "GitHub token v souboru app.py", path="app.py"),
+        F(
+            "secrets-tree",
+            "Obecné tajemství v souboru docs/a.rst",
+            path="docs/a.rst",
+            confidence=G,
+            kind="Obecné tajemství",
+        ),
+        F("secrets-tree", "GitHub token v souboru app.py", path="app.py", kind="GitHub token"),
     ]
     r = repo("proj", "projekty", findings)
     r.score = score(findings)

@@ -36,7 +36,7 @@ def F(check_id: str, message: str, sev: Severity | None = None, **kw: object) ->
         check_id=check_id,
         severity=sev or check.severity,
         category=check.category,
-        title=check.title,
+        title=str(kw.pop("title", check.title)),
         message=message,
         location=loc,
         fixable=bool(kw.pop("fixable", check.fixable)),
@@ -342,6 +342,44 @@ def sample_result() -> ScanResult:
                 last_days=1 + i,
             )
         )
+    return _result(repos)
+
+
+def unpinned(
+    action: str, line: int, sev: Severity, *, path: str = ".github/workflows/ci.yml"
+) -> Finding:
+    """Nepřipnutá akce (ci-security, pravidlo „unpinned“) – stejné nálezy pro seskupení (#255)."""
+    return F(
+        "ci-security",
+        f"akce {action} není připnutá na commit SHA",
+        sev,
+        path=path,
+        line=line,
+        kind="unpinned",
+        title="Akce nepřipnutá na commit",
+        fixable=True,
+        data={"action": action},
+    )
+
+
+def grouped_result() -> ScanResult:
+    """Ukázka seskupení (#255): infra-notes má navíc pět nepřipnutých akcí (MED i LOW)."""
+    M, L = Severity.MEDIUM, Severity.LOW
+    result = sample_result()
+    r = result.repos[0]
+    r.findings = [
+        *r.findings,
+        unpinned("nekdo/deploy@v2", 18, M),
+        unpinned("nekdo/toolchain@master", 24, M),
+        unpinned("actions/checkout@v4", 9, L),
+        unpinned("actions/setup-python@v5", 11, L),
+        unpinned("actions/checkout@v4", 7, L, path=".github/workflows/release.yml"),
+    ]
+    r.score = score(r.findings)
+    return result
+
+
+def _result(repos: list[RepoResult]) -> ScanResult:
     return ScanResult(
         tool_version="0.1.0",
         started_at=NOW - timedelta(seconds=41),

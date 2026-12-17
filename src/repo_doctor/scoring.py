@@ -13,6 +13,8 @@ from repo_doctor.models import Finding, RepoResult, Severity
 
 PENALTY = {Severity.HIGH: 25, Severity.MEDIUM: 9, Severity.LOW: 3}
 # Každá kontrola může skóre srazit nejvýš o tolik (deset LOW nálezů jedné kontroly ≠ katastrofa).
+# Strop je jeden na kontrolu podle jejího nejzávažnějšího nálezu (#255): nálezy téže kontroly
+# rozdělené mezi MED a LOW tak nesrazí víc, než kdyby byly všechny MED.
 PER_CHECK_CAP = {Severity.HIGH: 50, Severity.MEDIUM: 18, Severity.LOW: 6}
 # Do 30 bodů platí 100 − srážka. Níž se skóre jen blíží nule (#37), aby se repa s mnoha
 # vážnými nálezy dál lišila a žádné nemělo 0. Přechod je spojitý a se stejným sklonem.
@@ -20,16 +22,22 @@ LINEAR_FLOOR = 30
 
 
 def _charges(findings: Iterable[Finding]) -> list[tuple[Finding, int]]:
-    """Srážka každého nálezu se stropem kontroly (strop platí pro kontrolu a závažnost).
+    """Srážka každého nálezu se stropem kontroly.
 
-    Nálezy, které určují pásmo, se strhávají první: HIGH odhad téže kontroly tak strop
-    jen doplní a srážka kontroly zůstane stejná jako dřív (#252)."""
-    used: dict[tuple[str, Severity], int] = {}
+    Strop je jeden na kontrolu, podle jejího nejzávažnějšího nálezu (#255); nálezy se
+    strhávají od nejzávažnějšího, méně závažné strop jen doplní. Ze stejně závažných se
+    první strhávají ty, které určují pásmo: HIGH odhad téže kontroly tak strop jen doplní
+    a srážka kontroly zůstane stejná (#252)."""
+    items = list(findings)
+    cap: dict[str, int] = {}
+    for f in items:
+        cap[f.check_id] = max(cap.get(f.check_id, 0), PER_CHECK_CAP[f.severity])
+    used: dict[str, int] = {}
     out: list[tuple[Finding, int]] = []
-    for f in sorted(findings, key=lambda f: not f.sets_band):
-        key = (f.check_id, f.severity)
-        lost = min(PENALTY[f.severity], PER_CHECK_CAP[f.severity] - used.get(key, 0))
-        used[key] = used.get(key, 0) + lost
+    for f in sorted(items, key=lambda f: (-f.severity.rank, not f.sets_band)):
+        spent = used.get(f.check_id, 0)
+        lost = max(0, min(PENALTY[f.severity], cap[f.check_id] - spent))
+        used[f.check_id] = spent + lost
         out.append((f, lost))
     return out
 

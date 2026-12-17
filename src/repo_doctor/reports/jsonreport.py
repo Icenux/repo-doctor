@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from repo_doctor import __version__
+from repo_doctor.grouping import FindingGroup, groups, ordered
 from repo_doctor.models import (
     Confidence,
     Finding,
@@ -21,7 +22,8 @@ from repo_doctor.models import (
 from repo_doctor.scoring import band
 
 # 2: `repos[].band` je podle nejzávažnějšího nálezu (#73)
-# 3: `findings[].confidence`; HIGH nález s jistotou „guess“ pásmo HIGH neurčí (#252)
+# 3: `findings[].confidence`; HIGH nález s jistotou „guess“ pásmo HIGH neurčí (#252);
+#    `repos[].groups` – skupiny stejných nálezů (#255, přidáno ve stejné nevydané verzi 3)
 SCHEMA_VERSION = 3
 
 
@@ -57,6 +59,18 @@ class JFinding(BaseModel):
     )
 
 
+class JGroup(BaseModel):
+    id: str = Field(description="Check ID shared by all findings of the group")
+    kind: str | None = Field(default=None, description="Rule (finding kind) shared by the group")
+    title: str
+    severity: Severity = Field(description="Most severe finding of the group")
+    count: int = Field(description="Number of findings in the group (at least 2)")
+    fingerprints: list[str] = Field(
+        description="Fingerprints of the grouped findings, in the order of `findings`; "
+        "the findings themselves stay in `findings`"
+    )
+
+
 class JState(BaseModel):
     branch: str | None
     detached: bool
@@ -85,6 +99,12 @@ class JRepo(BaseModel):
     state: JState
     counts: dict[str, int]
     findings: list[JFinding]
+    groups: list[JGroup] = Field(
+        default_factory=list,
+        description="Findings of the same check and rule, shown as one row in the Markdown "
+        "and HTML reports and on the repository card (added in schema 3, #255). Only "
+        "presentation: score and allowlist work with the individual findings.",
+    )
     allowlisted: int
     hidden_fakes: int = Field(
         default=0,
@@ -135,6 +155,17 @@ def _finding(f: Finding, repo: RepoResult) -> JFinding:
     )
 
 
+def _group(g: FindingGroup, repo: RepoResult) -> JGroup:
+    return JGroup(
+        id=g.check_id,
+        kind=g.kind,
+        title=g.title,
+        severity=g.severity,
+        count=g.count,
+        fingerprints=[f.fingerprint(repo.name) for f in g.findings],
+    )
+
+
 def build(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None = None) -> JReport:
     summary = result.summary(no_pulse_days, now)
     repos = []
@@ -163,10 +194,8 @@ def build(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None =
                     pulse_30d=r.state.pulse,
                 ),
                 counts={s.value: n for s, n in r.counts().items()},
-                findings=[
-                    _finding(f, r)
-                    for f in sorted(r.findings, key=lambda f: (-f.severity.rank, f.check_id))
-                ],
+                findings=[_finding(f, r) for f in ordered(r.findings)],
+                groups=[_group(g, r) for g in groups(ordered(r.findings))],
                 allowlisted=r.allowlisted,
                 hidden_fakes=r.hidden_fakes,
                 skipped=r.skipped,

@@ -5,10 +5,18 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
-from repo_doctor.czech import repositories
+from repo_doctor.czech import places, repositories
+from repo_doctor.grouping import FindingGroup, group, ordered
 from repo_doctor.i18n import _, language
 from repo_doctor.models import Category, RepoResult, ScanResult, Severity
-from repo_doctor.reports import confidence_legend, confidence_note, local_time, visibility_label
+from repo_doctor.reports import (
+    confidence_legend,
+    confidence_note,
+    group_confidence_note,
+    local_time,
+    place_note,
+    visibility_label,
+)
 from repo_doctor.reports.markdown import fix_legend
 from repo_doctor.scoring import band, gauge, score_label, sort_score
 
@@ -32,8 +40,9 @@ select,button,input{font:inherit;color:var(--text);background:var(--panel);borde
 border-radius:6px;padding:4px 8px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--border);
 vertical-align:top}th{color:var(--accent);font-weight:600}
-.repo summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
-.repo summary::before{content:'▸';color:var(--muted)}.repo[open] summary::before{content:'▾'}
+.repo>summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.repo>summary::before{content:'▸';color:var(--muted)}.repo[open]>summary::before{content:'▾'}
+.places>summary{cursor:pointer;color:var(--accent)}.places ul{margin:4px 0;padding-left:18px}
 .score{font-weight:700}.s-bad{color:var(--high)}.s-warn{color:var(--med)}.s-ok{color:var(--ok)}
 code{background:var(--sel);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
 .stripe{border-left:4px solid var(--border)}.stripe.s-bad{border-color:var(--high)}
@@ -84,6 +93,30 @@ def _count_span(sev: Severity, n: int) -> str:
     return f'<span class="{cls}" title="{sev.short}">{sev.symbol} {n}</span>'
 
 
+def _group_row(g: FindingGroup) -> str:
+    """Skupina stejných nálezů (#255): jeden řádek s počtem a rozbalovacím seznamem míst."""
+    sev = g.severity
+    fix = " ✓" if g.all_fixable else ""
+    note = group_confidence_note(g)
+    conf = f"<span class=muted>{escape(note)}</span>" if note else ""
+    n = escape(places(g.count))
+    items = []
+    for f in g.findings:
+        where = f.location.render()
+        text = escape(f"{f.message} · {where}" if where else f.message)
+        if f.snippet:
+            text += f" <code>{escape(f.snippet)}</code>"
+        items.append(f"<li>{text}{escape(place_note(f, g))}</li>")
+    confidence = g.confidence.value if g.confidence else "mixed"
+    return (
+        f'<tr class="f group" data-sev="{sev.value}" data-cat="{g.category.value}" '
+        f'data-confidence="{confidence}">'
+        f'<td class="sev-{sev.value}">{sev.symbol} {sev.short}{conf}</td>'
+        f"<td><code>{escape(g.check_id)}</code>{fix}</td><td>{escape(_(g.title))} · {n}</td>"
+        f"<td><details class=places><summary>{n}</summary><ul>{''.join(items)}</ul></details></td></tr>"
+    )
+
+
 def _repo(r: RepoResult) -> str:
     counts = r.counts()
     cls = _score_class(r.score)
@@ -95,7 +128,11 @@ def _repo(r: RepoResult) -> str:
         + f"<span class=muted>{escape(r.forge or '')} {escape(vis)}</span></summary>"
     )
     rows = []
-    for f in sorted(r.findings, key=lambda f: (-f.severity.rank, f.check_id)):
+    for item in group(ordered(r.findings)):
+        if isinstance(item, FindingGroup):
+            rows.append(_group_row(item))
+            continue
+        f = item
         where = escape(f.location.render())
         if f.snippet:
             where += f" <code>{escape(f.snippet)}</code>"
