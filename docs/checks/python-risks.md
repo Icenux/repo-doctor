@@ -8,6 +8,8 @@ Parsuje `*.py` soubory (`ast.parse`, nic se nespouští ani neimportuje) a hled�
 
 Soubor, který nejde naparsovat (konfliktní značky `<<<<<<<`, překlep), projde záložní hledání nejhorších vzorů po řádcích (`eval(`/`exec(` s nekonstantním argumentem, `shell=True`, `os.system`/`os.popen`, `pickle`/`marshal.load(s)`, `verify=False`) a navíc se ohlásí jako `scan-incomplete` se seznamem souborů, protože ostatní pravidla se na něj nepoužila. Šablony (`{{ … }}`, `{% … %}`, složky cookiecutteru) se přeskakují tiše: kontroluje se až vygenerovaný kód. Python 2 (`print "…"`, `except X, e:`) projde jen záložní hledání, bez nálezu `scan-incomplete`.
 
+Každý nález nese pravidlo (`kind`, stejný název jako v klíči nálezu, např. `sql-concat`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+
 ## Proč to vadí
 
 Tyhle vzory jsou nejčastější cesta k vstřikování příkazů, spuštění cizího kódu při načtení dat nebo odposlechu přes vypnuté TLS. Ladicí zbytky a holé `except:` schovají chyby, které pak nikdo nevidí.

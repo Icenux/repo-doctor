@@ -6,6 +6,8 @@
 
 Kontroluje Dockerfile: `FROM` bez tagu nebo s `:latest`, `FROM` s tagem bez digestu (LOW), základní image bez podpory (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster`, `alpine:3.18`, `centos:7` … podle přibalené tabulky `data/eol.json`, i s digestem, MED), `RUN curl … | sh`, běh pod rootem (ve finální fázi chybí `USER`), tajemství v `ENV`/`ARG`, `ADD` z URL, `chmod 777` (LOW), stahování bez ověření certifikátu v `RUN` (`curl -k` i ve shluku voleb `-fsSLk` a za `sudo`/`env`, `--insecure`, `wget --no-check-certificate`; hodnota jiné volby jako `-okernel.tgz` nebo `-dkey=1` se nepočítá), `EXPOSE 22` (LOW, každý výskyt zvlášť) a chybějící `.dockerignore`.
 
+Každý nález nese pravidlo (`kind`: `dockerignore`, `image-eol`, `image-digest`, `image-unpinned`, `env-secret`, `chmod-777`, `insecure-download`, `pipe-to-shell`, `expose-22`, `add-url`, `root-user`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+
 ## Proč to vadí
 
 Plovoucí tagy rozbijí reprodukovatelnost a tag může autor image kdykoli přesunout na jiný obsah, image bez podpory už nedostává bezpečnostní opravy, root v kontejneru zvětšuje dopad průniku, `ENV` s heslem zůstane ve vrstvách image a bez `.dockerignore` se do build contextu dostane `.git` i `.env`. Soubory s právy 777 může přepsat kterýkoli proces v kontejneru, stažení bez ověření certifikátu jde na cestě podvrhnout a SSH server v kontejneru je zbytečný vstup navíc.

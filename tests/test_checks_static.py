@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from repo_doctor.models import Finding, Severity
@@ -207,10 +208,10 @@ def test_hostile_long_lines_stay_fast(tmp_path: Path) -> None:
     rb.write("b.sh", "#!/bin/sh\n" + ("curl x " * 140 + "\n") * 900)
     rb.write("c.js", "x" * 900 + " eval(y)\n" + "(" * 900 + "\n")
     rb.commit()
-    started = time.monotonic()
+    started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
     for check in ("js-risks", "shell-risks"):
         run(check, rb.path)
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
     assert "eval" in _rules(run("js-risks", rb.path))  # řádek pod limitem se dál čte
 
 
@@ -230,9 +231,9 @@ def test_compose_hostile_yaml_does_not_break_or_blow_up(tmp_path: Path) -> None:
     )
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("docker-compose.yml", bomb + "\n" + odd).commit()
-    started = time.monotonic()
+    started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
     findings = run("compose-risks", rb.path)
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
     assert {f.key.rsplit(":", 1)[1] for f in findings} == {"4", "real"}
 
 
@@ -423,10 +424,10 @@ def test_new_rules_hostile_lines_stay_fast(tmp_path: Path) -> None:
     rb.write("d.js", ("origin: " + " " * 900 + "\n") * 300)
     rb.write("e.py", "x = '" + "\u202e" * 100_000 + "'\n")
     rb.commit()
-    started = time.monotonic()
+    started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
     for check in ("code-risks", "js-risks", "trojan-source", "python-risks"):
         run(check, rb.path)
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
 
 
 _GRADLEW = (
@@ -593,3 +594,45 @@ def test_env_dash_s_shebang_is_shell(tmp_path: Path) -> None:
     assert {(f.location.path, f.key.split(":")[1]) for f in findings} == {
         ("bin/install", "pipe-to-shell")
     }
+
+
+def _crafted_lines(n: int) -> list[str]:
+    """Řádky délky `n` (strop `MAX_LINE`), na kterých by vzor s překrývajícími se
+    kvantifikátory zkoušel od každé pozice znovu."""
+    seeds = [
+        "curl ", "curl x |", "wget\t", "sh -c $(curl ", "rm -rf ", "rm -r $", "-x ", "chmod ",
+        "chmod -x ", "; eval ", "eval $", 'exec("', "exec(`", "exec(a.", "a.b + ", "eval(",
+        "verify = ", "pickle.loads ", ".innerHTML ", "rejectUnauthorized ", "(", '"', "'", " ",
+        "\t", "algorithms: [", "origin: ", "credentials: ", "shell: ", "child_process",
+        "set -", "print ", "except x, ", "{{ ", "debugger ", "new Function ",
+    ]  # fmt: skip
+    return [(seed * (n // len(seed) + 1))[:n] for seed in seeds]
+
+
+def test_every_line_pattern_is_linear_on_crafted_lines() -> None:
+    # #277: každý vzor, který se pouští na řádky cizích souborů, na nejhorších řádcích
+    # délky MAX_LINE; nejpomalejší dnes ~0,25 ms na řádek, kvadratický by stál desítky ms
+    from repo_doctor.checks import static_code as sc
+    from repo_doctor.checks.ci_platforms import pipe_to_shell
+
+    lines = _crafted_lines(sc.MAX_LINE)
+    patterns = [
+        *sc._SH_PATTERNS,
+        *sc._PY_FALLBACK,
+        *sc._JS_PATTERNS,
+        ("py2", sc._PY2),
+        ("template", sc._TEMPLATE),
+        ("cors-any", sc._CORS_ANY),
+        ("cors-credentials", sc._CORS_CREDENTIALS),
+        ("shell-true", sc._SHELL_TRUE),
+        ("child-process", sc._CHILD_PROCESS),
+        ("strict", sc._STRICT),
+    ]
+    checks: list[tuple[str, Callable[[str], object]]] = [(n, p.search) for n, p in patterns]
+    checks += [("jwt-none", sc.jwt_none), ("pipe-to-shell", pipe_to_shell)]
+    for name, search in checks:
+        start = time.process_time()
+        for line in lines:
+            search(line)
+        per_line = (time.process_time() - start) / len(lines)
+        assert per_line < 0.02, (name, per_line)

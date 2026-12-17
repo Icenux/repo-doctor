@@ -615,6 +615,7 @@ class IacRisks(Check):
             path=path,
             line=line,
             key=f"{prefix}:{rule}:{path}",
+            kind=rule,
             count=count,
         )
 

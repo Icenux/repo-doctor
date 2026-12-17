@@ -14,6 +14,8 @@ Soubory se jen čtou, nic se nenasazuje. YAML se čte přes `yaml.safe_load_all`
 
 Manifest Kubernetes (podle `apiVersion` a `kind`) nebo soubor Ansible, který není platný YAML, se ohlásí jako `scan-incomplete`. Jiné neplatné YAML soubory a šablony s `{{ … }}` se nehlásí, kontrola je nezkoumá.
 
+Každý nález nese pravidlo (`kind`, stejný název jako v klíči nálezu, např. `privileged`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+
 ## Proč to vadí
 
 Privilegovaný pod, `hostPath` nebo `hostNetwork` dávají kontejneru přístup k uzlu clusteru; kdo prolomí aplikaci, ovládne uzel a často celý cluster. Kontejner bez limitů může vyčerpat paměť uzlu. Bezpečnostní skupina otevřená na `0.0.0.0/0` vystaví službu (často SSH nebo databázi) celému internetu a veřejný bucket je častý zdroj úniku dat. Výchozí hodnota proměnné s heslem leží v repu i ve stavu Terraformu. Heslo v proměnných Ansiblu je v čistém textu v gitu a úloha bez `no_log` ho vypíše do logu CI.

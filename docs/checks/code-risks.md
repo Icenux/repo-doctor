@@ -14,6 +14,8 @@
 
 Jeden nález na soubor a pravidlo, s prvním řádkem a počtem výskytů; nad 50 nálezů se přidá nález „Nekompletní sken“.
 
+Každý nález nese pravidlo (`kind`, stejný název jako v klíči nálezu, např. `php-exec`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+
 ## Proč to vadí
 
 Příkaz skládaný z proměnných přes shell je nejčastější cesta k vstřikování příkazů, `eval` a `unserialize` spustí cizí kód a vypnuté ověření TLS dovolí komukoli na síti číst a měnit provoz.
