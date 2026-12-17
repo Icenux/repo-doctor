@@ -14,6 +14,8 @@ Reads source files line by line (without tests and vendored code; comments and l
 
 One finding per file and rule, with the first line and the number of occurrences; above 50 findings an "Incomplete scan" finding is added.
 
+Each finding carries its rule (`kind`, the same name as in the finding key, e.g. `php-exec`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
+
 ## Why it matters
 
 A command composed from variables and run through a shell is the most common path to command injection, `eval` and `unserialize` run foreign code, and disabled TLS verification lets anyone on the network read and change the traffic.

@@ -28,11 +28,20 @@ SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 # i na soubory útočníka a neomezené `[^|;&\n]*` by u řádku s mnoha `curl` bez roury bylo
 # kvadratické. Python se počítá jen se skriptem ze vstupu (`python3`, `python3 -`, `python3 - arg`),
 # ne `| python3 -c '…json…'` nebo `| python3 -m json.tool`, které výstup jen čtou.
-PIPE_TO_SHELL = re.compile(
-    r"\b(?:curl|wget)\b[^|;&\n]{0,500}\|\s{0,20}(?:sudo[ \t]+(?:-\S{1,40}[ \t]+){0,10})?"
-    r"(?:(?:ba|z|da)?sh\b|python[0-9.]{0,6}(?:[ \t]+-(?![^ \t;&|)])|(?=[ \t]*(?:$|[;&|)]))))",
-    re.MULTILINE,
+_PIPE_TARGET = (
+    r"\|\s{0,20}(?:sudo[ \t]+(?:-\S{1,40}[ \t]+){0,10})?"
+    r"(?:(?:ba|z|da)?sh\b|python[0-9.]{0,6}(?:[ \t]+-(?![^ \t;&|)])|(?=[ \t]*(?:$|[;&|)]))))"
 )
+FETCH_WINDOW = 500  # nejvýš tolik znaků mezi `curl`/`wget` a rourou
+PIPE_TO_SHELL = re.compile(
+    r"\b(?:curl|wget)\b[^|;&\n]{0," + str(FETCH_WINDOW) + "}" + _PIPE_TARGET, re.MULTILINE
+)
+# Totéž po částech pro `_pipe_search` (#277): regex výše zkouší od každého `curl` až 500 znaků,
+# takže řádek plný `curl ` stojí ~500× víc než jeho délka. Po částech mezi oddělovači se každý
+# znak prohledá jednou.
+_FETCH = re.compile(r"\b(?:curl|wget)\b")
+_PIPE_TAIL = re.compile(_PIPE_TARGET, re.MULTILINE)
+_SEGMENT_END = re.compile(r"[|;&\n]")
 # `sh -c "$(curl …)"` a `bash <(curl …)` – stažený obsah jako skript bez roury
 SHELL_FETCH = re.compile(
     r"\b(?:(?:ba|z|da)?sh[ \t]{1,20}-c[ \t]{1,20}[\"']?\$\(|(?:(?:ba|z|da)?sh|source)[ \t]{1,20}<\()"
@@ -137,10 +146,37 @@ def pipe_to_shell(text: str) -> str | None:
     if "curl" not in text and "wget" not in text:
         return None
     flat = _mask_printed(_CONTINUATION.sub(" ", text))
-    found = [m for m in (PIPE_TO_SHELL.search(flat), SHELL_FETCH.search(flat)) if m]
+    found = [span for span in (_pipe_search(flat), _span(SHELL_FETCH.search(flat))) if span]
     if not found:
         return None
-    return min(found, key=lambda m: m.start()).group(0)
+    start, end = min(found)
+    return flat[start:end]
+
+
+def _span(match: re.Match[str] | None) -> tuple[int, int] | None:
+    return match.span() if match else None
+
+
+def _pipe_search(flat: str) -> tuple[int, int] | None:
+    """Úsek, který by našel `PIPE_TO_SHELL.search(flat)`, ale lineárně.
+
+    Mezi `curl` a rourou nesmí být oddělovač (`|;&` ani konec řádku), takže každá roura
+    hledá `curl` jen ve své části za předchozím oddělovačem (a nejvýš `FETCH_WINDOW` znaků
+    před sebou); části se nepřekrývají. Nejlevější `curl` v části dává nejlevější shodu."""
+    segment = 0
+    for sep in _SEGMENT_END.finditer(flat):
+        pipe = sep.start()
+        if flat[pipe] == "|":
+            lo = max(segment, pipe - FETCH_WINDOW - len("curl"))
+            fetch = _FETCH.search(flat, lo, pipe)
+            if (
+                fetch
+                and pipe - fetch.end() <= FETCH_WINDOW
+                and (tail := _PIPE_TAIL.match(flat, pipe))
+            ):
+                return fetch.start(), tail.end()
+        segment = pipe + 1
+    return None
 
 
 class _Reference(list[Any]):
@@ -166,6 +202,8 @@ GITLAB_UNTRUSTED = (
     "CI_COMMIT_AUTHOR",
 )
 UNTRUSTED_VAR = re.compile(r"\$\{?(" + "|".join(GITLAB_UNTRUSTED) + r")\b\}?")
+# nepřímé `${!VAR}`: obsah proměnné je název jiné proměnné (`a[$(příkaz)]` se vyhodnotí)
+INDIRECT_VAR = re.compile(r"\$\{!(" + "|".join(GITLAB_UNTRUSTED) + r")\b")
 # Název proměnné, která vypadá jako tajemství (GitLab tajemství od ostatních proměnných nerozliší).
 SECRET_WORD = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY", re.I)
 ECHO = re.compile(r"\b(?:echo|printf)\b", re.IGNORECASE)
@@ -361,38 +399,79 @@ def _test_end(line: str, start: int) -> int | None:
 
 
 def unquoted_vars(line: str) -> list[str]:
-    """Nedůvěryhodné proměnné na řádku skriptu mimo dvojité uvozovky (v jednoduchých se neexpandují).
+    """Nedůvěryhodné proměnné, které shell na řádku skriptu rozdělí na slova nebo vyhodnotí.
 
-    Proměnné uvnitř bezpečného `[[ … ]]` (viz `TEST_UNSAFE`) se nepočítají. Lineárně: každý
-    znak projde hledání konce testu nejvýš jednou."""
-    found: list[str] = []
-    quote = ""
-    i = 0
+    Viz `untrusted_expansions`; vrací jen názvy proměnných."""
+    return [name for name, _indirect in untrusted_expansions(line)]
+
+
+def untrusted_expansions(line: str) -> list[tuple[str, bool]]:
+    """Nedůvěryhodné proměnné mimo dvojité uvozovky (v jednoduchých se neexpandují): `(název, nepřímá)`.
+
+    Substituce příkazu (`$( … )`, `` `…` ``) i uvnitř dvojitých uvozovek začíná novou příkazovou
+    řádku – `"$(echo $VAR)"` proměnnou rozdělí na slova, `"$(echo "$VAR")"` ne. Nepřímé
+    `${!VAR}` (nepřímá = True) vyhodnotí obsah proměnné jako název, i s indexem pole
+    `a[$(příkaz)]`, takže vadí i ve dvojitých uvozovkách. Proměnné uvnitř bezpečného
+    `[[ … ]]` (viz `TEST_UNSAFE`) se nepočítají. Lineárně: kontexty jsou na zásobníku (každý
+    znak se zpracuje jednou) a každý znak projde hledání konce testu nejvýš jednou."""
+    found: list[tuple[str, bool]] = []
+    # "cmd" = příkazová řádka nahoře, "sub" = `$( … )`, "bq" = `` `…` ``, "dq"/"sq" = uvozovky;
+    # u příkazových řádek počet neuzavřených `(` (aby `$( (a) )` skončilo až poslední `)`)
+    stack: list[list[Any]] = [["cmd", 0]]
+    i, n = 0, len(line)
     scanned_to = 0  # kam už hledání `]]` došlo; před tímhle místem se nový test nehledá
-    while i < len(line):
+    while i < n:
         ch = line[i]
-        if ch == "\\" and quote != "'":
+        top = stack[-1]
+        kind = top[0]
+        if kind == "sq":
+            if ch == "'":
+                stack.pop()
+            i += 1
+            continue
+        if ch == "\\":
             i += 2
             continue
-        if quote:
-            if ch == quote:
-                quote = ""
+        if ch == "$":
+            if m := INDIRECT_VAR.match(line, i):
+                found.append((m.group(1), True))
+                i = m.end()
+                continue
+            if kind != "dq" and (m := UNTRUSTED_VAR.match(line, i)):
+                found.append((m.group(1), False))
+                i = m.end()
+                continue
+            if line.startswith("$(", i):
+                stack.append(["sub", 0])
+                i += 2
+                continue
+        if ch == "`":
+            if kind == "bq":
+                stack.pop()
+            else:
+                stack.append(["bq", 0])
+        elif kind == "dq":
+            if ch == '"':
+                stack.pop()
         elif ch in "'\"":
-            quote = ch
-        elif ch == "$" and (m := UNTRUSTED_VAR.match(line, i)):
-            found.append(m.group(1))
-            i = m.end()
-            continue
+            stack.append(["sq" if ch == "'" else "dq", 0])
+        elif ch == "(":
+            top[1] += 1
+        elif ch == ")":
+            if top[1]:
+                top[1] -= 1
+            elif kind == "sub":
+                stack.pop()
         elif (
             ch == "["
             and i >= scanned_to
             and line.startswith("[[", i)
-            and i + 2 < len(line)
+            and i + 2 < n
             and line[i + 2] in " \t"
             and _command_position(line, i)
         ):
             end = _test_end(line, i)
-            scanned_to = len(line) if end is None else end
+            scanned_to = n if end is None else end
             if end is not None and not TEST_UNSAFE.search(line, i, end):
                 i = end
                 continue
@@ -577,20 +656,25 @@ def _script_rules(check: Check, ci: CiFile, job: str, scripts: list[object]) -> 
                     fixable=False,
                 )
             )
-        names = unquoted_vars(stripped)
+        found = untrusted_expansions(stripped)
         evaluated = SHELL_EVAL.search(stripped) and UNTRUSTED_VAR.search(stripped)
-        if (names or evaluated) and "inject" not in seen:
+        if (found or evaluated) and "inject" not in seen:
             seen.add("inject")
-            var = names[0] if names else UNTRUSTED_VAR.search(stripped).group(1)  # type: ignore[union-attr]
+            indirect = any(ind for _name, ind in found)
+            var = found[0][0] if found else UNTRUSTED_VAR.search(stripped).group(1)  # type: ignore[union-attr]
+            if evaluated:
+                how = _("do eval / sh -c")
+            elif indirect:
+                how = _("jako nepřímý odkaz ${!…} (obsah se vyhodnotí jako kód)")
+            else:
+                how = _("bez uvozovek")
             out.append(
                 check.finding(
                     _("skript vkládá ${var} (obsah určuje autor MR) {how} · job {job}").format(
-                        var=var,
-                        how=_("do eval / sh -c") if evaluated else _("bez uvozovek"),
-                        job=job,
+                        var=var, how=how, job=job
                     ),
                     title=_("Nedůvěryhodná proměnná ve skriptu"),
-                    severity=Severity.HIGH if evaluated else Severity.MEDIUM,
+                    severity=Severity.HIGH if evaluated or indirect else Severity.MEDIUM,
                     path=ci.path,
                     line=ci.line_of(stripped),
                     key=f"inject:{ci.path}:{job}:{var}",

@@ -8,6 +8,8 @@ Parses `docker-compose*.yml` and `compose*.yaml` files (`yaml.safe_load`) and, f
 
 A Compose file that is not valid YAML (conflict markers, wrong indentation) is reported as `scan-incomplete` with the list of files, so the repo does not look checked. Templates with `{{ … }}` are skipped.
 
+Each finding carries its rule (`kind`, the same name as in the finding key, e.g. `db-exposed`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
+
 ## Why it matters
 
 A privileged container or `docker.sock` effectively gives the container root on the host; whoever breaks the application controls the whole machine. A database open on all interfaces is reachable from the whole internet on a public server. `pid: host`, disabled seccomp and a mounted root disk break container isolation just like `privileged`. A password in `environment:` is in the repository in plain text and `docker inspect` shows it to anyone.

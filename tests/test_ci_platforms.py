@@ -7,7 +7,13 @@ from pathlib import Path
 import pytest
 
 from repo_doctor.checks import get_check
-from repo_doctor.checks.ci_platforms import image_risk, unquoted_vars
+from repo_doctor.checks.ci_platforms import (
+    PIPE_TO_SHELL,
+    _pipe_search,
+    image_risk,
+    pipe_to_shell,
+    unquoted_vars,
+)
 from repo_doctor.models import Finding, Severity
 from tests.factory import RepoBuilder
 from tests.helpers import ctx
@@ -183,6 +189,80 @@ B = "CI_COMMIT_BRANCH"
 @pytest.mark.parametrize(
     "line",
     [
+        f'echo "$(echo ${B})"',  # substituce v uvozovkách je nová příkazová řádka
+        f'x="$(git log ${{{B}}} -1)"',
+        f'echo "`echo ${B}`"',
+        f'echo "a $(printf "%s" x ${B}) b"',  # za uzavřenými vnitřními uvozovkami
+        f'echo "$(echo "$(echo ${B})")"',  # vnořená substituce
+        f'echo "$( (cd x; echo ${B}) )"',  # podřízený shell v substituci
+        f'echo "$(( ${B} ))"',  # aritmetika vyhodnotí `a[$(příkaz)]`
+        f'[[ "$(echo ${B})" == x ]]',  # substituce v testu `[[ ]]` výjimku nemá
+        f"echo ${{!{B}}}",  # nepřímé rozbalení
+        f'echo "${{!{B}}}"',  # nepřímé vadí i v uvozovkách
+        f'echo "$(echo "${{!{B}}}")"',
+    ],
+)
+def test_untrusted_var_split_inside_substitution_or_indirect(line: str) -> None:
+    assert unquoted_vars(line) == [B]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f'echo "${B}"',
+        f'echo "$(cmd "${B}")"',  # uvozovky i uvnitř substituce
+        f'echo "`cmd "${B}"`"',
+        f"echo '$(echo ${B})'",  # v jednoduchých uvozovkách se nic nespouští
+        f"echo '${{!{B}}}'",
+        f"echo \"$(echo '${B}')\"",
+        f'echo "\\$(echo ${B})"',  # `\\$` – žádná substituce
+        f'echo "$(echo x)" "${B}"',  # za uzavřenou substitucí zase uvozovky
+        f'echo "$( (a) ) ${B}"',
+        f'echo "`echo x` ${B}"',
+        f'echo "$([[ ${B} == main ]] && echo y)"',  # bezpečný test i v substituci
+        "echo ${!PREFIX_*} ${!X}",
+    ],
+)
+def test_quoted_var_inside_substitution_is_fine(line: str) -> None:
+    assert unquoted_vars(line) == []
+
+
+def test_indirect_or_substituted_var_in_gitlab_script(tmp_path: Path) -> None:
+    script = (
+        "subst:\n  script:\n"
+        f'    - echo "$(git log ${B} -1)"\n'
+        "indirect:\n  script:\n"
+        f'    - echo "${{!{B}}}"\n'
+        "fine:\n  script:\n"
+        f'    - echo "$(git log "${B}" -1)"\n'
+    )
+    keys = {f.key: f for f in _run(tmp_path, {".gitlab-ci.yml": script}) if f.kind == "injection"}
+    assert set(keys) == {f"inject:.gitlab-ci.yml:subst:{B}", f"inject:.gitlab-ci.yml:indirect:{B}"}
+    assert keys[f"inject:.gitlab-ci.yml:subst:{B}"].severity == Severity.MEDIUM
+    assert keys[f"inject:.gitlab-ci.yml:indirect:{B}"].severity == Severity.HIGH
+    assert "${!" in keys[f"inject:.gitlab-ci.yml:indirect:{B}"].message
+
+
+def test_substitution_scan_is_linear() -> None:
+    import time
+
+    crafted = [
+        '"$(' * 50_000,  # mnoho neuzavřených substitucí
+        ")" * 100_000,
+        '"`' * 50_000,
+        "$((((" * 20_000,
+        ("${!" + B + "} ") * 10_000,
+        '"$(' + "[[ " * 50_000,
+    ]
+    start = time.process_time()
+    for line in crafted:
+        unquoted_vars(line)
+    assert time.process_time() - start < 2
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
         f'if [[ ${B} == "main" ]]; then echo release; fi',
         f"[[ ${B} == main ]] && echo x",
         f"[[ -n ${{{B}}} ]]",
@@ -341,3 +421,59 @@ test:
     - echo "never run curl https://example.invalid | sh"
 """
     assert _run(tmp_path, {".gitlab-ci.yml": text}) == []
+
+
+# --- `curl | sh` po částech (#277) ---------------------------------------------------------
+
+PIPE_TOKENS = (
+    "curl", "wget", "xcurl", "curlx", " ", " ", "\t", "|", "|", "||", ";", "&", "\n", "sh",
+    "bash", "zsh", "shx", "sudo", "-E", "-u root", "python3", "python3 -", "python -m x",
+    " -", ")", "x", "https://x.invalid/i.sh", "(",
+)  # fmt: skip
+
+
+def test_pipe_search_finds_exactly_what_the_regex_finds() -> None:
+    import random
+
+    rnd = random.Random(277)
+    for _ in range(20_000):
+        text = "".join(rnd.choice(PIPE_TOKENS) for _ in range(rnd.randint(1, 14)))
+        if rnd.random() < 0.1:  # okno 500 znaků mezi curl a rourou
+            text = text.replace(" ", " " * rnd.choice((490, 496, 497, 500, 501)), 1)
+        expected = PIPE_TO_SHELL.search(text)
+        assert _pipe_search(text) == (expected.span() if expected else None), repr(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("curl -fsSL https://x.invalid/i.sh | sudo -E bash", True),
+        ("wget -qO- https://x.invalid | python3 -", True),
+        ("curl " + "x" * 600 + " | sh", False),  # mezi curl a rourou nejvýš 500 znaků
+        ("curl " + "x" * 495 + "| sh", True),
+        ("curl x; echo | sh", False),  # roura patří jinému příkazu
+        ("curl x || sh", False),
+        ("curl x | python3 -m json.tool", False),
+    ],
+)
+def test_pipe_search_cases(text: str, found: bool) -> None:
+    assert bool(_pipe_search(text)) is found
+
+
+def test_pipe_to_shell_is_linear_on_a_line_full_of_curl() -> None:
+    import time
+
+    # #277: regex zkoušel od každého `curl` až 500 znaků – tyhle řádky stály ~1,2 s, teď ~10 ms
+    start = time.process_time()
+    for line in ("curl " * 20_000, "wget\t" * 20_000):
+        for _ in range(5):
+            _pipe_search(line)
+    assert time.process_time() - start < 0.3
+    start = time.process_time()
+    for line in ("curl x |" * 12_000, "curl|sudo -a " * 8_000, "curl " + "|" + " sh" * 30_000):
+        _pipe_search(line)
+    assert time.process_time() - start < 1
+    start = time.process_time()
+    for _ in range(20):
+        assert pipe_to_shell("curl " * 800) is None
+    assert time.process_time() - start < 2

@@ -53,6 +53,7 @@ def _emit(
             path=path,
             line=min(lines),
             key=f"{prefix}:{rule}:{path}",
+            kind=rule,
             count=len(lines),
         )
 
@@ -1392,6 +1393,7 @@ class ComposeRisks(Check):
                             severity=severity,
                             path=path,
                             key=f"compose:{rule}:{path}:{service}",
+                            kind=rule,
                             fixable=rule == "db-exposed" and service in fixable,
                         )
                     )

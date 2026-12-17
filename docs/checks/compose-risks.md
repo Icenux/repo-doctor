@@ -8,6 +8,8 @@ Parsuje soubory `docker-compose*.yml`, `compose*.yaml` (`yaml.safe_load`) a u ka
 
 Soubor Compose, který není platný YAML (konfliktní značky, chybné odsazení), se ohlásí jako `scan-incomplete` se seznamem souborů, aby repo nevypadalo prověřené. Šablony s `{{ … }}` se přeskakují.
 
+Každý nález nese pravidlo (`kind`, stejný název jako v klíči nálezu, např. `db-exposed`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+
 ## Proč to vadí
 
 Privilegovaný kontejner nebo `docker.sock` dávají kontejneru v praxi root na hostiteli; kdo prolomí aplikaci, ovládne celý stroj. Databáze otevřená na všech rozhraních je na veřejném serveru dostupná celému internetu. `pid: host`, vypnutý seccomp a připojený kořen disku ruší izolaci kontejneru stejně jako `privileged`. Heslo v `environment:` je v repu v čistém textu a `docker inspect` ho ukáže každému.

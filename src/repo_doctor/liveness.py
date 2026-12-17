@@ -10,7 +10,8 @@ Nejcitlivější věc, kterou repo-doctor umí: nalezený token se pošle poskyt
   `PROVIDERS`), nikdy na host z repa, nálezu nebo přesměrování. Jen `https`, přesměrování se
   nenásledují, proxy z prostředí ani `allow_http_hosts` se nepoužijí. Vlastní instance
   (GitLab) jen tehdy, když ji má uživatel v konfiguraci jako svůj hosting a repo k ní patří.
-- Jen dotaz pro čtení „kdo jsem“ – nic, co mění stav, vypisuje data nebo token ruší.
+- Jen dotaz pro čtení „kdo jsem“ – nic, co mění stav, vypisuje data nebo token ruší
+  (instalační token GitHub App, který „kdo jsem“ volat nesmí, jen stav limitu dotazů).
 - Hodnota tokenu se čte z pracovního stromu nebo commitu až při akci, je jen v paměti
   v `masking.Token` a nikam se nezapisuje. Z odpovědi zůstane jen verdikt.
 - Verdikt je opatrný: „neplatí“ nález neschová ani nesníží (401 může znamenat i omezení IP
@@ -79,6 +80,8 @@ class Provider:
     web_host: str | None = None
     issuer: Literal["", "remote", "public"] = ""
     slack: bool = False  # Slack odpovídá vždy 200, verdikt je v těle (`ok`, `error`)
+    # `/rate_limit` GitHubu odpoví 200 i bez přihlášení: „platí“ jen s limitem přihlášeného
+    rate_limit: bool = False
 
 
 def _p(pattern: str) -> re.Pattern[str]:
@@ -91,12 +94,27 @@ PROVIDERS: tuple[Provider, ...] = (
     Provider(
         "github",
         "GitHub",
-        _p(r"(?:gh[pous]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{60,255})"),
+        _p(r"(?:gh[pou]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{60,255})"),
         "api.github.com",
         "/user",
         forge_type="github",
         web_host="github.com",
         issuer="public",
+    ),
+    # Instalační token GitHub App (`ghs_`, i GITHUB_TOKEN z Actions) není uživatel: `/user`
+    # vrací 403. `/rate_limit` smí volat (je v seznamu GitHubu pro instalační tokeny), nic
+    # nemění, nevrací žádná data repozitářů ani účtu, jen počty dotazů, a do limitu se
+    # nepočítá; neplatný token odmítne 401 jako každý dotaz s přihlášením.
+    Provider(
+        "github-app",
+        "GitHub",
+        _p(r"ghs_[A-Za-z0-9]{36,255}"),
+        "api.github.com",
+        "/rate_limit",
+        forge_type="github",
+        web_host="github.com",
+        issuer="public",
+        rate_limit=True,
     ),
     Provider(
         "gitlab",
@@ -140,6 +158,8 @@ PROVIDERS: tuple[Provider, ...] = (
         "/v1/account",
     ),
 )
+# Limit dotazů GitHubu bez přihlášení (podle IP adresy); přihlášený token má vyšší
+ANONYMOUS_RATE_LIMIT = 60
 # Slack: chyby, které znamenají neplatný token (ostatní, např. `ratelimited`, = nejde ověřit)
 SLACK_DEAD = frozenset(
     {"invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive"}
@@ -388,6 +408,14 @@ def preview(plan: Plan) -> str:
             "platí / neplatí / nejde ověřit."
         ),
     ]
+    if t.provider.rate_limit:
+        lines.append(
+            _(
+                "Instalační token GitHub App (ghs_) dotaz „kdo jsem“ volat nesmí, proto se ptá "
+                "na stav limitu dotazů: odpověď obsahuje jen počty dotazů, žádná data "
+                "repozitářů ani účtu, a do limitu se nepočítá."
+            )
+        )
     if t.forge:
         lines.append(
             _(
@@ -437,6 +465,18 @@ def _check_target(target: Target, config: Config) -> None:
         )
 
 
+def _authenticated_limit(resp: httpx.Response) -> bool:
+    """Odpověď `/rate_limit` patří přihlášenému tokenu: limit `core` nad limitem bez přihlášení."""
+    try:
+        body = json.loads(resp.content)
+    except ValueError:
+        return False
+    resources = body.get("resources") if isinstance(body, dict) else None
+    core = resources.get("core") if isinstance(resources, dict) else None
+    limit = core.get("limit") if isinstance(core, dict) else None
+    return type(limit) is int and limit > ANONYMOUS_RATE_LIMIT
+
+
 def _verdict(target: Target, resp: httpx.Response) -> Result:
     status = resp.status_code
     host = target.netloc
@@ -464,6 +504,14 @@ def _verdict(target: Target, resp: httpx.Response) -> Result:
         return Result(
             Verdict.UNKNOWN,
             _("{host} odpověděl nečekaně – nejde říct, jestli token platí.").format(host=host),
+            status,
+        )
+    if target.provider.rate_limit and status == 200 and not _authenticated_limit(resp):
+        return Result(
+            Verdict.UNKNOWN,
+            _("{host} odpověděl jako bez přihlášení – nejde říct, jestli token platí.").format(
+                host=host
+            ),
             status,
         )
     if status == 200:

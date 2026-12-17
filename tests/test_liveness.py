@@ -34,6 +34,7 @@ ACCOUNT = "tajny-ucet-z-odpovedi"
 
 TOKENS: dict[str, Callable[[], str]] = {
     "github": fx.fake_github_token,
+    "github-app": fx.fake_github_app_token,
     "gitlab": fx.fake_gitlab_token,
     "npm": fx.fake_npm_token,
     "slack": fx.fake_slack_token,
@@ -93,7 +94,14 @@ async def _repo_async(
     return next(r for r in result.repos if Path(r.path) == path)
 
 
+def _rate_limit_body(limit: int) -> dict[str, object]:
+    core = {"limit": limit, "remaining": limit - 1, "reset": 1, "used": 1}
+    return {"resources": {"core": core, "search": core}, "rate": core}
+
+
 def _ok_body(pid: str) -> dict[str, object]:
+    if pid == "github-app":
+        return _rate_limit_body(5000)
     return {"ok": True, "user": ACCOUNT} if pid == "slack" else {"login": ACCOUNT}
 
 
@@ -103,6 +111,9 @@ def test_every_provider_is_https_identity_endpoint() -> None:
     for p in PROVIDERS:
         assert "/" not in p.host and ":" not in p.host
         assert p.path.startswith("/") and "?" not in p.path
+        if p.rate_limit:  # instalační token GitHub App: jen stav limitu, žádná data
+            assert (p.host, p.path) == ("api.github.com", "/rate_limit")
+            continue
         assert any(w in p.path for w in ("user", "whoami", "self", "auth.test", "account"))
 
 
@@ -567,3 +578,58 @@ async def test_tui_refused_shows_only_explanation(tmp_path: Path) -> None:
             await pilot.pause()
             assert not isinstance(app.screen, RefusedDialog)
     assert route.call_count == 0
+
+
+# --- instalační token GitHub App (#277) ------------------------------------------------------
+
+
+def test_github_app_token_goes_to_rate_limit_not_user(tmp_path: Path) -> None:
+    # `/user` vrací instalačnímu tokenu vždy 403 – výsledek by byl pokaždé „nejde ověřit“
+    assert liveness.identify(fx.fake_github_app_token()) is _provider("github-app")
+    assert liveness.identify(fx.fake_github_token()) is _provider("github")
+    repo = _repo_with(tmp_path, fx.fake_github_app_token())
+    plan = liveness.prepare(repo, repo.findings[0], Config(), offline=False)
+    assert plan.target.url == "https://api.github.com/rate_limit"
+    assert "ghs_" in liveness.preview(plan) and "limitu" in liveness.preview(plan)
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "verdict"),
+    [
+        (200, _rate_limit_body(5000), Verdict.LIVE),
+        (200, _rate_limit_body(1000), Verdict.LIVE),  # GITHUB_TOKEN z Actions
+        # GitHub odpoví 200 i bez přihlášení (limit podle IP) – to nic nedokazuje
+        (200, _rate_limit_body(60), Verdict.UNKNOWN),
+        (200, {"resources": {"core": {"limit": "5000"}}}, Verdict.UNKNOWN),
+        (200, {"resources": {"core": {"limit": True}}}, Verdict.UNKNOWN),
+        (200, {"rate": {"limit": 5000}}, Verdict.UNKNOWN),
+        (200, ["x"], Verdict.UNKNOWN),
+        (200, "není json", Verdict.UNKNOWN),
+        (401, {"message": "Bad credentials"}, Verdict.DEAD),
+        (403, {"message": "x"}, Verdict.UNKNOWN),
+    ],
+)
+def test_github_app_rate_limit_verdict(
+    tmp_path: Path, status: int, body: object, verdict: Verdict
+) -> None:
+    token = fx.fake_github_app_token()
+    repo = _repo_with(tmp_path, token)
+    plan = liveness.prepare(repo, repo.findings[0], Config(), offline=False)
+    with respx.mock(assert_all_called=False) as mock:
+        user = mock.get("https://api.github.com/user").respond(200, json={"login": ACCOUNT})
+        if isinstance(body, str):
+            route = mock.get(plan.target.url).respond(status, text=body)
+        else:
+            route = mock.get(plan.target.url).respond(status, json=body)
+        result = asyncio.run(liveness.verify(plan, Config()))
+    assert result.verdict is verdict
+    assert route.call_count == 1 and user.call_count == 0
+    assert route.calls[0].request.headers["authorization"] == f"Bearer {token}"
+    assert token not in result.reason
+
+
+def test_github_app_token_keeps_the_enterprise_refusal(tmp_path: Path) -> None:
+    repo = _repo_with(
+        tmp_path, fx.fake_github_app_token(), remotes=("https://ghe.example.ts.net/nekdo/p.git",)
+    )
+    assert "GitHub Enterprise" in _refused(repo, GHES)

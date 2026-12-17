@@ -14,6 +14,8 @@ The files are only read; nothing is deployed. YAML is read with `yaml.safe_load_
 
 A Kubernetes manifest (by `apiVersion` and `kind`) or an Ansible file that is not valid YAML is reported as `scan-incomplete`. Other invalid YAML files and templates with `{{ … }}` are not reported, the check does not look at them.
 
+Each finding carries its rule (`kind`, the same name as in the finding key, e.g. `privileged`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
+
 ## Why it matters
 
 A privileged pod, `hostPath` or `hostNetwork` give the container access to the cluster node; whoever breaks the application controls the node and often the whole cluster. A container without limits can exhaust the node's memory. A security group open to `0.0.0.0/0` exposes the service (often SSH or a database) to the whole internet, and a public bucket is a common source of data leaks. A variable default with a password lies in the repository and in the Terraform state. A password in Ansible variables is in plain text in git, and a task without `no_log` prints it to the CI log.

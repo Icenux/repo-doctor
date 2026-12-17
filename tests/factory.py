@@ -34,6 +34,11 @@ def fake_github_token(seed: int = 2) -> str:
     return "gh" + "p_" + _rand(string.ascii_letters + string.digits, 36, seed)
 
 
+def fake_github_app_token(seed: int = 31) -> str:
+    """Instalační token GitHub App (i GITHUB_TOKEN z Actions)."""
+    return "gh" + "s_" + _rand(string.ascii_letters + string.digits, 36, seed)
+
+
 def fake_gitlab_token(seed: int = 3) -> str:
     return "gl" + "pat-" + _rand(string.ascii_letters + string.digits, 20, seed)
 

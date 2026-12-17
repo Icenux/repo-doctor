@@ -8,6 +8,8 @@ Parses `*.py` files (`ast.parse`, nothing is executed or imported) and looks for
 
 A file that cannot be parsed (conflict markers `<<<<<<<`, a typo) goes through a fallback line-by-line search for the worst patterns (`eval(`/`exec(` with a non-constant argument, `shell=True`, `os.system`/`os.popen`, `pickle`/`marshal.load(s)`, `verify=False`) and is also reported as `scan-incomplete` with the list of files, because the other rules were not applied to it. Templates (`{{ … }}`, `{% … %}`, cookiecutter folders) are skipped silently: the generated code is what gets checked. Python 2 (`print "…"`, `except X, e:`) only goes through the fallback search, without a `scan-incomplete` finding.
 
+Each finding carries its rule (`kind`, the same name as in the finding key, e.g. `sql-concat`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
+
 ## Why it matters
 
 These patterns are the most common route to command injection, code execution when loading data, or eavesdropping through disabled TLS. Debugging leftovers and bare `except:` hide errors nobody then sees.

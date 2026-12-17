@@ -164,6 +164,7 @@ class DockerHygiene(Check):
                     severity=Severity.LOW,
                     path=".dockerignore",
                     key="dockerignore",
+                    kind="dockerignore",
                     fixable=True,
                 )
             )
@@ -255,6 +256,7 @@ class DockerHygiene(Check):
                             path=path,
                             line=lineno,
                             key=f"{path}:eol:{eol[0]}",
+                            kind="image-eol",
                         )
                     )
                 if "@" in image:
@@ -270,6 +272,7 @@ class DockerHygiene(Check):
                             path=path,
                             line=lineno,
                             key=f"{path}:digest:{image}",
+                            kind="image-digest",
                         )
                     )
                 elif tag is None or tag == "latest":
@@ -281,6 +284,7 @@ class DockerHygiene(Check):
                             path=path,
                             line=lineno,
                             key=f"{path}:from:{image}",
+                            kind="image-unpinned",
                         )
                     )
             elif instr == "USER":
@@ -297,6 +301,7 @@ class DockerHygiene(Check):
                                 path=path,
                                 line=lineno,
                                 key=f"{path}:{instr}:{name}",
+                                kind="env-secret",
                             )
                         )
             elif instr == "RUN":
@@ -308,6 +313,7 @@ class DockerHygiene(Check):
                             path=path,
                             line=lineno,
                             key=f"{path}:chmod-777:{lineno}",
+                            kind="chmod-777",
                         )
                     )
                 if _insecure_download(rest):
@@ -320,6 +326,7 @@ class DockerHygiene(Check):
                             path=path,
                             line=lineno,
                             key=f"{path}:insecure-download:{lineno}",
+                            kind="insecure-download",
                         )
                     )
                 if pipe := pipe_to_shell(rest):
@@ -332,6 +339,7 @@ class DockerHygiene(Check):
                             path=path,
                             line=lineno,
                             key=f"{path}:pipe:{lineno}",
+                            kind="pipe-to-shell",
                         )
                     )
             elif instr == "EXPOSE" and any(p.split("/")[0] == "22" for p in rest.split()):
@@ -344,6 +352,7 @@ class DockerHygiene(Check):
                         path=path,
                         line=lineno,
                         key=f"{path}:expose-22" + (f":{exposes}" if exposes > 1 else ""),
+                        kind="expose-22",
                     )
                 )
             elif instr == "ADD" and re.search(r"\bhttps?://", rest):
@@ -353,6 +362,7 @@ class DockerHygiene(Check):
                         path=path,
                         line=lineno,
                         key=f"{path}:add:{lineno}",
+                        kind="add-url",
                     )
                 )
         if has_from and (final_user is None or final_user.split(":")[0] in {"root", "0"}):
@@ -361,6 +371,7 @@ class DockerHygiene(Check):
                     _("kontejner běží pod rootem (ve finální fázi chybí USER)"),
                     path=path,
                     key=f"{path}:user",
+                    kind="root-user",
                 )
             )
         # z úprav Dockerfile je automatická jen USER (#196); tagy, ADD z URL a ENV jsou návrh
