@@ -4,24 +4,14 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
-## [0.4.11] – 2026-12-17
-
 ### Opraveno
 - **TUI: chybějící editor zablokoval aplikaci:** `o` na kartě repa s editorem, který není nainstalovaný (např. výchozí `vi`), nechal terminál prázdný a aplikace nereagovala ani na `Esc` a `Ctrl+C`. Textual obnoví obrazovku po pozastavení jen při normálním konci, ne po výjimce. Obrazovka se teď obnoví vždy a ukáže chybu „Editor … není nainstalovaný“. Totéž platí pro instalaci nástroje v terminálu na obrazovce Nástroje.
 - **TUI: složky z příkazové řádky přepsaly uložený sken:** `repo-doctor ~/jina-slozka` slibuje, že se nic neukládá, ale nejdřív ukázal starý výsledek všech složek a sken zadané složky (po `R`) uložil jako poslední výsledek i do historie. Další obyčejné spuštění pak ukázalo jen tu složku. Teď se zadané složky skenují hned po startu a uložený sken ani historie se nemění.
-
-## [0.4.10] – 2026-12-17
-
-### Opraveno
 - **TUI: filtry alt+1/2/3 v linuxovém terminálu nefungovaly:** terminál posílá Alt jako ESC + znak a Textual 8 sekvence ESC 1/2/3 převádí na znaky ¡ ™ £ (zkratky Option z macOS), takže filtr ▲ HIGH, ◆ MED a ● LOW nikdy nepřišel. Zkratky s Alt a číslicí teď reagují i na tyto znaky (i po přemapování v `[keys]`).
 - **TUI: pole organizace v dialogu hostingu nebylo vidět:** v dialogu Přidat / Upravit hosting vzalo pole „uživatel“ celou šířku (pravidlo `.dialog Input { width: 100% }`), takže pole „organizace / skupina“ vedle něj se nevykreslilo a psaný text nebyl vidět. Obě pole se teď dělí o řádek.
 - **Tajemství: `repo-doctor:allow` nefungoval s gitleaks:** s nainstalovaným gitleaks se komentář `repo-doctor:allow` na řádku neuplatnil (gitleaks zná jen `gitleaks:allow`), takže nález zůstal. Výsledky gitleaks se teď filtrují stejně jako vestavěný skener.
 - **TUI: lišta záložek mezi 121 a 131 sloupci (anglicky):** lišta zkrátila názvy záložek a vynechala název aplikace, jen aby se vešel dlouhý stav připojení. Záložka „Tools“ má totiž plný i zkrácený název stejný, takže zkrácené záložky vypadaly jako plné. Záložky teď mají přednost: nejdřív se zkrátí stav připojení na `● online`.
 - **TUI: pád Vzdálených rep po rychlém odchodu:** když se obrazovka zavřela dřív, než hosting vrátil seznam rep, aplikace spadla na chybějícím widgetu (`NoMatches '#remote-page'`). Pozdě doběhlý seznam se teď nekreslí.
-
-## [0.4.9] – 2026-12-16
-
-### Opraveno
 - **TUI: příkaz Theme v paletě shodil aplikaci:** paleta (`ctrl+p`) nabízela vestavěný příkaz Textualu „Theme“. Styly repo-doctoru znají jen vlastní téma, takže jiné (např. `textual-light`) skončilo chybou stylesheetu a pádem. Příkaz v paletě už není.
 - **TUI: allowlist v Nastavení ukázal jen hlavičku:** tabulka skrytých nálezů na konci posuvné obrazovky dostala jen zbytek místa, takže řádky nebyly vidět a `d` odebíralo naslepo. Tabulka teď roste podle počtu záznamů (nejvýš 12 řádků).
 - **TUI: texty odkazovaly na zrušené „Notifikace“:** dialogy „Vyléčit a dotáhnout“ a „Dotáhnout automaticky“, hláška po spuštění workflow a nápověda posílaly uživatele do bloku Notifikace, který od #215 nahradil blok „Běží a čeká“. Texty teď jmenují blok „Běží a čeká“ (anglicky Running and waiting).
