@@ -10,10 +10,19 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from repo_doctor import __version__
-from repo_doctor.models import Finding, RepoDetails, RepoResult, ScanResult, Severity
+from repo_doctor.models import (
+    Confidence,
+    Finding,
+    RepoDetails,
+    RepoResult,
+    ScanResult,
+    Severity,
+)
 from repo_doctor.scoring import band
 
-SCHEMA_VERSION = 2  # 2: `repos[].band` je podle nejzávažnějšího nálezu (#73)
+# 2: `repos[].band` je podle nejzávažnějšího nálezu (#73)
+# 3: `findings[].confidence`; HIGH nález s jistotou „guess“ pásmo HIGH neurčí (#252)
+SCHEMA_VERSION = 3
 
 
 class JLocation(BaseModel):
@@ -27,6 +36,11 @@ class JFinding(BaseModel):
     id: str = Field(description="Check ID, e.g. secrets-history")
     fingerprint: str = Field(description="Stable finding hash for the allowlist")
     severity: Severity
+    confidence: Confidence = Field(
+        default=Confidence.CERTAIN,
+        description="How sure the check is: certain, likely or guess. A guess is shown and "
+        "deducts points, but never puts the repository into the HIGH band (score 1–39).",
+    )
     category: str
     title: str
     message: str
@@ -60,7 +74,9 @@ class JRepo(BaseModel):
     score: int | None  # null = repo nešlo zkontrolovat
     untrusted_owner: bool
     hosting_only: bool  # repo jen na hostingu, `path` je kopie v mezipaměti
-    band: str
+    band: str = Field(
+        description="Triage group by the most severe finding; a HIGH guess counts as medium"
+    )
     forge: str | None
     visibility: str
     archived: bool
@@ -107,6 +123,7 @@ def _finding(f: Finding, repo: RepoResult) -> JFinding:
         id=f.check_id,
         fingerprint=f.fingerprint(repo.name),
         severity=f.severity,
+        confidence=f.confidence,
         category=f.category.value,
         title=f.title,
         message=f.message,
@@ -189,7 +206,7 @@ _PULSE = re.compile(r'("pulse_30d": )\[([\s\d,]*)\]')
 
 def json_schema() -> dict[str, Any]:
     schema = JReport.model_json_schema()
-    schema["$id"] = f"https://github.com/Luquas95/repo-doctor/report-schema-v{SCHEMA_VERSION}.json"
+    schema["$id"] = f"urn:repo-doctor:report-schema:v{SCHEMA_VERSION}"
     return schema
 
 

@@ -29,6 +29,7 @@ def test_json_schema_stable() -> None:
         "id",
         "fingerprint",
         "severity",
+        "confidence",
         "category",
         "title",
         "message",

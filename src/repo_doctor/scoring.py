@@ -19,30 +19,60 @@ PER_CHECK_CAP = {Severity.HIGH: 50, Severity.MEDIUM: 18, Severity.LOW: 6}
 LINEAR_FLOOR = 30
 
 
+def _charges(findings: Iterable[Finding]) -> list[tuple[Finding, int]]:
+    """Srážka každého nálezu se stropem kontroly (strop platí pro kontrolu a závažnost).
+
+    Nálezy, které určují pásmo, se strhávají první: HIGH odhad téže kontroly tak strop
+    jen doplní a srážka kontroly zůstane stejná jako dřív (#252)."""
+    used: dict[tuple[str, Severity], int] = {}
+    out: list[tuple[Finding, int]] = []
+    for f in sorted(findings, key=lambda f: not f.sets_band):
+        key = (f.check_id, f.severity)
+        lost = min(PENALTY[f.severity], PER_CHECK_CAP[f.severity] - used.get(key, 0))
+        used[key] = used.get(key, 0) + lost
+        out.append((f, lost))
+    return out
+
+
+def _high(f: Finding) -> bool:
+    """HIGH nález, který srazí skóre do pásma 1–39 (jistý nebo pravděpodobný, #252)."""
+    return f.severity is Severity.HIGH and f.sets_band
+
+
+def _guessed(f: Finding) -> bool:
+    """HIGH nález s jistotou „odhad“: body strhne jako HIGH, pásmo neurčí (#252)."""
+    return f.severity is Severity.HIGH and not f.sets_band
+
+
 def penalty(findings: Iterable[Finding]) -> int:
     """Celková srážka bodů (součet za kontroly, každá omezená stropem)."""
-    per_check: dict[tuple[str, Severity], int] = {}
-    for f in findings:
-        key = (f.check_id, f.severity)
-        per_check[key] = min(PER_CHECK_CAP[f.severity], per_check.get(key, 0) + PENALTY[f.severity])
-    return sum(per_check.values())
+    return sum(lost for _f, lost in _charges(findings))
 
 
 def breakdown(findings: Iterable[Finding]) -> dict[Severity, tuple[int, int]]:
-    """Rozpad skóre pro kartu repa (#216): severity → (počet nálezů, srážka bodů se stropy)."""
-    items = list(findings)
+    """Rozpad skóre pro kartu repa (#216): severity → (počet nálezů, srážka bodů se stropy).
+
+    HIGH odhady (#252) tu nejsou – srážka za ně se sčítá s MED a LOW, viz `guessed_high`."""
+    charges = [(f, lost) for f, lost in _charges(findings) if not _guessed(f)]
     return {
         sev: (
-            sum(1 for f in items if f.severity is sev),
-            penalty(f for f in items if f.severity is sev),
+            sum(1 for f, _lost in charges if f.severity is sev),
+            sum(lost for f, lost in charges if f.severity is sev),
         )
         for sev in Severity
     }
 
 
+def guessed_high(findings: Iterable[Finding]) -> tuple[int, int]:
+    """HIGH nálezy s jistotou „odhad“: (počet, srážka). Do pásma 1–39 repo nesrazí (#252)."""
+    guesses = [lost for f, lost in _charges(findings) if _guessed(f)]
+    return len(guesses), sum(guesses)
+
+
 # Skóre odděluje vážné problémy od drobností (#197): repo bez HIGH nálezu má 40–100, repo
 # s HIGH nálezem (tajemství, zranitelnost…) 1–39. Srážky za MED a LOW se sčítají se
 # zpomalením (k MINOR_MAX se jen blíží), takže ani mnoho drobností repo nesrazí pod 40.
+# HIGH nález s jistotou „odhad“ (#252) se sčítá s nimi: body strhne, do pásma 1–39 ne.
 MINOR_MAX = 60
 HIGH_BAND_TOP = 39
 
@@ -63,22 +93,26 @@ def _curve(lost: int) -> int:
 class Deductions:
     """Z čeho se skóre skládá (#230) – pro kartu repa, aby rozpad odpovídal výpočtu.
 
-    `high` je srážka za HIGH (se stropy kontrol), `minor_raw` srážka za MED a LOW (se stropy
-    kontrol) a `minor` totéž po zpomalení (k MINOR_MAX se jen blíží). Bez HIGH je skóre přesně
-    100 − `minor`; s HIGH se celková srážka převede do pásma 1–HIGH_BAND_TOP."""
+    `high` je srážka za jisté a pravděpodobné HIGH (se stropy kontrol), `minor_raw` srážka
+    za MED, LOW a HIGH odhady (#252, se stropy kontrol) a `minor` totéž po zpomalení
+    (k MINOR_MAX se jen blíží); `guessed` je část `minor_raw` za HIGH odhady. Bez jistého
+    HIGH je skóre přesně 100 − `minor`; s ním se celková srážka převede do pásma
+    1–HIGH_BAND_TOP."""
 
     high: int
     minor_raw: int
     minor: int
+    guessed: int = 0
 
 
 def deductions(findings: Iterable[Finding]) -> Deductions:
-    items = list(findings)
-    raw = penalty(f for f in items if f.severity != Severity.HIGH)
+    charges = _charges(findings)
+    raw = sum(lost for f, lost in charges if not _high(f))
     return Deductions(
-        high=penalty(f for f in items if f.severity == Severity.HIGH),
+        high=sum(lost for f, lost in charges if _high(f)),
         minor_raw=raw,
         minor=_minor(raw),
+        guessed=sum(lost for f, lost in charges if _guessed(f)),
     )
 
 
@@ -126,7 +160,9 @@ def is_no_pulse(repo: RepoResult, days: int = 90, now: datetime | None = None) -
 
 
 def band(repo: RepoResult) -> Band:
-    """Skupina podle nejzávažnějšího nálezu; repo bez skóre (nešlo zkontrolovat) je zvlášť."""
+    """Skupina podle nejzávažnějšího nálezu; repo bez skóre (nešlo zkontrolovat) je zvlášť.
+
+    HIGH nález s jistotou „odhad“ se počítá jako MED (#252), aby skupina odpovídala skóre."""
     if repo.score is None:
         return Band.UNCHECKED
     return {
@@ -134,7 +170,7 @@ def band(repo: RepoResult) -> Band:
         Severity.MEDIUM: Band.MEDIUM,
         Severity.LOW: Band.LOW,
         None: Band.NONE,
-    }[repo.worst]
+    }[repo.worst_band]
 
 
 SPARK = "▁▂▃▄▅▆▇█"

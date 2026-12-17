@@ -37,6 +37,26 @@ class Severity(StrEnum):
         return cls(aliases.get(value.lower(), value.lower()))
 
 
+# Jak moc si je kontrola nálezem jistá (#252). Odhad se ukáže, ale pásmo HIGH neurčí.
+# (Bez docstringu: ten by se propsal do JSON schématu reportu, které je anglicky.)
+class Confidence(StrEnum):
+    CERTAIN = "certain"
+    LIKELY = "likely"
+    GUESS = "guess"
+
+    @property
+    def rank(self) -> int:
+        return {"certain": 3, "likely": 2, "guess": 1}[self.value]
+
+    @property
+    def label(self) -> str:
+        return {
+            "certain": _("jistý"),
+            "likely": _("pravděpodobný"),
+            "guess": _("odhad"),
+        }[self.value]
+
+
 class Category(StrEnum):
     SECURITY = "security"
     MAINTENANCE = "maintenance"
@@ -82,12 +102,27 @@ class Finding(BaseModel):
     category: Category
     title: str
     message: str
+    # jistota nálezu (#252); výchozí „jistý“ = chování kontrol před zavedením jistoty.
+    # Do otisku nevstupuje – allowlist platí dál, i když se jistota změní.
+    confidence: Confidence = Confidence.CERTAIN
     location: Location = Field(default_factory=Location)
     snippet: str | None = None
     kind: str | None = None
     fixable: bool = False
     key: str = ""
     data: dict[str, str | int | list[str]] = Field(default_factory=dict)
+
+    @property
+    def sets_band(self) -> bool:
+        """Nález smí určit pásmo (skóre 1–39 a skupinu HIGH v triáži): jen jistý a pravděpodobný."""
+        return self.confidence is not Confidence.GUESS
+
+    @property
+    def band_severity(self) -> Severity:
+        """Závažnost pro pásmo: HIGH odhad se počítá jako MED (ukazuje se dál jako HIGH)."""
+        if self.severity is Severity.HIGH and not self.sets_band:
+            return Severity.MEDIUM
+        return self.severity
 
     def fingerprint(self, repo_name: str) -> str:
         """Stabilní hash nálezu pro allowlist (nezávislý na čísle řádku)."""
@@ -198,6 +233,13 @@ class RepoResult(BaseModel):
         if not self.findings:
             return None
         return max((f.severity for f in self.findings), key=lambda s: s.rank)
+
+    @property
+    def worst_band(self) -> Severity | None:
+        """Nejzávažnější nález pro pásmo – HIGH odhad repo do skupiny HIGH nedá (#252)."""
+        if not self.findings:
+            return None
+        return max((f.band_severity for f in self.findings), key=lambda s: s.rank)
 
 
 class ScanSummary(BaseModel):

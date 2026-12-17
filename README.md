@@ -11,7 +11,9 @@ push them, open a PR/MR and merge it.
 📖 **[User guide (wiki)](https://github.com/Icenux/repo-doctor/wiki)**: all screens with screenshots, checks, configuration and FAQ.
 
 - **Triage instead of a list:** all repositories grouped by their most severe finding (HIGH / MED / LOW / NO FINDINGS),
-  a 0–100 score (a repository with a HIGH finding scores 1–39, one with only MED/LOW findings 40–100),
+  a 0–100 score (a repository with a HIGH finding scores 1–39, one with only MED/LOW findings 40–100; every
+  finding has a confidence – certain, likely or guess – and a guess such as an example key in the docs deducts
+  points but never puts the repository into the HIGH band),
   pulse (commits in the last 30 days), git state and visibility on the host.
 - **Every screen has the same frame:** numbered tabs at the top, breadcrumbs with the repo's progress
   (scan → treatment → push → PR → CI → merge), a status line with the result of the last action and a key bar

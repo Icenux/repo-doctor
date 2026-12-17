@@ -14,7 +14,16 @@ from repo_doctor.discovery import matches_any
 from repo_doctor.ecosystem import Ecosystem, detect
 from repo_doctor.gitwrap import Git, StatusSummary
 from repo_doctor.i18n import _
-from repo_doctor.models import Category, Finding, Location, Patch, RemoteInfo, Severity, Visibility
+from repo_doctor.models import (
+    Category,
+    Confidence,
+    Finding,
+    Location,
+    Patch,
+    RemoteInfo,
+    Severity,
+    Visibility,
+)
 
 if TYPE_CHECKING:
     from repo_doctor.deps import DepsData
@@ -175,6 +184,7 @@ class Check:
         kind: str | None = None,
         key: str = "",
         fixable: bool | None = None,
+        confidence: Confidence = Confidence.CERTAIN,
         **data: Any,
     ) -> Finding:
         return Finding(
@@ -183,6 +193,7 @@ class Check:
             category=self.category,
             title=title or _(self.title),
             message=message,
+            confidence=confidence,
             location=Location(path=path, line=line, commit=commit, commit_date=commit_date),
             snippet=snippet,
             kind=kind,

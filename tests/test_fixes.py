@@ -32,7 +32,8 @@ def messy_repo(tmp: Path) -> RepoBuilder:
     rb.write("main.py", "print(1)\n").write("util.py", "x=1\n").write(
         "pyproject.toml", "[project]\nname='m'\n"
     )
-    rb.write(".env", "SECRET=1\n").write("Dockerfile", "FROM python:3.12\nUSER app\n")
+    # heslo, ne jen zástupná hodnota: nález je HIGH a oprava připomene rotaci (#252)
+    rb.write(".env", "SECRET=kocour\n").write("Dockerfile", "FROM python:3.12\nUSER app\n")
     rb.write(".gitignore", "node_modules/\n")
     rb.commit("init")
     return rb

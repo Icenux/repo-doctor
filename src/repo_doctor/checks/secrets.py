@@ -18,12 +18,19 @@ from repo_doctor.checks.supply_chain import is_build_wrapper
 from repo_doctor.czech import plural
 from repo_doctor.gitwrap import GitError, GitTimeout
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
+from repo_doctor.models import Category, Confidence, FileChange, Finding, Patch, Severity
 from repo_doctor.secrets_scan import (
+    DEFAULT_DB_PASSWORDS,
+    GENERIC_MIN_ENTROPY,
+    GENERIC_MIN_LEN,
     GITLEAKS_SUPPLEMENT,
     SecretMatch,
+    entropy,
     gitleaks_available,
+    is_example_path,
+    is_obvious_fake,
     is_skipped_path,
+    match_confidence,
     parse_log_patch,
     run_gitleaks,
     scan_har,
@@ -72,6 +79,9 @@ def _to_finding(check: Check, m: SecretMatch, *, history: bool) -> Finding:
         )
     else:
         msg = _("{kind} v souboru {path}").format(kind=m.kind, path=m.path)
+    if is_example_path(m.path):
+        # #252: v návodu, příkladu nebo testu bývá ukázka – nižší jistota, nález zůstává
+        msg += _(" (vypadá jako ukázka)")
     finding = check.finding(
         msg,
         path=m.path or None,
@@ -81,6 +91,7 @@ def _to_finding(check: Check, m: SecretMatch, *, history: bool) -> Finding:
         snippet=m.masked,
         kind=m.kind,
         key=f"{m.rule}:{m.fingerprint}",
+        confidence=match_confidence(m.rule, m.path),
         rule=m.rule,
     )
     if m.source:
@@ -530,6 +541,201 @@ def _dump_severity(repo: RepoContext, path: str) -> Severity | None:
     return severity if size >= threshold else None
 
 
+# --- posouzení obsahu .env a *.tfvars (#252) --------------------------------------------
+# Soubory, které jsou citlivé jen podle toho, co obsahují. Privátní klíče, stav Terraformu,
+# kubeconfig a podobné jsou citlivé vždy a obsah se u nich neposuzuje.
+ENV_LIKE = re.compile(r"(?i)^(?:\.env(?:\..+)?|.+\.env|.+\.tfvars)$")
+ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?[\"']?([A-Za-z_][A-Za-z0-9_.\-]*)[\"']?\s*[=:]\s*(.*)$")
+STRUCTURE = re.compile(r"^[\s{}\[\](),]*$")
+INNOCENT_WORDS = frozenset({"true", "false", "yes", "no", "on", "off", "null", "none", "nil"})
+SMALL_NUMBER = re.compile(r"[-+]?\d{1,6}(?:\.\d+)?")
+# Klíč s tímhle podřetězcem je tajemství i slepený (`DBPASSWORD`, `GITHUBTOKEN`, `MYSQLPWD`).
+SECRET_SUBSTRINGS = (
+    "password", "passwd", "pwd", "secret", "token", "apikey", "credential", "passphrase",
+)  # fmt: skip
+# …kromě slov, která podřetězec jen obsahují (`TOKENIZER=whitespace` je nastavení tokenizéru)
+NOT_SECRET_SUBSTRINGS = ("tokeniz",)
+SHELL_PWD_KEYS = frozenset({"PWD", "OLDPWD"})
+# Krátká a víceznačná slova jen jako celé slovo (`BYPASS`, `COMPASS`, `AUTHOR`, `PING`,
+# `SPINNER` nejsou tajemství).
+SECRET_WORDS = frozenset({"pass", "auth", "salt", "pin"})
+# Klíč, jehož hodnota JE heslo (poslední slovo): i malé číslo je pod ním tajemství
+# (`DB_PASSWORD=1234`, `PIN=4821`); `PASSWORD_MIN_LENGTH=8` nebo `TOKEN_TTL=3600` ne.
+PASSWORD_LAST_WORDS = ("password", "passwd", "pwd", "secret", "token", "passphrase", "apikey")
+PASSWORD_WORDS = frozenset({"pass", "pin"})
+# `pin` za těmihle slovy je vývod desky, ne PIN (`GPIO_PIN=18`, `LED_PIN=13`)
+HARDWARE_PIN_WORDS = frozenset(
+    {"gpio", "led", "data", "clock", "clk", "reset", "rst", "cs", "tx", "rx", "sda", "scl",
+     "button", "relay", "sensor", "in", "out", "input", "output", "pwm", "irq", "int",
+     "enable", "trigger", "echo", "servo", "motor", "buzzer", "dht"}
+)  # fmt: skip
+# Klíč končící slovem `key` je tajemství (`LICENSE_KEY`, `MAPS_KEY`), kromě datových klíčů.
+NOT_SECRET_KEY_WORDS = frozenset(
+    {"primary", "foreign", "sort", "partition", "cache", "index", "routing", "shard", "lookup",
+     "group", "order", "row", "hash", "dedup", "idempotency", "public", "pub"}
+)  # fmt: skip
+URL = re.compile(r"(?i)^[a-z][a-z0-9+.\-]*://\S+$")
+URL_PARTS = re.compile(r"[/?&=#;:,.]+")
+PATH_LIKE = re.compile(r"^(?:~|\.{1,2})?/[\w./\-]*$")
+KEY_WORDS = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")
+# Celá hodnota je odkaz na proměnnou nebo příkaz: `$VAR`, `${VAR}`, `${var.x}`, `$(…)`;
+# `${VAR:-výchozí}` jen s nevinnou výchozí hodnotou (posuzuje se zvlášť).
+VAR_REF = re.compile(r"^(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_][\w.]*\}|\$\(.*\))$")
+VAR_DEFAULT = re.compile(r"^\$\{[A-Za-z_]\w*:?[-=](.*)\}$")
+# Celá hodnota je zástupná: `<…>`, `{{…}}`, `xxxx`, `****`, `your-…-here`, `changeme`…
+# (zástupné slovo jen uvnitř delší hodnoty nestačí: `changeme-<token>` je tajemství)
+WHOLE_PLACEHOLDER = re.compile(
+    r"(?i)^(?:<[^<>]*>|\{\{[^{}]*\}\}|\[[^\[\]]*\]|x{4,}|\*{4,}|\.{3,}|…"
+    r"|(?:your|my)[_-][a-z_-]*|[a-z_-]+[_-]here"
+    r"|example|sample|dummy|placeholder|changeme|change[_-]me|redacted|fake|todo|tbd"
+    r"|replace[_-]?me|test[_-]?key|secret|password|token|n/a)$"
+)
+
+
+def _key_words(key: str) -> list[str]:
+    words = [w.lower() for part in re.split(r"[_.\-]+", key) for w in KEY_WORDS.findall(part)]
+    if len(words) > 1 and words[-1] == "pin" and words[-2] in HARDWARE_PIN_WORDS:
+        return words[:-1]  # vývod desky: slovo `pin` se jako tajné nepočítá
+    return words
+
+
+def _secret_key(key: str) -> bool:
+    """Název proměnné říká, že jde o tajemství (`DB_PASSWORD`, `apiKey`, `GITHUBTOKEN`,
+    `LICENSE_KEY`). Jednoznačná slova stačí jako podřetězec, víceznačná musí být celé slovo."""
+    if key.upper() in SHELL_PWD_KEYS:
+        return False  # pracovní složka shellu (`PWD=/app`), ne heslo; `DB_PWD` heslo je
+    flat = re.sub(r"[_.\-]+", "", key.lower())
+    for word in NOT_SECRET_SUBSTRINGS:
+        flat = flat.replace(word, "")
+    if any(word in flat for word in SECRET_SUBSTRINGS):
+        return True
+    words = _key_words(key)
+    if any(w in SECRET_WORDS for w in words):
+        return True
+    if words and words[-1] == "key":
+        return len(words) == 1 or words[-2] not in NOT_SECRET_KEY_WORDS
+    return False
+
+
+def _password_key(key: str) -> bool:
+    """Hodnota klíče je sama heslo (rozhoduje poslední slovo, i slepené `DBPASSWORD`)."""
+    if key.upper() in SHELL_PWD_KEYS:
+        return False
+    words = _key_words(key)
+    if not words:
+        return False
+    last = words[-1]
+    if last in PASSWORD_WORDS or last.endswith(PASSWORD_LAST_WORDS):
+        return True
+    return last == "key" and (len(words) == 1 or words[-2] not in NOT_SECRET_KEY_WORDS)
+
+
+def _url_password_innocent(password: str) -> bool:
+    """Heslo z URL je nevinné jen prázdné, výchozí vývojové, celé zástupné nebo odkaz."""
+    return (
+        not password
+        or password.lower() in DEFAULT_DB_PASSWORDS
+        or WHOLE_PLACEHOLDER.match(password) is not None
+        or VAR_REF.match(password) is not None
+    )
+
+
+def _placeholder(value: str) -> bool:
+    """Celá hodnota je zástupná nebo zjevně vymyšlená (ne jen slovo uvnitř delší hodnoty)."""
+    return bool(WHOLE_PLACEHOLDER.match(value) or len(set(value)) <= 3 or is_obvious_fake(value))
+
+
+def _random(value: str) -> bool:
+    """Vypadá jako tajemství podle stejné délky a entropie, jakou chce obecné pravidlo."""
+    return (
+        len(value) >= GENERIC_MIN_LEN
+        and entropy(value) >= GENERIC_MIN_ENTROPY
+        and not _placeholder(value)
+    )
+
+
+def _unquote(raw: str) -> str:
+    """Hodnota bez uvozovek a komentáře za ní (`.env` i HCL)."""
+    raw = raw.strip()
+    if raw[:1] in ("'", '"'):
+        end = raw.find(raw[0], 1)
+        return raw[1:end] if end > 0 else raw[1:]
+    for marker in (" #", "\t#", " //"):
+        raw = raw.split(marker, 1)[0]
+    return raw.strip().rstrip(",").strip()
+
+
+def _innocent(key: str, value: str) -> bool:
+    """Prázdná, zástupná, logická nebo malá číselná hodnota či odkaz na proměnnou; pod
+    obyčejným klíčem i krátká nebo málo náhodná hodnota (stejná míra jako u obecného pravidla
+    skeneru). Pod klíčem typu heslo je nevinné jen tohle a výchozí vývojová hesla."""
+    if not value or value.lower() in INNOCENT_WORDS:
+        return True
+    if SMALL_NUMBER.fullmatch(value):
+        return not _password_key(key)  # `PIN=4821` je PIN, `TOKEN_TTL=3600` počet sekund
+    if VAR_REF.match(value):
+        return True
+    if (ref := VAR_DEFAULT.match(value)) is not None:
+        return _innocent(key, ref.group(1))
+    if _placeholder(value):
+        return True
+    if URL.match(value):
+        # URL posuzuje svoje části, ne název klíče (`AUTH_URL=https://…` není tajemství):
+        # tajemství může být uživatel (token bez hesla), heslo i náhodná část cesty či dotazu
+        # userinfo je všechno do POSLEDNÍHO `@`, ať obsahuje cokoli (`/`, `@`, `:` v hesle),
+        # uživatel a heslo se dělí první dvojtečkou
+        userinfo, at, rest = value.split("://", 1)[1].rpartition("@")
+        if at:
+            user, _sep, password = userinfo.partition(":")
+            if not _url_password_innocent(password):
+                return False
+            if any(_random(part) for part in URL_PARTS.split(user)):
+                return False
+        return not any(_random(part) for part in URL_PARTS.split(rest))
+    if value.lower() in DEFAULT_DB_PASSWORDS:
+        return True
+    if key and _secret_key(key):
+        return False
+    if PATH_LIKE.match(value):  # cesta: náhodná smí být jen některá její část
+        return not any(_random(part) for part in URL_PARTS.split(value))
+    return " " in value or not _random(value)
+
+
+def env_values(text: str) -> Iterator[tuple[str, str]]:
+    """Dvojice (klíč, hodnota) z `.env` nebo `*.tfvars`; řádek mimo přiřazení má klíč ""."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "//", "/*", "*")) or STRUCTURE.match(line):
+            continue
+        if (m := ASSIGNMENT.match(line)) is not None:
+            key, raw = m.group(1), m.group(2).strip()
+            if raw in ("{", "[") or raw.startswith("<<"):
+                continue  # mapa, seznam nebo heredoc: položky přijdou na dalších řádcích
+            yield key, _unquote(raw)
+        else:
+            yield "", _unquote(stripped)
+
+
+def env_content(repo: RepoContext, path: str) -> tuple[Severity, Confidence] | None:
+    """Posouzení obsahu `.env`/`*.tfvars` (#252); None = posuzuje se jen podle názvu.
+
+    Skener tajemství v souboru něco najde → HIGH s jistotou jako u secrets-tree; hodnota pod klíčem typu heslo nebo
+    dlouhá náhodná hodnota → HIGH pravděpodobný; jinak (jen zástupné, prázdné, logické či
+    malé číselné hodnoty) LOW odhad. Soubor nad limit velikosti nebo binární zůstává HIGH."""
+    if not ENV_LIKE.match(PurePosixPath(path).name):
+        return None
+    text = repo.read_text(path)
+    if text is None:
+        return None
+    if hits := scan_text(text, path):
+        # stejná jistota jako u nálezu secrets-tree (v testech a příkladech nižší)
+        best = max((match_confidence(m.rule, path) for m in hits), key=lambda c: c.rank)
+        return Severity.HIGH, best
+    if any(not _innocent(key, value) for key, value in env_values(text)):
+        return Severity.HIGH, Confidence.LIKELY
+    return Severity.LOW, Confidence.GUESS
+
+
 def ignore_entry(path: str) -> str:
     """Řádek do .gitignore: obecný vzor pro jednoznačné typy souborů, jinak cesta k souboru."""
     lowered = PurePosixPath(path).name.lower()
@@ -553,16 +759,29 @@ class EnvCommitted(Check):
         findings: list[Finding] = []
         for path in repo.tracked_files:
             name = PurePosixPath(path).name.lower()
+            confidence = Confidence.CERTAIN
             if is_sensitive_file(path) or _content_sensitive(repo, path):
                 severity = Severity.MEDIUM if name in HISTORY_NAMES else None
                 msg = _("{path} je v gitu – soubor s tajemstvími nemá být verzovaný")
+                if (judged := env_content(repo, path)) is not None:
+                    severity, confidence = judged
+                    if confidence is Confidence.GUESS:
+                        msg = _(
+                            "{path} je v gitu – zatím jen se zástupnými nebo nevinnými hodnotami, skutečné tajemství do něj nepatří"
+                        )
             elif (dump := _dump_severity(repo, path)) is not None:
                 severity = dump
                 msg = _("{path} je v gitu – databáze nebo dump často obsahuje osobní údaje a hesla")
             else:
                 continue
             findings.append(
-                self.finding(msg.format(path=path), severity=severity, path=path, key=path)
+                self.finding(
+                    msg.format(path=path),
+                    severity=severity,
+                    path=path,
+                    key=path,
+                    confidence=confidence,
+                )
             )
         return findings
 
@@ -599,9 +818,15 @@ class EnvCommitted(Check):
             + _(" (v gitu se smažou, soubory v pracovním stromu zůstanou)"),
             details=restore,
             changes=changes,
+            # odhad (#252) posuzuje jen současný obsah, dřívější verze souboru mohla mít
+            # skutečná tajemství – výzva k rotaci proto zůstává, jen podmíněná
             notes=[
                 _(
                     "Tajemství z těchto souborů zůstávají v historii – považuj je za prozrazená a rotuj je."
+                )
+                if any(f.confidence is not Confidence.GUESS for f in findings)
+                else _(
+                    "Současný obsah vypadá neškodně, ale pokud soubor někdy obsahoval skutečné hodnoty, zůstávají v historii – rotuj je. V historii je hledá kontrola secrets-history."
                 ),
                 restore,
             ],
@@ -662,6 +887,8 @@ def merge_duplicates(findings: list[Finding]) -> list[Finding]:
             and f.location.line
             and (t := by_line.get((f.location.path, f.location.line))) is not None
             and f.severity.rank <= t.severity.rank
+            # jistější nález jiné kontroly se do odhadu neschová (#252)
+            and f.confidence.rank <= t.confidence.rank
         ):
             drop.add(i)
             also.setdefault(id(t), []).append(f"{f.check_id}: {f.message}")

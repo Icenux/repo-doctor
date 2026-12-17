@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from repo_doctor.gitwrap import Git, git_env, run_process
 from repo_doctor.i18n import N_, _
 from repo_doctor.masking import mask
+from repo_doctor.models import Confidence
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,10 @@ class Rule:
 def _r(pattern: str, flags: int = 0) -> re.Pattern[str]:
     return re.compile(pattern, flags)
 
+
+# Obecné tajemství (klíčové slovo + entropie): nejkratší hodnota a nejnižší entropie.
+GENERIC_MIN_LEN = 12
+GENERIC_MIN_ENTROPY = 3.5
 
 RULES: tuple[Rule, ...] = (
     Rule(
@@ -283,11 +288,13 @@ RULES: tuple[Rule, ...] = (
         1,
         keywords=("eyJ",),
     ),
+    # heslo smí obsahovat `/` (#252); uživatel nesmí `:`, takže hranici určuje první
+    # dvojtečka a heslo končí prvním `@` – kvantifikátory se nepřekrývají (lineární)
     Rule(
         "connection-string",
         N_("Connection string s heslem"),
         _r(
-            r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql|sqlserver)://[^:/\s@\"']+:([^@\s\"'/]{4,})@"
+            r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql|sqlserver)://[^:/\s@\"']+:([^@\s\"']{4,})@"
         ),
         1,
         keywords=("://",),
@@ -300,7 +307,7 @@ RULES: tuple[Rule, ...] = (
             r"auth[_-]?token|private[_-]?token|password|passwd|secret|token)\b[\"']?\s*[:=]\s*[\"']([^\"'\s]{12,200})[\"']"
         ),
         1,
-        3.5,
+        GENERIC_MIN_ENTROPY,
         ("key", "secret", "token", "pass"),
     ),
     Rule(
@@ -311,7 +318,7 @@ RULES: tuple[Rule, ...] = (
             r"[\"']?\s*[:=]\s*([^\"'\s#]{12,200})\s*(?:#.*)?$"
         ),
         1,
-        3.5,
+        GENERIC_MIN_ENTROPY,
         ("key", "secret", "token", "pass"),
         config_only=True,
     ),
@@ -962,6 +969,54 @@ def gitleaks_rule(rule_id: str) -> str | None:
     if rule_id in GITLEAKS_RULES:
         return GITLEAKS_RULES[rule_id]
     return next((own for pre, own in GITLEAKS_FAMILIES.items() if rule_id.startswith(pre)), None)
+
+
+OWN_RULE_IDS = frozenset(r.id for r in RULES)
+# Obecná pravidla (klíčové slovo + entropie, bez pevného formátu) – stejná, jaká se ve
+# fixturách vynechávají. Ostatní pravidla mají jednoznačný formát poskytovatele.
+GENERIC_RULES = FIXTURE_SKIP_RULES
+# Kde tajemství bývá ukázka (#252): návody, příklady a testy. Nález se nezahazuje, jen má
+# nižší jistotu.
+EXAMPLE_DIRS = frozenset(
+    {
+        "doc", "docs", "documentation", "example", "examples", "sample", "samples", "demo",
+        "demos", "test", "tests", "__tests__", "testing", "spec", "specs", "e2e",
+    }
+)  # fmt: skip
+EXAMPLE_EXT = (".md", ".markdown", ".mdx", ".rst", ".adoc", ".asciidoc")
+TEST_FILE = re.compile(r"(?i)^(?:test_.+|.+_test|.+[._-](?:test|spec))\.[a-z0-9]+$")
+
+
+def own_rule(rule_id: str) -> str | None:
+    """Vestavěné pravidlo k nálezu (vlastní ID, nebo RuleID z gitleaks); None pro neznámé."""
+    return rule_id if rule_id in OWN_RULE_IDS else gitleaks_rule(rule_id)
+
+
+def is_example_path(path: str) -> bool:
+    """Soubor v návodu, příkladech nebo testech, nebo text v Markdownu / reStructuredTextu."""
+    if not path:
+        return False
+    p = PurePosixPath(path)
+    name = p.name.lower()
+    if name.endswith(EXAMPLE_EXT) or TEST_FILE.match(name):
+        return True
+    return any(part.lower() in EXAMPLE_DIRS for part in p.parts[:-1])
+
+
+def match_confidence(rule_id: str, path: str) -> Confidence:
+    """Jistota nálezu tajemství (#252), stejná pro gitleaks i vestavěný skener.
+
+    Jednoznačný formát poskytovatele (token s prefixem, privátní klíč) je jistý; obecné
+    pravidlo podle klíčového slova a entropie pravděpodobné. V návodu, příkladu nebo testu
+    o stupeň níž – formát poskytovatele ale zůstává aspoň pravděpodobný: skutečný token
+    vložený do README je běžný únik a gitleaks i skener zjevné výmysly už odfiltrovaly.
+    Neznámé pravidlo gitleaks se bere jako obecné.
+    """
+    own = own_rule(rule_id)
+    specific = own is not None and own not in GENERIC_RULES
+    if is_example_path(path):
+        return Confidence.LIKELY if specific else Confidence.GUESS
+    return Confidence.CERTAIN if specific else Confidence.LIKELY
 
 
 def gitleaks_kind(rule_id: str) -> str:
