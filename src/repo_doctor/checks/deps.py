@@ -6,12 +6,40 @@ from typing import TYPE_CHECKING
 
 from repo_doctor import lockfiles
 from repo_doctor.checks.base import Check, RepoContext, SkipCheck, register
-from repo_doctor.deps import fixed_in
+from repo_doctor.deps import ACTIONS_ECOSYSTEM, fixed_in
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
 if TYPE_CHECKING:
-    from repo_doctor.deps import DepsData
+    from repo_doctor.deps import Dependency, DepsData, Vuln
+
+
+RELATION_TEXT = {
+    "direct": N_("přímá"),
+    "transitive": N_("tranzitivní"),
+    "unknown": N_("nezjištěno, zda přímá"),
+}
+SCOPE_TEXT = {
+    "runtime": N_("běhová"),
+    "dev": N_("vývojová"),
+    "unknown": N_("nezjištěno, zda vývojová"),
+}
+LOWER = {Severity.HIGH: Severity.MEDIUM, Severity.MEDIUM: Severity.LOW, Severity.LOW: Severity.LOW}
+
+
+def vuln_severity(dep: Dependency, vulns: list[Vuln], worst: Severity) -> tuple[Severity, bool]:
+    """Závažnost nálezu a jestli se snížila (#254).
+
+    Jen vývojová závislost je o stupeň níž než v OSV. Tranzitivní běhová (nebo s nezjištěným
+    použitím) si závažnost nechává – díra v knihovně, která běží v produkci, je zneužitelná,
+    ať do projektu přišla přímo, nebo přes jiný balíček. Škodlivý balíček (`MAL-…`) je vždy HIGH.
+    """
+    if any(v.id.startswith("MAL-") for v in vulns):
+        return Severity.HIGH, False
+    if dep.scope != "dev":
+        return worst, False
+    lower = LOWER[worst]
+    return lower, lower is not worst
 
 
 def _require_network(repo: RepoContext) -> DepsData:
@@ -39,6 +67,19 @@ class DepsVulnerable(Check):
             ids = ", ".join(v.id for v in vulns[:6]) + (
                 f" (+{len(vulns) - 6})" if len(vulns) > 6 else ""
             )
+            severity, lowered = vuln_severity(dep, vulns, worst)
+            what = (
+                dep.ecosystem
+                if dep.ecosystem == ACTIONS_ECOSYSTEM
+                else ", ".join(
+                    [dep.ecosystem, _(RELATION_TEXT[dep.relation]), _(SCOPE_TEXT[dep.scope])]
+                )
+            )
+            note = (
+                _(" – závažnost o stupeň nižší ({severity} v OSV)").format(severity=worst.short)
+                if lowered
+                else ""
+            )
             fixed = fixed_in(dep, vulns)
             can_fix = (
                 fixed is not None
@@ -47,8 +88,8 @@ class DepsVulnerable(Check):
             )
             findings.append(
                 self.finding(
-                    f"{dep.name} {dep.version} ({dep.ecosystem}): {ids}",
-                    severity=worst,
+                    f"{dep.name} {dep.version} ({what}): {ids}{note}",
+                    severity=severity,
                     path=dep.source,
                     key=f"{dep.ecosystem}:{dep.name}:{dep.version}",
                     fixable=can_fix,
@@ -56,6 +97,9 @@ class DepsVulnerable(Check):
                     package=dep.name,
                     version=dep.version,
                     fixed_in=fixed or "",
+                    relation=dep.relation,
+                    scope=dep.scope,
+                    osv_severity=worst.value,
                 )
             )
         return findings

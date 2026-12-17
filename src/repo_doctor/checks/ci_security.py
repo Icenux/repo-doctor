@@ -27,7 +27,7 @@ from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
 WORKFLOW_DIRS = (".github/workflows/", ".forgejo/workflows/", ".gitea/workflows/")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-# Akce vlastněné samotným GitHubem – nepřipnutí je méně rizikové (medium i s tajemstvími).
+# Akce vlastněné samotným GitHubem – nepřipnutí je méně rizikové (viz `unpinned_severity`).
 FIRST_PARTY_OWNERS = frozenset({"actions", "github"})
 # Pole událostí, která ovládá autor PR / issue / komentáře (nedůvěryhodný vstup).
 UNTRUSTED_EXPR = re.compile(
@@ -75,6 +75,33 @@ ARTIFACT_DOWNLOAD = re.compile(
 # Ověření, odkud artefakt `workflow_run` pochází (repo / fork, ze kterého běh vzešel).
 ORIGIN_CHECK = re.compile(r"workflow_run\.head_repository|workflow_run\.repository\.fork")
 VERSION_TAG = re.compile(r"^v?(\d+(?:\.\d+){0,2})$")
+# Ref, který vypadá jako vydaná verze (`v4`, `v1.0.64`, `2.0.0-rc.1`), nebo zkrácené SHA.
+# Cokoli jiného (`master`, `main`, `stable`, `latest`, `release/v1`) se bere jako větev:
+# mění se s každým pushem bez vydání.
+RELEASE_REF = re.compile(r"^v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.+-]*)?$|^[0-9a-f]{7,39}$")
+
+
+def is_branch_ref(ref: str) -> bool:
+    """`@master`, `@main` a jiné refy, které nejsou verzí ani commitem."""
+    return not SHA_RE.match(ref) and not RELEASE_REF.match(ref)
+
+
+def unpinned_severity(first_party: bool, branch: bool, secrets: bool) -> Severity:
+    """Závažnost nepřipnuté akce (#254).
+
+    | | tag verze | větev |
+    |---|---|---|
+    | `actions/*`, `github/*` | LOW | MEDIUM |
+    | třetí strana | MEDIUM (HIGH s tajemstvími) | MEDIUM (HIGH s tajemstvími) |
+
+    HIGH zůstává jen pro případ, kdy cizí kód dostane tajemství. Větev třetí strany bez
+    tajemství je MEDIUM jako tag; vážnost ukazuje zpráva, `ref_type` a pořadí (větve první).
+    """
+    if first_party:
+        return Severity.MEDIUM if branch else Severity.LOW
+    return Severity.HIGH if secrets else Severity.MEDIUM
+
+
 USES_LINE = re.compile(
     r"^[ \t]*-?[ \t]*uses:[ \t]*['\"]?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[^@'\"\s]*)?@"
     r"([^'\"\s#]+)['\"]?[ \t]*(?:#[ \t]*(\S+))?",
@@ -402,11 +429,20 @@ class CISecurity(Check):
     def _workflow(self, repo: RepoContext, wf: Workflow, trusted: set[str]) -> list[Finding]:
         out: list[Finding] = []
         uses_secrets = bool(SECRET_EXPR.search(wf.text))
-        # 1) nepřipnuté akce
-        for ref in unpinned_refs([wf], trusted):
-            third_party = ref.owner not in FIRST_PARTY_OWNERS
-            high = third_party and (uses_secrets or (ref.reusable and _inherits(wf, ref)))
+        # 1) nepřipnuté akce – větve před tagy (vážnější i při stejné závažnosti, #254)
+        refs = sorted(unpinned_refs([wf], trusted), key=lambda r: not is_branch_ref(r.ref))
+        for ref in refs:
+            first_party = ref.owner in FIRST_PARTY_OWNERS
+            branch = is_branch_ref(ref.ref)
+            secrets = not first_party and (uses_secrets or (ref.reusable and _inherits(wf, ref)))
             sha = repo.action_shas.get(ref.key, "")
+            notes = []
+            if branch:
+                notes.append(
+                    _("{ref} je větev, ne verze – mění se s každým pushem").format(ref=ref.ref)
+                )
+            if secrets:
+                notes.append(_("workflow pracuje s tajemstvími"))
             out.append(
                 self.finding(
                     (
@@ -414,18 +450,21 @@ class CISecurity(Check):
                         if ref.reusable
                         else _("akce {uses} není připnutá na commit SHA")
                     ).format(uses=ref.uses)
-                    + (_(" (workflow pracuje s tajemstvími)") if high else ""),
+                    + (f" ({'; '.join(notes)})" if notes else ""),
                     title=_("Volaný workflow nepřipnutý na commit")
                     if ref.reusable
                     else _("Akce nepřipnutá na commit"),
-                    severity=Severity.HIGH if high else Severity.MEDIUM,
+                    severity=unpinned_severity(first_party, branch, secrets),
                     path=wf.path,
                     line=ref.line,
+                    # klíč (a tím otisk pro allowlist) se nemění se závažností (#254)
                     key=f"unpinned:{wf.path}:{ref.key}",
                     kind="unpinned",
                     fixable=bool(sha),
                     action=ref.uses,
                     sha=sha,
+                    owner="first-party" if first_party else "third-party",
+                    ref_type="branch" if branch else "version",
                 )
             )
         # 2) pull_request_target / workflow_run + checkout kódu z PR
