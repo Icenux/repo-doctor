@@ -10,6 +10,7 @@ from repo_doctor import deps as D
 from repo_doctor.checks.quality import DependencyBotMissing
 from repo_doctor.details import ecosystems
 from repo_doctor.httpclient import HttpClient
+from repo_doctor.models import Severity
 from repo_doctor.sbom import purl
 from tests.factory import RepoBuilder
 from tests.helpers import run
@@ -341,3 +342,43 @@ def test_pubspec_yaml_aliases_are_not_expanded() -> None:
     spec = bomb + "publish_to: *i\ndependencies: {http: any}\n"
     assert D.pubspec_info(spec) == ({"http"}, False)
     assert D.pubspec_info("a: [" * 5000) == (set(), False)  # RecursionError / YAMLError
+
+
+def test_version_catalog_rich_versions_in_versions_table() -> None:
+    catalog = """\
+[versions]
+okhttp = { strictly = "4.12.0" }
+retrofit = { require = "2.9.0" }
+ranged = { strictly = "[1.0,2.0[" }
+[libraries]
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
+ranged = { module = "org.example:ranged", version.ref = "ranged" }
+inline = { module = "org.example:inline", version = { prefer = "1.2.3" } }
+"""
+    deps = D.parse_version_catalog(catalog, "gradle/libs.versions.toml")
+    assert {(d.name, d.version) for d in deps} == {
+        ("com.squareup.okhttp3:okhttp", "4.12.0"),
+        ("com.squareup.retrofit2:retrofit", "2.9.0"),
+        ("org.example:inline", "1.2.3"),
+    }
+
+
+def test_fixed_in_for_maven_qualifiers() -> None:
+    def maven(version: str, name: str = "com.google.guava:guava") -> D.Dependency:
+        return D.Dependency("Maven", name, version, "pom.xml", direct=True)
+
+    def vuln(name: str, *fixed: str) -> D.Vuln:
+        return D.Vuln("GHSA-m", Severity.HIGH, fixed={("Maven", name): list(fixed)})
+
+    guava = "com.google.guava:guava"
+    spring = "org.springframework:spring-core"
+    assert D.fixed_in(maven("31.0-jre"), [vuln(guava, "32.0.0-android")]) == "32.0.0-android"
+    assert D.fixed_in(maven("5.3.0.RELEASE", spring), [vuln(spring, "5.2.20", "5.3.18")]) == (
+        "5.3.18"
+    )
+    assert D.fixed_in(maven("2.0-rc1", "x:y"), [vuln("x:y", "2.0")]) == "2.0"
+    assert D.fixed_in(maven("2.0", "x:y"), [vuln("x:y", "2.0-rc2")]) is None
+    assert D.maven_version_key("1.0-SNAPSHOT") < D.maven_version_key("1.0")  # type: ignore[operator]
+    assert D.maven_version_key("1.0") < D.maven_version_key("1.0-sp1")  # type: ignore[operator]
+    assert D.maven_version_key("[1,2)") is None

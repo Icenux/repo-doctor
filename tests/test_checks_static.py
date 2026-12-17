@@ -478,3 +478,118 @@ def test_hand_written_scripts_named_like_wrappers_are_rated(tmp_path: Path) -> N
     found = run("shell-risks", rb.path)
     assert sorted(f.location.path or "" for f in found) == ["gradlew", "scripts/deploy.sh"]
     assert all("no-strict-mode" in f.key for f in found)
+
+
+PY_SQL_266 = """\
+import tarfile, zipfile
+from sqlalchemy import text
+
+
+def risky(cur, session, name, uid):
+    cur.execute("SELECT * FROM users WHERE name = '" + name + "'")
+    session.execute(text(f"DELETE FROM users WHERE id = {uid}"))
+
+
+def fine(cur, ids, path):
+    placeholders = ", ".join("?" * len(ids))
+    cur.execute(f"SELECT * FROM users WHERE id IN ({placeholders})", ids)
+    cur.execute("SELECT * FROM t WHERE id IN (" + ",".join(["%s"] * len(ids)) + ")", ids)
+    cur.execute(text("SELECT 1"))
+    with zipfile.ZipFile(path) as zf:
+        zf.extractall("out")
+    archive = zipfile.ZipFile(path)
+    archive.extractall("out")
+"""
+
+
+def test_python_sql_concat_and_zip_extract_266(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("app/db.py", PY_SQL_266).commit()
+    findings = run("python-risks", rb.path)
+    by_rule = {f.key.split(":")[1]: f for f in findings}
+    assert set(by_rule) == {"sql-concat"}
+    assert by_rule["sql-concat"].data["count"] == 2
+    assert by_rule["sql-concat"].location.line == 6
+
+
+JS_266_RISKY = """\
+jwt.verify(token, key, { algorithms: ["HS256", "none"] });
+const { exec } = require("node:child_process");
+exec(cmd, { shell: true });
+function handler(req, res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+}
+"""
+
+JS_266_FINE = """\
+// child_process is not used here, the option belongs to another library
+spawnLike(cmd, { shell: true });
+app.use(cors({ origin: "*" }));
+async function load(url) {
+  return fetch(url, { credentials: true });
+}
+jwt.verify(token, key, { algorithms: ["HS256", "RS256"] });
+"""
+
+
+def test_js_jwt_cors_and_child_shell_266(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("src/risky.js", JS_266_RISKY)
+    rb.write("src/fine.js", JS_266_FINE).commit()
+    findings = run("js-risks", rb.path)
+    assert {f.location.path for f in findings} == {"src/risky.js"}
+    assert _rules(findings) == {"jwt-none", "child-shell", "cors-credentials"}
+
+
+def test_jwt_and_cors_helpers_are_linear() -> None:
+    import time
+
+    from repo_doctor.checks.static_code import _cors_credentials_near, jwt_none
+
+    start = time.process_time()
+    assert not jwt_none("algorithms: [" + "'x', " * 20_000)
+    assert not jwt_none("algorithms:" + " " * 100_000)
+    lines = ["{" * 1000, 'origin: "*",', "}" * 1000] * 300
+    for n in range(2, len(lines), 3):
+        _cors_credentials_near(lines, n)
+    assert time.process_time() - start < 2
+
+
+def test_trojan_source_joiners_and_marks_266(tmp_path: Path) -> None:
+    zwnj, zwj, lrm, rlm, alm = "‌", "‍", "‎", "‏", "؜"
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("src/a.py", f"admin{zwnj} = True\n")
+    rb.write("src/b.js", f"const is{zwj}Admin = false;\n")
+    rb.write("src/c.py", f'role = "user{lrm}"\n')
+    rb.write("src/d.go", f'x := "a{rlm}b"\n')
+    rb.write("src/e.ts", f"let v{alm} = 1;\n")
+    # emoji ZWJ, perský ZWNJ a značka směru v hebrejském textu jsou běžný text
+    rb.write("src/emoji.js", 'const family = "\U0001f468‍\U0001f469‍\U0001f467";\n')
+    rb.write("src/fa.py", 'label = "می‌خواهم"\n')
+    rb.write("src/he.py", 'label = "שלום‏ 1"\n').commit()
+    got = {(f.location.path, f.key.split(":")[1]) for f in run("trojan-source", rb.path)}
+    assert got == {
+        ("src/a.py", "invisible"),
+        ("src/b.js", "invisible"),
+        ("src/c.py", "bidi"),
+        ("src/d.go", "bidi"),
+        ("src/e.ts", "bidi"),
+    }
+
+
+def test_env_dash_s_shebang_is_shell(tmp_path: Path) -> None:
+    from repo_doctor.checks.static_code import shell_shebang
+
+    assert shell_shebang("#!/usr/bin/env -S bash -e")
+    assert shell_shebang("#!/usr/bin/env -i PATH=/bin sh")
+    assert shell_shebang("#! /bin/sh")
+    assert not shell_shebang("#!/usr/bin/env -S python3 -u")
+    assert not shell_shebang("#!/usr/bin/env")
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("bin/install", "#!/usr/bin/env -S bash -e\nbash <(curl -fsSL https://x.invalid/i)\n")
+    rb.write("bin/notes", '#!/bin/sh\necho "never: curl https://x.invalid | sh"\n').commit()
+    findings = run("shell-risks", rb.path)
+    assert {(f.location.path, f.key.split(":")[1]) for f in findings} == {
+        ("bin/install", "pipe-to-shell")
+    }

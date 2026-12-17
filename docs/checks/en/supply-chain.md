@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Ways foreign code can get into the project during installation or a build. Files are only read (text, JSON, TOML), nothing is run or downloaded. Files up to depth 3 are checked, outside `fixtures/`, `testdata/`, `node_modules/` and `vendor/`.
+Ways foreign code can get into the project during installation or a build. Files are only read (text, JSON, TOML), nothing is run or downloaded. Files up to depth 3 are checked, outside `fixtures/`, `testdata/`, `node_modules/` and `vendor/`. A pip requirements file is `requirements*.txt` / `.in`, `*-requirements.txt`, `*_requirements.txt` and anything in a `requirements/` folder (`requirements/base.txt`).
 
 - **Dependency confusion:**
   - `--extra-index-url` in `requirements*.txt` / `requirements*.in` and `extra-index-url` in `pip.conf` / `pip.ini` – pip picks the higher version from both indexes, so a package with the same name on the public PyPI wins over the private one.
@@ -12,14 +12,14 @@ Ways foreign code can get into the project during installation or a build. Files
   - unscoped packages (`internal`, not `@company/internal`) from a private registry configured in `.npmrc` – the same name on the public npm can take over the installation.
 - **Tampered lockfile:**
   - `resolved` in `package-lock.json`, `npm-shrinkwrap.json` or `yarn.lock` points to a server that is neither the official registry (`registry.npmjs.org`, `registry.yarnpkg.com`) nor a registry from `.npmrc` / `.yarnrc(.yml)` / `bunfig.toml`;
-  - a package in `package-lock.json` without `integrity` – its content is not verified on install;
+  - a package in `package-lock.json` (versions 2 and 3 in `packages`, version 1 in the `dependencies` tree) or in `yarn.lock` without `integrity` – its content is not verified on install. An older `yarn.lock` with the checksum only in the URL (`…tgz#<sha1>`) is not reported, yarn verifies it;
   - `uv.lock` with an index that `pyproject.toml` does not list.
 
   Dependencies from git (`git+…`, tarballs from GitHub, GitLab and Bitbucket) and local paths are not assessed here, `deps-unpinned` covers them.
 - **Registry over `http://`** – in `requirements`, `pip.conf`, `pyproject.toml` (`url = "http://…"`), `.npmrc`, `.yarnrc.yml`, `uv.lock` and in a lockfile's `resolved`. `localhost` and `127.0.0.1` (a local registry) are not reported.
 - **`requirements*.txt` without hashes** – the file pins versions (`==`) but has no `--hash` anywhere – LOW.
 - **Committed executable binary** – `.jar`, `.war`, `.so`, `.dll`, `.exe`, `.dylib`, `.msi`. The Gradle and Maven wrappers (`gradle/wrapper/gradle-wrapper.jar`, `.mvn/wrapper/maven-wrapper.jar`, at the root or in a monorepo subfolder, but only at exactly that place and only when its settings file `gradle-wrapper.properties` or `maven-wrapper.properties`, which the generator writes next to the jar, is tracked in the same folder – `libs/gradle-wrapper.jar` or a jar without the settings next to it is reported, at the root too) and files in test data folders (`test`, `tests`, `fixtures`, `testdata`, `examples` …) are not reported.
-- **`curl … | sh` during a build** – in `Makefile` / `*.mk` recipes and in `scripts` in `package.json`. In CI workflows `ci-security` reports it, in Dockerfiles `docker-hygiene`, in `*.sh` scripts `shell-risks`.
+- **`curl … | sh` during a build** – in `Makefile` / `*.mk` recipes (also split over several lines with a backslash) and in `scripts` in `package.json`; `sh -c "$(curl …)"`, `bash <(curl …)` and `curl … | python3 -` count too. In CI workflows `ci-security` reports it, in Dockerfiles `docker-hygiene`, in `*.sh` scripts `shell-risks`.
 
 Malicious packages from OSV.dev (`MAL-…` records) are reported by `deps-vulnerable`, always as HIGH.
 

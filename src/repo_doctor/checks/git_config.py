@@ -77,8 +77,11 @@ class GitConfigRisks(Check):
 
     def run(self, repo: RepoContext) -> list[Finding]:
         findings: list[Finding] = []
-        for key, value in repo.git.local_config():
+        for key, raw in repo.git.local_config():
             low = key.lower()
+            if raw is None and SSL_VERIFY.fullmatch(low):
+                continue  # `sslVerify` bez `=` je pro git pravda
+            value = raw or ""
             if URL_KEYS.fullmatch(low):
                 target = value if low.startswith("remote.") else key[4:].rsplit(".", 1)[0]
                 if url_credentials(target):
@@ -131,13 +134,13 @@ class GitConfigRisks(Check):
                 return []  # `git lfs install --local`
             if not stripped:
                 return []
-            if low.startswith("credential.") and stripped == "store":
+            if low.startswith("credential.") and stripped.split(maxsplit=1)[0] == "store":
+                where = _store_file(stripped)
                 return [
                     self.finding(
                         _(
-                            "{key} = store – git ukládá hesla a tokeny v čistém textu do "
-                            "~/.git-credentials"
-                        ).format(key=key),
+                            "{key} = store – git ukládá hesla a tokeny v čistém textu do {where}"
+                        ).format(key=key, where=where),
                         key=f"credential-store:{low}",
                     )
                 ]
@@ -187,6 +190,17 @@ def _short_key(key: str) -> str:
     if key.lower().startswith("url."):
         return "url.….{}".format(key.rsplit(".", 1)[-1])
     return key
+
+
+def _store_file(helper: str) -> str:
+    """Soubor, kam `git credential-store` ukládá (`store --file=<cesta>`, jinak výchozí)."""
+    words = helper.split()[1:]
+    for i, word in enumerate(words):
+        if word.startswith("--file="):
+            return _preview(word[len("--file=") :])
+        if word == "--file" and i + 1 < len(words):
+            return _preview(words[i + 1])
+    return "~/.git-credentials"
 
 
 def _preview(value: str, limit: int = 60) -> str:

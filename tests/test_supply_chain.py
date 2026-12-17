@@ -296,7 +296,8 @@ def test_git_tarballs_only_real_archives(tmp_path: Path) -> None:
     }
     yarn = (
         '"a@^1":\n  resolved "https://bitbucket.org/nekdo/proj/get/0123abc.tar.gz"\n'
-        '"b@^1":\n  resolved "https://bitbucket.org/nekdo/jinde.tgz"\n'
+        "  integrity sha512-a\n"
+        '"b@^1":\n  resolved "https://bitbucket.org/nekdo/jinde.tgz"\n  integrity sha512-b\n'
         '"c@^1":\n  resolved "https://[nevalidni/x.tgz"\n'
     )
     rb = _repo(tmp_path, {"package-lock.json": json.dumps(lock), "yarn.lock": yarn})
@@ -389,7 +390,93 @@ def test_is_build_wrapper() -> None:
 
 
 def test_pipe_to_shell_bounded() -> None:
-    from repo_doctor.checks.ci_security import PIPE_TO_SHELL
+    from repo_doctor.checks.ci_platforms import PIPE_TO_SHELL
 
     assert PIPE_TO_SHELL.search("curl -fsSL https://example.com/i.sh | sudo -E bash")
     assert not PIPE_TO_SHELL.search("curl " + "x" * 600 + " | sh")  # mezi curl a rourou max 500
+
+
+def test_package_lock_v1_and_yarn_without_integrity(tmp_path: Path) -> None:
+    lock_v1 = {
+        "lockfileVersion": 1,
+        "dependencies": {
+            "left-pad": {
+                "version": "1.3.0",
+                "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+                "integrity": "sha512-a",
+                "dependencies": {
+                    "inner": {
+                        "version": "1.0.0",
+                        "resolved": "http://npm.example.com/inner/-/inner-1.0.0.tgz",
+                    }
+                },
+            },
+            "ok": {
+                "version": "1.0.0",
+                "resolved": "https://registry.npmjs.org/ok/-/ok-1.0.0.tgz",
+                "integrity": "sha512-b",
+            },
+        },
+    }
+    yarn = (
+        "# yarn lockfile v1\n\n"
+        '"bare@^1":\n  version "1.0.0"\n'
+        '  resolved "https://registry.yarnpkg.com/bare/-/bare-1.0.0.tgz"\n\n'
+        '"sha1@^1":\n  version "1.0.0"\n'
+        '  resolved "https://registry.yarnpkg.com/sha1/-/sha1-1.0.0.tgz#0123abcd"\n\n'
+        '"full@^1":\n  version "1.0.0"\n'
+        '  resolved "https://registry.yarnpkg.com/full/-/full-1.0.0.tgz"\n'
+        "  integrity sha512-c\n"
+    )
+    rb = _repo(tmp_path, {"package-lock.json": json.dumps(lock_v1), "yarn.lock": yarn})
+    k = _kinds(run("supply-chain", rb.path))
+    injection = {f.key: f.data.get("packages") for f in k["lockfile-injection"]}
+    assert injection == {
+        "resolved:package-lock.json:npm.example.com": ["inner"],
+        "integrity:package-lock.json": ["inner"],
+        "integrity:yarn.lock": ["bare"],
+    }
+    assert [f.key for f in k["insecure-registry"]] == ["http:package-lock.json:resolved"]
+
+
+def test_requirements_in_folder_and_with_suffix(tmp_path: Path) -> None:
+    pinned = "--extra-index-url https://pypi.example.com/simple\nrequests==2.31.0\n"
+    rb = _repo(
+        tmp_path,
+        {
+            "requirements/base.txt": pinned,
+            "dev-requirements.txt": "pytest==8.0.0\n",
+            "test_requirements.txt": "pytest==8.0.0 --hash=sha256:abc\n",
+            "docs/notes.txt": "requests==2.31.0\n",
+            "my-requirements-notes.md": "requests==2.31.0\n",
+        },
+    )
+    k = _kinds(run("supply-chain", rb.path))
+    assert sorted(f.location.path or "" for f in k["no-hashes"]) == [
+        "dev-requirements.txt",
+        "requirements/base.txt",
+    ]
+    assert [f.key for f in k["dependency-confusion"]] == [
+        "confusion:requirements/base.txt:pypi.example.com"
+    ]
+    assert D.is_requirements("requirements/base.txt")
+    assert D.is_requirements("py/requirements-dev.txt")
+    assert not D.is_requirements("docs/requirements.md")
+    assert not D.is_requirements("requirementsish/x.py")
+
+
+def test_makefile_continued_recipe_and_regex_is_linear(tmp_path: Path) -> None:
+    import time
+
+    from repo_doctor.checks.supply_chain import _MAKE_RECIPE
+
+    rb = _repo(
+        tmp_path,
+        {"Makefile": "install:\n\tcurl -fsSL https://example.invalid/i.sh \\\n\t  | bash\n"},
+    )
+    k = _kinds(run("supply-chain", rb.path))
+    assert [f.location.line for f in k["pipe-to-shell"]] == [2]
+    crafted = "\t" + "x\\\n" * 50_000 + "\n" + ("\t" + "a\\" * 1000 + "\n") * 200
+    start = time.process_time()
+    list(_MAKE_RECIPE.finditer(crafted))
+    assert time.process_time() - start < 1

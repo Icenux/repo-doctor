@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 
 from repo_doctor import templates
 from repo_doctor.checks.base import Check, RepoContext, register
-from repo_doctor.checks.ci_security import PIPE_TO_SHELL
+from repo_doctor.checks.ci_platforms import pipe_to_shell
 from repo_doctor.eol import image_eol
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
@@ -33,6 +33,30 @@ def looks_secret(name: str, value: str) -> bool:
 
 _CHMOD_777 = re.compile(r"\bchmod\s+(-[A-Za-z]+\s+)*(0?777|a\+rwx)\b")
 _INSECURE_FLAGS = ("--no-check-certificate", "--insecure")
+# krátké volby curl, za kterými následuje hodnota (`-okernel.tgz`, `-d key=1`, `-u user:x`)
+_CURL_ARG_OPTS = frozenset("oduHAbcCeEFKmrTwxXyYzPQtU")
+# příkazy, které spouští další příkaz (`sudo curl -k`, `env X=1 curl -k`)
+_WRAPPERS = frozenset({"sudo", "doas", "env", "command", "exec", "time", "nohup", "nice"})
+
+
+def _curl_insecure(args: list[str]) -> bool:
+    """Má curl mezi krátkými volbami `-k`? Hodnota volby (`-okernel.tgz`) se nepočítá."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+            continue
+        if arg == "--":
+            return False
+        if not arg.startswith("-") or arg.startswith("--") or arg == "-":
+            continue
+        for i, flag in enumerate(arg[1:], start=1):
+            if flag == "k":
+                return True
+            if flag in _CURL_ARG_OPTS:
+                skip = i == len(arg) - 1  # hodnota je až další slovo
+                break
+    return False
 
 
 def _insecure_download(command: str) -> bool:
@@ -43,9 +67,11 @@ def _insecure_download(command: str) -> bool:
             continue
         if any(t in _INSECURE_FLAGS for t in tokens):
             return True
-        if PurePosixPath(tokens[0]).name == "curl" and any(
-            t.startswith("-") and not t.startswith("--") and "k" in t[1:] for t in tokens[1:]
-        ):
+        names = [PurePosixPath(t).name for t in tokens]
+        start = 0
+        if names[0] in _WRAPPERS and "curl" in names:
+            start = names.index("curl")  # `sudo -u root curl -k`, `env X=1 curl -k`
+        if names[start] == "curl" and _curl_insecure(tokens[start + 1 :]):
             return True
     return False
 
@@ -201,6 +227,7 @@ class DockerHygiene(Check):
         stages: set[str] = set()
         final_user: str | None = None
         has_from = False
+        exposes = 0
         for lineno, line in _logical_lines(text):
             instr, _sep, rest = line.partition(" ")
             instr = instr.upper()
@@ -295,11 +322,11 @@ class DockerHygiene(Check):
                             key=f"{path}:insecure-download:{lineno}",
                         )
                     )
-                if pipe := PIPE_TO_SHELL.search(rest):
+                if pipe := pipe_to_shell(rest):
                     findings.append(
                         self.finding(
                             _("RUN stahuje skript a rovnou ho spouští ({cmd})").format(
-                                cmd=pipe.group(0)[:80]
+                                cmd=pipe[:80]
                             ),
                             title=_("curl | sh v Dockerfile"),
                             path=path,
@@ -308,13 +335,15 @@ class DockerHygiene(Check):
                         )
                     )
             elif instr == "EXPOSE" and any(p.split("/")[0] == "22" for p in rest.split()):
+                # první výskyt má původní klíč (allowlist), další v souboru pořadové číslo
+                exposes += 1
                 findings.append(
                     self.finding(
                         _("EXPOSE 22 – SSH server v kontejneru; na ladění použij docker exec"),
                         severity=Severity.LOW,
                         path=path,
                         line=lineno,
-                        key=f"{path}:expose-22",
+                        key=f"{path}:expose-22" + (f":{exposes}" if exposes > 1 else ""),
                     )
                 )
             elif instr == "ADD" and re.search(r"\bhttps?://", rest):

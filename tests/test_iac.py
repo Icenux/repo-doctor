@@ -302,3 +302,101 @@ def test_docker_hygiene_new_rules(tmp_path: Path) -> None:
         ("insecure-download", 4),
     ]
     assert next(f for f in findings if "chmod" in f.key).severity == Severity.LOW
+
+
+def test_docker_curl_k_by_options_and_repeated_expose(tmp_path: Path) -> None:
+    from repo_doctor.checks.docker import _insecure_download
+
+    for command in (
+        "curl -okernel.tgz https://example.invalid/k.tgz",
+        "curl -dkey=1 https://example.invalid/api",
+        "curl -ukarel:x https://example.invalid/",
+        "curl -o k https://example.invalid/k",
+        "curl -H 'X-k: 1' https://example.invalid/",
+        "curl -fsSL https://example.invalid/ -- -k",
+    ):
+        assert not _insecure_download(command), command
+    for command in (
+        "sudo curl -k https://example.invalid/",
+        "sudo -u root curl -sk https://example.invalid/",
+        "env X=1 curl -fsSLk https://example.invalid/",
+        "curl -o x -k https://example.invalid/",
+    ):
+        assert _insecure_download(command), command
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write(".dockerignore", ".git\n")
+    rb.write(
+        "Dockerfile",
+        "FROM python:3.12 AS a\nEXPOSE 22\nFROM python:3.12\nEXPOSE 22\nUSER app\n",
+    ).commit()
+    keys = [f.key for f in run("docker-hygiene", rb.path) if "expose" in f.key]
+    assert keys == ["Dockerfile:expose-22", "Dockerfile:expose-22:2"]
+
+
+def test_ansible_literal_passwords_in_tasks_and_inventories(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write(
+        "roles/db/tasks/main.yml",
+        "- name: literal\n"
+        "  ansible.builtin.user:\n"
+        "    name: app\n"
+        f"    password: {fake_generic_secret()}\n"
+        "- name: free form\n"
+        f"  mysql_user: name=app password={fake_generic_secret(seed=14)} priv=*.*:ALL\n",
+    )
+    rb.write(
+        "inventory/hosts.yml",
+        "all:\n  hosts:\n    web1:\n      ansible_host: 10.0.0.5\n"
+        f"      ansible_password: {fake_generic_secret(seed=15)}\n",
+    )
+    rb.write(
+        "hosts.ini",
+        "[web]\n"
+        f"web1 ansible_host=10.0.0.5 ansible_ssh_pass={fake_generic_secret(seed=16)}\n"
+        "web2 ansible_host=10.0.0.6\n",
+    )
+    rb.commit()
+    findings = {f.key: f for f in run(CHECK, rb.path)}
+    assert set(findings) == {
+        "ansible:plain-secret:roles/db/tasks/main.yml",
+        "ansible:no-log:roles/db/tasks/main.yml",
+        "ansible:plain-secret:inventory/hosts.yml",
+        "ansible:plain-secret:hosts.ini",
+    }
+    assert findings["ansible:plain-secret:roles/db/tasks/main.yml"].data["count"] == 2
+    assert findings["ansible:plain-secret:roles/db/tasks/main.yml"].severity == Severity.MEDIUM
+
+
+def test_ansible_variables_and_commands_are_not_plain_secrets(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write(
+        "roles/db/tasks/main.yml",
+        "- name: from vault\n"
+        "  no_log: true\n"
+        "  mysql_user: name=app password={{ vault_db_pw }}\n"
+        "- name: shell line\n"
+        "  ansible.builtin.shell: PGPASSWORD=$PW psql -c 'select 1'\n",
+    )
+    rb.write(
+        "inventory/hosts.yml",
+        "all:\n  hosts:\n    web1:\n      ansible_password: '{{ vault_web1 }}'\n",
+    )
+    rb.write("hosts", "127.0.0.1 localhost\n")
+    rb.write("hosts.ini", "[web]\nweb1 ansible_ssh_pass={{ vault_pw }} ansible_user=deploy\n")
+    rb.commit()
+    assert run(CHECK, rb.path) == []
+
+
+def test_key_values_regex_is_linear() -> None:
+    from repo_doctor.checks.iac import key_values
+
+    crafted = [
+        ' a="' * 20_000,
+        " a='" + "b=c " * 20_000,
+        "a" * 100_000 + "=",
+        " a=" * 30_000,
+    ]
+    start = time.process_time()
+    for text in crafted:
+        key_values(text)
+    assert time.process_time() - start < 1

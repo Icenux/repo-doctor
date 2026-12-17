@@ -18,6 +18,7 @@ from typing import Any
 import yaml
 
 from repo_doctor.checks.base import Check, RepoContext, register
+from repo_doctor.checks.ci_platforms import pipe_to_shell
 from repo_doctor.checks.docker import looks_secret
 from repo_doctor.checks.iac import too_deep
 from repo_doctor.checks.quality import _is_test, _is_vendored
@@ -210,19 +211,79 @@ def _str_const(node: ast.expr | None) -> str | None:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-def _dynamic_sql(node: ast.expr) -> bool:
-    """SQL text složený z proměnných: f-string, `"…" % x`, `"…" + x`, `"…".format(x)`."""
+_PLACEHOLDER_NAME = re.compile(r"(?i)placeholder|marks|^qs$")
+_PLACEHOLDER_CHARS = str.maketrans("", "", " ,?()$:")
+
+
+def _placeholders_only(node: ast.expr) -> bool:
+    """Vkládá se jen seznam zástupných znaků (`IN ({placeholders})`, `",".join("?" * len(x))`)?
+
+    Hodnoty pak jdou v parametrech dotazu, ne do textu SQL."""
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return bool(_PLACEHOLDER_NAME.search(_dotted(node).rsplit(".", 1)[-1]))
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if node.func.attr != "join":
+            return False
+        texts = [
+            sub.value
+            for sub in ast.walk(node)
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+        ]
+        return bool(texts) and all(
+            not t.replace("%s", "").translate(_PLACEHOLDER_CHARS) for t in texts
+        )
+    return False
+
+
+def _add_operands(node: ast.expr) -> list[ast.expr]:
+    """Členy řetězu `a + b + c` zleva doprava (iterativně, hluboký řetěz nepřeteče)."""
+    out: list[ast.expr] = []
+    stack: list[ast.expr] = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, ast.BinOp) and isinstance(item.op, ast.Add):
+            stack += [item.right, item.left]
+        else:
+            out.append(item)
+    return out
+
+
+def _sql_text_call(node: ast.expr) -> ast.expr:
+    """`text("…")` / `sqlalchemy.text(…)` obalí dotaz – hodnotí se jeho argument."""
+    if (
+        isinstance(node, ast.Call)
+        and _dotted(node.func).rsplit(".", 1)[-1] == "text"
+        and len(node.args) == 1
+    ):
+        return node.args[0]
+    return node
+
+
+def _dynamic_sql(node: ast.expr, *, params: bool = False) -> bool:
+    """SQL text složený z proměnných: f-string, `"…" % x`, `"…" + x`, `"…".format(x)`.
+
+    S `params` (dotaz má parametry) se nehlásí skládání jen ze zástupných znaků."""
+    node = _sql_text_call(node)
     if isinstance(node, ast.JoinedStr):
         texts = [v.value for v in node.values if isinstance(v, ast.Constant)]
-        has_var = any(isinstance(v, ast.FormattedValue) for v in node.values)
-        return has_var and bool(texts) and bool(_SQL_START.match(str(texts[0])))
-    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mod, ast.Add)):
+        parts = [v.value for v in node.values if isinstance(v, ast.FormattedValue)]
+        if params and parts and all(_placeholders_only(p) for p in parts):
+            return False
+        return bool(parts) and bool(texts) and bool(_SQL_START.match(str(texts[0])))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        operands = _add_operands(node)
+        text = _str_const(operands[0])
+        dynamic = [o for o in operands[1:] if not isinstance(o, ast.Constant)]
+        if params and dynamic and all(_placeholders_only(o) for o in dynamic):
+            return False
+        return bool(dynamic) and text is not None and bool(_SQL_START.match(text))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
         left = node.left
         while isinstance(left, ast.BinOp) and isinstance(left.op, ast.Add):
             left = left.left
         text = _str_const(left)
-        dynamic = not isinstance(node.right, ast.Constant)
-        return dynamic and text is not None and bool(_SQL_START.match(text))
+        variable = not isinstance(node.right, ast.Constant)
+        return variable and text is not None and bool(_SQL_START.match(text))
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
@@ -290,25 +351,51 @@ def _assign_hits(node: ast.Assign | ast.AnnAssign, hits: Hits) -> None:
         hits["ssl-unverified"].append(node.lineno)
 
 
-def _is_zip(func: ast.expr) -> bool:
+_ZIP_CLASSES = frozenset({"ZipFile", "PyZipFile"})
+
+
+def _zip_call(node: ast.expr | None) -> bool:
+    return isinstance(node, ast.Call) and _dotted(node.func).rsplit(".", 1)[-1] in _ZIP_CLASSES
+
+
+def zip_names(tree: ast.AST) -> set[str]:
+    """Proměnné s otevřeným zipem: `zf = zipfile.ZipFile(…)`, `with ZipFile(…) as zf`."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and _zip_call(node.value):
+            names.update(_target_names(node.targets))
+        elif isinstance(node, ast.AnnAssign) and _zip_call(node.value):
+            names.update(_target_names([node.target]))
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if _zip_call(item.context_expr) and item.optional_vars is not None:
+                    names.update(_target_names([item.optional_vars]))
+    return names
+
+
+def _is_zip(func: ast.expr, zips: frozenset[str] | set[str] = frozenset()) -> bool:
     """`zipfile.ZipFile(x).extractall()` / `zf.extractall()` – zipfile cesty mimo cíl ořízne sám."""
     receiver = func.value if isinstance(func, ast.Attribute) else func
     if isinstance(receiver, ast.Call):
         receiver = receiver.func
-    return "zip" in _dotted(receiver).lower()
+    dotted = _dotted(receiver)
+    return "zip" in dotted.lower() or dotted.rsplit(".", 1)[-1] in zips
 
 
-def _call_hits(node: ast.Call, name: str, kw: dict[str, ast.expr], hits: Hits, tar: bool) -> None:
+def _call_hits(
+    node: ast.Call, name: str, kw: dict[str, ast.expr], hits: Hits, tar: bool, zips: set[str]
+) -> None:
     line = node.lineno
     method = node.func.attr if isinstance(node.func, ast.Attribute) else ""
-    if method in _SQL_METHODS and node.args and _dynamic_sql(node.args[0]):
+    params = len(node.args) > 1 or bool({"params", "parameters", "args"} & kw.keys())
+    if method in _SQL_METHODS and node.args and _dynamic_sql(node.args[0], params=params):
         hits["sql-concat"].append(line)
     weak = name in ("hashlib.md5", "hashlib.sha1") or (
         name == "hashlib.new" and bool(node.args) and _str_const(node.args[0]) in ("md5", "sha1")
     )
     if weak and any(_PASSWORD_NAME.search(n) for a in node.args for n in _names_in(a)):
         hits["weak-hash"].append(line)
-    if tar and method == "extractall" and "filter" not in kw and not _is_zip(node.func):
+    if tar and method == "extractall" and "filter" not in kw and not _is_zip(node.func, zips):
         hits["tar-extract"].append(line)
     if _is_const(kw.get("autoescape"), False) and (
         name.endswith("Environment") or name.endswith("Template")
@@ -336,6 +423,7 @@ def _call_hits(node: ast.Call, name: str, kw: dict[str, ast.expr], hits: Hits, t
 def python_hits(tree: ast.AST, *, settings: bool) -> Hits:
     hits: Hits = defaultdict(list)
     tar = _imports_tarfile(tree)
+    zips = zip_names(tree) if tar else set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             _assign_hits(node, hits)
@@ -365,7 +453,7 @@ def python_hits(tree: ast.AST, *, settings: bool) -> Hits:
                 hits["debugger"].append(line)
             if name == "tempfile.mktemp":
                 hits["mktemp"].append(line)
-            _call_hits(node, name, kw, hits, tar)
+            _call_hits(node, name, kw, hits, tar, zips)
         elif isinstance(node, ast.ExceptHandler) and node.type is None:
             hits["bare-except"].append(node.lineno)
     if settings and isinstance(tree, ast.Module):
@@ -468,7 +556,19 @@ JS_RULES: dict[str, Rule] = {
         N_("child_process s volbou shell: true spouští příkaz přes shell (vstřikování příkazů)."),
     ),
 }
-_JWT_NONE = re.compile(r"""\balgorithms?\s*:\s*\[?\s*["']none["']""", re.IGNORECASE)
+# `algorithms: ["HS256", "none"]` – seznam (nebo jedna hodnota) se vybere celý a `none` se hledá
+# v něm; přivlastňovací kvantifikátory nevracejí, takže i dlouhý řádek je lineární
+_JWT_ALGORITHMS = re.compile(
+    r"""\balgorithms?\s*+:\s*+(\[[^\]\n]*+|["'][^"'\n]*+["'])""", re.IGNORECASE
+)
+_JWT_NONE_ITEM = re.compile(r"""["']none["']""", re.IGNORECASE)
+
+
+def jwt_none(line: str) -> bool:
+    """`algorithms: "none"` nebo `none` kdekoli v seznamu algoritmů."""
+    return any(_JWT_NONE_ITEM.search(m.group(1)) for m in _JWT_ALGORITHMS.finditer(line))
+
+
 _CORS_ANY = re.compile(
     r"""\borigin\s*:\s*(?:["']\*["']|true\b)|Access-Control-Allow-Origin["']\s*,\s*["']\*["']""",
     re.IGNORECASE,
@@ -517,22 +617,64 @@ def _scan_js(path: str, text: str) -> Hits:
     hits = _scan_lines(text, _JS_PATTERNS, comment)
     extra = _scan_lines(
         text,
-        (
-            ("jwt-none", _JWT_NONE),
-            ("cors-any", _CORS_ANY),
-            ("cors-cred", _CORS_CREDENTIALS),
-            ("shell", _SHELL_TRUE),
-        ),
+        (("cors-any", _CORS_ANY), ("shell", _SHELL_TRUE)),
         comment,
     )
-    if "jwt-none" in extra:
-        hits["jwt-none"] = extra["jwt-none"]
-    # pravidla, která platí jen v kombinaci v rámci souboru
-    if "cors-any" in extra and "cors-cred" in extra:
-        hits["cors-credentials"] = extra["cors-any"]
-    if "shell" in extra and "child_process" in text:
+    lines = text.splitlines()
+    code = [
+        (n, ln)
+        for n, ln in enumerate(lines, start=1)
+        if len(ln) <= MAX_LINE and not ln.lstrip().startswith(comment)
+    ]
+    if jwt := [n for n, ln in code if jwt_none(ln)]:
+        hits["jwt-none"] = jwt
+    # pravidla, která platí jen v kombinaci: credentials ve stejném objektu / bloku jako origin
+    origins = extra.get("cors-any", [])[:MAX_FINDINGS]  # strop práce na soubor
+    if cors := [n for n in origins if _cors_credentials_near(lines, n)]:
+        hits["cors-credentials"] = cors
+    if "shell" in extra and any(_CHILD_PROCESS.search(ln) for _n, ln in code):
         hits["child-shell"] = extra["shell"]
     return hits
+
+
+# import modulu (`require("child_process")`, `from "node:child_process"`), ne zmínka v komentáři
+_CHILD_PROCESS = re.compile(r"""["'](?:node:)?child_process["']""")
+MAX_BLOCK = 4000  # znaků hledaných na každou stranu od řádku s origin
+
+
+def _cors_credentials_near(lines: list[str], number: int) -> bool:
+    """`credentials: true` v nejbližším bloku `{…}` kolem řádku s `origin: "*"`.
+
+    Závorky se počítají bez ohledu na řetězce (hrubě) a jen do `MAX_BLOCK` znaků na každou
+    stranu – nesouvisející `fetch(url, { credentials: true })` jinde v souboru se nepočítá."""
+    line = lines[number - 1]
+    match = _CORS_ANY.search(line)
+    if match is None:
+        return False
+    before = ("\n".join(lines[max(0, number - 200) : number - 1]) + "\n" + line[: match.start()])[
+        -MAX_BLOCK:
+    ]
+    after = (line[match.start() :] + "\n" + "\n".join(lines[number : number + 200]))[:MAX_BLOCK]
+    start, depth = 0, 0
+    for i in range(len(before) - 1, -1, -1):
+        ch = before[i]
+        if ch == "}":
+            depth += 1
+        elif ch == "{":
+            if depth == 0:
+                start = i
+                break
+            depth -= 1
+    end, depth = len(after), 0
+    for i, ch in enumerate(after):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            if depth == 0:
+                end = i
+                break
+            depth -= 1
+    return bool(_CORS_CREDENTIALS.search(before[start:] + after[:end]))
 
 
 @register
@@ -568,10 +710,6 @@ SH_RULES: dict[str, Rule] = {
     ),
 }
 _SH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "pipe-to-shell",
-        re.compile(r"\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b"),
-    ),
     ("chmod-777", re.compile(r"\bchmod\s+(?:-\w+\s+)*0?777\b")),
     (
         "rm-var",
@@ -581,7 +719,22 @@ _SH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("eval", re.compile(r"(?:^|[;&|]\s*)eval\s+[\"']?\$")),
 )
-_SHEBANG = re.compile(r"^#!\s*\S*(?:env\s+)?(?:ba|z|da|k)?sh\b")
+_SHELL_NAMES = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+
+
+def shell_shebang(line: str) -> bool:
+    """`#!/bin/sh`, `#!/usr/bin/env bash`, `#!/usr/bin/env -S bash -e` – po slovech, bez regexu."""
+    if not line.startswith("#!"):
+        return False
+    words = line[2:MAX_LINE].split()
+    if words and PurePosixPath(words[0]).name == "env":
+        # volby env (`-S`, `-i`, `-u JMÉNO`) a přiřazení `X=1` před programem
+        words = words[1:]
+        while words and (words[0].startswith("-") or "=" in words[0]):
+            words = words[2:] if words[0] in ("-u", "--unset", "-C", "--chdir") else words[1:]
+    return bool(words) and PurePosixPath(words[0]).name in _SHELL_NAMES
+
+
 _STRICT = re.compile(
     r"^\s*set\s+(?:-[a-zA-Z]*[eu]|-o\s+(?:errexit|nounset|pipefail))", re.MULTILINE
 )
@@ -615,16 +768,29 @@ def generated_wrapper(path: str, text: str) -> bool:
 
 def _scan_shell(path: str, text: str) -> Hits:
     lines = text.splitlines()
-    if not path.endswith((".sh", ".bash")) and not (lines and _SHEBANG.match(lines[0])):
+    if not path.endswith((".sh", ".bash")) and not (lines and shell_shebang(lines[0])):
         return {}
     hits = _scan_lines(text, _SH_PATTERNS, ("#",))
+    # stažení a spuštění stejně jako v CI (`| sh`, `| python3 -`, `bash <(curl …)`, `\\` na konci)
+    start, logical = 0, ""
+    for number, line in enumerate(lines, start=1):
+        if not logical:
+            if line.lstrip().startswith("#") or len(line) > MAX_LINE:
+                continue
+            start = number
+        logical += line + "\n"
+        if line.endswith("\\") and len(logical) < 4 * MAX_LINE:
+            continue
+        if pipe_to_shell(logical):
+            hits["pipe-to-shell"].append(start)
+        logical = ""
     code = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
     # značka generátoru vypne jen stylové pravidlo: komentář s ní dopíše kdokoli, takže
     # rizikové vzory (`curl | sh`, `eval`…) se v `gradlew`/`mvnw` hledají dál
     if (
         lines
         and not generated_wrapper(path, text)
-        and _SHEBANG.match(lines[0])
+        and shell_shebang(lines[0])
         and len(code) >= STRICT_MIN_LINES
         and not _STRICT.search(text)
     ):
@@ -650,20 +816,51 @@ UNICODE_RULES: dict[str, Rule] = {
     "bidi": (
         Severity.MEDIUM,
         N_(
-            "Řídicí znaky směru textu (bidi, U+202A–U+202E, U+2066–U+2069): kód se zobrazí "
+            "Řídicí znaky směru textu (bidi, U+202A–U+202E, U+2066–U+2069; značky směru "
+            "U+200E, U+200F, U+061C na řádku bez písma psaného zprava): kód se zobrazí "
             "jinak, než jak se provede (Trojan Source)."
         ),
     ),
     "invisible": (
         Severity.LOW,
         N_(
-            "Neviditelný znak (U+200B, U+2060, U+FEFF uprostřed souboru, Hangul filler): "
-            "identifikátory nebo řetězce, které vypadají stejně, se liší."
+            "Neviditelný znak (U+200B, U+2060, U+FEFF uprostřed souboru, Hangul filler; "
+            "spojovače U+200C a U+200D vedle písmen ASCII): identifikátory nebo řetězce, "
+            "které vypadají stejně, se liší."
         ),
     ),
 }
 _BIDI = re.compile("[\u202a-\u202e\u2066-\u2069]")
 _INVISIBLE = re.compile("[\u200b\u2060\ufeff\u115f\u1160\u3164\uffa0]")
+# Značky směru (LRM, RLM, ALM) a spojovače (ZWNJ, ZWJ) patří i do běžného textu: značky do
+# řádků s hebrejštinou či arabštinou, spojovače do emoji a perštiny. Hlásí se jen tam, kde
+# taková potřeba není – značka na řádku bez písma psaného zprava, spojovač vedle znaku ASCII.
+_BIDI_MARKS = re.compile("[\u200e\u200f\u061c]")
+_RTL_LETTERS = re.compile("[\u0590-\u061b\u061d-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]")
+_JOINERS = re.compile("[\u200c\u200d]")
+
+
+def _ascii_word(ch: str) -> bool:
+    return ch.isascii() and (ch.isalnum() or ch == "_")
+
+
+def _bidi(line: str) -> bool:
+    return bool(_BIDI.search(line)) or (
+        bool(_BIDI_MARKS.search(line)) and not _RTL_LETTERS.search(line)
+    )
+
+
+def _invisible(line: str) -> bool:
+    if _INVISIBLE.search(line):
+        return True
+    for m in _JOINERS.finditer(line):
+        before = line[m.start() - 1] if m.start() else ""
+        after = line[m.end()] if m.end() < len(line) else ""
+        if _ascii_word(before) or _ascii_word(after):
+            return True
+    return False
+
+
 _CODE_EXT = frozenset(
     {
         ".py",
@@ -707,10 +904,10 @@ def _scan_unicode(path: str, text: str) -> Hits:
     for number, line in enumerate(text.splitlines(), start=1):
         if line.isascii():
             continue
-        if _BIDI.search(line):
+        if _bidi(line):
             hits["bidi"].append(number)
         body = line[1:] if number == 1 and line.startswith("\ufeff") else line
-        if _INVISIBLE.search(body):
+        if _invisible(body):
             hits["invisible"].append(number)
     return hits
 

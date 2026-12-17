@@ -278,6 +278,21 @@ _REQ_LINE = re.compile(
 )
 
 
+def is_requirements(path: str, suffixes: tuple[str, ...] = (".txt",)) -> bool:
+    """Soubor požadavků pipu: `requirements*.txt`, `*-requirements.txt`, `*_requirements.txt`
+    a cokoli s příponou ve složce `requirements/` (`requirements/base.txt`)."""
+    p = PurePosixPath(path)
+    name = p.name.lower()
+    if not name.endswith(suffixes):
+        return False
+    stem = name.rsplit(".", 1)[0]
+    return (
+        name.startswith("requirements")
+        or stem.endswith(("-requirements", "_requirements"))
+        or "requirements" in (part.lower() for part in p.parts[:-1])
+    )
+
+
 def parse_requirements(text: str, source: str) -> list[Dependency]:
     deps = []
     for line in text.splitlines():
@@ -723,6 +738,17 @@ def parse_gradle_lockfile(text: str, source: str) -> list[Dependency]:
     return list(deps.values())
 
 
+def _catalog_version(raw: object) -> str:
+    """Verze z katalogu: řetězec, nebo tabulka (`{ strictly = "4.12.0" }`, `require`, `prefer`)
+    v knihovně i ve `[versions]`."""
+    if isinstance(raw, dict):
+        raw = next(
+            (raw[k] for k in ("strictly", "require", "prefer") if isinstance(raw.get(k), str)),
+            None,
+        )
+    return raw if isinstance(raw, str) else ""
+
+
 def parse_version_catalog(text: str, source: str) -> list[Dependency]:
     """gradle/libs.versions.toml: `[libraries]` s pevnou verzí (přímo nebo přes `version.ref`)."""
     try:
@@ -743,9 +769,9 @@ def parse_version_catalog(text: str, source: str) -> list[Dependency]:
             if not module and spec.get("group") and spec.get("name"):
                 module = f"{spec['group']}:{spec['name']}"
             raw = spec.get("version")
-            if isinstance(raw, dict):
-                raw = versions.get(str(raw["ref"])) if raw.get("ref") else raw.get("strictly")
-            version = str(raw) if isinstance(raw, str) else ""
+            if isinstance(raw, dict) and raw.get("ref"):
+                raw = versions.get(str(raw["ref"]))
+            version = _catalog_version(raw)
         if module.count(":") == 1 and _MAVEN_FIXED.match(version):
             deps.append(Dependency("Maven", module, version, source, direct=True))
     return deps
@@ -936,11 +962,7 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
     dev: set[tuple[str, str]] = set()
     for f in sorted(present):
         name = PurePosixPath(f).name
-        if (
-            name not in LOCK_NAMES
-            and name not in MANIFEST_NAMES
-            and not (name.startswith("requirements") and name.endswith(".txt"))
-        ):
+        if name not in LOCK_NAMES and name not in MANIFEST_NAMES and not is_requirements(f):
             continue
         if is_excluded_path(f) and name not in LOCK_NAMES:
             continue
@@ -1019,7 +1041,7 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
             pom = parse_pom(text, f)
             data.dependencies.extend(pom)
             direct_other.update(("Maven", d.name) for d in pom)
-        elif name.startswith("requirements") and name.endswith(".txt"):
+        elif is_requirements(f):
             reqs = parse_requirements(text, f)
             data.dependencies.extend(reqs)
             direct_py.update(d.name for d in reqs)
@@ -1141,9 +1163,7 @@ def _runtime_names(
     out: set[tuple[str, str]] = set()
     for f in present:
         name = PurePosixPath(f).name
-        if name not in ("package.json", "Cargo.toml", "pyproject.toml") and not (
-            name.startswith("requirements") and name.endswith(".txt")
-        ):
+        if name not in ("package.json", "Cargo.toml", "pyproject.toml") and not is_requirements(f):
             continue
         text = read_text(f)
         if text is None:
@@ -1333,23 +1353,64 @@ def fixed_in(dep: Dependency, vulns: list[Vuln]) -> str | None:
     U každé zranitelnosti se bere nejnižší opravená verze vyšší než ta současná (jiná větev
     vydání téže řady opravená být nemusí); výsledek je nejvyšší z nich. `None` = oprava neexistuje.
     """
-    try:
-        current = Version(dep.version)
-    except InvalidVersion:
+    sort_key: Callable[[str], Any] = maven_version_key if dep.ecosystem == "Maven" else _pep440_key
+    current = sort_key(dep.version)
+    if current is None:
         return None
     key = (dep.ecosystem, norm_name(dep.ecosystem, dep.name))
-    targets: list[tuple[Version, str]] = []
+    targets: list[tuple[Any, str]] = []
     for vuln in vulns:
-        candidates: list[tuple[Version, str]] = []
-        for raw in vuln.fixed.get(key, []):
-            try:
-                candidates.append((Version(raw), raw))
-            except InvalidVersion:
-                continue
+        candidates = [(k, raw) for raw in vuln.fixed.get(key, []) if (k := sort_key(raw))]
         higher = [c for c in candidates if c[0] > current]
         if higher:
             targets.append(min(higher))
     return max(targets)[1] if targets else None
+
+
+def _pep440_key(raw: str) -> Version | None:
+    try:
+        return Version(raw)
+    except InvalidVersion:
+        return None
+
+
+_MAVEN_VERSION = re.compile(r"(\d{1,18}+(?:\.\d{1,18}+){0,9}+)[.-]?+([A-Za-z0-9._-]{0,60}+)")
+_MAVEN_QUALIFIER = re.compile(r"([A-Za-z]*+)[.-]?+(\d*+)(.*+)")
+# pořadí kvalifikátorů podle Mavenu (ComparableVersion); neznámé (`jre`, `android`) jsou za `sp`
+_MAVEN_RANKS = {
+    "alpha": 0,
+    "a": 0,
+    "beta": 1,
+    "b": 1,
+    "milestone": 2,
+    "m": 2,
+    "rc": 3,
+    "cr": 3,
+    "snapshot": 4,
+    "": 5,
+    "ga": 5,
+    "final": 5,
+    "release": 5,
+    "sp": 6,
+}
+
+
+def maven_version_key(raw: str) -> tuple[tuple[int, ...], int, int, str] | None:
+    """Klíč pro porovnání verzí Mavenu i s kvalifikátorem (`31.0-jre`, `5.3.0.RELEASE`, `2.0-rc1`).
+
+    Zjednodušené `ComparableVersion`: číselná část, pak pořadí kvalifikátoru a jeho číslo."""
+    m = _MAVEN_VERSION.fullmatch(raw.strip())
+    if m is None:
+        return None
+    release = tuple(int(p) for p in m.group(1).split("."))
+    release = release + (0,) * (10 - len(release))
+    q = _MAVEN_QUALIFIER.fullmatch(m.group(2).lower())
+    if q is None:  # pragma: no cover – vzor přijme každý řetězec
+        return None
+    word, number, rest = q.groups()
+    if not word and number:  # `1.0-2` = sestavení po vydání
+        return release, 7, int(number), rest
+    return release, _MAVEN_RANKS.get(word, 8), int(number or 0), word + rest
 
 
 def compare_versions(current: str, latest: str) -> Literal["major", "minor", "patch"] | None:

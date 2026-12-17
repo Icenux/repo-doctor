@@ -717,17 +717,19 @@ class Git:
             result.setdefault(name, url.strip())
         return result
 
-    def local_config(self) -> list[tuple[str, str]]:
+    def local_config(self) -> list[tuple[str, str | None]]:
         """Všechny volby z lokální konfigurace repa (`.git/config` včetně `include`).
 
-        Jen čte; hodnoty se nevykonávají. Názvy klíčů jsou v podobě od gitu (sekce malými)."""
+        Jen čte; hodnoty se nevykonávají. Názvy klíčů jsou v podobě od gitu (sekce malými).
+        Volba zapsaná bez `=` (`[http] sslVerify`) má hodnotu `None` – git ji bere jako pravdu,
+        kdežto prázdná hodnota (`sslVerify =`) je nepravda."""
         out = self.run("config", "--local", "--includes", "--list", "-z", check=False)
-        pairs: list[tuple[str, str]] = []
+        pairs: list[tuple[str, str | None]] = []
         for entry in out.split("\0"):
             if not entry:
                 continue
-            key, _sep, value = entry.partition("\n")
-            pairs.append((key, value))
+            key, sep, value = entry.partition("\n")
+            pairs.append((key, value if sep else None))
         return pairs
 
     def config_get(self, key: str) -> str | None:

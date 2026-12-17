@@ -18,8 +18,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from repo_doctor.checks.base import Check, RepoContext, register
-from repo_doctor.checks.ci_security import PIPE_TO_SHELL
+from repo_doctor.checks.ci_platforms import pipe_to_shell
 from repo_doctor.czech import count
+from repo_doctor.deps import is_requirements
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
 
@@ -77,7 +78,8 @@ _HTTP_URL = re.compile(r"""\bhttp://[^\s'"<>]+""")
 _REQ_PIN = re.compile(r"^\s*[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?\s*==", re.M)
 _YARN_RESOLVED = re.compile(r'^\s+resolved\s+"([^"]+)"', re.M)
 _UV_REGISTRY = re.compile(r'source\s*=\s*\{\s*registry\s*=\s*"([^"]+)"')
-_MAKE_RECIPE = re.compile(r"^\t(.+)$", re.M)
+# recept i s pokračováním na dalších řádcích (`\` na konci); každý řádek končí `\n`, takže lineárně
+_MAKE_RECIPE = re.compile(r"^\t((?:[^\n]*\\\n)*[^\n]+)$", re.M)
 
 
 def _git_tarball(host: str, path: str) -> bool:
@@ -142,16 +144,57 @@ def _skipped(path: str) -> bool:
     return len(parts) - 1 > MAX_DEPTH or bool(SKIP_DIRS & set(parts[:-1]))
 
 
+MAX_LOCK_ENTRIES = 200_000  # položek lockfilu (i vnořených ve verzi 1)
+
+
+def _lock_entries(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Balíčky z `package-lock.json`: `packages` (verze 2 a 3), jinak strom `dependencies`
+    (verze 1, vnořené závislosti procházené iterativně s limitem)."""
+    packages = data.get("packages")
+    if isinstance(packages, dict):
+        return [
+            (str(info.get("name") or key.rsplit("node_modules/", 1)[1]), info)
+            for key, info in packages.items()
+            if key and "node_modules/" in key and isinstance(info, dict)
+        ]
+    out: list[tuple[str, dict[str, Any]]] = []
+    stack = [data.get("dependencies")]
+    while stack and len(out) < MAX_LOCK_ENTRIES:
+        deps = stack.pop()
+        if not isinstance(deps, dict):
+            continue
+        for name, info in deps.items():
+            if isinstance(info, dict) and len(out) < MAX_LOCK_ENTRIES:
+                out.append((str(name), info))
+                stack.append(info.get("dependencies"))
+    return out
+
+
+def yarn_entries(text: str) -> list[tuple[str, bool]]:
+    """Položky `yarn.lock` (formát yarn 1): (`resolved` URL, má `integrity`). Po řádcích."""
+    out: list[tuple[str, bool]] = []
+    resolved, integrity = "", False
+    for line in text.splitlines():
+        if line and not line[0].isspace():  # hlavička další položky
+            if resolved:
+                out.append((resolved, integrity))
+            resolved, integrity = "", False
+            continue
+        if m := _YARN_RESOLVED.match(line):
+            resolved = m.group(1)
+        elif line.lstrip().startswith("integrity "):
+            integrity = True
+    if resolved:
+        out.append((resolved, integrity))
+    return out
+
+
 def _json(text: str | None) -> dict[str, Any]:
     try:
         data = json.loads(text) if text else None
     except (ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
-
-
-def _is_requirements(name: str) -> bool:
-    return name.startswith("requirements") and name.endswith((".txt", ".in"))
 
 
 @register
@@ -168,7 +211,7 @@ class SupplyChain(Check):
             if _skipped(path):
                 continue
             name = PurePosixPath(path).name
-            if _is_requirements(name):
+            if is_requirements(path, (".txt", ".in")):
                 findings += self._requirements(repo, path)
             elif name in ("pip.conf", "pip.ini"):
                 findings += self._pip_conf(repo, path)
@@ -293,20 +336,14 @@ class SupplyChain(Check):
 
     def _package_lock(self, repo: RepoContext, path: str, hosts: set[str]) -> list[Finding]:
         data = _json(repo.read_text(path, limit_kb=16384))
-        packages = data.get("packages")
-        if not isinstance(packages, dict):
-            return []
         foreign: dict[str, list[str]] = {}
         insecure: list[str] = []
         confused: list[str] = []
         no_integrity: list[str] = []
-        for key, info in packages.items():
-            if not key or "node_modules/" not in key or not isinstance(info, dict):
-                continue
+        for name, info in _lock_entries(data):
             resolved = str(info.get("resolved") or "")
             if not resolved.lower().startswith(("http://", "https://")):
                 continue  # git, file:, link: – řeší jiné kontroly
-            name = str(info.get("name") or key.rsplit("node_modules/", 1)[1])
             try:
                 parts = urlsplit(resolved)
                 host = (parts.hostname or "").lower()
@@ -329,7 +366,8 @@ class SupplyChain(Check):
         text = repo.read_text(path, limit_kb=16384) or ""
         foreign: dict[str, list[str]] = {}
         insecure: list[str] = []
-        for url in _YARN_RESOLVED.findall(text):
+        no_integrity: list[str] = []
+        for url, integrity in yarn_entries(text):
             try:
                 parts = urlsplit(url)
                 host = (parts.hostname or "").lower()
@@ -338,10 +376,13 @@ class SupplyChain(Check):
             name = parts.path.split("/-/", 1)[0].strip("/").replace("%2f", "/")
             if _insecure(url):
                 insecure.append(name)
+            # starší yarn uvádí jen kontrolní součet v URL (`…tgz#sha1`) – i ten se ověřuje
+            if not integrity and not parts.fragment and url.lower().startswith(("http:", "https:")):
+                no_integrity.append(name)
             if host in OFFICIAL_NPM or host in hosts or _git_tarball(host, parts.path):
                 continue
             foreign.setdefault(host, []).append(name)
-        return self._npm_findings(path, foreign, insecure, [], [])
+        return self._npm_findings(path, foreign, insecure, [], no_integrity)
 
     def _npm_findings(
         self,
@@ -440,8 +481,8 @@ class SupplyChain(Check):
         for m in _MAKE_RECIPE.finditer(text):
             if len(m.group(1)) > MAX_LINE:
                 continue
-            if pipe := PIPE_TO_SHELL.search(m.group(1)):
-                return [self._pipe(path, text[: m.start()].count("\n") + 1, pipe.group(0))]
+            if pipe := pipe_to_shell(m.group(1)):
+                return [self._pipe(path, text[: m.start()].count("\n") + 1, pipe)]
         return []
 
     def _package_scripts(self, repo: RepoContext, path: str) -> list[Finding]:
@@ -450,14 +491,8 @@ class SupplyChain(Check):
         if not isinstance(scripts, dict):
             return []
         for name, cmd in scripts.items():
-            if (
-                isinstance(cmd, str)
-                and len(cmd) <= MAX_LINE
-                and (pipe := PIPE_TO_SHELL.search(cmd))
-            ):
-                return [
-                    self._pipe(path, _line(text or "", f'"{name}"'), pipe.group(0), script=name)
-                ]
+            if isinstance(cmd, str) and len(cmd) <= MAX_LINE and (pipe := pipe_to_shell(cmd)):
+                return [self._pipe(path, _line(text or "", f'"{name}"'), pipe, script=name)]
         return []
 
     def _pipe(self, path: str, line: int, cmd: str, script: str = "") -> Finding:

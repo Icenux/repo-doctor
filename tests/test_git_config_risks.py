@@ -143,3 +143,29 @@ def test_credentials_in_config_key_are_redacted(tmp_path: Path) -> None:
     rb.git("config", f"credential.https://nekdo:{secret}@git.example.invalid.helper", "store")
     findings = run("git-config-risks", rb.path)
     assert findings and all(secret not in f.message and secret not in f.key for f in findings)
+
+
+def test_valueless_ssl_verify_means_true(tmp_path: Path) -> None:
+    # `[http] sslVerify` bez `=` je pro git pravda, prázdná hodnota (`sslVerify =`) nepravda
+    rb = _repo(tmp_path)
+    config = rb.path / ".git" / "config"
+    with config.open("a", encoding="utf-8") as fh:
+        fh.write("[http]\n\tsslVerify\n")
+    assert run("git-config-risks", rb.path) == []
+    with config.open("a", encoding="utf-8") as fh:
+        fh.write('[http "https://git.example.ts.net/"]\n\tsslVerify =\n')
+    findings = run("git-config-risks", rb.path)
+    assert [f.key for f in findings] == ["sslverify:http.https://git.example.ts.net/.sslverify"]
+
+
+def test_credential_store_with_options_warns_about_plaintext(tmp_path: Path) -> None:
+    rb = _repo(tmp_path)
+    rb.git("config", "credential.https://git.example.ts.net.helper", "store --file=.creds")
+    rb.git("config", "credential.helper", "cache --timeout=300")
+    findings = {f.key: f for f in run("git-config-risks", rb.path)}
+    store = findings["credential-store:credential.https://git.example.ts.net.helper"]
+    assert "čistém textu" in store.message and ".creds" in store.message
+    assert set(findings) == {
+        "credential-store:credential.https://git.example.ts.net.helper",
+        "command:credential.helper",
+    }
