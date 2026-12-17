@@ -18,6 +18,7 @@ from repo_doctor.secrets_scan import is_obvious_fake, notebook_text, scan_text
 from tests import factory as fx
 from tests.factory import RepoBuilder
 from tests.helpers import run
+from tests.timing import cpu_budget
 
 H = "/" + "home"
 
@@ -288,7 +289,7 @@ def test_azure_rule_is_linear() -> None:
     start = time.process_time()
     for _ in range(20):
         scan_text(line + "\n", "x.py")
-    assert time.process_time() - start < 2.0
+    assert time.process_time() - start < cpu_budget(2.0)
 
 
 # ------------------------------------------------------------------ notebooky
@@ -345,7 +346,7 @@ def test_binary_strings_are_linear() -> None:
     data = (b"A" * 5000 + b"\0") * 200
     start = time.process_time()
     secrets_scan.scan_binary(data, "x.bin")
-    assert time.process_time() - start < 3.0
+    assert time.process_time() - start < cpu_budget(3.0)
 
 
 # ------------------------------------------------------------------ stash a nedosažitelné
@@ -443,7 +444,7 @@ def test_url_masking_is_linear() -> None:
     ):
         start = time.process_time()
         redact_url_credentials(text)
-        assert time.process_time() - start < 1.0
+        assert time.process_time() - start < cpu_budget(1.0)
 
 
 # ------------------------------------------------------------------ osobní údaje

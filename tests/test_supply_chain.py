@@ -15,6 +15,7 @@ from repo_doctor.httpclient import HttpClient
 from repo_doctor.models import Finding, Severity
 from tests.factory import RepoBuilder
 from tests.helpers import run
+from tests.timing import cpu_budget
 
 TODAY = date(2026, 9, 30)  # stejné „dnes“ jako tests.helpers.NOW
 
@@ -322,9 +323,9 @@ def test_long_lines_do_not_hang(tmp_path: Path) -> None:
             "package.json": json.dumps({"scripts": {"x": hostile, "y": "echo ok"}}),
         },
     )
-    start = time.monotonic()
+    start = time.process_time()
     k = _kinds(run("supply-chain", rb.path))
-    assert time.monotonic() - start < 3
+    assert time.process_time() - start < cpu_budget(3)
     assert [f.location.line for f in k["pipe-to-shell"]] == [4]  # dlouhý řádek přeskočen
 
 
@@ -479,4 +480,4 @@ def test_makefile_continued_recipe_and_regex_is_linear(tmp_path: Path) -> None:
     crafted = "\t" + "x\\\n" * 50_000 + "\n" + ("\t" + "a\\" * 1000 + "\n") * 200
     start = time.process_time()
     list(_MAKE_RECIPE.finditer(crafted))
-    assert time.process_time() - start < 1
+    assert time.process_time() - start < cpu_budget(1)

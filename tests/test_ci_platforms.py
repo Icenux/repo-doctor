@@ -17,6 +17,7 @@ from repo_doctor.checks.ci_platforms import (
 from repo_doctor.models import Finding, Severity
 from tests.factory import RepoBuilder
 from tests.helpers import ctx
+from tests.timing import cpu_budget
 
 SHA = "08eba0b27e820071cde6df949e0beb9ba4906955"
 
@@ -257,7 +258,7 @@ def test_substitution_scan_is_linear() -> None:
     start = time.process_time()
     for line in crafted:
         unquoted_vars(line)
-    assert time.process_time() - start < 2
+    assert time.process_time() - start < cpu_budget(2)
 
 
 @pytest.mark.parametrize(
@@ -319,7 +320,7 @@ def test_double_bracket_skip_is_linear() -> None:
     start = time.process_time()
     for line in crafted:
         unquoted_vars(line)
-    assert time.process_time() - start < 2
+    assert time.process_time() - start < cpu_budget(2)
 
 
 def test_double_bracket_comparison_in_gitlab_script_is_not_injection(tmp_path: Path) -> None:
@@ -468,12 +469,12 @@ def test_pipe_to_shell_is_linear_on_a_line_full_of_curl() -> None:
     for line in ("curl " * 20_000, "wget\t" * 20_000):
         for _ in range(5):
             _pipe_search(line)
-    assert time.process_time() - start < 0.3
+    assert time.process_time() - start < cpu_budget(0.3)
     start = time.process_time()
     for line in ("curl x |" * 12_000, "curl|sudo -a " * 8_000, "curl " + "|" + " sh" * 30_000):
         _pipe_search(line)
-    assert time.process_time() - start < 1
+    assert time.process_time() - start < cpu_budget(1)
     start = time.process_time()
     for _ in range(20):
         assert pipe_to_shell("curl " * 800) is None
-    assert time.process_time() - start < 2
+    assert time.process_time() - start < cpu_budget(2)

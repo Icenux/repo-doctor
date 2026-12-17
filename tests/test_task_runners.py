@@ -10,6 +10,7 @@ from repo_doctor.checks import task_runners
 from repo_doctor.checks.task_runners import TaskResolver
 from tests.factory import RepoBuilder
 from tests.helpers import run
+from tests.timing import cpu_budget
 
 _TEST = re.compile(r"\b(go test|pytest|richgo test|jest|tox|nox)\b")
 
@@ -186,7 +187,7 @@ def test_every_line_regex_is_linear_on_crafted_lines() -> None:
             else:
                 for _m in pattern.finditer(line):
                     pass
-    assert time.process_time() - started < 10
+    assert time.process_time() - started < cpu_budget(10)
 
 
 def test_crafted_makefile_and_justfile_stay_fast(tmp_path: Path) -> None:
@@ -201,11 +202,11 @@ def test_crafted_makefile_and_justfile_stay_fast(tmp_path: Path) -> None:
     assert _resolver(files).runs_tests("make unit")
     assert _resolver(files).runs_tests("just ci")
     assert not _resolver(files).runs_tests("make t1 && just a")
-    assert time.process_time() - started < 10
+    assert time.process_time() - started < cpu_budget(10)
     rb = _repo(tmp_path, "steps:\n  - run: make unit && just ci\n", files)
     started = time.process_time()
     assert run("tests-not-in-ci", rb.path) == []
-    assert time.process_time() - started < 10
+    assert time.process_time() - started < cpu_budget(10)
 
 
 def test_long_lines_are_skipped_but_rules_around_them_work() -> None:

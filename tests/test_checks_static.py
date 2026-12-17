@@ -7,6 +7,7 @@ from pathlib import Path
 from repo_doctor.models import Finding, Severity
 from tests.factory import RepoBuilder, healthy_python_repo
 from tests.helpers import run
+from tests.timing import cpu_budget
 
 # Ukázkové zdrojáky níže jsou jen text pro detektor: zapisují se do dočasného repa
 # a čtou se jako data, nikdy se nespouští ani neimportují.
@@ -211,7 +212,7 @@ def test_hostile_long_lines_stay_fast(tmp_path: Path) -> None:
     started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
     for check in ("js-risks", "shell-risks"):
         run(check, rb.path)
-    assert time.process_time() - started < 5
+    assert time.process_time() - started < cpu_budget(5)
     assert "eval" in _rules(run("js-risks", rb.path))  # řádek pod limitem se dál čte
 
 
@@ -233,7 +234,7 @@ def test_compose_hostile_yaml_does_not_break_or_blow_up(tmp_path: Path) -> None:
     rb.write("docker-compose.yml", bomb + "\n" + odd).commit()
     started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
     findings = run("compose-risks", rb.path)
-    assert time.process_time() - started < 5
+    assert time.process_time() - started < cpu_budget(5)
     assert {f.key.rsplit(":", 1)[1] for f in findings} == {"4", "real"}
 
 
@@ -427,7 +428,7 @@ def test_new_rules_hostile_lines_stay_fast(tmp_path: Path) -> None:
     started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
     for check in ("code-risks", "js-risks", "trojan-source", "python-risks"):
         run(check, rb.path)
-    assert time.process_time() - started < 5
+    assert time.process_time() - started < cpu_budget(5)
 
 
 _GRADLEW = (
@@ -554,7 +555,7 @@ def test_jwt_and_cors_helpers_are_linear() -> None:
     lines = ["{" * 1000, 'origin: "*",', "}" * 1000] * 300
     for n in range(2, len(lines), 3):
         _cors_credentials_near(lines, n)
-    assert time.process_time() - start < 2
+    assert time.process_time() - start < cpu_budget(2)
 
 
 def test_trojan_source_joiners_and_marks_266(tmp_path: Path) -> None:

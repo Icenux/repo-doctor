@@ -14,6 +14,7 @@ from repo_doctor.models import Severity
 from repo_doctor.sbom import purl
 from tests.factory import RepoBuilder
 from tests.helpers import run
+from tests.timing import cpu_budget
 
 COMPOSER_JSON = """{
   "name": "nekdo/proj",
@@ -322,10 +323,10 @@ def test_jsonc_trailing_comma_is_linear() -> None:
     import time
 
     hostile = "[" + ", /* x */ " * 20000 + "1]"
-    start = time.monotonic()
+    start = time.process_time()
     with contextlib.suppress(ValueError):
         D.jsonc_loads(hostile)
-    assert time.monotonic() - start < 2
+    assert time.process_time() - start < cpu_budget(2)
     assert D.jsonc_loads("[1, // k\n /* k */ ]") == [1]
 
 

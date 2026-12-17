@@ -19,6 +19,7 @@ from tests import factory as fx
 from tests.factory import RepoBuilder
 from tests.helpers import run
 from tests.sample import NOW, F, repo
+from tests.timing import cpu_budget
 from tests.tui_helpers import make_app, screen_text
 
 C, L_, G = Confidence.CERTAIN, Confidence.LIKELY, Confidence.GUESS
@@ -484,7 +485,7 @@ def test_connection_string_rule_is_linear_on_crafted_line() -> None:
     for line in crafted:
         for _ in range(20):
             secrets_scan.scan_text(line + "\n", "app.py")
-    assert time.process_time() - started < 2
+    assert time.process_time() - started < cpu_budget(2)
 
 
 @pytest.mark.parametrize(
