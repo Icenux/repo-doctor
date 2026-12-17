@@ -103,6 +103,21 @@ def fake_azure_storage_key(seed: int = 14) -> str:
     return "DefaultEndpointsProtocol=https;AccountName=demo;Account" + "Key=" + key
 
 
+def fake_azure_bare_key(seed: int = 29) -> str:
+    """Samotný klíč účtu Azure Storage (64 bajtů v base64), bez `AccountKey=`."""
+    return _rand(ALNUM + "+/", 86, seed) + "=="
+
+
+def fake_slack_user_token(seed: int = 30) -> str:
+    return (
+        "xo"
+        + "xp-"
+        + "-".join(_rand(string.digits, 10, seed + i) for i in range(3))
+        + "-"
+        + _rand(HEX, 32, seed)
+    )
+
+
 def fake_digitalocean_token(seed: int = 15) -> str:
     return "do" + "p_v1_" + _rand(HEX, 64, seed)
 

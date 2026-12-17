@@ -541,11 +541,11 @@ msgstr " (from git only)"
 msgid " (offline)"
 msgstr " (offline)"
 
-#: repo_doctor/checks/secrets.py:818
+#: repo_doctor/checks/secrets.py:874
 msgid " (v gitu se smažou, soubory v pracovním stromu zůstanou)"
 msgstr " (removed from git, the files stay in the working tree)"
 
-#: repo_doctor/checks/secrets.py:84
+#: repo_doctor/checks/secrets.py:90
 msgid " (vypadá jako ukázka)"
 msgstr " (looks like an example)"
 
@@ -873,7 +873,7 @@ msgstr ""
 "# Documentation: README.md, Configuration section. Tokens do not belong here (use token_env,\n"
 "# token_cmd or token_source = \"keyring\").\n"
 
-#: repo_doctor/checks/secrets.py:798
+#: repo_doctor/checks/secrets.py:854
 msgid "# repo-doctor: citlivé soubory ({now:%Y-%m-%d})"
 msgstr "# repo-doctor: sensitive files ({now:%Y-%m-%d})"
 
@@ -1161,7 +1161,7 @@ msgstr "Automatic dependency updates"
 msgid "Automatické opravy z repo-doctor – {commits}:"
 msgstr "Automatic fixes from repo-doctor – {commits}:"
 
-#: repo_doctor/secrets_scan.py:142
+#: repo_doctor/secrets_scan.py:142 repo_doctor/secrets_scan.py:153
 msgid "Azure klíč (storage / connection string)"
 msgstr "Azure key (storage / connection string)"
 
@@ -1443,11 +1443,11 @@ msgstr "Committed binary"
 msgid "Commitnuté build artefakty a cache"
 msgstr "Committed build artifacts and caches"
 
-#: repo_doctor/checks/secrets.py:753
+#: repo_doctor/checks/secrets.py:809
 msgid "Commitnutý citlivý soubor"
 msgstr "Committed sensitive file"
 
-#: repo_doctor/secrets_scan.py:295
+#: repo_doctor/secrets_scan.py:304
 msgid "Connection string s heslem"
 msgstr "Connection string with a password"
 
@@ -1515,7 +1515,7 @@ msgstr ""
 msgid "Detached HEAD"
 msgstr "Detached HEAD"
 
-#: repo_doctor/secrets_scan.py:191
+#: repo_doctor/secrets_scan.py:200
 msgid "Discord token bota"
 msgstr "Discord bot token"
 
@@ -2197,7 +2197,7 @@ msgstr "MCP server: what the AI assistant may do (scope, network, individual wri
 msgid "MERGE"
 msgstr "MERGE"
 
-#: repo_doctor/secrets_scan.py:230 repo_doctor/secrets_scan.py:238
+#: repo_doctor/secrets_scan.py:239 repo_doctor/secrets_scan.py:247
 msgid "Mailgun API klíč"
 msgstr "Mailgun API key"
 
@@ -2661,7 +2661,7 @@ msgstr "TREATMENT FIXES"
 msgid "OSV.dev nedostupné"
 msgstr "OSV.dev unavailable"
 
-#: repo_doctor/secrets_scan.py:304 repo_doctor/secrets_scan.py:315
+#: repo_doctor/secrets_scan.py:313 repo_doctor/secrets_scan.py:324
 msgid "Obecné tajemství"
 msgstr "Generic secret"
 
@@ -2801,7 +2801,7 @@ msgstr "Abandoned or deprecated packages"
 msgid "Osobní e-mail v historii veřejného repa"
 msgstr "Personal e-mail in a public repo's history"
 
-#: repo_doctor/checks/personal.py:198
+#: repo_doctor/checks/personal.py:216
 msgid "Osobní údaje v souborech a historii"
 msgstr "Personal data in files and history"
 
@@ -3041,7 +3041,7 @@ msgstr "After checking out the branch, run `pre-commit install`."
 msgid "Po merge na hostingu stáhne výchozí větev Synchronizace (7); obnoví i soubory, které oprava přestala verzovat."
 msgstr "After the merge on the hosting, Sync (7) pulls the default branch; it also restores files the fix stopped tracking."
 
-#: repo_doctor/checks/secrets.py:806
+#: repo_doctor/checks/secrets.py:862
 msgid "Po merge opravné větve git soubory z disku smaže. Lokální merge a Synchronizace v repo-doctoru je vrátí samy, po git pull, merge nebo checkoutu jinde je obnov: {cmds}"
 msgstr "Merging the fix branch makes git delete the files from disk. Local merge and Sync in repo-doctor restore them automatically; after git pull, merge or checkout elsewhere restore them with: {cmds}"
 
@@ -3183,11 +3183,11 @@ msgstr "The working tree stays unchanged (branch {target} is not checked out)."
 msgid "Privilegovaný kontejner v CI"
 msgstr "Privileged container in CI"
 
-#: repo_doctor/secrets_scan.py:279
+#: repo_doctor/secrets_scan.py:288
 msgid "Privátní klíč"
 msgstr "Private key"
 
-#: repo_doctor/secrets_scan.py:263
+#: repo_doctor/secrets_scan.py:272
 msgid "Privátní klíč age"
 msgstr "age private key"
 
@@ -3329,7 +3329,7 @@ msgstr "No longer tracked, kept on disk (repo-doctor restores them from the orig
 msgid "Přestat verzovat build artefakty a cache"
 msgstr "Stop tracking build artifacts and caches"
 
-#: repo_doctor/checks/secrets.py:815
+#: repo_doctor/checks/secrets.py:871
 msgid "Přestat verzovat citlivé soubory"
 msgstr "Stop versioning sensitive files"
 
@@ -3357,15 +3357,15 @@ msgstr "Add hosting…  ({key})"
 msgid "Přidej aspoň jednu složku (nebo přeskoč průvodce klávesou esc)."
 msgstr "Add at least one folder (or skip the wizard with esc)."
 
-#: repo_doctor/secrets_scan.py:166
+#: repo_doctor/secrets_scan.py:175
 msgid "Přihlašovací údaj v .npmrc"
 msgstr "Credential in .npmrc"
 
-#: repo_doctor/secrets_scan.py:807 repo_doctor/secrets_scan.py:774
+#: repo_doctor/secrets_scan.py:866 repo_doctor/secrets_scan.py:833
 msgid "Přihlašovací údaj v záznamu HAR ({header})"
 msgstr "Credential in a HAR recording ({header})"
 
-#: repo_doctor/secrets_scan.py:271
+#: repo_doctor/secrets_scan.py:280
 msgid "Přihlašovací údaje k Docker registru"
 msgstr "Docker registry credentials"
 
@@ -3693,7 +3693,7 @@ msgstr "SYNC"
 msgid "Self-hosted runner ve veřejném repu"
 msgstr "Self-hosted runner in a public repo"
 
-#: repo_doctor/secrets_scan.py:207
+#: repo_doctor/secrets_scan.py:216
 msgid "SendGrid API klíč"
 msgstr "SendGrid API key"
 
@@ -3869,7 +3869,7 @@ msgstr "Git LFS files stored directly in git"
 msgid "Souborů s CRLF je {n} – převádí se jen .gitattributes; obsah převedeš ručně: git add --renormalize . && git commit"
 msgstr "There are {n} files with CRLF – only .gitattributes is added; convert the content by hand: git add --renormalize . && git commit"
 
-#: repo_doctor/checks/secrets.py:828
+#: repo_doctor/checks/secrets.py:884
 msgid "Současný obsah vypadá neškodně, ale pokud soubor někdy obsahoval skutečné hodnoty, zůstávají v historii – rotuj je. V historii je hledá kontrola secrets-history."
 msgstr "The current content looks harmless, but if the file ever held real values, they stay in history – rotate them. The secrets-history check looks for them there."
 
@@ -4051,11 +4051,11 @@ msgstr "This fix has only one variant."
 msgid "Tahle složka už je sledovaná."
 msgstr "This folder is already watched."
 
-#: repo_doctor/secrets_scan.py:248
+#: repo_doctor/secrets_scan.py:257
 msgid "Tailscale klíč"
 msgstr "Tailscale key"
 
-#: repo_doctor/secrets_scan.py:1027
+#: repo_doctor/secrets_scan.py:1117
 msgid "Tajemství (pravidlo gitleaks {rule})"
 msgstr "Secret (gitleaks rule {rule})"
 
@@ -4063,11 +4063,11 @@ msgstr "Secret (gitleaks rule {rule})"
 msgid "Tajemství jsou v reportu vždy maskovaná."
 msgstr "Secrets are always masked in the report."
 
-#: repo_doctor/checks/secrets.py:113
+#: repo_doctor/checks/secrets.py:119
 msgid "Tajemství v aktuálních souborech"
 msgstr "Secrets in current files"
 
-#: repo_doctor/checks/secrets.py:252
+#: repo_doctor/checks/secrets.py:288
 msgid "Tajemství v historii commitů"
 msgstr "Secrets in commit history"
 
@@ -4075,7 +4075,7 @@ msgstr "Secrets in commit history"
 msgid "Tajemství v logu CI"
 msgstr "Secret in the CI log"
 
-#: repo_doctor/checks/secrets.py:824
+#: repo_doctor/checks/secrets.py:880
 msgid "Tajemství z těchto souborů zůstávají v historii – považuj je za prozrazená a rotuj je."
 msgstr "The secrets in these files stay in history – treat them as leaked and rotate them."
 
@@ -4083,7 +4083,7 @@ msgstr "The secrets in these files stay in history – treat them as leaked and 
 msgid "Tato obrazovka"
 msgstr "This screen"
 
-#: repo_doctor/secrets_scan.py:200
+#: repo_doctor/secrets_scan.py:209
 msgid "Telegram token bota"
 msgstr "Telegram bot token"
 
@@ -4145,7 +4145,7 @@ msgstr "Permanently deleted"
 msgid "Tvoje výrazy pro kontrolu osobních údajů (my_terms, čárkami)"
 msgstr "Your terms for the personal data check (my_terms, comma-separated)"
 
-#: repo_doctor/secrets_scan.py:214 repo_doctor/secrets_scan.py:222
+#: repo_doctor/secrets_scan.py:223 repo_doctor/secrets_scan.py:231
 msgid "Twilio API klíč"
 msgstr "Twilio API key"
 
@@ -4773,11 +4773,11 @@ msgstr "a hides the finding in the allowlist, o opens the file in an editor, w o
 msgid "a umí bezpečně připravit opravy. Jen čte; cokoli změní nebo odešle, až po tvém potvrzení."
 msgstr "and can safely prepare fixes. It only reads; anything it changes or sends happens only after you confirm."
 
-#: repo_doctor/checks/secrets.py:243 repo_doctor/checks/secrets.py:243
+#: repo_doctor/checks/secrets.py:279 repo_doctor/checks/secrets.py:279
 msgid "a {n} další"
 msgstr "and {n} more"
 
-#: repo_doctor/checks/secrets.py:243
+#: repo_doctor/checks/secrets.py:279
 msgid "a {n} dalších"
 msgstr "and {n} more"
 
@@ -5117,7 +5117,11 @@ msgstr "foreign owner – see finding"
 msgid "commit"
 msgstr "commit"
 
-#: repo_doctor/checks/personal.py:344
+#: repo_doctor/checks/personal.py:371
+msgid "commit {commit} přidal cestu do tvé domovské složky · {path}"
+msgstr "commit {commit} added a path into your home folder · {path}"
+
+#: repo_doctor/checks/personal.py:375
 msgid "commit {commit} přidal tvůj výraz {term} · {path}"
 msgstr "commit {commit} added your term {term} · {path}"
 
@@ -5409,11 +5413,11 @@ msgstr "git failed: {err}"
 msgid "git spustí program při každém `status` a dalších příkazech"
 msgstr "git runs the program on every `status` and other commands"
 
-#: repo_doctor/checks/secrets.py:131
+#: repo_doctor/checks/secrets.py:161
 msgid "gitleaks nestihl proběhnout v časovém limitu"
 msgstr "gitleaks did not finish within the time limit"
 
-#: repo_doctor/checks/secrets.py:267
+#: repo_doctor/checks/secrets.py:305
 msgid "gitleaks nestihl projít historii v časovém limitu"
 msgstr "gitleaks did not get through the history within the time limit"
 
@@ -5433,7 +5437,7 @@ msgstr "a password or token in plain text – it belongs in ansible-vault"
 msgid "historie je příliš velká, velké soubory v ní nebyly prověřeny celé"
 msgstr "the history is too large, it was not fully checked for large files"
 
-#: repo_doctor/checks/personal.py:360 repo_doctor/checks/secrets.py:308
+#: repo_doctor/checks/personal.py:391 repo_doctor/checks/secrets.py:354
 msgid "historie neprošla celá za {timeout:g} s"
 msgstr "the history was not fully scanned within {timeout:g} s"
 
@@ -6001,7 +6005,7 @@ msgstr "merged"
 msgid "metadata balíčku nejdou přečíst"
 msgstr "the package metadata cannot be read"
 
-#: repo_doctor/checks/personal.py:289
+#: repo_doctor/checks/personal.py:315
 msgid "metadata souboru {path} obsahují autora {author}"
 msgstr "the metadata of {path} contain the author {author}"
 
@@ -6463,7 +6467,7 @@ msgstr "restores files on disk"
 msgid "obrátit řazení"
 msgstr "reverse sorting"
 
-#: repo_doctor/checks/personal.py:286
+#: repo_doctor/checks/personal.py:312
 msgid "obrázek {path} obsahuje GPS souřadnice místa pořízení"
 msgstr "image {path} contains the GPS coordinates of where it was taken"
 
@@ -8397,27 +8401,27 @@ msgstr "{key} mark all read"
 msgid "{key}: v URL je uložené heslo nebo token ({url}) – leží v čistém textu v .git/config a git ho ukáže v chybových hláškách"
 msgstr "{key}: a password or token is stored in the URL ({url}) – it lies in plain text in .git/config and git shows it in error messages"
 
-#: repo_doctor/checks/secrets.py:67
+#: repo_doctor/checks/secrets.py:73
 msgid "{kind} v anotaci tagu {tag}"
 msgstr "{kind} in the annotation of tag {tag}"
 
-#: repo_doctor/checks/secrets.py:73
+#: repo_doctor/checks/secrets.py:79
 msgid "{kind} v commitu mimo větve {commit} · {path}"
 msgstr "{kind} in commit {commit} outside branches · {path}"
 
-#: repo_doctor/checks/secrets.py:77
+#: repo_doctor/checks/secrets.py:83
 msgid "{kind} v commitu {commit} · {path}"
 msgstr "{kind} in commit {commit} · {path}"
 
-#: repo_doctor/checks/secrets.py:81
+#: repo_doctor/checks/secrets.py:87
 msgid "{kind} v souboru {path}"
 msgstr "{kind} in file {path}"
 
-#: repo_doctor/checks/secrets.py:69
+#: repo_doctor/checks/secrets.py:75
 msgid "{kind} ve stashi {stash} · {path}"
 msgstr "{kind} in stash {stash} · {path}"
 
-#: repo_doctor/checks/secrets.py:65
+#: repo_doctor/checks/secrets.py:71
 msgid "{kind} ve zprávě commitu {commit}"
 msgstr "{kind} in the message of commit {commit}"
 
@@ -8637,15 +8641,15 @@ msgstr "{path}  {human}  (whole duplicate clone)"
 msgid "{path} je symlink – nemažu"
 msgstr "{path} is a symlink – not deleting"
 
-#: repo_doctor/checks/secrets.py:774
+#: repo_doctor/checks/secrets.py:830
 msgid "{path} je v gitu – databáze nebo dump často obsahuje osobní údaje a hesla"
 msgstr "{path} is in git – a database or dump often contains personal data and passwords"
 
-#: repo_doctor/checks/secrets.py:765
+#: repo_doctor/checks/secrets.py:821
 msgid "{path} je v gitu – soubor s tajemstvími nemá být verzovaný"
 msgstr "{path} is in git – a file with secrets should not be versioned"
 
-#: repo_doctor/checks/secrets.py:769
+#: repo_doctor/checks/secrets.py:825
 msgid "{path} je v gitu – zatím jen se zástupnými nebo nevinnými hodnotami, skutečné tajemství do něj nepatří"
 msgstr "{path} is in git – so far only with placeholder or innocent values, a real secret does not belong there"
 
@@ -8709,11 +8713,11 @@ msgstr "{path}: unscoped packages from a private registry ({names}) – the same
 msgid "{path}: {reason}"
 msgstr "{path}: {reason}"
 
-#: repo_doctor/checks/personal.py:244
+#: repo_doctor/checks/personal.py:271
 msgid "{path}:{line} obsahuje cestu do domovské složky {home}"
 msgstr "{path}:{line} contains a path into a home folder {home}"
 
-#: repo_doctor/checks/personal.py:230
+#: repo_doctor/checks/personal.py:250
 msgid "{path}:{line} obsahuje tvůj výraz {term}"
 msgstr "{path}:{line} contains your term {term}"
 

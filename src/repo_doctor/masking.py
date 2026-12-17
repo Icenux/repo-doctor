@@ -87,7 +87,11 @@ def redact(text: str) -> str:
     return REGISTRY.redact(text)
 
 
-_URL_USERINFO = re.compile(r"(?P<scheme>[a-z][a-z0-9+.-]*://)[^/@\s]+@", re.IGNORECASE)
+# Začátek userinfo je hned za `://`. Na podobě schématu nezáleží (ani na jeho délce a na tom,
+# co mu předchází: `1.https://u:p@h`, `-https://…`) – kdyby se schéma muselo rozpoznat,
+# nerozpoznané by nechalo přihlašovací údaje vidět.
+_URL_SCHEME = re.compile(r"://")
+_URL_TOKEN = re.compile(r"\S*")
 _URL_TOKEN_PARAM = re.compile(
     r"(?P<key>[?&](?:private_token|access_token|token|oauth_token|api_key|apikey|password)=)[^&#\s]+",
     re.IGNORECASE,
@@ -97,8 +101,38 @@ _URL_TOKEN_PARAM = re.compile(
 def redact_url_credentials(url: str) -> str:
     """Odstraní celou userinfo část (`https://user:token@host`, `https://<token>@host`)
     i tokeny v query (`?private_token=…`). Funguje i bez registrace hodnoty."""
-    url = _URL_USERINFO.sub(r"\g<scheme>…@", url)
+    url = _redact_userinfo(url)
     return _URL_TOKEN_PARAM.sub(r"\g<key>…", url)
+
+
+def _redact_userinfo(text: str) -> str:
+    """`schéma://userinfo@` → `schéma://…@`; heslo smí obsahovat `/` i `@` (#266).
+
+    Userinfo je vše do POSLEDNÍHO `@` v URL (stejně jako posouzení `.env`), pokud je `@` nebo
+    `:` před prvním `/` – jinak jde o `@` v cestě (`https://registry/@scope/pkg`) a URL zůstane.
+    Raději zamaskuje víc (`https://host:8080/x@y`) než aby prozradilo heslo. Lineární: každá
+    URL se projde jednou a další schéma uvnitř už zpracované URL se přeskočí.
+    """
+    out: list[str] = []
+    pos = 0
+    token_end = last_at = -1
+    for m in _URL_SCHEME.finditer(text):
+        if m.start() < pos:
+            continue  # uvnitř už zamaskované části
+        if m.start() >= token_end:  # nové slovo: konec a poslední `@` se hledají jednou
+            token_end = _URL_TOKEN.match(text, m.start()).end()  # type: ignore[union-attr]
+            last_at = text.rfind("@", m.start(), token_end)
+        if last_at <= m.end():
+            continue
+        # hledá se jen po další `/` – nejpozději v dalším `://`, takže celkem lineárně
+        slash = text.find("/", m.end(), token_end)
+        head_end = token_end if slash < 0 else slash
+        if text.find("@", m.end(), head_end) < 0 and text.find(":", m.end(), head_end) < 0:
+            continue  # `@` až v cestě (`https://registry/@scope/pkg`); vnořená URL se zkusí dál
+        out.append(text[pos : m.end()] + "…")
+        pos = last_at
+    out.append(text[pos:])
+    return "".join(out)
 
 
 class Token:

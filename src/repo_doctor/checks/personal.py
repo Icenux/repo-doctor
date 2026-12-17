@@ -16,6 +16,7 @@ from repo_doctor.models import Category, Finding, Severity
 MAX_FINDINGS = 50
 MIN_TERM = 3
 HOME_ROOTS = ("/home/", "/Users/")
+OWN_HOME_ID = "home"  # id vlastní domovské složky v klíči nálezu historie
 METADATA_EXT = filemeta.IMAGE_EXT | filemeta.PDF_EXT | filemeta.OFFICE_EXT
 # Jména z ukázek, návodů a CI – neprozrazují nikoho konkrétního.
 PLACEHOLDER_USERS = frozenset(
@@ -140,6 +141,23 @@ def _ere_escape(term: str) -> str:
     return re.sub(r"([.\[\]()*+?{}|^$\\])", r"\\\1", term)
 
 
+def _ere_term(term: str) -> str:
+    """Výraz pro `git log -G` bez ohledu na velikost písmen i mimo ASCII (#266).
+
+    `--regexp-ignore-case` gitu porovnává bajty, takže `Á` a `á` (dva bajty UTF-8) pro něj
+    nejsou stejné písmeno. Písmena mimo ASCII proto dostanou výslovnou alternativu `(á|Á)`;
+    přesnou shodu pak ověří Python (`re.IGNORECASE`).
+    """
+    out = []
+    for char in term:
+        variants = sorted({char, char.lower(), char.upper()})
+        if char.isascii() or len(variants) == 1:
+            out.append(_ere_escape(char))
+        else:
+            out.append("(" + "|".join(_ere_escape(v) for v in variants) + ")")
+    return "".join(out)
+
+
 def home_users(text: str) -> Iterator[tuple[int, str]]:
     """(řádek, uživatel) pro absolutní cesty do domovské složky, kromě vzorových jmen."""
     for lineno, line in enumerate(text.splitlines(), 1):
@@ -205,6 +223,8 @@ class PersonalData(Check):
         reported: set[tuple[str, str]] = set()  # (id výrazu, cesta)
         terms = _terms(repo)
         pattern = _term_pattern(terms)
+        own_home = _own_home_term()
+        own_name = own_home.rsplit("/", 1)[-1] if own_home else None
 
         def add(finding: Finding) -> bool:
             findings.append(finding)
@@ -235,12 +255,19 @@ class PersonalData(Check):
                     )
                     if add(finding):
                         return findings
+            # různí uživatelé se stejným počátečním písmenem jsou samostatné nálezy (#266);
+            # klíč nese jen masku a pořadí v souboru, ne jméno ani jeho hash
+            homes: dict[str, list[str]] = {}
             for lineno, name in home_users(text):
-                fp = "home:" + mask_term(name)
-                if (fp, rel) in reported:
+                masked_name = mask_term(name)
+                same_mask = homes.setdefault(masked_name, [])
+                if name in same_mask:
                     continue
-                reported.add((fp, rel))
-                masked = "/…/" + mask_term(name) + "/"
+                same_mask.append(name)
+                if own_name is not None and name == own_name:
+                    reported.add((OWN_HOME_ID, rel))  # historie ji pak nehlásí podruhé
+                order = "" if len(same_mask) == 1 else f"#{len(same_mask)}"
+                masked = "/…/" + masked_name + "/"
                 msg = _("{path}:{line} obsahuje cestu do domovské složky {home}").format(
                     path=rel, line=lineno, home=masked
                 )
@@ -249,14 +276,13 @@ class PersonalData(Check):
                     severity=severity,
                     path=rel,
                     line=lineno,
-                    key=f"home:{mask_term(name)}:{rel}",
+                    key=f"home:{masked_name}{order}:{rel}",
                 )
                 if add(finding):
                     return findings
         history_terms = dict(terms)
-        own_home = _own_home_term()
         if own_home:
-            history_terms[own_home] = "home"
+            history_terms[own_home] = OWN_HOME_ID
         findings.extend(
             self._history(repo, history_terms, reported, severity, MAX_FINDINGS - len(findings))
         )
@@ -305,7 +331,7 @@ class PersonalData(Check):
         if pattern is None or budget <= 0 or (repo.head is None and not repo.git.branches()):
             return []
         timeout = repo.config.limits.history_timeout_s
-        ere = "|".join(_ere_escape(t) for t in terms)
+        ere = "|".join(_ere_term(t) for t in terms)
         findings: list[Finding] = []
         complete = True
         # log jde od nejnovějšího: poslední výskyt = commit, který výraz přidal
@@ -341,9 +367,14 @@ class PersonalData(Check):
         for (fp, path), (commit, value, lineno) in first.items():
             if len(findings) >= budget:
                 break
-            msg = _("commit {commit} přidal tvůj výraz {term} · {path}").format(
-                commit=commit[:7], term=mask_term(value), path=path
-            )
+            if fp == OWN_HOME_ID:
+                msg = _("commit {commit} přidal cestu do tvé domovské složky · {path}").format(
+                    commit=commit[:7], path=path
+                )
+            else:
+                msg = _("commit {commit} přidal tvůj výraz {term} · {path}").format(
+                    commit=commit[:7], term=mask_term(value), path=path
+                )
             findings.append(
                 self.finding(
                     msg,

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
-from repo_doctor.gitwrap import Git, git_env, run_process
+from repo_doctor.gitwrap import Git, GitError, git_env, run_process
 from repo_doctor.i18n import N_, _
 from repo_doctor.masking import mask
 from repo_doctor.models import Confidence
@@ -146,6 +146,15 @@ RULES: tuple[Rule, ...] = (
         1,
         3.5,
         ("accountkey", "sharedaccesskey"),
+    ),
+    Rule(
+        # samotný klíč účtu Azure Storage (64 bajtů v base64) na řádku se slovem azure/storage
+        "azure-storage-key",
+        N_("Azure klíč (storage / connection string)"),
+        _r(r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{86}==)(?![A-Za-z0-9+/=])"),
+        1,
+        4.0,
+        ("azure", "storage", "accountkey"),
     ),
     Rule(
         "digitalocean-token",
@@ -418,7 +427,12 @@ KEY_PREFIX = re.compile(
     r"sk-ant-api\d+-|sk-(?:proj|svcacct|admin)-|sk-|github_pat_|gh[pousr]_"
     r"|gl(?:pat|dt|rt|ptt|cbt)-|xox[abposr]-|xapp-|(?:sk|pk|rk)_(?:live|test)_|AIza"
     r"|do[opr]_v1_|npm_|pypi-AgE|SG\.|SK|key-|tskey-[A-Za-z0-9]+-|hf_|AGE-SECRET-KEY-1"
+    r"|[0-9]{8,10}:AA"
 )
+# Tělo za vendorským prefixem generuje stroj: pár různých znaků (`xxxx-xxxx`) nebo opakovaný
+# úsek (`YOURTOKENHERE` dvakrát a víc) náhodou nevznikne, je to zástupná hodnota.
+FAKE_BODY_MIN = 8
+FAKE_BODY_CHARS = 3
 
 
 def _sequence_share(value: str) -> float:
@@ -454,11 +468,11 @@ def _is_interleaved(value: str) -> bool:
     return all(_sequence_share(half) >= SEQUENCE_SHARE for half in (value[0::2], value[1::2]))
 
 
-def _is_periodic(value: str) -> bool:
+def _is_periodic(value: str, max_period: int = MAX_PERIOD) -> bool:
     n = len(value)
-    if n < 2 * MAX_PERIOD:
+    if n < 2 * min(max_period, MAX_PERIOD):
         return False
-    for period in range(1, MAX_PERIOD + 1):
+    for period in range(1, min(max_period, n // 2) + 1):
         if all(value[i] == value[i - period] for i in range(period, n)):
             return True
     return False
@@ -475,10 +489,22 @@ def is_obvious_fake(value: str) -> bool:
         return True
     prefix = KEY_PREFIX.match(value)
     bodies = (value, value[prefix.end() :]) if prefix else (value,)
+    if prefix and _is_fake_body(value[prefix.end() :]):
+        return True
     return any(
         _sequence_share(b) >= SEQUENCE_SHARE or _is_periodic(b) or _is_interleaved(b)
         for b in bodies
     )
+
+
+def _is_fake_body(body: str) -> bool:
+    """Tělo tokenu za vendorským prefixem: `xxxxxxxx-xxxx`, `YOURTOKENHERE` opakované (#266).
+
+    Lidské heslo smí být periodické (`hunter2hunter2`), proto jen za prefixem poskytovatele.
+    """
+    if len(body) < FAKE_BODY_MIN:
+        return False
+    return len(set(body)) <= FAKE_BODY_CHARS or _is_periodic(body, len(body) // 2)
 
 
 def _looks_placeholder(value: str) -> bool:
@@ -578,12 +604,10 @@ def scan_line(
     lineno: int,
     *,
     fixture: bool = False,
-    only: frozenset[str] | None = None,
 ) -> Iterator[SecretMatch]:
     """Nejvýš jeden nález na řádek; specifická pravidla mají přednost před obecným.
 
     `fixture=True` (testovací data): obecná pravidla se vynechají, jednoznačné formáty platí dál.
-    `only`: projdou se jen vyjmenovaná pravidla (doplněk k výsledkům gitleaks).
     """
     if any(marker in line for marker in ALLOW_MARKERS):
         return
@@ -592,8 +616,6 @@ def scan_line(
         return
     is_config = bool(CONFIG_FILE.search(path))
     for rule, keywords in RULE_KEYWORDS:
-        if only is not None and rule.id not in only:
-            continue
         if rule.config_only and not is_config:
             continue
         if rule.paths is not None and not rule.paths.search(path):
@@ -615,15 +637,14 @@ def scan_line(
             return
 
 
-def scan_text(text: str, path: str, *, only: frozenset[str] | None = None) -> list[SecretMatch]:
+def scan_text(text: str, path: str) -> list[SecretMatch]:
     if is_skipped_path(path):
         return []
     lowered = path.lower()
     found: list[SecretMatch] = []
-    # s `only` prochází notebooky a HAR volající zvlášť
-    if only is None and lowered.endswith(".ipynb"):
+    if lowered.endswith(".ipynb"):
         found.extend(scan_notebook(text, path))
-    elif only is None and lowered.endswith(".har"):
+    elif lowered.endswith(".har"):
         found.extend(scan_har(text, path))
     fixture = is_fixture_path(path)
     # surové řádky vždy – i notebook, kdyby se JSON četl jinak než v Jupyteru (nebo vůbec)
@@ -631,7 +652,7 @@ def scan_text(text: str, path: str, *, only: frozenset[str] | None = None) -> li
     for i, line in enumerate(text.splitlines(), start=1):
         if len(line) > 4000:  # minifikované řádky
             continue
-        for m in scan_line(line, path, i, fixture=fixture, only=only):
+        for m in scan_line(line, path, i, fixture=fixture):
             if m.fingerprint not in seen:
                 seen.add(m.fingerprint)
                 found.append(m)
@@ -661,13 +682,16 @@ def notebook_text(text: str) -> Iterator[str]:
     for cell in cells if isinstance(cells, list) else []:
         if not isinstance(cell, dict):
             continue
-        chunks = list(_strings(cell.get("source")))
+        # každé pole zvlášť: zdroj, text výstupu, traceback i každý MIME typ jsou samostatné
+        # texty (spojené bez oddělovače by slepily poslední řádek s prvním dalšího, #266);
+        # traceback jsou celé řádky bez `\n` na konci
+        groups = [list(_strings(cell.get("source")))]
         outputs = cell.get("outputs")
         for out in outputs if isinstance(outputs, list) else []:
             if not isinstance(out, dict):
                 continue
-            chunks.extend(_strings(out.get("text")))
-            chunks.extend(_strings(out.get("traceback")))
+            groups.append(list(_strings(out.get("text"))))
+            groups.extend([line] for line in _strings(out.get("traceback")))
             bundle = out.get("data")
             for mime, value in bundle.items() if isinstance(bundle, dict) else []:
                 if mime.startswith("text/") or mime == "application/json":
@@ -676,8 +700,9 @@ def notebook_text(text: str) -> Iterator[str]:
                             value = json.dumps(value)
                         except (ValueError, RecursionError):
                             continue
-                    chunks.extend(_strings(value))
-        yield from "".join(chunks).splitlines()
+                    groups.append(list(_strings(value)))
+        for group in groups:
+            yield from "".join(group).splitlines()
 
 
 def scan_notebook(text: str, path: str) -> list[SecretMatch]:
@@ -687,6 +712,40 @@ def scan_notebook(text: str, path: str) -> list[SecretMatch]:
     for line in notebook_text(text):
         if len(line) <= 4000:
             found.extend(scan_line(line, path, 0, fixture=fixture))
+    return found
+
+
+# Binární soubor (spustitelný, .pyc, databáze…): tajemství bývá v tisknutelných úsecích ASCII
+# jako v `strings`. Jedna třída znaků s jedním kvantifikátorem – lineární; dlouhé úseky se
+# krájí na okna s překryvem delším než nejdelší token, aby se tajemství na hranici nerozdělilo.
+BINARY_RUN = re.compile(rb"[\t\x20-\x7e]{8,}")
+BINARY_WINDOW = 1000
+BINARY_OVERLAP = 300
+
+
+def binary_strings(data: bytes) -> Iterator[str]:
+    """Tisknutelné úseky binárního souboru (aspoň 8 znaků), dlouhé po oknech s překryvem."""
+    for m in BINARY_RUN.finditer(data):
+        run = m.group(0).decode("ascii")
+        if len(run) <= BINARY_WINDOW:
+            yield run
+            continue
+        for start in range(0, len(run) - BINARY_OVERLAP, BINARY_WINDOW - BINARY_OVERLAP):
+            yield run[start : start + BINARY_WINDOW]
+
+
+def scan_binary(data: bytes, path: str) -> list[SecretMatch]:
+    """Tajemství v tisknutelných úsecích binárního souboru (#266); řádek nedává smysl, proto 0."""
+    if is_skipped_path(path):
+        return []
+    fixture = is_fixture_path(path)
+    found: list[SecretMatch] = []
+    seen: set[str] = set()
+    for chunk in binary_strings(data):
+        for m in scan_line(chunk, path, 0, fixture=fixture):
+            if m.fingerprint not in seen:
+                seen.add(m.fingerprint)
+                found.append(m)
     return found
 
 
@@ -960,8 +1019,6 @@ GITLEAKS_FAMILIES = {
     "huggingface-": "huggingface-token",
     "mailgun-": "mailgun-key",
 }
-# Vestavěná pravidla, která gitleaks ve výchozí konfiguraci nemá; projdou se i s gitleaksem.
-GITLEAKS_SUPPLEMENT = frozenset({"connection-string", "npmrc-auth", "docker-auth"})
 
 
 def gitleaks_rule(rule_id: str) -> str | None:
@@ -1019,6 +1076,39 @@ def match_confidence(rule_id: str, path: str) -> Confidence:
     return Confidence.CERTAIN if specific else Confidence.LIKELY
 
 
+def merge_gitleaks(
+    builtin: Iterable[SecretMatch], found: Iterable[SecretMatch]
+) -> list[SecretMatch]:
+    """Nálezy gitleaks, které vestavěný skener nemá (#266).
+
+    Vestavěný skener běží vždy, takže jeho pravidla platí s gitleaksem i bez něj stejně;
+    gitleaks přidá jen svá další pravidla. Vynechá se:
+    - stejné tajemství (otisk), které už vestavěný skener našel,
+    - nález na stejném řádku (soubor, řádek, commit) jako vestavěné pravidlo, pokud je obecný
+      nebo stejného druhu (neznámé pravidlo gitleaks zůstává: může jít o jiné tajemství) – jinak by `.npmrc`, `.docker/config.json` či Azure měly
+      druhý nález s názvem „Obecné tajemství“; jiný jednoznačný formát na řádku zůstává,
+    - obecné pravidlo ve fixturách, kde ho vestavěný skener také vynechává.
+    """
+    fps: set[str] = set()
+    lines: dict[tuple[str, int, str | None], set[str]] = {}
+    for m in builtin:
+        fps.add(m.fingerprint)
+        if m.line:
+            lines.setdefault((m.path, m.line, m.commit), set()).add(m.rule)
+    out: list[SecretMatch] = []
+    for m in found:
+        own = own_rule(m.rule)
+        if m.fingerprint in fps:
+            continue
+        if own in FIXTURE_SKIP_RULES and is_fixture_path(m.path):
+            continue
+        same = lines.get((m.path, m.line, m.commit)) if m.line else None
+        if same and own is not None and (own in GENERIC_RULES or own in same):
+            continue
+        out.append(m)
+    return out
+
+
 def gitleaks_kind(rule_id: str) -> str:
     """Přeložený druh tajemství pro RuleID z gitleaks."""
     target = gitleaks_rule(rule_id)
@@ -1027,19 +1117,40 @@ def gitleaks_kind(rule_id: str) -> str:
     return _("Tajemství (pravidlo gitleaks {rule})").format(rule=rule_id)
 
 
-def _report_line(repo: Path, item: dict[str, object]) -> str:
-    """Řádek nálezu z pracovního stromu, když starší gitleaks nedá pole `Line` (jen bez commitu)."""
-    if item.get("Commit"):
-        return ""
-    file = Path(str(item.get("File", "")))
-    path = file if file.is_absolute() else repo / file
+def _report_line(
+    repo: Path, item: dict[str, object], blobs: dict[tuple[str, str], list[str]]
+) -> str:
+    """Řádek nálezu: gitleaks pole `Line` nedává (ověřeno na 8.30), čte se tedy sám.
+
+    Bez commitu z pracovního stromu, s commitem ze souboru v tom commitu (`git cat-file`),
+    jinak by `repo-doctor:allow` na commitnutém řádku v historii neplatil (#266). Nejde-li
+    řádek přečíst, vrátí "" a nález zůstane (radši nález navíc než schované tajemství).
+    """
     try:
         number = int(str(item.get("StartLine") or 0))
+    except ValueError:
+        return ""
+    if number <= 0:
+        return ""
+    file = str(item.get("File", ""))
+    commit = str(item.get("Commit") or "")
+    if commit:
+        key = (commit, file)
+        if key not in blobs:
+            try:
+                data = Git(repo).show_file(commit, file)
+            except GitError:
+                data = None
+            blobs[key] = data.decode("utf-8", "replace").splitlines() if data else []
+        lines = blobs[key]
+        return lines[number - 1] if number <= len(lines) else ""
+    path = Path(file) if Path(file).is_absolute() else repo / file
+    try:
         with path.open(encoding="utf-8", errors="replace") as fh:
             for i, line in enumerate(fh, 1):
                 if i == number:
                     return line
-    except (OSError, ValueError):
+    except OSError:
         pass
     return ""
 
@@ -1076,9 +1187,13 @@ def run_gitleaks(
         except (OSError, json.JSONDecodeError):
             return []
     matches = []
+    blobs: dict[tuple[str, str], list[str]] = {}
     for item in data if isinstance(data, list) else []:
+        if not isinstance(item, dict):
+            continue
         # gitleaks sám zná jen `gitleaks:allow`; `repo-doctor:allow` platí stejně jako bez něj
-        context = f"{item.get('Line') or _report_line(repo, item)}\n{item.get('Match') or ''}"
+        line = item.get("Line") or _report_line(repo, item, blobs)
+        context = f"{line}\n{item.get('Match') or ''}"
         if any(marker in context for marker in ALLOW_MARKERS):
             continue
         secret = str(item.get("Secret") or item.get("Match") or "")
