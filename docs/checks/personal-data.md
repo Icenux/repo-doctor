@@ -5,7 +5,7 @@
 ## Co kontrola hledá
 
 - **Tvoje výrazy** z volby `my_terms` v globální konfiguraci (jméno, login, názvy strojů a serverů, interní domény…) ve verzovaných souborech a v přidaných řádcích celé historie (`git log --all`, v časovém limitu `limits.history_timeout_s`). Hledá se bez ohledu na velikost písmen a jen celé výrazy (`nekdo42` nenajde v `nekdo42x`); výrazy kratší než 3 znaky se ignorují. V historii hledá i tvou domovskou složku (`/home/<login>`). Výskyt, který je i v aktuálních souborech, se z historie nehlásí znovu.
-- **Absolutní cesty do domovské složky** (`/home/<jméno>/…`, `/Users/<jméno>/…`, `C:\Users\<jméno>\…`) v souborech – prozrazují uživatelské jméno a strukturu disku. Vzorová jména (`user`, `username`, `runner`, `ubuntu`, `$USER`…) se nehlásí.
+- **Absolutní cesty do domovské složky** (`/home/<jméno>/…`, `/Users/<jméno>/…`, `C:\Users\<jméno>\…`) v souborech – prozrazují uživatelské jméno a strukturu disku. Vzorová a zástupná jména z návodů a testů (`user`, `username`, `runner`, `ubuntu`, `foo`, `foobar`, `hello`, `someone`, číslované `user1`, `test2`, `$USER`…) se nehlásí; jméno, které vypadá jako skutečný účet, ano.
 - **GPS souřadnice v EXIF** obrázků (`.jpg`, `.png`, `.webp`, `.tif`) – místo, kde byla fotka pořízená.
 - **Autora v metadatech** PDF (`/Author`, XMP `dc:creator`, i v komprimovaných proudech objektů) a dokumentů Office (`.docx`, `.xlsx`, `.pptx` – `dc:creator`, `cp:lastModifiedBy`; `.odt`, `.ods`, `.odp`). Výchozí hodnoty programů (`Microsoft Office User`, `Unknown`…) se nehlásí.
 

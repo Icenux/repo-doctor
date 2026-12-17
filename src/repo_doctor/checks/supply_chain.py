@@ -40,8 +40,16 @@ GIT_TARBALLS = {
 MAX_LINE = 4096  # delší řádky (recept v Makefile) se nehodnotí – vygenerovaný nebo podvržený obsah
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 BINARY_SUFFIXES = (".jar", ".war", ".so", ".dll", ".exe", ".dylib", ".msi")
-# běžné a ověřitelné wrappery (Gradle wrapper validation, Maven wrapper)
+# běžné a ověřitelné wrappery (Gradle wrapper validation, Maven wrapper) – v kořeni i v podsložce
+# monorepa (`služba/gradle/wrapper/gradle-wrapper.jar`), vždy jen na svém místě
 BINARY_ALLOWED = frozenset({"gradle/wrapper/gradle-wrapper.jar", ".mvn/wrapper/maven-wrapper.jar"})
+
+
+def is_build_wrapper(path: str) -> bool:
+    """Jar Gradle/Maven wrapperu na místě, kam ho nástroj generuje (i v podsložce)."""
+    return any(path == a or path.endswith("/" + a) for a in BINARY_ALLOWED)
+
+
 TEST_DIRS = SKIP_DIRS | {"test", "tests", "__tests__", "spec", "testing", "samples", "examples"}
 
 _EXTRA_INDEX = re.compile(r"^\s*--extra-index-url[\s=]+(\S+)", re.M)
@@ -456,7 +464,7 @@ class SupplyChain(Check):
         out: list[Finding] = []
         for path in repo.tracked_files:
             lower = path.lower()
-            if not lower.endswith(BINARY_SUFFIXES) or path in BINARY_ALLOWED:
+            if not lower.endswith(BINARY_SUFFIXES) or is_build_wrapper(path):
                 continue
             if TEST_DIRS & {p.lower() for p in PurePosixPath(path).parts[:-1]}:
                 continue

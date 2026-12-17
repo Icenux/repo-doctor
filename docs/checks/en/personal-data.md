@@ -5,7 +5,7 @@
 ## What the check looks for
 
 - **Your terms** from the `my_terms` option in the global configuration (name, login, machine and server names, internal domains…) in versioned files and in added lines of the whole history (`git log --all`, within the `limits.history_timeout_s` time limit). Matching ignores case and only whole terms count (`nekdo42` is not found in `nekdo42x`); terms shorter than 3 characters are ignored. In the history it also looks for your home folder (`/home/<login>`). An occurrence that is also in the current files is not reported again from the history.
-- **Absolute paths into a home folder** (`/home/<name>/…`, `/Users/<name>/…`, `C:\Users\<name>\…`) in files – they reveal the user name and the disk layout. Placeholder names (`user`, `username`, `runner`, `ubuntu`, `$USER`…) are not reported.
+- **Absolute paths into a home folder** (`/home/<name>/…`, `/Users/<name>/…`, `C:\Users\<name>\…`) in files – they reveal the user name and the disk layout. Sample and placeholder names from guides and tests (`user`, `username`, `runner`, `ubuntu`, `foo`, `foobar`, `hello`, `someone`, numbered `user1`, `test2`, `$USER`…) are not reported; a name that looks like a real account is.
 - **GPS coordinates in the EXIF** of images (`.jpg`, `.png`, `.webp`, `.tif`) – the place where the photo was taken.
 - **The author in the metadata** of PDFs (`/Author`, XMP `dc:creator`, also in compressed object streams) and Office documents (`.docx`, `.xlsx`, `.pptx` – `dc:creator`, `cp:lastModifiedBy`; `.odt`, `.ods`, `.odp`). Default values of programs (`Microsoft Office User`, `Unknown`…) are not reported.
 

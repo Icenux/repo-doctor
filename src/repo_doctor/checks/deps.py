@@ -171,13 +171,29 @@ class DepsLockfileMissing(Check):
         from repo_doctor.deps import collect
 
         data = repo.deps or collect(repo.tracked_files, repo.read_text)
-        return [
-            self.finding(
-                _(
-                    "{manifest} deklaruje závislosti, ale chybí {lock} – verze nejsou připnuté a zranitelnosti nejde ověřit"
-                ).format(manifest=manifest, lock=lock),
-                path=manifest,
-                key=manifest,
+        findings = []
+        for manifest, lock in data.missing_locks:
+            if manifest in data.library_manifests:
+                # knihovna: lockfile se do balíčku nedostane, uživatelé si verze řeší sami (#253)
+                findings.append(
+                    self.finding(
+                        _(
+                            "{manifest} popisuje publikovanou knihovnu bez {lock} – uživatelům knihovny lockfile nic nepřipne, ale vývoj a CI se bez něj nedají zopakovat se stejnými verzemi"
+                        ).format(manifest=manifest, lock=lock),
+                        severity=Severity.LOW,
+                        path=manifest,
+                        key=manifest,
+                        library=True,
+                    )
+                )
+                continue
+            findings.append(
+                self.finding(
+                    _(
+                        "{manifest} deklaruje závislosti, ale chybí {lock} – verze nejsou připnuté a zranitelnosti nejde ověřit"
+                    ).format(manifest=manifest, lock=lock),
+                    path=manifest,
+                    key=manifest,
+                )
             )
-            for manifest, lock in data.missing_locks
-        ]
+        return findings

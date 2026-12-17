@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Čte `*.sh`, `*.bash` a soubory bez přípony, které začínají shebangem `sh`/`bash`/`zsh`/`dash`/`ksh` (např. `bin/install`), po řádcích (komentáře se přeskakují). Hledá: stažený skript puštěný rovnou v shellu (`curl … | sh`, `wget … | sudo bash`), `chmod 777`, `rm -rf` s cestou začínající proměnnou (`rm -rf "$DIR"/*`) a `eval` s proměnnou (všechno MED). LOW: skript s aspoň 15 příkazovými řádky a shebangem `sh`/`bash`/`zsh`, který nemá `set -e`, `set -u` ani `set -o pipefail`.
+Čte `*.sh`, `*.bash` a soubory bez přípony, které začínají shebangem `sh`/`bash`/`zsh`/`dash`/`ksh` (např. `bin/install`), po řádcích (komentáře se přeskakují). Hledá: stažený skript puštěný rovnou v shellu (`curl … | sh`, `wget … | sudo bash`), `chmod 777`, `rm -rf` s cestou začínající proměnnou (`rm -rf "$DIR"/*`) a `eval` s proměnnou (všechno MED). LOW: skript s aspoň 15 příkazovými řádky a shebangem `sh`/`bash`/`zsh`, který nemá `set -e`, `set -u` ani `set -o pipefail`. Vygenerované spouštěče `gradlew` a `mvnw` (poznají se podle jména a hlavičky generátoru Gradle/Maven) se nehodnotí – projekt je nepíše, jen kopíruje z nástroje; ručně psaný skript stejného jména se hodnotí normálně.
 
 ## Proč to vadí
 
