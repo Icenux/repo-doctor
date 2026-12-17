@@ -493,3 +493,18 @@ async def test_settings_validates_allow_http_hosts(tmp_path: Path) -> None:
         await pilot.pause()
         assert app.config.allow_http_hosts == ["*.ts.net", "100.64.0.0/10"]
         assert netpolicy.policy().allows_host("git.x.ts.net")
+
+
+async def test_forge_dialog_user_and_org_fields_both_visible(tmp_path: Path) -> None:
+    from repo_doctor.tui.screens.forms import ForgeDialog
+    from tests.tui_helpers import make_app
+
+    app = make_app(tmp_path)
+    async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.pause()
+        app.push_screen(ForgeDialog())
+        await pilot.pause()
+        user = app.screen.query_one("#user").region
+        org = app.screen.query_one("#org").region
+        assert user.width > 10 and org.width > 10
+        assert org.x >= user.right and org.right <= app.screen.size.width
