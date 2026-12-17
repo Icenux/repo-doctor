@@ -11,6 +11,7 @@ import ast
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -1041,6 +1042,64 @@ def bind_db_ports(text: str) -> str:
     return "".join(out)
 
 
+@dataclass
+class DbPortFix:
+    text: str  # nový obsah souboru
+    fixed: set[str] = field(default_factory=set)  # služby, které po opravě databázi nezveřejňují
+    manual: list[str] = field(default_factory=list)  # důvody u služeb, které zůstanou ručně
+
+
+def _without_ports(doc: dict[Any, Any]) -> dict[Any, Any]:
+    out = dict(doc)
+    services = out.get("services")
+    if isinstance(services, dict):
+        out["services"] = {
+            k: {kk: vv for kk, vv in v.items() if kk != "ports"} if isinstance(v, dict) else v
+            for k, v in services.items()
+        }
+    return out
+
+
+def _manual_reason(service: str, svc: Any) -> str:
+    for port in _items(svc.get("ports") if isinstance(svc, dict) else None):
+        host, local = _published(port)
+        if host not in _DB_PORTS or local:
+            continue
+        if isinstance(port, dict):
+            return _(
+                "služba {service}: port {port} v dlouhém zápisu – doplň host_ip: 127.0.0.1 ručně."
+            ).format(service=service, port=host)
+        return _(
+            'služba {service}: port {port} je zapsaný tak, že ho léčba neumí upravit (např. seznam v hranatých závorkách na jednom řádku) – změň ho ručně na "127.0.0.1:{port}:…".'
+        ).format(service=service, port=host)
+    return _("služba {service}: port databáze změň ručně na 127.0.0.1.").format(service=service)
+
+
+def db_port_fix(text: str) -> DbPortFix:
+    """Co udělá oprava portů databáze v souboru Compose: nový text, opravené služby a důvody
+    u zbylých. Bez opravených služeb (nebo když by se změnilo cokoli kromě `ports`) je
+    `fixed` prázdné a soubor zůstane, jak je."""
+    new = bind_db_ports(text)
+    try:
+        before, after = yaml.safe_load(text), yaml.safe_load(new)
+    except yaml.YAMLError:  # pragma: no cover - soubor prošel kontrolou
+        return DbPortFix(text=text)
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return DbPortFix(text=text)
+    exposed = {s for s, rules in compose_hits(before).items() if "db-exposed" in rules}
+    still = {s for s, rules in compose_hits(after).items() if "db-exposed" in rules}
+    raw = before.get("services")
+    services: dict[Any, Any] = raw if isinstance(raw, dict) else {}
+    manual = [_manual_reason(s, services.get(s)) for s in sorted(still) if s in exposed]
+    # přepis řádků nesmí změnit nic jiného než porty (jiný seznam, jiný klíč)
+    if new == text or _without_ports(before) != _without_ports(after):
+        return DbPortFix(
+            text=text,
+            manual=manual or [_manual_reason(s, services.get(s)) for s in sorted(exposed)],
+        )
+    return DbPortFix(text=new, fixed=exposed - still, manual=manual)
+
+
 @register
 class ComposeRisks(Check):
     id = "compose-risks"
@@ -1050,8 +1109,9 @@ class ComposeRisks(Check):
     fixable = True
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """Port databáze jen na loopback (#196). Oprava platí, jen když po ní nová podoba
-        souboru načtená přes YAML už databázi ven nezveřejňuje a ostatní služby se nezměnily."""
+        """Port databáze jen na loopback (#196). Oprava platí jen pro služby, které po ní
+        podle YAML už databázi ven nezveřejňují; ostatní služby souboru se nezmění a každá
+        neopravitelná dostane vlastní důvod (#259)."""
         paths = sorted(
             {f.location.path for f in findings if ":db-exposed:" in f.key and f.location.path}
         )
@@ -1061,25 +1121,10 @@ class ComposeRisks(Check):
             old = repo.read_text(path)
             if old is None:
                 continue
-            new = bind_db_ports(old)
-            try:
-                before, after = yaml.safe_load(old), yaml.safe_load(new)
-            except yaml.YAMLError:  # pragma: no cover - soubor prošel kontrolou
-                continue
-            still = any("db-exposed" in rules for rules in compose_hits(after).values())
-            same_services = (
-                isinstance(before, dict)
-                and isinstance(after, dict)
-                and (set(before.get("services") or {}) == set(after.get("services") or {}))
-            )
-            if new == old or still or not same_services:
-                notes.append(
-                    _(
-                        "{path}: port databáze v dlouhém zápisu nebo s proměnnou – přidej host_ip: 127.0.0.1 ručně."
-                    ).format(path=path)
-                )
-                continue
-            changes.append(FileChange(path=path, action="replace", content=new, old=old))
+            plan = db_port_fix(old)
+            notes.extend(_("{path}: {reason}").format(path=path, reason=r) for r in plan.manual)
+            if plan.fixed:
+                changes.append(FileChange(path=path, action="replace", content=plan.text, old=old))
         if not changes:
             return Patch(check_id=self.id, title="", summary="", notes=notes) if notes else None
         return Patch(
@@ -1117,7 +1162,14 @@ class ComposeRisks(Check):
                 if not is_template(path, text):
                     unparsable.append(path)
                 continue
-            for service, rules in compose_hits(doc).items():
+            hits = compose_hits(doc)
+            # opravitelné jen služby, u kterých oprava opravdu jde udělat (#259)
+            fixable = (
+                db_port_fix(text).fixed
+                if any("db-exposed" in rules for rules in hits.values())
+                else set()
+            )
+            for service, rules in hits.items():
                 for rule in rules:
                     severity, message = COMPOSE_RULES[rule]
                     findings.append(
@@ -1126,7 +1178,7 @@ class ComposeRisks(Check):
                             severity=severity,
                             path=path,
                             key=f"compose:{rule}:{path}:{service}",
-                            fixable=rule == "db-exposed",
+                            fixable=rule == "db-exposed" and service in fixable,
                         )
                     )
         findings = findings[:MAX_FINDINGS]

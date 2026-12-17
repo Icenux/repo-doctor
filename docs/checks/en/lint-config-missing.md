@@ -1,6 +1,6 @@
 # lint-config-missing – Linter or formatter configuration missing
 
-**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** yes
 
 ## What the check looks for
 

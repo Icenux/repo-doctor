@@ -721,8 +721,8 @@ def _check_worktree(git: Git, files: list[str]) -> None:
     if tracked:
         raise PublishRefused(
             _(
-                "Repo má necommitnuté změny ({dirty} souborů) a výchozí větev je právě checkoutnutá – commitni je nebo ulož do stashe."
-            ).format(dirty=tracked)
+                "Repo má necommitnuté změny ({files}) a výchozí větev je právě checkoutnutá – commitni je nebo ulož do stashe."
+            ).format(files=czech.files(tracked))
         )
     if not git.worktree_is_path():
         raise PublishRefused(

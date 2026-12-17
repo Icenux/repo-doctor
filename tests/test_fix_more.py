@@ -85,13 +85,14 @@ def test_committed_artifacts_keeps_equivalent_ignore_rule(tmp_path: Path) -> Non
 def test_line_endings_normalized_with_gitattributes(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("a.py", "x = 1\n").write("b.py", b"y = 2\r\nz = 3\r\n").write("c.txt", b"m\r\nn\n")
-    rb.write("run.bat", b"@echo off\r\n").write("bin.dat", b"\xff\xfe\r\n").commit()
+    rb.write("run.bat", b"@echo off\r\n").write("bin.dat", b"\x00\xfe\r\n").commit()
     patch = _patch("line-endings", rb.path)
     branch = _apply(rb, patch)
     attrs = _show(rb, branch, ".gitattributes")
     assert "* text=auto" in attrs and "*.bat text eol=crlf" in attrs
     assert "\r" not in _show(rb, branch, "b.py") and "\r" not in _show(rb, branch, "c.txt")
-    assert "\r\n" in _show(rb, branch, "run.bat")  # nativní CRLF zůstává
+    # nativní CRLF: v gitu LF, na disku CRLF podle `eol=crlf` (#259)
+    assert _show(rb, branch, "run.bat") == "@echo off\n"
     raw = Git(rb.path).show_file(branch, "bin.dat")
     assert raw is not None and b"\r" in raw  # binární soubor se nepřevádí
 
@@ -126,10 +127,14 @@ def test_compose_long_syntax_gives_reason(tmp_path: Path) -> None:
         "services:\n  db:\n    image: postgres:16.4\n    ports:\n"
         "      - target: 5432\n        published: 5432\n",
     ).commit()
+    # oprava nejde udělat → nález se jako opravitelný neoznačí (#259), důvod je v náhledu
+    # opravy jiné služby a v popisu kontroly
+    (found,) = run("compose-risks", rb.path)
+    assert not found.fixable
     check = get_check("compose-risks")
     assert check is not None
-    plan = fixes.plan_all(ctx(rb.path), [f for f in run("compose-risks", rb.path) if f.fixable])
-    assert not plan.patches and "host_ip" in plan.blocked[0].reasons[0]
+    (patch,) = check.fixes(ctx(rb.path), [found])
+    assert not patch.changes and "host_ip" in patch.notes[0]
 
 
 def test_add_user() -> None:

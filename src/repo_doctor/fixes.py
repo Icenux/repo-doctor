@@ -15,10 +15,19 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from repo_doctor.checks.base import Check, RepoContext, get_check
+from repo_doctor.czech import files as files_word
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.guard import HOOK_MARKER
 from repo_doctor.i18n import _
-from repo_doctor.models import Finding, LocalAction, Patch
+from repo_doctor.models import (
+    FileChange,
+    Finding,
+    LocalAction,
+    Patch,
+    decode_blob,
+    encode_text,
+    lossy,
+)
 
 BRANCH_PREFIX = "repo-doctor/fixes-"
 MAX_UNTRACK_LINES = 20  # náhled: víc souborů, které se přestanou verzovat, se jen sečte
@@ -77,8 +86,9 @@ def render_diff(patch: Patch) -> str:
                 ).format(path=change.path)
             )
             continue
-        old_lines = (change.old or "").splitlines(keepends=True)
-        new_lines = new.splitlines(keepends=True)
+        # bajty mimo UTF-8 (surrogateescape) se v náhledu ukážou jako U+FFFD
+        old_lines = lossy(change.old or "").splitlines(keepends=True)
+        new_lines = lossy(new).splitlines(keepends=True)
         from_name = f"a/{change.path}" if change.old is not None else "/dev/null"
         out.extend(difflib.unified_diff(old_lines, new_lines, from_name, f"b/{change.path}"))
         if out and not out[-1].endswith("\n"):
@@ -90,11 +100,6 @@ def render_diff(patch: Patch) -> str:
             )
         )
     return "".join(out)
-
-
-def render_diff_all(patches: list[Patch]) -> str:
-    """Náhled více oprav za sebou (CLI, MCP)."""
-    return "".join(render_diff(p) for p in patches)
 
 
 @dataclass
@@ -168,8 +173,8 @@ def preflight(git: Git) -> str:
     if status.dirty:
         raise FixRefused(
             _(
-                "Repo má necommitnuté změny ({dirty} souborů). repo-doctor na ně nesahá – commitni je nebo ulož do stashe a zkus to znovu."
-            ).format(dirty=status.dirty)
+                "Repo má necommitnuté změny ({files}). repo-doctor na ně nesahá – commitni je nebo ulož do stashe a zkus to znovu."
+            ).format(files=files_word(status.dirty))
         )
     head = git.head_sha()
     if head is None:
@@ -238,65 +243,162 @@ def _apply_local(git: Git, action: LocalAction) -> None:
     target.chmod(0o755)
 
 
-def would_commit(patches: list[Patch], read: Callable[[str], str | None]) -> list[bool]:
+# symlink, složka a submodul: obsah „souboru“ je cíl odkazu nebo odkaz na commit – léčba
+# je nikdy nepřepíše na obyčejný soubor (#259)
+FROZEN_MODES = frozenset({"120000", "040000", "160000"})
+
+
+@dataclass
+class HeadFiles:
+    """Obsah a režim dotčených souborů v HEAD (pro skládání oprav bez zápisu)."""
+
+    content: dict[str, str | None] = field(default_factory=dict)
+    modes: dict[str, str] = field(default_factory=dict)
+
+    def read(self, path: str) -> str | None:
+        return self.content.get(path)
+
+    def frozen(self, path: str) -> bool:
+        return self.modes.get(path) in FROZEN_MODES
+
+
+def head_files(git: Git, patches: list[Patch], ref: str = "HEAD") -> HeadFiles:
+    """Režimy všech dotčených cest a obsah těch, které nejsou symlink ani složka."""
+    paths = sorted({c.path for p in patches for c in p.changes})
+    out = HeadFiles(modes=git.tree_modes(ref, paths))
+    for path in {c.path for p in patches for c in p.changes if c.action != "untrack"}:
+        out.content[path] = None if out.frozen(path) else decode_blob(git.show_file(ref, path))
+    return out
+
+
+class Composer:
+    """Skládání oprav nad obsahem v HEAD – stejné pro léčbu, náhled i počet commitů (#199).
+
+    `step(patch)` vrátí opravdové změny patche jako `(cesta, nový obsah)`, `None` = přestat
+    verzovat. Cesty, které jsou v HEAD symlink, složka nebo submodul, se přeskočí (`skipped`)."""
+
+    def __init__(
+        self, read: Callable[[str], str | None], frozen: Callable[[str], bool] | None = None
+    ) -> None:
+        self.read = read
+        self.frozen = frozen or (lambda _path: False)
+        self.head: dict[str, str | None] = {}
+        self.overlay: dict[str, str | None] = {}
+        self.order: list[str] = []  # cesty v pořadí první změny (náhled)
+        self.created: set[str] = set()  # v HEAD nejsou, založila je dřívější oprava
+        self.skipped: list[str] = []
+
+    def original(self, path: str) -> str | None:
+        if path not in self.head:
+            self.head[path] = self.read(path)
+        return self.head[path]
+
+    def step(self, patch: Patch) -> list[tuple[str, str | None]]:
+        ops: list[tuple[str, str | None]] = []
+        for change in patch.changes:
+            path = change.path
+            if self.frozen(path):
+                if path not in self.skipped:
+                    self.skipped.append(path)
+                continue
+            if change.action == "untrack":  # sledovaný soubor – obsah netřeba číst
+                if self.overlay.get(path, "") is not None:
+                    ops.append((path, None))
+                    self._touch(path)
+                self.overlay[path] = None
+                continue
+            current = self.overlay[path] if path in self.overlay else self.original(path)
+            new = change.result(current, created_in_batch=path in self.created)
+            if new != current:
+                ops.append((path, new))
+                self._touch(path)
+                if current is None and path not in self.overlay:
+                    self.created.add(path)
+            self.overlay[path] = new
+        return ops
+
+    def _touch(self, path: str) -> None:
+        if path not in self.order:
+            self.order.append(path)
+
+
+def would_commit(
+    patches: list[Patch],
+    read: Callable[[str], str | None],
+    frozen: Callable[[str], bool] | None = None,
+) -> list[bool]:
     """Pro každý patch, jestli při léčbě vznikne commit (stejné skládání jako `_apply_files`).
 
     `read(path)` vrací obsah souboru v HEAD (None = neexistuje). Bez zápisu, bez indexu –
     počet commitů v náhledu a potvrzení tak odpovídá výsledku (#199)."""
-    overlay: dict[str, str | None] = {}
-    created: set[str] = set()
-    out: list[bool] = []
+    composer = Composer(read, frozen)
+    return [bool(composer.step(patch)) for patch in patches]
+
+
+def skipped_note(paths: list[str]) -> str | None:
+    if not paths:
+        return None
+    return _("Beze změny, symlink nebo složka se neupravuje: {paths}").format(
+        paths=", ".join(paths)
+    )
+
+
+def render_composed(patches: list[Patch], files: HeadFiles) -> str:
+    """Náhled výsledku všech vybraných oprav (#259): jeden diff na soubor proti HEAD, opravy
+    téhož souboru složené za sebou stejně jako při léčbě. Lokální akce napřed."""
+    composer = Composer(files.read, files.frozen)
     for patch in patches:
-        changed = False
-        for change in patch.changes:
-            if change.action == "untrack":  # sledovaný soubor – obsah netřeba číst
-                changed = changed or overlay.get(change.path, "") is not None
-                overlay[change.path] = None
-                continue
-            current = overlay[change.path] if change.path in overlay else read(change.path)
-            new = change.result(current, created_in_batch=change.path in created)
-            if new != current:
-                changed = True
-                if current is None and change.path not in overlay:
-                    created.add(change.path)
-            overlay[change.path] = new
-        out.append(changed)
+        composer.step(patch)
+    changes: list[FileChange] = []
+    for path in composer.order:
+        new = composer.overlay[path]
+        if new is None:
+            changes.append(FileChange(path=path, action="untrack"))
+        else:
+            old = composer.head.get(path)
+            changes.append(FileChange(path=path, action="replace", content=new, old=old))
+    merged = Patch(
+        check_id="",
+        title="",
+        summary="",
+        changes=changes,
+        local=[a for p in patches for a in p.local],
+    )
+    out = render_diff(merged)
+    if note := skipped_note(composer.skipped):
+        out += f"! {note}\n"
     return out
+
+
+def preview(git: Git, patches: list[Patch]) -> str:
+    """Složený náhled vybraných oprav proti HEAD (CLI, MCP)."""
+    return render_composed(patches, head_files(git, patches))
 
 
 def _apply_files(git: Git, patches: list[Patch], result: ApplyResult, today: date) -> None:
     head = preflight(git)
     name = branch_name(git, today)
     result.branch = name
-    overlay: dict[str, str | None] = {}
-    created: set[str] = set()  # soubory, které v HEAD nejsou a založila je dřívější oprava
+    paths = sorted({c.path for p in patches for c in p.changes})
+    modes = git.tree_modes(head, paths)
+    composer = Composer(
+        lambda path: decode_blob(git.show_file(head, path)),
+        lambda path: modes.get(path) in FROZEN_MODES,
+    )
     parent = head
     with git.temp_index() as idx:
         idx.read_tree(head)
         tree = idx.write_tree()
         for patch in patches:
             untrack: list[str] = []  # odebrání ze sledování hromadně (#196: node_modules…)
-            for change in patch.changes:
-                if change.action == "untrack":
-                    if overlay.get(change.path, "") is not None:
-                        untrack.append(change.path)
-                    overlay[change.path] = None
+            for path, new in composer.step(patch):
+                if new is None:
+                    untrack.append(path)
                     continue
                 idx.remove_many(untrack)
                 untrack = []
-                if change.path in overlay:
-                    current = overlay[change.path]
-                else:
-                    blob = git.show_file(head, change.path)
-                    current = blob.decode("utf-8", "replace") if blob is not None else None
-                new = change.result(current, created_in_batch=change.path in created)
-                if new is None:
-                    idx.remove(change.path)
-                elif new != current:
-                    idx.add_blob(change.path, git.hash_object(new.encode()))
-                    if current is None and change.path not in overlay:
-                        created.add(change.path)
-                overlay[change.path] = new
+                # režim souboru z HEAD (spustitelný bit zůstane), nový soubor 100644 (#259)
+                idx.add_blob(path, git.hash_object(encode_text(new)), modes.get(path, "100644"))
             idx.remove_many(untrack)
             new_tree = idx.write_tree()
             if new_tree == tree:
@@ -307,6 +409,8 @@ def _apply_files(git: Git, patches: list[Patch], result: ApplyResult, today: dat
             parent = idx.commit_tree(tree, parent, patch.commit_message)
             result.commits.append((patch.check_id, parent))
             result.notes.extend(patch.notes)
+    if note := skipped_note(composer.skipped):
+        result.notes.append(note)
     if not result.commits:
         result.branch = None
         return

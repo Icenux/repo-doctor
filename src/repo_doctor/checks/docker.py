@@ -1,4 +1,4 @@
-"""Hygiena Dockerfile. Automaticky opravitelné je jen chybějící .dockerignore."""
+"""Hygiena Dockerfile. Automaticky opravitelné je chybějící .dockerignore a USER ve finální fázi."""
 
 from __future__ import annotations
 
@@ -82,23 +82,31 @@ def _logical_lines(text: str) -> list[tuple[int, str]]:
 
 _RUN_INSTR = re.compile(r"^\s*(CMD|ENTRYPOINT)\b", re.IGNORECASE)
 _FROM_INSTR = re.compile(r"^\s*FROM\b", re.IGNORECASE)
+_USER_INSTR = re.compile(r"^\s*USER\b", re.IGNORECASE)
 
 
 def add_user(text: str) -> str:
     """Vloží `USER 65534:65534` před první CMD/ENTRYPOINT finální fáze (jinak na konec).
 
+    Je-li ve finální fázi za CMD/ENTRYPOINT ještě jiné `USER` (např. `USER root`), platilo by
+    to pozdější – pak se nový řádek přidá na konec souboru (#259).
     Řádek, který je pokračováním předchozího (`\\` na konci), se za začátek instrukce nebere."""
     lines = text.splitlines(keepends=True)
     last_from, target = -1, -1
+    user_after = False
     continued = False
     for i, line in enumerate(lines):
         body = line.rstrip("\r\n")
         if not continued:
             if _FROM_INSTR.match(body):
-                last_from, target = i, -1
+                last_from, target, user_after = i, -1, False
             elif _RUN_INSTR.match(body) and last_from >= 0 and target < 0:
                 target = i
+            elif _USER_INSTR.match(body) and target >= 0:
+                user_after = True
         continued = body.rstrip().endswith("\\") and not body.lstrip().startswith("#")
+    if user_after:
+        target = -1
     eol = "\r\n" if "\r\n" in text else "\n"
     user = f"USER 65534:65534{eol}"
     if target < 0:

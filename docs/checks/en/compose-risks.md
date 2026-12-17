@@ -1,6 +1,6 @@
 # compose-risks – Risky Docker Compose settings
 
-**Category:** Security · **Severity:** MED · **Automatic fix:** no
+**Category:** Security · **Severity:** MED · **Automatic fix:** database port on `127.0.0.1` only (short form)
 
 ## What the check looks for
 
@@ -28,4 +28,4 @@ A privileged container or `docker.sock` effectively gives the container root on 
 3. Mount `docker.sock` only where unavoidable (preferably through a socket proxy).
 4. Move passwords to `.env` (outside git) and reference them as `${VARIABLE}`, or use `secrets:`.
 5. Pin the image to a version (`postgres:16`, ideally with a digest).
-6. The fix (`f`, `repo-doctor fix`) rewrites the short form of a database port (`- "5432:5432"`) to `"127.0.0.1:5432:5432"` and checks that the new file no longer publishes the database. The long form and ports from variables stay manual (`host_ip: 127.0.0.1`); the other rules change how the service behaves, so no fix is offered for them.
+6. The fix (`f`, `repo-doctor fix`) rewrites the short form of a database port (`- "5432:5432"`) to `"127.0.0.1:5432:5432"` and checks that the new file no longer publishes the database. Only services where this works are marked fixable; other services in the same file do not block the fix and the preview says why. The long form (`host_ip: 127.0.0.1`) and a port list on one line (`ports: ["3306:3306"]`) stay manual; the other rules change how the service behaves, so no fix is offered for them.
