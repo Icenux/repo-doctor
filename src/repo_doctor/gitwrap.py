@@ -1017,6 +1017,30 @@ class Git:
         proc = self.run_bytes("cat-file", "blob", f"{ref}:{path}", check=False)
         return proc.stdout if proc.returncode == 0 else None
 
+    def tree_modes(self, ref: str, paths: Sequence[str]) -> dict[str, str]:
+        """Režim položek `paths` v `ref` (`100644`, `100755`, `120000` symlink, `040000`
+        složka, `160000` submodul); cesta, která v `ref` není, ve výsledku chybí."""
+        if not paths:
+            return {}
+        proc = self.run_bytes(
+            "ls-tree",
+            "-z",
+            "--full-tree",
+            "--end-of-options",
+            ref,
+            "--",
+            *paths,
+            check=False,
+            env={"GIT_LITERAL_PATHSPECS": "1"},
+        )
+        result: dict[str, str] = {}
+        for item in proc.stdout.decode("utf-8", "replace").split("\0"):
+            meta, _sep, path = item.partition("\t")
+            parts = meta.split()
+            if len(parts) == 3 and path:
+                result[path] = parts[0]
+        return result
+
     # ------------------------------------------------------------------ zápisové operace (jen opravy)
     def check_branch_name(self, name: str) -> bool:
         return self.ok("check-ref-format", "--branch", name) and not name.startswith("-")

@@ -85,6 +85,22 @@ def _split(values: list[str] | None) -> list[str] | None:
     return out
 
 
+def _variants(values: list[str] | None) -> dict[str, str]:
+    """`--variant kontrola:varianta` (i víc čárkami) → {kontrola: varianta}."""
+    out: dict[str, str] = {}
+    for item in values or []:
+        for value in (v.strip() for v in item.split(",")):
+            if not value:
+                continue
+            check, sep, name = value.partition(":")
+            if not sep or not check.strip() or not name.strip():
+                _err(_("--variant čeká kontrola:varianta, ne {value}.").format(value=value))
+                raise typer.Exit(2)
+            _split([check.strip()])  # neznámá kontrola → exit 2
+            out[check.strip()] = name.strip()
+    return out
+
+
 def exit_code(result: ScanResult, fail_on: Severity) -> int:
     return (
         1 if any(f.severity.rank >= fail_on.rank for r in result.repos for f in r.findings) else 0
@@ -518,7 +534,7 @@ def fix_cmd(
     git = _publish_git(path)
     top = git.path
     wanted = _split(only)
-    chosen_variants = dict(v.split(":", 1) for v in _split(variant) or [] if ":" in v)
+    chosen_variants = _variants(variant)
     result = asyncio.run(
         Scanner(config, ScanOptions(offline=True, use_forges=False, only=wanted)).run(
             [RootConfig(path=str(top), depth=0)]
@@ -533,6 +549,15 @@ def fix_cmd(
         repo_config = effective_for_repo(config, load_repo_overrides(top))
     ctx = RepoContext(path=top, name=repo.name, root=repo.root, config=repo_config, git=git)
     planned = fixes.plan_all(ctx, [f for f in repo.findings if f.fixable])
+    for check_id, asked in chosen_variants.items():
+        offered = [p.variant for p in planned.patches if p.check_id == check_id]
+        if offered and asked not in offered:
+            _err(
+                _("{check} nemá variantu {variant}. Varianty: {names}").format(
+                    check=check_id, variant=asked, names=", ".join(v or "-" for v in offered)
+                )
+            )
+            raise typer.Exit(2)
     selected: list[Patch] = []
     for patch in planned.patches:
         if wanted and patch.check_id not in wanted:
@@ -564,7 +589,8 @@ def fix_cmd(
         for note in patch.notes:
             typer.echo(f"  ! {note}")
     typer.echo("")
-    typer.echo(fixes.render_diff_all(selected), nl=False)
+    # složený výsledek: dvě opravy téhož souboru jako jeden diff, stejně jako ve větvi (#259)
+    typer.echo(fixes.preview(git, selected), nl=False)
     if dry_run:
         typer.echo(_("\nNic se nezměnilo – použij --apply."))
         return

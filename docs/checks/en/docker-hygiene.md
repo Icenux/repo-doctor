@@ -1,6 +1,6 @@
 # docker-hygiene – Dockerfile hygiene
 
-**Category:** Security · **Severity:** MED (secrets in ENV/ARG HIGH) · **Automatic fix:** `.dockerignore` only
+**Category:** Security · **Severity:** MED (secrets in ENV/ARG HIGH) · **Automatic fix:** `.dockerignore` and `USER` in the final stage
 
 ## What the check looks for
 
@@ -13,7 +13,7 @@ Floating tags break reproducibility and the image author can move a tag to diffe
 ## What the treatment does
 
 1. Adds a `.dockerignore` with the usual entries (`.git`, `.env`, artifacts).
-2. Puts `USER 65534:65534` (the nobody user) into the final stage before the first `CMD`/`ENTRYPOINT`.
+2. Puts `USER 65534:65534` (the nobody user) into the final stage before the first `CMD`/`ENTRYPOINT` (when another `USER`, such as `USER root`, follows it, the line goes to the end of the file so that it takes effect).
 
 ## What is left to you
 
@@ -27,4 +27,4 @@ Floating tags break reproducibility and the image author can move a tag to diffe
 3. Pass secrets at runtime or via `RUN --mount=type=secret`.
 4. Replace `ADD https://…` and `RUN curl … | sh` with a download to a file and a checksum check (`sha256sum -c`); remove `-k` and `--no-check-certificate` (add your own certificate authority to the image).
 5. Instead of `chmod 777`, set the owner (`COPY --chown=app`) and only the permissions needed; use `docker exec` instead of SSH.
-6. The fix (`f`, `repo-doctor fix`) adds `.dockerignore` and `USER 65534:65534` (user nobody) to the final stage before the first `CMD`/`ENTRYPOINT`. Check that the app needs no port below 1024 and no writes outside its own directories. Tags, digests, `ADD` from a URL and secrets stay manual: fixing them would need the network (digest, checksum) or knowledge of the app.
+6. The fix (`f`, `repo-doctor fix`) adds `.dockerignore` and `USER 65534:65534` (user nobody) to the final stage before the first `CMD`/`ENTRYPOINT` (when another `USER`, such as `USER root`, follows it, the line goes to the end of the file so that it takes effect). Check that the app needs no port below 1024 and no writes outside its own directories. Tags, digests, `ADD` from a URL and secrets stay manual: fixing them would need the network (digest, checksum) or knowledge of the app.

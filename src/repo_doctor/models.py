@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import fnmatch
 import hashlib
 from datetime import UTC, datetime
@@ -258,7 +259,9 @@ class FileChange(BaseModel):
             return None
         if self.action == "replace":
             # celý nový obsah – jen pokud soubor od návrhu nikdo nezměnil
-            return self.content if current == self.old else current
+            if current == self.old:
+                return self.content
+            return _replace_lossless(current, self.old, self.content)
         if self.action == "create":
             if current is None:
                 return self.content
@@ -267,9 +270,57 @@ class FileChange(BaseModel):
             if is_line_list(self.path):
                 return _merge_lines(current, self.content, "", ignore=True)
             if self.extend and last_top_level_key(current) == self.extend_after_key:
-                return current + ("" if current.endswith("\n") else "\n") + self.extend
+                eol = line_ending(current)
+                extend = self.extend.replace("\n", eol) if eol != "\n" else self.extend
+                return current + ("" if current.endswith("\n") else eol) + extend
             return current
         return _merge_lines(current, self.content, self.header, ignore=is_line_list(self.path))
+
+
+def line_ending(text: str) -> str:
+    """Konec řádku souboru: `\\r\\n`, má-li ho každý řádek, jinak `\\n`."""
+    crlf = text.count("\r\n")
+    return "\r\n" if crlf and crlf == text.count("\n") else "\n"
+
+
+def decode_blob(blob: bytes | None) -> str | None:
+    """Obsah souboru pro léčbu: bajty mimo UTF-8 projdou beze ztráty (`surrogateescape`, #259)."""
+    return blob.decode("utf-8", "surrogateescape") if blob is not None else None
+
+
+def encode_text(text: str) -> bytes:
+    return text.encode("utf-8", "surrogateescape")
+
+
+def lossy(text: str) -> str:
+    """Podoba textu, jak ji vidí kontroly (`RepoContext.read_text`): bajty mimo UTF-8 jako U+FFFD.
+
+    Obsah souborů v léčbě nese bajty mimo UTF-8 jako `surrogateescape` (#259)."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def _replace_lossless(current: str | None, old: str | None, content: str) -> str | None:
+    """`replace` nad souborem s bajty mimo UTF-8 (#259): kontrola navrhla změnu nad podobou
+    s U+FFFD (`old`), soubor v gitu ale má původní bajty. Nezměněné řádky se převezmou
+    z `current` (bajty zůstanou), změněné z `content`. Když by změněný řádek bajty ztratil,
+    nebo se soubor od návrhu opravdu změnil, zůstane soubor beze změny."""
+    if current is None or old is None or lossy(current) != old:
+        return current
+    cur_lines = current.splitlines(keepends=True)
+    old_lines = old.splitlines(keepends=True)
+    if len(cur_lines) != len(old_lines):  # pragma: no cover - U+FFFD řádky nepřidává
+        return current
+    new_lines = content.splitlines(keepends=True)
+    out: list[str] = []
+    matcher = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            out.extend(cur_lines[i1:i2])
+            continue
+        if any(line != lossy(line) for line in cur_lines[i1:i2]):
+            return current  # změněný řádek nese bajty mimo UTF-8 – nepoškodit
+        out.extend(new_lines[j1:j2])
+    return "".join(out)
 
 
 def is_line_list(path: str) -> bool:
@@ -330,11 +381,12 @@ def _merge_lines(current: str | None, content: str, header: str, *, ignore: bool
     if not additions:
         return current if current is not None else ""
     base = current or ""
+    eol = line_ending(base)  # připsané řádky mají stejné konce jako soubor (#259)
     if base and not base.endswith("\n"):
-        base += "\n"
+        base += eol
     block = ([header] if header else []) + additions
-    separator = "\n" if base.strip() else ""
-    return base + separator + "\n".join(block) + "\n"
+    separator = eol if base.strip() else ""
+    return base + separator + eol.join(block) + eol
 
 
 class LocalAction(BaseModel):

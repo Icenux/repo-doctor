@@ -1,6 +1,6 @@
 # lint-config-missing – Chybí konfigurace linteru nebo formátovače
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ano
 
 ## Co kontrola hledá
 

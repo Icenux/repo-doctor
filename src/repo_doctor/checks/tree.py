@@ -12,7 +12,7 @@ from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.hygiene import _human
 from repo_doctor.czech import count
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
+from repo_doctor.models import Category, FileChange, Finding, Patch, Severity, decode_blob
 
 MAX_FILES = 25  # víc nálezů téhož druhu v jednom repu nemá smysl vypisovat po souborech
 _SYMLINK = "120000"
@@ -286,6 +286,12 @@ class CaseCollisions(Check):
 _CRLF_NATIVE = (".bat", ".cmd", ".ps1", ".sln", ".vbs", ".reg")
 
 
+def _ext(path: str) -> str:
+    """Přípona s tečkou malými písmeny (`.bat`), jinak ""."""
+    name = path.rsplit("/", 1)[-1]
+    return "." + name.rsplit(".", 1)[1].lower() if "." in name else ""
+
+
 MAX_NORMALIZE = 500  # víc souborů k převodu je spíš záměr (Windows projekt) – jen .gitattributes
 
 
@@ -300,43 +306,34 @@ class LineEndings(Check):
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
         """`* text=auto` v .gitattributes a převod CRLF/smíšených textových souborů v gitu na LF
         (to, co by udělal `git add --renormalize .`). Nativní CRLF soubory (.bat, .ps1…)
-        dostanou `eol=crlf` a nepřevádějí se; soubor, který není čisté UTF-8, se nepřevede."""
+        dostanou `text eol=crlf`: v gitu se uloží s LF (jinak by po opravě zůstaly v pracovním
+        stromě změněné, #259) a na disku mají CRLF dál. Převod je po bajtech, kódování
+        souboru nehraje roli; soubor s nulovým bajtem (binární) se nepřevede."""
         if not findings:
             return None
         tracked = repo.tracked_set
         targets: list[str] = []
+        native: set[str] = set()
+        keep: set[str] = set()  # přípony, kterým `text eol=crlf` nepřidáme
         for info in repo.git.ls_files_eol():
-            if (
-                info.path in tracked
-                and info.index in ("crlf", "mixed")
-                and not info.attr.startswith(("text", "eol", "-text"))
-                and not info.path.lower().endswith(_CRLF_NATIVE)
+            if info.path not in tracked:
+                continue
+            ext = _ext(info.path)
+            if ext in _CRLF_NATIVE:
+                native.add(ext)
+                # vlastní pravidlo, nebo binární soubor: `text` za ním by ho přepsal
+                if info.attr or info.index == "-text":
+                    keep.add(ext)
+            if info.index in ("crlf", "mixed") and not info.attr.startswith(
+                ("text", "eol", "-text")
             ):
                 targets.append(info.path)
-        native = sorted(
-            {p.rsplit(".", 1)[-1].lower() for p in tracked if p.lower().endswith(_CRLF_NATIVE)}
-        )
-        rules = ["* text=auto", *(f"*.{ext} text eol=crlf" for ext in native)]
-        changes = [
-            FileChange(
-                path=".gitattributes",
-                action="append",
-                content="\n".join(rules),
-                header=_("# repo-doctor: jednotné konce řádků ({now:%Y-%m-%d})").format(
-                    now=repo.now
-                ),
-                old=repo.read_text(".gitattributes"),
-            )
-        ]
+        changes: list[FileChange] = []
         notes: list[str] = []
         skipped: list[str] = []
         if len(targets) <= MAX_NORMALIZE:
             for path in targets:
-                raw = repo.git.show_file("HEAD", path)
-                try:
-                    old = raw.decode("utf-8") if raw is not None else None
-                except UnicodeDecodeError:
-                    old = None
+                old = decode_blob(repo.git.show_file("HEAD", path))
                 if old is None or "\0" in old:
                     skipped.append(path)
                     continue
@@ -346,6 +343,8 @@ class LineEndings(Check):
                     )
                 )
         else:
+            # obsah se nepřevádí – `text` by nativní CRLF soubory v gitu nechal změněné
+            native = set()
             notes.append(
                 _(
                     "Souborů s CRLF je {n} – převádí se jen .gitattributes; obsah převedeš ručně: git add --renormalize . && git commit"
@@ -353,9 +352,24 @@ class LineEndings(Check):
             )
         if skipped:
             notes.append(
-                _("Nepřevedeno (není čisté UTF-8): {paths}").format(paths=", ".join(skipped[:10]))
+                _("Nepřevedeno (binární soubor): {paths}").format(paths=", ".join(skipped[:10]))
             )
-        converted = len(changes) - 1
+            # `text` by binární soubor s CRLF v pracovním stromě ukázal jako změněný
+            keep |= {_ext(p) for p in skipped}
+        rules = ["* text=auto", *(f"*{ext} text eol=crlf" for ext in sorted(native - keep))]
+        converted = len(changes)
+        changes.insert(
+            0,
+            FileChange(
+                path=".gitattributes",
+                action="append",
+                content="\n".join(rules),
+                header=_("# repo-doctor: jednotné konce řádků ({now:%Y-%m-%d})").format(
+                    now=repo.now
+                ),
+                old=repo.read_text(".gitattributes"),
+            ),
+        )
         return Patch(
             check_id=self.id,
             title=_("Sjednotit konce řádků (LF)"),

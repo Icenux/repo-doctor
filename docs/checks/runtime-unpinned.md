@@ -1,6 +1,6 @@
 # runtime-unpinned – Nepřipnutá verze jazyka
 
-**Kategorie:** Údržba · **Severity:** LOW (verze bez podpory MED) · **Automatická oprava:** ne
+**Kategorie:** Údržba · **Severity:** LOW (verze bez podpory MED) · **Automatická oprava:** ano
 
 ## Co kontrola hledá
 

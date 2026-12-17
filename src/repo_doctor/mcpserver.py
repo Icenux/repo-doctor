@@ -571,7 +571,7 @@ class RepoDoctorTools:
                 raise ValueError(_text("No fix can be made: " + " | ".join(blocked), 600))
             raise ValueError("No automatically fixable findings match (see `repo_findings`).")
         ids = ", ".join(p.check_id for p in selected)
-        preview = _text(_safe_diff("".join(fixes.render_diff(p) for p in selected)), MAX_PREVIEW)
+        preview = _text(_safe_diff(fixes.preview(ctx.git, selected)), MAX_PREVIEW)
         if not confirm:
             return WriteOut(
                 action="fix_branch",

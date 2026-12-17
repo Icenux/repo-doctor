@@ -1,6 +1,6 @@
 # committed-artifacts – Commitnuté build artefakty a cache
 
-**Kategorie:** Údržba · **Severity:** MED · **Automatická oprava:** ne
+**Kategorie:** Údržba · **Severity:** MED · **Automatická oprava:** ano
 
 ## Co kontrola hledá
 

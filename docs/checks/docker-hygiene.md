@@ -1,6 +1,6 @@
 # docker-hygiene – Hygiena Dockerfile
 
-**Kategorie:** Bezpečnost · **Severity:** MED (tajemství v ENV/ARG HIGH) · **Automatická oprava:** jen `.dockerignore`
+**Kategorie:** Bezpečnost · **Severity:** MED (tajemství v ENV/ARG HIGH) · **Automatická oprava:** `.dockerignore` a `USER` ve finální fázi
 
 ## Co kontrola hledá
 
@@ -13,7 +13,7 @@ Plovoucí tagy rozbijí reprodukovatelnost a tag může autor image kdykoli pře
 ## Co udělá léčba
 
 1. Přidá `.dockerignore` s obvyklými položkami (`.git`, `.env`, artefakty).
-2. Do finální fáze vloží `USER 65534:65534` (uživatel nobody) před první `CMD`/`ENTRYPOINT`.
+2. Do finální fáze vloží `USER 65534:65534` (uživatel nobody) před první `CMD`/`ENTRYPOINT` (je-li za ním ještě jiné `USER`, třeba `USER root`, přidá ho na konec souboru, aby platil).
 
 ## Co zbývá na tobě
 
@@ -27,4 +27,4 @@ Plovoucí tagy rozbijí reprodukovatelnost a tag může autor image kdykoli pře
 3. Tajemství předávej za běhu nebo přes `RUN --mount=type=secret`.
 4. `ADD https://…` a `RUN curl … | sh` nahraď stažením do souboru s ověřením kontrolního součtu (`sha256sum -c`); `-k` a `--no-check-certificate` odeber (vlastní certifikační autoritu přidej do image).
 5. Místo `chmod 777` nastav vlastníka (`COPY --chown=app`) a jen nutná práva; místo SSH použij `docker exec`.
-6. Oprava (`f`, `repo-doctor fix`) přidá `.dockerignore` a do finální fáze `USER 65534:65534` (uživatel nobody) před první `CMD`/`ENTRYPOINT`. Ověř, že aplikace nepotřebuje port pod 1024 ani zápis mimo vlastní adresáře. Tagy, digest, `ADD` z URL a tajemství zůstávají ruční: oprava by potřebovala síť (digest, kontrolní součet) nebo znalost aplikace.
+6. Oprava (`f`, `repo-doctor fix`) přidá `.dockerignore` a do finální fáze `USER 65534:65534` (uživatel nobody) před první `CMD`/`ENTRYPOINT` (je-li za ním ještě jiné `USER`, třeba `USER root`, přidá ho na konec souboru, aby platil). Ověř, že aplikace nepotřebuje port pod 1024 ani zápis mimo vlastní adresáře. Tagy, digest, `ADD` z URL a tajemství zůstávají ruční: oprava by potřebovala síť (digest, kontrolní součet) nebo znalost aplikace.

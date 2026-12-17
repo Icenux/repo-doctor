@@ -34,7 +34,7 @@ from repo_doctor.fixes import (
 )
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.i18n import N_, _
-from repo_doctor.models import Patch, RepoResult, Severity
+from repo_doctor.models import Patch, RepoResult, Severity, decode_blob
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
@@ -71,7 +71,7 @@ def _head_files(git: Git, patches: list[Patch]) -> dict[str, str | None]:
     out: dict[str, str | None] = {}
     for path in {c.path for pt in patches for c in pt.changes if c.action != "untrack"}:
         blob = git.show_file("HEAD", path)
-        out[path] = blob.decode("utf-8", "replace") if blob is not None else None
+        out[path] = decode_blob(blob)  # bajty mimo UTF-8 beze ztráty, jako léčba (#259)
     return out
 
 

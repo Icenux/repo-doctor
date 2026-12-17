@@ -1,6 +1,6 @@
 # committed-artifacts – Committed build artifacts and caches
 
-**Category:** Maintenance · **Severity:** MED · **Automatic fix:** no
+**Category:** Maintenance · **Severity:** MED · **Automatic fix:** yes
 
 ## What the check looks for
 

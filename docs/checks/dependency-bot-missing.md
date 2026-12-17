@@ -1,6 +1,6 @@
 # dependency-bot-missing – Bez automatických aktualizací závislostí
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ano
 
 ## Co kontrola hledá
 

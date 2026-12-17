@@ -1,6 +1,6 @@
 # dependency-bot-missing – No automated dependency updates
 
-**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** yes
 
 ## What the check looks for
 

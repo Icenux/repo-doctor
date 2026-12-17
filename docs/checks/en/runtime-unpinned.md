@@ -1,6 +1,6 @@
 # runtime-unpinned – Language version not pinned
 
-**Category:** Maintenance · **Severity:** LOW (unsupported version MED) · **Automatic fix:** no
+**Category:** Maintenance · **Severity:** LOW (unsupported version MED) · **Automatic fix:** yes
 
 ## What the check looks for
 
