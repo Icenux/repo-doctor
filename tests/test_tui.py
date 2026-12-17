@@ -81,6 +81,11 @@ async def test_dashboard_sort_filter_group(tmp_path: Path) -> None:
             d.state.filters.min_severity is not None and d.state.filters.min_severity.value == "low"
         )
         await pilot.press("alt+3")
+        # ESC 1 z linuxového terminálu přijde od Textualu jako ¡
+        await pilot.press("inverted_exclamation_mark")
+        assert d.state.filters.min_severity is not None
+        await pilot.press("inverted_exclamation_mark")
+        assert d.state.filters.min_severity is None
         await pilot.press("P")
         assert d.state.filters.problems_only
         await pilot.press("P")

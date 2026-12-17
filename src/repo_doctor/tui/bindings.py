@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from textual.binding import Binding
 
-from repo_doctor.keymap import ACTIONS, LEGACY_KEYS
+from repo_doctor.keymap import ACTIONS, LEGACY_KEYS, display_key, textual_keys
 
 
 def bindings(*contexts: str, priority: bool = False) -> list[Binding]:
@@ -18,11 +18,12 @@ def bindings(*contexts: str, priority: bool = False) -> list[Binding]:
         if set(a.contexts) & set(contexts):
             out.append(
                 Binding(
-                    a.key,
+                    textual_keys(a.key),
                     a.action,
                     a.description,
                     show=a.show,
-                    key_display=a.label or None,
+                    key_display=a.label
+                    or (display_key(a.key) if "," in textual_keys(a.key) else None),
                     id=a.id,
                     priority=priority,
                 )

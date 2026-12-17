@@ -19,7 +19,14 @@ from repo_doctor import gitwrap, history, netpolicy, paths
 from repo_doctor.config import Config, ConfigError, ConfigStore, RootConfig
 from repo_doctor.gitwrap import configure_ssh
 from repo_doctor.i18n import _, language
-from repo_doctor.keymap import BY_ID, KeymapError, build_keymap, key_label, migrate_overrides
+from repo_doctor.keymap import (
+    BY_ID,
+    KeymapError,
+    build_keymap,
+    key_label,
+    migrate_overrides,
+    textual_keys,
+)
 from repo_doctor.masking import install_log_redaction
 from repo_doctor.models import RepoResult, ScanResult
 from repo_doctor.scanner import ScanEvent, Scanner, ScanOptions
@@ -294,7 +301,7 @@ class RepoDoctorApp(App[int]):
         try:
             self.keymap_ids = build_keymap(self.config.keys)
             remapped = migrate_overrides(self.config.keys)
-            overrides = {k: v for k, v in self.keymap_ids.items() if k in remapped}
+            overrides = {k: textual_keys(v) for k, v in self.keymap_ids.items() if k in remapped}
             if overrides:
                 self.set_keymap(overrides)
         except KeymapError as err:

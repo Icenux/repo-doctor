@@ -317,6 +317,29 @@ class KeymapError(Exception):
     """Neplatné mapování kláves v [keys]."""
 
 
+# Linuxové terminály posílají alt+číslice jako ESC + znak a Textual 8 tyto sekvence převádí
+# na znaky z macOS (ESC 1 → ¡ …), takže alt+1 by nikdy nepřišla. Binding proto dostane i tuto
+# klávesu.
+_ALT_ALIASES = {
+    "alt+1": "inverted_exclamation_mark",
+    "alt+2": "trade_mark_sign",
+    "alt+3": "pound_sign",
+    "alt+4": "cent_sign",
+    "alt+5": "infinity",
+    "alt+6": "section_sign",
+    "alt+7": "pilcrow_sign",
+    "alt+8": "bullet",
+    "alt+9": "ª",
+    "alt+0": "º",
+}
+
+
+def textual_keys(key: str) -> str:
+    """Klávesa pro Textual Binding / keymap: alt+číslice i se znakem, na který ji Textual mění."""
+    alias = _ALT_ALIASES.get(key)
+    return f"{key},{alias}" if alias else key
+
+
 def normalize_key(key: str) -> str:
     key = key.strip()
     key = _SYMBOLS.get(key, key)
