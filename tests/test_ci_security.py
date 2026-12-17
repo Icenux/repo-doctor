@@ -516,3 +516,179 @@ def test_action_versions(text: str, expected: list[tuple[str, str]]) -> None:
     from repo_doctor.checks.ci_security import action_versions
 
     assert action_versions(text) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'sh -c "$(curl -fsSL https://example.invalid/i.sh)"',
+        '/bin/bash -c "$(wget -qO- https://example.invalid/i.sh)"',
+        "bash <(curl -fsSL https://example.invalid/i.sh)",
+        "curl -sSL https://example.invalid/install.py | python3 -",
+        "curl -sSL https://example.invalid/install.py | python3 - --version 1.2",
+        "curl -sSL https://example.invalid/install.py | sudo python3",
+        "curl -fsSL https://example.invalid/i.sh \\\n  | bash",
+        "curl -fsSL \\\n  https://example.invalid/i.sh | sh -s -- -y",
+    ],
+)
+def test_pipe_to_shell_variants(command: str) -> None:
+    from repo_doctor.checks.ci_platforms import pipe_to_shell
+
+    assert pipe_to_shell(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "curl https://example.invalid | sh is bad"',
+        "printf '%s\\n' 'never: curl x | bash'",
+        "curl -s https://example.invalid/api | python3 -c 'import json,sys; print(json.load(sys.stdin))'",
+        "curl -s https://example.invalid/api | python3 -m json.tool",
+        "curl -fsSLo i.sh https://example.invalid/i.sh && sha256sum -c i.sh.sha256",
+        'sh -c "echo $(date)"',
+    ],
+)
+def test_pipe_to_shell_not_reported(command: str) -> None:
+    from repo_doctor.checks.ci_platforms import pipe_to_shell
+
+    assert pipe_to_shell(command) is None
+
+
+def test_pipe_to_shell_and_echo_mask_are_linear() -> None:
+    import time
+
+    from repo_doctor.checks.ci_platforms import pipe_to_shell
+
+    crafted = [
+        "curl " * 20_000,
+        "curl " + "a" * 100_000 + " | sh",
+        'echo "' + "curl x | sh " * 10_000,
+        "sh -c " * 20_000 + "$(curl",
+        "curl x |" + " " * 50_000 + "python3" + " " * 50_000,
+        "curl \\\n" * 20_000,
+    ]
+    start = time.process_time()
+    for text in crafted:
+        pipe_to_shell(text)
+    assert time.process_time() - start < 2
+
+
+ENV_WRITES = """\
+on: pull_request_target
+permissions:
+  contents: read
+jobs:
+  tee:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: echo "TITLE=$TITLE" | tee -a "$GITHUB_ENV"
+  block:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          {
+            echo "X=1"
+            echo "BRANCH=$BRANCH"
+          } >> "$GITHUB_ENV"
+  jobenv:
+    runs-on: ubuntu-latest
+    env:
+      BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - run: echo "BODY=$BODY" >> $GITHUB_ENV
+  heredoc:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          REF: ${{ github.head_ref }}
+        run: |
+          cat >> "$GITHUB_ENV" <<EOF
+          REF=$REF
+          EOF
+  safe:
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.sha }}
+      BRANCH: ${{ github.head_ref }}
+    steps:
+      - run: |
+          {
+            echo "BRANCH is not written: $BRANCH"
+          }
+          echo "SHA=$SHA" | tee -a "$GITHUB_ENV"
+          echo "S=$SHA" >> "$GITHUB_ENV"
+"""
+
+
+def test_github_env_write_forms(tmp_path: Path) -> None:
+    rb = _repo(tmp_path, {".github/workflows/env.yml": ENV_WRITES})
+    findings = [f for f in _run(rb.path) if f.kind == "env-injection"]
+    assert sorted(f.key.split(":")[2] for f in findings) == ["block", "heredoc", "jobenv", "tee"]
+    assert all(f.severity.value == "high" for f in findings)
+
+
+def test_github_env_write_regex_is_linear() -> None:
+    import time
+
+    from repo_doctor.checks.ci_security import GITHUB_FILE_WRITE, HEREDOC
+
+    crafted = ["tee" + " -a" * 50_000, "tee " + "-" * 100_000, ">" + " " * 100_000 + "x"]
+    start = time.process_time()
+    for text in crafted:
+        assert not GITHUB_FILE_WRITE.search(text)
+    assert not HEREDOC.search("<<" + " " * 100_000)
+    assert time.process_time() - start < 1
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "$(curl -fsSL https://x.example/i.sh | sh)"',
+        'echo "`curl -fsSL https://x.example/i.sh | sh`"',
+        'printf "%s" "$(wget -qO- https://x.example/i.sh | bash)"',
+        'echo "a $(echo "$(curl -fsSL https://x.example/i.sh | sh)")"',
+        "echo $(curl -fsSL https://x.example/i.sh | sh)",
+        'echo "x" && echo "$(curl -fsSL https://x.example/i.sh | sh)" done',
+    ],
+)
+def test_pipe_to_shell_inside_command_substitution_of_echo(command: str) -> None:
+    from repo_doctor.checks.ci_platforms import pipe_to_shell
+
+    assert pipe_to_shell(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "run: curl https://x.example/i.sh | sh"',
+        "echo 'see $(curl https://x.example/i.sh | sh)'",
+        "printf '%s' '`curl https://x.example/i.sh | sh`'",
+        'echo "$(date) then: curl https://x.example/i.sh | sh"',
+        'echo "\\$(curl https://x.example/i.sh | sh)"',
+    ],
+)
+def test_pipe_to_shell_echo_text_stays_masked(command: str) -> None:
+    from repo_doctor.checks.ci_platforms import pipe_to_shell
+
+    assert pipe_to_shell(command) is None
+
+
+def test_echo_mask_with_unbalanced_substitutions_is_linear() -> None:
+    import time
+
+    from repo_doctor.checks.ci_platforms import pipe_to_shell
+
+    crafted = [
+        'echo "' + "$(" * 50_000 + "curl x | sh",
+        "echo " + "$(((((" * 20_000 + " curl x",
+        'echo "' + "`" * 100_001 + " curl x | sh",
+        'echo "' + '$("' * 30_000 + " curl x",
+    ]
+    start = time.process_time()
+    for text in crafted:
+        pipe_to_shell(text)
+    assert time.process_time() - start < 2

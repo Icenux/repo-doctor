@@ -381,8 +381,46 @@ def _is_play(doc: Any) -> bool:
     )
 
 
+_INVENTORY_NAMES = frozenset({"inventory", "hosts"})
+_INVENTORY_DIRS = frozenset({"inventory", "inventories"})
+_INVENTORY_KEYS = frozenset({"hosts", "children", "vars"})
+# volný zápis argumentů (`mysql_user: name=app password=…`) a řádky inventáře INI
+_KEY_VALUE = re.compile(
+    r"(?:^|[ \t])([A-Za-z_][A-Za-z0-9_]*+)=(\"[^\"\n]*+\"|'[^'\n]*+'|[^\s\"']\S*+)"
+)
+
+
+def _inventory_path(path: str) -> bool:
+    p = PurePosixPath(path)
+    return p.stem.lower() in _INVENTORY_NAMES or any(d in _INVENTORY_DIRS for d in p.parts[:-1])
+
+
+def _ini_inventory(path: str) -> bool:
+    """Inventář Ansible ve formátu INI: `hosts`, `inventory`, `*.ini` ve složce inventáře."""
+    p = PurePosixPath(path)
+    if _is_vendored(path):
+        return False
+    return p.suffix.lower() in {"", ".ini"} and _inventory_path(path)
+
+
+def _is_inventory(doc: Any) -> bool:
+    """Inventář YAML: skupiny (`all:`, `web:`) se `hosts:`, `children:` nebo `vars:`."""
+    return (
+        isinstance(doc, dict)
+        and bool(doc)
+        and all(isinstance(v, dict) and set(map(_text, v)) & _INVENTORY_KEYS for v in doc.values())
+    )
+
+
+def key_values(text: str) -> dict[str, str]:
+    """`klíč=hodnota` z jednoho řádku (bez uvozovek kolem hodnoty), řádek zkrácený na `MAX_LINE`."""
+    return {m.group(1): m.group(2).strip("\"'") for m in _KEY_VALUE.finditer(text[:MAX_LINE])}
+
+
 def _ansible_kind(path: str, docs: list[Any]) -> str | None:
     parts = PurePosixPath(path).parts
+    if _inventory_path(path) and any(_is_inventory(d) for d in docs):
+        return "vars"
     if any(p in _ANSIBLE_VAR_DIRS for p in parts[:-1]) and (
         "roles" in parts or parts[0] in {"group_vars", "host_vars"} or "inventory" in parts
     ):
@@ -422,14 +460,33 @@ def _tasks(doc: Any) -> Iterator[dict[Any, Any]]:
             yield node
 
 
-def _task_has_password(task: dict[Any, Any]) -> bool:
+_TASK_META = frozenset({"name", "when", "vars", "no_log", "tags", "register", "loop", "with_items"})
+_COMMAND_MODULES = frozenset({"command", "shell", "raw", "script", "win_command", "win_shell"})
+
+
+def _task_args(task: dict[Any, Any]) -> Iterator[tuple[Any, Any]]:
+    """Argumenty modulů úlohy – slovník i volný zápis `modul: name=app password=…`."""
     for key, value in task.items():
-        if _text(key) in {"name", "when", "vars", "no_log", "tags", "register"}:
+        if _text(key) in _TASK_META:
             continue
-        for arg_key, arg_value in _dict(value).items():
-            if _PASSWORD_PARAMS.match(_text(arg_key)) and arg_value not in (None, ""):
-                return True
-    return False
+        if isinstance(value, str) and "=" in value:
+            if _text(key).rsplit(".", 1)[-1] in _COMMAND_MODULES:
+                continue  # volný text je příkazová řádka, ne argumenty modulu
+            yield from key_values(value).items()
+        else:
+            yield from _dict(value).items()
+
+
+def _task_has_password(task: dict[Any, Any]) -> bool:
+    return any(
+        _PASSWORD_PARAMS.match(_text(arg_key)) and arg_value not in (None, "")
+        for arg_key, arg_value in _task_args(task)
+    )
+
+
+def _task_plain_secret(task: dict[Any, Any]) -> bool:
+    """Heslo zapsané přímo v argumentu úlohy (ne `{{ proměnná }}` ani `!vault`)."""
+    return any(_plain_secret(k, v) for k, v in _task_args(task))
 
 
 def ansible_hits(kind: str, docs: list[Any]) -> dict[str, int]:
@@ -445,9 +502,23 @@ def ansible_hits(kind: str, docs: list[Any]) -> dict[str, int]:
             ):
                 hits["plain-secret"] = hits.get("plain-secret", 0) + 1
         for task in _tasks(doc):
+            if _task_plain_secret(task):
+                hits["plain-secret"] = hits.get("plain-secret", 0) + 1
             if task.get("no_log") is not True and _task_has_password(task):
                 hits["no-log"] = hits.get("no-log", 0) + 1
     return hits
+
+
+def ini_inventory_hits(text: str) -> int:
+    """Řádky inventáře INI (`hosts.ini`) s heslem v čistém textu (`ansible_ssh_pass=…`)."""
+    count = 0
+    for line in text.splitlines()[:MAX_NODES]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", ";", "[")):
+            continue
+        if any("{{" not in v and looks_secret(k, v) for k, v in key_values(stripped).items()):
+            count += 1
+    return count
 
 
 # --------------------------------------------------------------------------- kontrola
@@ -492,6 +563,12 @@ class IacRisks(Check):
             if kind:
                 for rule, count in sorted(ansible_hits(kind, docs).items()):
                     findings.append(self._emit(ANSIBLE_RULES, "ansible", rule, path, count=count))
+        for path in [f for f in repo.tracked_files if _ini_inventory(f)][:MAX_FILES]:
+            text = repo.read_text(path)
+            if text and "\0" not in text and (count := ini_inventory_hits(text)):
+                findings.append(
+                    self._emit(ANSIBLE_RULES, "ansible", "plain-secret", path, count=count)
+                )
         for path in [f for f in repo.tracked_files if f.endswith(".tf")][:MAX_FILES]:
             if _is_vendored(path) or "/.terraform/" in f"/{path}":
                 continue

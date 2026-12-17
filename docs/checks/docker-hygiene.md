@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Kontroluje Dockerfile: `FROM` bez tagu nebo s `:latest`, `FROM` s tagem bez digestu (LOW), základní image bez podpory (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster`, `alpine:3.18`, `centos:7` … podle přibalené tabulky `data/eol.json`, i s digestem, MED), `RUN curl … | sh`, běh pod rootem (ve finální fázi chybí `USER`), tajemství v `ENV`/`ARG`, `ADD` z URL, `chmod 777` (LOW), stahování bez ověření certifikátu v `RUN` (`curl -k`, `--insecure`, `wget --no-check-certificate`), `EXPOSE 22` (LOW) a chybějící `.dockerignore`.
+Kontroluje Dockerfile: `FROM` bez tagu nebo s `:latest`, `FROM` s tagem bez digestu (LOW), základní image bez podpory (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster`, `alpine:3.18`, `centos:7` … podle přibalené tabulky `data/eol.json`, i s digestem, MED), `RUN curl … | sh`, běh pod rootem (ve finální fázi chybí `USER`), tajemství v `ENV`/`ARG`, `ADD` z URL, `chmod 777` (LOW), stahování bez ověření certifikátu v `RUN` (`curl -k` i ve shluku voleb `-fsSLk` a za `sudo`/`env`, `--insecure`, `wget --no-check-certificate`; hodnota jiné volby jako `-okernel.tgz` nebo `-dkey=1` se nepočítá), `EXPOSE 22` (LOW, každý výskyt zvlášť) a chybějící `.dockerignore`.
 
 ## Proč to vadí
 

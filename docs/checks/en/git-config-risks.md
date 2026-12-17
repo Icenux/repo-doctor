@@ -7,9 +7,9 @@
 Reads the repository's local configuration (`.git/config`, including files from `include`) and the `.git/hooks` folder:
 
 - **Credentials in a URL** (HIGH) – `remote.*.url`, `remote.*.pushurl` and `url.*.insteadOf` with a password or token (`https://user:password@...`, `https://<token>@...`). The message always shows the URL without the credentials.
-- **Certificate verification turned off** (MED) – `http.sslVerify = false`, also for a specific URL (`http.<url>.sslVerify`).
+- **Certificate verification turned off** (MED) – `http.sslVerify = false` (also an empty value `sslVerify =`), also for a specific URL (`http.<url>.sslVerify`). A setting written without `=` (`sslVerify` on its own line) means true to git and is not reported.
 - **Settings that run commands** (MED) – `core.fsmonitor` with a program (the built-in `true` is fine), `core.sshCommand`, `core.pager`, `core.editor`, `core.askpass`, `core.alternateRefsCommand`, `diff.external`, filters (`filter.*.clean/smudge/process`, except the git-lfs filter), `diff.*.textconv/command`, `merge.*.driver`, `remote.*.uploadpack/receivepack` and `credential.helper` in the local configuration.
-- **`credential.helper = store`** (MED) – passwords and tokens in plain text in `~/.git-credentials`.
+- **`credential.helper = store`** (MED) – passwords and tokens in plain text in `~/.git-credentials`, or with `store --file=<path>` in the given file; also for `credential.<url>.helper`.
 - **`core.hooksPath`** in the local configuration (LOW) – git runs hooks from another folder.
 - **Active hooks** in `.git/hooks` (LOW) – executable files without the `.sample` suffix that were not installed by repo-doctor (`repo-doctor guard`), the pre-commit framework or git-lfs. When `core.hooksPath` is set, git does not use `.git/hooks` and the check does not report it.
 

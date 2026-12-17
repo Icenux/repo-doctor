@@ -24,9 +24,134 @@ if TYPE_CHECKING:
     from repo_doctor.checks.base import Check, RepoContext
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# Stažený skript rovnou spuštěný (`curl … | sh`, `| python3 -`). Délky jsou omezené: vzor se pouští
+# i na soubory útočníka a neomezené `[^|;&\n]*` by u řádku s mnoha `curl` bez roury bylo
+# kvadratické. Python se počítá jen se skriptem ze vstupu (`python3`, `python3 -`, `python3 - arg`),
+# ne `| python3 -c '…json…'` nebo `| python3 -m json.tool`, které výstup jen čtou.
 PIPE_TO_SHELL = re.compile(
-    r"\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b"
+    r"\b(?:curl|wget)\b[^|;&\n]{0,500}\|\s{0,20}(?:sudo[ \t]+(?:-\S{1,40}[ \t]+){0,10})?"
+    r"(?:(?:ba|z|da)?sh\b|python[0-9.]{0,6}(?:[ \t]+-(?![^ \t;&|)])|(?=[ \t]*(?:$|[;&|)]))))",
+    re.MULTILINE,
 )
+# `sh -c "$(curl …)"` a `bash <(curl …)` – stažený obsah jako skript bez roury
+SHELL_FETCH = re.compile(
+    r"\b(?:(?:ba|z|da)?sh[ \t]{1,20}-c[ \t]{1,20}[\"']?\$\(|(?:(?:ba|z|da)?sh|source)[ \t]{1,20}<\()"
+    r"[ \t]{0,20}(?:curl|wget)\b[^)\n]{0,500}"
+)
+_CONTINUATION = re.compile(r"\\\r?\n")
+_PRINT_COMMANDS = frozenset({"echo", "printf"})
+_SEPARATORS = frozenset("|;&()\n`")
+
+
+def _mask_printed(text: str) -> str:
+    """Obsah uvozovek v argumentech `echo`/`printf` nahradí mezerami.
+
+    `echo "curl https://x | sh je špatně"` jen vypisuje text, nic nestahuje. Jeden průchod
+    znaků (lineární), uvozovky a `\\` podle shellu; mimo `echo`/`printf` se nic nemění.
+
+    Substituce příkazu (`$( … )`, i vnořená, a `` `…` ``) uvnitř dvojitých uvozovek shell
+    spustí, takže se nemaskuje – `echo "$(curl … | sh)"` se hlásí. V jednoduchých uvozovkách
+    k substituci nedochází, ty se maskují celé. Kontexty jsou na zásobníku (každý znak se
+    zpracuje jednou, neuzavřené `$(((` jen zásobník prodlouží)."""
+    out: list[str] = []
+    # "cmd" = příkazová řádka (nahoře, v `$(` nebo `` ` ``), "dq"/"sq" = uvozovky
+    stack: list[_Frame] = [_Frame("cmd", "")]
+    escaped = False
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        frame = stack[-1]
+        masked = frame.kind != "cmd" and frame.masked and ch != "\n"
+        if escaped:
+            escaped = False
+            out.append(" " if masked else ch)
+        elif frame.kind == "sq":
+            if ch == "'":
+                stack.pop()
+                out.append(ch)
+            else:
+                out.append(" " if masked else ch)
+        elif ch == "\\":
+            escaped = True
+            out.append(" " if masked else ch)
+        elif ch == "$" and i + 1 < n and text[i + 1] == "(":
+            out.append("$(")
+            frame.end_word()
+            stack.append(_Frame("cmd", ")"))
+            i += 2
+            continue
+        elif ch == "`" and frame.close != "`":
+            out.append(ch)
+            frame.end_word()
+            stack.append(_Frame("cmd", "`"))
+        elif frame.kind == "dq":
+            if ch == '"':
+                stack.pop()
+                out.append(ch)
+            else:
+                out.append(" " if masked else ch)
+        else:  # příkazová řádka
+            out.append(ch)
+            if ch == frame.close and len(stack) > 1:
+                stack.pop()
+            elif ch in "'\"":
+                frame.end_word()
+                printing = frame.command in _PRINT_COMMANDS
+                stack.append(_Frame("sq" if ch == "'" else "dq", "", masked=printing))
+            elif ch in _SEPARATORS:
+                frame.command, frame.word = None, []
+            elif ch in " \t":
+                frame.end_word()
+            elif frame.command is None:
+                frame.word.append(ch)
+        i += 1
+    return "".join(out)
+
+
+class _Frame:
+    """Kontext v `_mask_printed`: příkazová řádka (s rozpoznaným příkazem) nebo uvozovky."""
+
+    __slots__ = ("close", "command", "kind", "masked", "word")
+
+    def __init__(self, kind: str, close: str, *, masked: bool = False) -> None:
+        self.kind = kind
+        self.close = close  # `)` u `$(`, `` ` `` u zpětných apostrofů, jinak ""
+        self.masked = masked  # jen u uvozovek: argument `echo`/`printf`
+        self.command: str | None = None  # None = na řadě je název příkazu
+        self.word: list[str] = []
+
+    def end_word(self) -> None:
+        """Konec slova na pozici příkazu: `echo` je příkaz, `VAR=x` přiřazení před ním."""
+        if self.kind != "cmd" or self.command is not None or not self.word:
+            return
+        name = "".join(self.word)
+        self.word = []
+        if "=" not in name:
+            self.command = name.rsplit("/", 1)[-1]
+
+
+def pipe_to_shell(text: str) -> str | None:
+    """Stažení a rovnou spuštění skriptu v textu příkazu (i přes řádky s `\\` na konci).
+
+    Vrací nalezený úsek příkazu, jinak `None`. Text v uvozovkách za `echo`/`printf` se nehodnotí."""
+    if "curl" not in text and "wget" not in text:
+        return None
+    flat = _mask_printed(_CONTINUATION.sub(" ", text))
+    found = [m for m in (PIPE_TO_SHELL.search(flat), SHELL_FETCH.search(flat)) if m]
+    if not found:
+        return None
+    return min(found, key=lambda m: m.start()).group(0)
+
+
+class _Reference(list[Any]):
+    """GitLab `!reference [.job, script]` – odkaz na jinou část souboru, nic se nevyhodnocuje."""
+
+
+class _GitLabSafeLoader(yaml.SafeLoader):
+    pass
+
+
+_GitLabSafeLoader.add_constructor("!reference", lambda _loader, _node: _Reference())
 # Proměnné GitLabu, jejichž obsah určuje autor MR nebo commitu (nedůvěryhodný vstup).
 GITLAB_UNTRUSTED = (
     "CI_MERGE_REQUEST_TITLE",
@@ -97,9 +222,16 @@ class CiFile:
     nodes_left: int = MAX_FILE_NODES
 
     def line_of(self, needle: str) -> int:
-        for i, line in enumerate(self.text.splitlines(), start=1):
+        lines = self.text.splitlines()
+        for i, line in enumerate(lines, start=1):
             if needle in line:
                 return i
+        # řádek spojený z pokračování (`… \` + další řádek) – podle jeho první části
+        first = needle.split("\\ ", 1)[0].strip()
+        if first and first != needle:
+            for i, line in enumerate(lines, start=1):
+                if first in line:
+                    return i
         return 0
 
 
@@ -108,7 +240,7 @@ def _load(repo: RepoContext, path: str, failed: list[str] | None = None) -> CiFi
     if not text:
         return None
     try:
-        docs = [d for d in yaml.safe_load_all(text) if d is not None]
+        docs = [d for d in yaml.load_all(text, Loader=_GitLabSafeLoader) if d is not None]
     except (yaml.YAMLError, RecursionError, MemoryError, ValueError):
         if failed is not None:
             failed.append(path)
@@ -143,7 +275,8 @@ def _lines(ci: CiFile, value: object) -> Iterator[str]:
     """Skript jako řádky: řetězec i (vnořený) seznam řetězců. Dlouhý řádek se rozdělí na
     překrývající se úseky, aby se nehodnotil celý najednou, ale ani nepřeskočil."""
     for text in _strings(ci, value, lists_only=True):
-        for line in text.splitlines():
+        # řádek končící `\` pokračuje dalším (`curl … \` + `| bash`); `\` zůstane jako hranice
+        for line in _CONTINUATION.sub("\\\\ ", text).splitlines():
             if len(line) <= MAX_LINE:
                 yield line
                 continue
@@ -348,9 +481,9 @@ def _script_rules(check: Check, ci: CiFile, job: str, scripts: list[object]) -> 
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if (m := PIPE_TO_SHELL.search(stripped)) and "pipe" not in seen:
+        if (cmd := pipe_to_shell(stripped)) and "pipe" not in seen:
             seen.add("pipe")
-            out.append(_pipe(check, ci, job, m.group(0), stripped))
+            out.append(_pipe(check, ci, job, cmd, stripped))
         if echoes_secret(stripped) and "log" not in seen:
             seen.add("log")
             out.append(
@@ -503,7 +636,7 @@ def _pipeline_step(
             )
         )
     for line in _lines(ci, step.get("commands")):
-        if m := PIPE_TO_SHELL.search(line):
-            out.append(_pipe(check, ci, name, m.group(0), line.strip()))
+        if cmd := pipe_to_shell(line):
+            out.append(_pipe(check, ci, name, cmd, line.strip()))
             break
     return out

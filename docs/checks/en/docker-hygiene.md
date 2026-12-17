@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Checks Dockerfiles for: `FROM` without a tag or with `:latest`, `FROM` with a tag but no digest (LOW), base images without support (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster`, `alpine:3.18`, `centos:7` … per the bundled table `data/eol.json`, also with a digest, MED), `RUN curl … | sh`, running as root (no `USER` in the final stage), secrets in `ENV`/`ARG`, `ADD` from a URL, `chmod 777` (LOW), downloads without certificate verification in `RUN` (`curl -k`, `--insecure`, `wget --no-check-certificate`), `EXPOSE 22` (LOW) and a missing `.dockerignore`.
+Checks Dockerfiles for: `FROM` without a tag or with `:latest`, `FROM` with a tag but no digest (LOW), base images without support (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster`, `alpine:3.18`, `centos:7` … per the bundled table `data/eol.json`, also with a digest, MED), `RUN curl … | sh`, running as root (no `USER` in the final stage), secrets in `ENV`/`ARG`, `ADD` from a URL, `chmod 777` (LOW), downloads without certificate verification in `RUN` (`curl -k`, also in an option cluster `-fsSLk` and after `sudo`/`env`, `--insecure`, `wget --no-check-certificate`; the value of another option such as `-okernel.tgz` or `-dkey=1` does not count), `EXPOSE 22` (LOW, each occurrence separately) and a missing `.dockerignore`.
 
 ## Why it matters
 

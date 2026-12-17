@@ -21,7 +21,11 @@ import yaml
 
 from repo_doctor import czech
 from repo_doctor.checks.base import Check, RepoContext, register
-from repo_doctor.checks.ci_platforms import gitlab_findings, pipeline_findings
+from repo_doctor.checks.ci_platforms import (
+    gitlab_findings,
+    pipe_to_shell,
+    pipeline_findings,
+)
 from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
@@ -61,14 +65,16 @@ FOREIGN_PR_EVENTS = frozenset(
 )
 # Události s právy repa a tajemstvími, které spouští cizí obsah (PR, komentář).
 PRIVILEGED_EVENTS = frozenset({"pull_request_target", "workflow_run", "issue_comment"})
-# Délky jsou omezené: vzor se pouští i na soubory útočníka a neomezené `[^|;&\n]*` by u řádku
-# s mnoha `curl` bez roury bylo kvadratické.
-PIPE_TO_SHELL = re.compile(
-    r"\b(?:curl|wget)\b[^|;&\n]{0,500}\|\s{0,20}(?:sudo\s+(?:-\S{1,40}\s+){0,10})?(?:ba|z|da)?sh\b"
+# Zápis do souborů, které řídí další kroky jobu (proměnné prostředí, PATH, výstupy):
+# `>> "$GITHUB_ENV"`, `| tee -a "$GITHUB_ENV"`, blok `{ …; } >> "$GITHUB_ENV"`.
+GITHUB_FILE_WRITE = re.compile(
+    r"(?:>>?|\btee(?:[ \t]++-[A-Za-z-]++)*+[ \t])[ \t]*+[\"']?\$\{?"
+    r"(GITHUB_ENV|GITHUB_PATH|GITHUB_OUTPUT)\b"
 )
-# Zápis do souborů, které řídí další kroky jobu (proměnné prostředí, PATH, výstupy).
-GITHUB_FILE_WRITE = re.compile(r">>?\s*[\"']?\$\{?(GITHUB_ENV|GITHUB_PATH|GITHUB_OUTPUT)\b")
 ENV_REF = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
+# `cat >> "$GITHUB_ENV" <<EOF` – obsah až po řádek s oddělovačem jde do souboru
+HEREDOC = re.compile(r"<<-?[ \t]*+[\"']?([A-Za-z_][A-Za-z0-9_]*+)")
+MAX_HEREDOC_LINES = 200
 ARTIFACT_DOWNLOAD = re.compile(
     r"actions/download-artifact|dawidd6/action-download-artifact|\bgh\s+run\s+download\b"
 )
@@ -165,6 +171,12 @@ class Workflow:
                 if isinstance(step, dict):
                     out.append((name, step))
         return out
+
+
+def _env(section: object) -> dict[Any, Any]:
+    """`env:` workflow nebo jobu (jen slovník; výraz `${{ fromJSON(…) }}` se nehodnotí)."""
+    env = section.get("env") if isinstance(section, dict) else None
+    return env if isinstance(env, dict) else {}
 
 
 def _events(data: dict[Any, Any]) -> set[str]:
@@ -538,7 +550,9 @@ class CISecurity(Check):
                 )
             env = step.get("env") if isinstance(step.get("env"), dict) else {}
             if where.startswith("run"):
-                out += self._run_rules(wf, job, run, env or {}, line)
+                # proměnné z `env:` workflow a jobu platí i v kroku (krok je může přepsat)
+                scoped = {**_env(wf.data), **_env(dict(wf.jobs()).get(job)), **(env or {})}
+                out += self._run_rules(wf, job, run, scoped, line)
             step_secrets = bool(SECRET_EXPR.search(run)) or any(
                 SECRET_EXPR.search(str(v)) for v in (env or {}).values()
             )
@@ -623,28 +637,43 @@ class CISecurity(Check):
     ) -> list[Finding]:
         """`curl | sh` a zápis nedůvěryhodných proměnných do GITHUB_ENV / GITHUB_PATH / GITHUB_OUTPUT."""
         out: list[Finding] = []
-        if m := PIPE_TO_SHELL.search(run):
+        if cmd := pipe_to_shell(run):
             out.append(
                 self.finding(
                     _("krok stahuje skript a rovnou ho spouští ({cmd}) · job {job}").format(
-                        cmd=m.group(0)[:80], job=job
+                        cmd=cmd[:80], job=job
                     ),
                     title=_("curl | sh v CI"),
                     severity=Severity.MEDIUM,
                     path=wf.path,
                     line=line,
-                    key=f"pipe:{wf.path}:{job}:{m.group(0)[:80]}",
+                    key=f"pipe:{wf.path}:{job}:{cmd[:80]}",
                     kind="pipe-to-shell",
                     fixable=False,
                 )
             )
         tainted = {str(k) for k, v in env.items() if UNTRUSTED_EXPR.search(normalize_expr(str(v)))}
-        for text_line in run.splitlines():
+        lines = run.splitlines()
+        block_start: int | None = None
+        for i, text_line in enumerate(lines):
+            stripped = text_line.strip()
+            opened = block_start
+            if stripped.startswith("{") and "}" not in stripped:
+                block_start = i  # `{` … `} >> "$GITHUB_ENV"` – zapisuje celý blok
+            elif stripped.startswith("}"):
+                block_start = None
             target = GITHUB_FILE_WRITE.search(text_line)
             if not target:
                 continue
+            scope = [text_line]
+            if stripped.startswith("}") and opened is not None:
+                scope = lines[opened : i + 1]
+            elif heredoc := HEREDOC.search(text_line):
+                end = heredoc.group(1)
+                body = lines[i + 1 : i + 1 + MAX_HEREDOC_LINES]
+                scope += body[: next((n for n, b in enumerate(body) if b.strip() == end), None)]
             # výraz `${{ … }}` přímo v řádku už hlásí injekce do run:, tady jde o proměnné
-            via_env = {n for n in ENV_REF.findall(text_line) if n in tainted}
+            via_env = {n for s in scope for n in ENV_REF.findall(s) if n in tainted}
             if not via_env:
                 continue
             name = target.group(1)
