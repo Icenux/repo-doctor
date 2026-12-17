@@ -4,6 +4,7 @@ import asyncio
 import html
 import re
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -151,11 +152,16 @@ class FakeScanner:
     """Scanner, který vydává předpřipravené výsledky postupně (pro test průběžného plnění)."""
 
     def __init__(
-        self, repos: list[RepoResult], on_event: Callable[[ScanEvent], None], delay: float = 0.05
+        self,
+        repos: list[RepoResult],
+        on_event: Callable[[ScanEvent], None],
+        delay: float = 0.05,
+        hold: asyncio.Event | None = None,
     ) -> None:
         self.repos = repos
         self.on_event = on_event
         self.delay = delay
+        self.hold = hold  # sken stojí před prvním hotovým repem, dokud test událost nenastaví
         self.cancelled = False
 
     def cancel(self) -> None:
@@ -175,6 +181,8 @@ class FakeScanner:
                 )
             )
             await asyncio.sleep(self.delay)
+            if self.hold is not None:
+                await self.hold.wait()
             result.repos.append(r)
             self.on_event(
                 ScanEvent("repo_done", total=len(self.repos), done=i, repo=r.name, result=r)
@@ -186,10 +194,10 @@ class FakeScanner:
 
 
 def fake_factory(
-    repos: list[RepoResult], delay: float = 0.05
+    repos: list[RepoResult], delay: float = 0.05, hold: asyncio.Event | None = None
 ) -> Callable[[Config, ScanOptions, Callable[[ScanEvent], None]], Any]:
     def factory(config: Config, options: ScanOptions, on_event: Callable[[ScanEvent], None]) -> Any:
-        return FakeScanner(repos, on_event, delay)
+        return FakeScanner(repos, on_event, delay, hold)
 
     return factory
 
@@ -199,3 +207,24 @@ def screen_text(app: RepoDoctorApp) -> str:
     svg = app.export_screenshot()
     parts = re.findall(r"<text[^>]*>(.*?)</text>", svg, flags=re.DOTALL)
     return html.unescape("\n".join(parts)).replace("\xa0", " ")
+
+
+async def wait_until(
+    pilot: Any, condition: Callable[[], object], what: str, timeout: float = 30.0
+) -> None:
+    """Čeká na stav aplikace, ne na pevný čas (#277): pod zátěží stroje se pevná pauza nemusí stihnout.
+
+    Mezi pokusy nechá aplikaci zpracovat zprávy; po `timeout` sekundách selže se jménem stavu."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"nedočkal jsem se: {what}")
+        await pilot.pause(0.02)
+
+
+async def settle(app: RepoDoctorApp, pilot: Any) -> None:
+    """Počká, až doběhnou všichni pracovníci – i ti, které spustil teprve jiný pracovník nebo
+    zpráva zpracovaná během čekání (`wait_for_complete` bere jen ty, kteří už existují, #277)."""
+    await pilot.pause(0.3)
+    await wait_until(pilot, lambda: all(w.is_finished for w in app.workers), "pracovníci doběhli")
+    await pilot.pause()

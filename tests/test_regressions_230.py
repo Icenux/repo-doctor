@@ -27,7 +27,7 @@ from tests import factory as fx
 from tests.factory import RepoBuilder
 from tests.helpers import NOW
 from tests.sample import F, repo, sample_result
-from tests.tui_helpers import FakeTools, fake_factory, make_app, notes, screen_text
+from tests.tui_helpers import FakeTools, fake_factory, make_app, notes, screen_text, settle
 
 FIX = "repo-doctor/fixes-2026-12-15"
 
@@ -60,12 +60,6 @@ def result_for(path: Path, **kw: Any) -> ScanResult:
     for k, v in kw.items():
         setattr(result.repos[0], k, v)
     return result
-
-
-async def settle(app: RepoDoctorApp, pilot: Any) -> None:
-    await pilot.pause(0.3)
-    await app.workers.wait_for_complete()
-    await pilot.pause()
 
 
 # ----------------------------------------------------------------------------- 1. jazyk nálezů

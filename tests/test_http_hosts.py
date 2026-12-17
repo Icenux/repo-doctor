@@ -19,6 +19,7 @@ from repo_doctor.netpolicy import HttpHostPolicy, http_allowed_for, parse_rule
 from repo_doctor.sshhelp import explain_ssh_error
 from tests.factory import RepoBuilder, git
 from tests.httpgit import GitHttpServer, git_http_server
+from tests.tui_helpers import settle
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="git http-backend")
 
@@ -390,8 +391,7 @@ async def test_wizard_offers_http_allow_with_risk_explanation(tmp_path: Path) ->
         await pilot.pause()
         assert isinstance(app.screen, WizardScreen)
         await pilot.press("ctrl+s")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
+        await settle(app, pilot)
     cfg = ConfigStore(tmp_path / "config.toml").load()
     assert cfg.allow_http_hosts == ["git.tailnet.ts.net"]
     assert cfg.forges[0].url == "http://git.tailnet.ts.net:3000"

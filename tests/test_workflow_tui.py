@@ -15,10 +15,10 @@ from repo_doctor.tui.screens.fix import FixScreen
 from repo_doctor.tui.screens.publish import PublishScreen
 from tests import factory as fx
 from tests.test_publish import BRANCH, TOKEN, fix_repo
-from tests.test_publish_tui import confirm, press_ok, result_for, settle
+from tests.test_publish_tui import confirm, press_ok, result_for
 from tests.test_tui import _messy, _result_for
 from tests.test_workflow import OK, RUNNING, FakeGitHub, no_sleep
-from tests.tui_helpers import CONFIG, make_app, notes, screen_text
+from tests.tui_helpers import CONFIG, make_app, notes, screen_text, settle, wait_until
 
 pytestmark = pytest.mark.usefixtures("allow_file")
 
@@ -38,6 +38,10 @@ def desktop(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     return sent
 
 
+def _fix_ready(app: RepoDoctorApp) -> bool:
+    return isinstance(app.screen, FixScreen) and app.screen.ready
+
+
 def dash(app: RepoDoctorApp) -> DashboardScreen:
     assert isinstance(app.screen, DashboardScreen)
     return app.screen
@@ -52,7 +56,8 @@ async def test_fix_publish_asks_first_then_reports_a_problem_in_notifications(
         await pilot.pause()
         await pilot.press("f")
         await settle(app, pilot)
-        assert isinstance(app.screen, FixScreen)
+        # D bez připravených oprav nic neudělá – čeká se na stav, ne na pevnou pauzu (#277)
+        await wait_until(pilot, lambda: _fix_ready(app), "léčba připravená")
         await pilot.press("D")  # předvybrané jsou všechny opravy
         dialog = await confirm(app, pilot)  # výchozí volba Zrušit
         text = str(dialog.body)
@@ -64,12 +69,18 @@ async def test_fix_publish_asks_first_then_reports_a_problem_in_notifications(
         await confirm(app, pilot)
         assert any("klávesa P je teď D" in n.message for n in notes(app))
         await press_ok(app, pilot)
+        # workflow startuje z odpovědi dialogu a běží ve vlákně: čeká se na jeho poslední událost
+        await wait_until(
+            pilot,
+            lambda: bool(app.workflows.inbox.entries) and not app.workflows.active(str(repo)),
+            "workflow skončilo",
+        )
         await settle(app, pilot)
         d = dash(app)  # obrazovka léčby se zavřela, workflow běželo na pozadí
         (entry,) = app.workflows.inbox.entries
         assert entry.kind == "refused" and "remote" in entry.text
-        assert not app.workflows.active(str(repo))
-        assert "BĚŽÍ A ČEKÁ · 1" in screen_text(app) and "infra-notes" in screen_text(app)
+        await wait_until(pilot, lambda: "BĚŽÍ A ČEKÁ · 1" in screen_text(app), "blok Běží a čeká")
+        assert "infra-notes" in screen_text(app)
         assert d.rd.workflows.inbox.unread() == 1
     assert "repo-doctor/fixes" not in fx.git(repo, "branch")
     assert desktop and "infra-notes" in desktop[0][1]  # chyba přišla i jako desktopové upozornění
@@ -170,8 +181,7 @@ async def test_publish_page_finishes_the_fix_branch_in_background(
             assert isinstance(dialog, ConfirmDialog) and "ZELENÉ CI" in str(dialog.body)
             await press_ok(app, pilot)
             await settle(app, pilot)
-            await pilot.pause(0.3)
-            await app.workers.wait_for_complete()
+            await settle(app, pilot)
             kinds = [e.kind for e in app.workflows.inbox.entries]
             assert kinds == ["merged", "pr"]
             assert gh.merge_calls == 1 and gh.create_calls == 1

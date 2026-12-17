@@ -116,6 +116,33 @@ def test_screens_never_call_from_thread_directly() -> None:
     assert offenders == []
 
 
+def test_app_never_imports_private_textual_modules() -> None:
+    """Jen veřejné API Textualu (#277): vnitřní moduly (`textual._context`…) se mění bez ohlášení."""
+    src = TUI.parent
+    offenders = [
+        f"{path.relative_to(src)}:{n}: {line.strip()}"
+        for path in sorted(src.rglob("*.py"))
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
+        if re.search(r"^\s*(from|import)\s+textual\.(\w+\.)*_\w", line)
+    ]
+    assert offenders == []
+
+
+async def test_closed_screen_finds_its_app_from_a_thread(tmp_path: Path) -> None:
+    """Vlákno bez kontextu aplikace: zavřená obrazovka vrátí aplikaci zapamatovanou při spuštění."""
+    app = make_app(tmp_path)
+    async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.pause()
+        screen = SyncScreen()
+        app.push_screen(screen)
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        seen: list[object] = []
+        errors = await run_after_close(app, pilot, screen, lambda s: seen.append(s.app))
+        assert errors == [] and seen == [app]
+        assert not screen.is_attached  # zapamatovaná aplikace neznamená, že je obrazovka připojená
+
+
 async def run_after_close(
     app: RepoDoctorApp, pilot: Any, screen: Screen[Any], body: Callable[..., object], *args: Any
 ) -> list[BaseException]:

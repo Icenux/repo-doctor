@@ -10,6 +10,8 @@ name: Týdenní aktualizace závislostí
 # PR vytvořený výchozím GITHUB_TOKENEM CI nespouští – výsledek testů je pak v popisu PR. Bez PATu musí být
 # v Settings → Actions → General zapnuté „Allow GitHub Actions to create and approve pull requests“.
 # Commit vzniká přes API (createCommitOnBranch), takže je podepsaný GitHubem.
+# Komu se PR přiřadí, určuje proměnná repozitáře PR_ASSIGNEE (Settings → Secrets and variables → Actions →
+# Variables, hodnota = uživatelské jméno na GitHubu). Když není nastavená, PR zůstane bez přiřazení.
 # Ruční spuštění: Actions → "Týdenní aktualizace závislostí" → Run workflow.
 on:
   schedule:
@@ -106,6 +108,7 @@ jobs:
           TOKEN: ${{ secrets.DEPENDENCY_PR_TOKEN || github.token }}
           VERIFY: ${{ needs.update.outputs.verify }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          ASSIGNEE: ${{ vars.PR_ASSIGNEE }}
         run: |
           set -euo pipefail
           export GH_TOKEN="$TOKEN"
@@ -158,9 +161,11 @@ jobs:
           if gh pr view "$BRANCH" --json state --jq '.state' 2>/dev/null | grep -q OPEN; then
             gh pr edit "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           else
+            assignee=()
+            if [ -n "$ASSIGNEE" ]; then assignee=(--assignee "$ASSIGNEE"); fi
             # shellcheck disable=SC2086
             gh pr create --base "$DEFAULT_BRANCH" --head "$BRANCH" \
-              --title "$title" --body-file "$RUNNER_TEMP/body.md" --assignee Luquas95 $draft
+              --title "$title" --body-file "$RUNNER_TEMP/body.md" "${assignee[@]}" $draft
           fi
       - name: ověření selhalo
         if: needs.update.outputs.verify == 'failure'

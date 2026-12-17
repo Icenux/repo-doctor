@@ -20,6 +20,7 @@ from repo_doctor.sbom import build, purl, sbom_for_repo
 from repo_doctor.scanner import Scanner, ScanOptions
 from tests.factory import RepoBuilder
 from tests.helpers import ctx
+from tests.tui_helpers import settle
 
 
 @pytest.mark.parametrize(
@@ -266,6 +267,5 @@ async def test_tui_export_sbom(tmp_path: Path) -> None:
         assert isinstance(dialog, InputDialog)
         dialog.query_one("#value").value = str(target)  # type: ignore[attr-defined]
         await pilot.press("enter")
-        await pilot.pause(0.3)
-        await app.workers.wait_for_complete()
+        await settle(app, pilot)
     assert json.loads(target.read_text())["metadata"]["component"]["name"] == "projekt"

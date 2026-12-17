@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ from repo_doctor.masking import register_secret
 from repo_doctor.reports import FORMATS, render
 from repo_doctor.reports.jsonreport import SCHEMA_VERSION, schema_text
 from tests.factory import fake_aws_key
-from tests.sample import NOW, sample_result
+from tests.sample import NOW, grouped_result, sample_result
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
@@ -68,6 +69,24 @@ def test_html_escapes_and_is_self_contained() -> None:
     assert "http://" not in html.replace("http-equiv", "")
     assert "https://" not in html.split("<main>")[0]  # žádné externí zdroje v hlavičce
     assert "prefers-color-scheme:dark" in html
+
+
+def _narrow_css(page: str) -> str:
+    match = re.search(r"@media \(max-width:640px\)\{(.*?)\}\n", page, flags=re.S)
+    assert match is not None
+    return match.group(1)
+
+
+def test_html_narrow_screen_keeps_places_of_a_group() -> None:
+    """Pod 640 px se sloupec „kde“ (i se seznamem míst skupiny) přesune pod nález (#277)."""
+    page = render(grouped_result(), "html", now=NOW)
+    assert "<details class=places>" in page
+    narrow = _narrow_css(page)
+    assert "nth-child(4)" not in narrow  # čtvrtý sloupec se neschovává
+    assert re.search(r"tr\.f>td:nth-child\(n\+3\)\{grid-column:1/-1", narrow)
+    # řádek skrytý filtrem zůstane skrytý (mřížka nesmí přebít `.hidden`)
+    assert "tr.f:not(.hidden){display:grid" in narrow
+    assert "<script src" not in page and "<link" not in page  # pořád bez externích zdrojů
 
 
 def test_markdown_code_span_keeps_backticks() -> None:
