@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -30,8 +32,9 @@ from repo_doctor import (
     secrets_scan,
     sync,
 )
+from repo_doctor.allowstats import allow_stats
 from repo_doctor.checks import all_checks
-from repo_doctor.checks.base import RepoContext
+from repo_doctor.checks.base import INCOMPLETE_ID, RepoContext
 from repo_doctor.config import (
     AllowEntry,
     Config,
@@ -43,9 +46,27 @@ from repo_doctor.config import (
     load_repo_overrides,
 )
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.masking import redact
-from repo_doctor.models import Category, Finding, Patch, RepoResult, ScanResult, Severity
-from repo_doctor.scoring import band
+from repo_doctor.grouping import groups as finding_groups
+from repo_doctor.masking import mask_email, redact
+from repo_doctor.models import (
+    Category,
+    Finding,
+    Patch,
+    RepoDetails,
+    RepoResult,
+    ScanResult,
+    Severity,
+)
+from repo_doctor.scoring import (
+    HIGH_BAND_TOP,
+    MINOR_MAX,
+    PENALTY,
+    PER_CHECK_CAP,
+    band,
+    breakdown,
+    deductions,
+    guessed_high,
+)
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
@@ -53,7 +74,22 @@ if TYPE_CHECKING:
 MAX_LIMIT = 100
 MAX_TEXT = 500
 MAX_PREVIEW = 8000
-StateFilter = Literal["all", "problems", "clean", "dirty", "unpushed", "unchecked"]
+MAX_DATA_KEYS = 30  # pole `data` jednoho nálezu
+MAX_DATA_ITEMS = 50  # položky seznamu v `data`, otisky jedné skupiny
+# klíč verdiktu ověření tokenu v `Finding.data` (= `liveness.DATA_KEY`); modul `liveness` se
+# sem schválně nenačítá – MCP server tokeny nikdy neověřuje (#258)
+LIVENESS_KEY = "liveness"
+StateFilter = Literal[
+    "all",
+    "problems",
+    "clean",
+    "dirty",
+    "unpushed",
+    "unchecked",
+    "no_remote",
+    "hosting_only",
+    "incomplete",
+]
 
 
 def _safe_diff(diff: str) -> str:
@@ -75,6 +111,28 @@ def _safe_diff(diff: str) -> str:
 def _text(value: str | None, limit: int = MAX_TEXT) -> str:
     text = redact(value or "")
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+# e-mailová adresa v libovolném textu (data nálezů, jména autorů, důvody allowlistu…)
+_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+
+def _safe(value: str | None, limit: int = MAX_TEXT) -> str:
+    """Jako `_text`, navíc maskuje e-maily (`u***@domena`) – pro pole, která nesestavila
+    kontrola s maskováním sama (data nálezů, údaje z hostingu, záznamy allowlistu)."""
+    return _text(_EMAIL.sub(lambda m: mask_email(m.group(0)), redact(value or "")), limit)
+
+
+def _safe_data(data: dict[str, str | int | list[str]]) -> dict[str, str | int | list[str]]:
+    out: dict[str, str | int | list[str]] = {}
+    for key, value in list(data.items())[:MAX_DATA_KEYS]:
+        if isinstance(value, list):
+            out[_safe(key, 60)] = [_safe(str(v), 200) for v in value[:MAX_DATA_ITEMS]]
+        elif isinstance(value, str):
+            out[_safe(key, 60)] = _safe(value, 300)
+        else:
+            out[_safe(key, 60)] = value
+    return out
 
 
 # ------------------------------------------------------------------ modely výstupů
@@ -99,6 +157,15 @@ class RepoSummary(BaseModel):
     unpushed: int
     forge: str | None
     visibility: str
+    hosting_only: bool = Field(
+        False, description="Only on the hosting; scanned from a cached copy, no local clone."
+    )
+    archived: bool = False
+    untrusted_owner: bool = False
+    allowlisted: int = Field(0, description="Findings hidden by the allowlist.")
+    scan_incomplete: bool = Field(
+        False, description="A `scan-incomplete` finding: some check could not finish."
+    )
 
 
 class RepoList(BaseModel):
@@ -110,6 +177,46 @@ class RemoteSummary(BaseModel):
     name: str
     url: str = Field(description="Remote URL without credentials.")
     forge: str | None
+    host: str | None = None
+    owner_path: str | None = None
+
+
+class SyncOut(BaseModel):
+    """Current branch against its upstream, read from local refs (no fetch)."""
+
+    state: str = Field(
+        description="clean | ahead | behind | diverged | no-upstream | detached | untrusted | error"
+    )
+    upstream: str | None = None
+    ahead: int = 0
+    behind: int = 0
+    dirty: int = Field(0, description="Changed tracked files (staged, modified, conflicted).")
+    can_fast_forward: bool = False
+    reason: str | None = Field(None, description="Why a fast-forward is not possible now.")
+
+
+class CommitOut(BaseModel):
+    sha: str
+    subject: str
+
+
+class FixBranchOut(BaseModel):
+    """Publishing state of the repo-doctor fix branch, from local refs only."""
+
+    branch: str | None = Field(
+        None, description="Newest unmerged `repo-doctor/fixes-*` branch; null when none."
+    )
+    default_branch: str | None = None
+    remote: str | None = None
+    pushed: bool | None = Field(
+        None, description="The branch is on the remote in the same state; null without a remote."
+    )
+    commits: list[CommitOut] = Field(default_factory=list)
+    can_merge_local: bool = False
+    merge_local_note: str = ""
+    no_remote: bool = False
+    default_ahead: int = Field(0, description="Commits of the default branch not on any remote.")
+    note: str = Field("", description="Why there is nothing to publish, or why no remote.")
 
 
 class RepoStatus(BaseModel):
@@ -125,6 +232,88 @@ class RepoStatus(BaseModel):
     untrusted_owner: bool
     hosting_only: bool
     remotes: list[RemoteSummary]
+    errors: dict[str, str]
+    forge: str | None = None
+    visibility: str = "unknown"
+    archived: bool = False
+    web_url: str | None = None
+    commit_count: int = 0
+    pulse_30d: list[int] = Field(
+        default_factory=list, description="Commits per day over the last 30 days, oldest first."
+    )
+    sync: SyncOut | None = Field(
+        None,
+        description="Ahead/behind against the upstream from local refs (no fetch); null for a "
+        "hosting-only or untrusted repository.",
+    )
+    fix_branch: FixBranchOut | None = Field(
+        None,
+        description="Publishing state of the fix branch (local refs; PR and CI on the hosting "
+        "are not read); null for a hosting-only or untrusted repository.",
+    )
+
+
+class SeverityDeduction(BaseModel):
+    severity: str
+    findings: int
+    points: int = Field(description="Points deducted after the per-check caps.")
+    cap: int = Field(description="Most points one check can deduct at this severity.")
+    capped: bool = Field(description="A per-check cap applied (points < findings × penalty).")
+
+
+class ScoreBreakdown(BaseModel):
+    """How the score is composed, like the score line on the repository card."""
+
+    by_severity: list[SeverityDeduction]
+    guessed_high: SeverityDeduction | None = Field(
+        None,
+        description="HIGH findings with confidence `guess`: deduct points, never set the "
+        "HIGH band.",
+    )
+    high_points: int = Field(description="Deduction of certain/likely HIGH findings.")
+    minor_raw: int = Field(description="Deduction of MED, LOW and HIGH guesses before damping.")
+    minor: int = Field(description="`minor_raw` after damping (approaches `minor_max`).")
+    minor_max: int = MINOR_MAX
+    high_band_top: int = Field(
+        HIGH_BAND_TOP, description="With a certain/likely HIGH finding the score is 1–this."
+    )
+
+
+class HostingOut(BaseModel):
+    """Hosting data from the last online scan (repository card header)."""
+
+    ci: str | None = Field(None, description="Last CI state on the default branch.")
+    ci_number: int | None = None
+    protected: bool | None = Field(None, description="Default-branch protection; null = unknown.")
+    alerts: int | None = Field(None, description="Open security alerts; null = unknown.")
+    open_prs: int | None = None
+    default_branch: str | None = None
+
+
+class DetailsOut(RepoDetails):
+    """Languages, size, dependencies, history and hosting data (field names as in the JSON
+    report `repos[].details`); texts masked."""
+
+
+class RepoCard(BaseModel):
+    name: str
+    path: str
+    score: int | None
+    band: str
+    counts: dict[str, int]
+    score_breakdown: ScoreBreakdown | None = Field(
+        None, description="null when the repository could not be checked."
+    )
+    hosting: HostingOut | None = Field(
+        None, description="null without hosting data; then `hosting_note` says why."
+    )
+    hosting_note: str | None = None
+    details: DetailsOut
+    allowlisted: int
+    hidden_fakes: int = Field(
+        description="Obviously made-up secret values hidden (config hide_fake_secrets)."
+    )
+    skipped: dict[str, str] = Field(description="check id → why the check was skipped.")
     errors: dict[str, str]
 
 
@@ -147,6 +336,32 @@ class FindingOut(BaseModel):
         "refuse it when the fix is applied (the reason is then shown instead of the fix)."
     )
     fingerprint: str = Field(description="Stable id of the finding; pass it to `allowlist_add`.")
+    kind: str | None = Field(None, description="Rule within the check (e.g. the secret type).")
+    path: str | None = None
+    line: int | None = None
+    commit: str | None = None
+    commit_date: str | None = None
+    data: dict[str, str | int | list[str]] = Field(
+        default_factory=dict,
+        description="Check details (e.g. missing items, vulnerability IDs), masked; lists are "
+        f"cut to {MAX_DATA_ITEMS} items.",
+    )
+    liveness: str | None = Field(
+        None,
+        description="Result of a token check the user ran in the app: live | dead | unknown; "
+        "null when not checked. This server never checks tokens itself.",
+    )
+
+
+class GroupOut(BaseModel):
+    id: str = Field(description="Check ID shared by all findings of the group")
+    kind: str | None = None
+    title: str
+    severity: str = Field(description="Most severe finding of the group")
+    count: int
+    fingerprints: list[str] = Field(
+        description=f"Fingerprints of the grouped findings (at most {MAX_DATA_ITEMS})."
+    )
 
 
 class WriteOut(BaseModel):
@@ -161,6 +376,12 @@ class WriteOut(BaseModel):
 class FindingList(BaseModel):
     page: Page
     findings: list[FindingOut]
+    groups: list[GroupOut] = Field(
+        default_factory=list,
+        description="`repo_findings` only: findings of the same check and rule among all "
+        "matching findings (not only this page), shown as one row in the app. Only "
+        "presentation: score and allowlist work with the individual findings.",
+    )
 
 
 class ScanSummaryOut(BaseModel):
@@ -178,6 +399,23 @@ class ScanSummaryOut(BaseModel):
         "null for a scan saved by an older version.",
     )
     warnings: list[str] = Field(default_factory=list)
+    started_at: str | None = None
+    cancelled: bool = False
+    tool_version: str | None = None
+    no_pulse: int = Field(0, description="Repositories without a commit for `no_pulse_days`.")
+    unchecked: int = Field(0, description="Repositories that could not be checked.")
+    incomplete: int = Field(0, description="Repositories with a `scan-incomplete` finding.")
+    allowlisted: int = Field(0, description="Findings hidden by the allowlist, all repos.")
+    hosting_issues: dict[str, list[str]] = Field(
+        default_factory=dict, description="Hosting name → problems seen during the scan."
+    )
+    delta: dict[str, int] = Field(
+        default_factory=dict,
+        description="Change between the last two recorded scans (app and scheduled scans), "
+        "e.g. {'high': 2, 'low': -5, 'no_pulse': 1}; empty without two recorded scans.",
+    )
+    delta_from: str | None = Field(None, description="Time of the older of the two scans.")
+    delta_to: str | None = Field(None, description="Time of the newer of the two scans.")
 
 
 class CheckExplanation(BaseModel):
@@ -185,7 +423,82 @@ class CheckExplanation(BaseModel):
     title: str
     severity: str
     category: str
-    text: str = Field(description="Markdown documentation (in Czech).")
+    text: str = Field(description="Markdown documentation (in the server's language).")
+
+
+class AllowEntryOut(BaseModel):
+    fingerprint: str
+    check: str | None
+    repo: str | None = Field(description="Repository name; null = applies to every repo.")
+    kind: str | None = Field(
+        description="false_positive | accepted_risk | test_data; null = older entry or "
+        "a free-text reason."
+    )
+    reason: str
+
+
+class NoisyCheck(BaseModel):
+    check: str
+    count: int
+
+
+class AllowStatsOut(BaseModel):
+    total: int
+    by_kind: dict[str, int] = Field(description="Entries by kind; `none` = no kind.")
+    noisy: list[NoisyCheck] = Field(description="Checks most often hidden as false positives.")
+
+
+class AllowlistOut(BaseModel):
+    page: Page
+    entries: list[AllowEntryOut]
+    stats: AllowStatsOut = Field(description="Over all entries visible to this server.")
+
+
+class RootOut(BaseModel):
+    path: str
+    enabled: bool
+    depth: int
+    exclude: list[str]
+    follow_symlinks: bool
+
+
+class HostingConfigOut(BaseModel):
+    name: str
+    type: str
+    url: str | None
+    user: str | None
+    org: str | None
+    enabled: bool
+    token_source: str | None = Field(
+        description="Where the token comes from (keyring, file, env, cmd, none); the token "
+        "itself, its variable and its command are never shown."
+    )
+    clone_protocol: str
+    scan_remote: bool
+    issues: list[str] = Field(description="Problems seen with this hosting in the last scan.")
+
+
+class ToolOut(BaseModel):
+    id: str
+    binary: str
+    purpose: str
+    installed: bool
+    source: str = Field(description="system | downloaded | missing")
+    version: str | None = Field(None, description="Only for a binary downloaded by repo-doctor.")
+    outdated: bool = False
+
+
+class MCPSettingsOut(BaseModel):
+    network: bool
+    restrict_to_roots: bool
+    writes: list[str]
+
+
+class SetupOut(BaseModel):
+    roots: list[RootOut] = Field(description="Watched folders.")
+    hostings: list[HostingConfigOut]
+    tools: list[ToolOut] = Field(description="Optional external programs.")
+    mcp: MCPSettingsOut
 
 
 # ------------------------------------------------------------------ jádro
@@ -212,11 +525,95 @@ def _summary(repo: RepoResult) -> RepoSummary:
         unpushed=repo.state.unpushed,
         forge=repo.forge,
         visibility=repo.visibility,
+        hosting_only=repo.hosting_only,
+        archived=repo.archived,
+        untrusted_owner=repo.untrusted_owner,
+        allowlisted=repo.allowlisted,
+        scan_incomplete=_incomplete(repo),
     )
+
+
+def _incomplete(repo: RepoResult) -> bool:
+    return any(f.check_id == INCOMPLETE_ID for f in repo.findings)
+
+
+def _score_breakdown(repo: RepoResult) -> ScoreBreakdown | None:
+    if repo.score is None:
+        return None
+    rows = [
+        SeverityDeduction(
+            severity=sev.value,
+            findings=n,
+            points=lost,
+            cap=PER_CHECK_CAP[sev],
+            capped=lost < n * PENALTY[sev],
+        )
+        for sev, (n, lost) in breakdown(repo.findings).items()
+        if n
+    ]
+    guesses, guess_lost = guessed_high(repo.findings)
+    guessed = (
+        SeverityDeduction(
+            severity=Severity.HIGH.value,
+            findings=guesses,
+            points=guess_lost,
+            cap=PER_CHECK_CAP[Severity.HIGH],
+            capped=guess_lost < guesses * PENALTY[Severity.HIGH],
+        )
+        if guesses
+        else None
+    )
+    d = deductions(repo.findings)
+    return ScoreBreakdown(
+        by_severity=rows,
+        guessed_high=guessed,
+        high_points=d.high,
+        minor_raw=d.minor_raw,
+        minor=d.minor,
+    )
+
+
+def _hosting(repo: RepoResult) -> HostingOut | None:
+    info = repo.forge_info
+    if "ci" not in info:  # jen po online skenu s připojeným hostingem
+        return None
+
+    def num(key: str) -> int | None:
+        value = info.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    protected = info.get("protected")
+    default = info.get("default_branch")
+    return HostingOut(
+        ci=_safe(str(info["ci"]), 40) if info.get("ci") is not None else None,
+        ci_number=num("ci_number"),
+        protected=protected if isinstance(protected, bool) else None,
+        alerts=num("alerts"),
+        open_prs=num("open_items"),
+        default_branch=_safe(default, 200) if isinstance(default, str) else None,
+    )
+
+
+def _details(d: RepoDetails) -> DetailsOut:
+    out = DetailsOut.model_validate(d.model_dump())
+    out.license = _safe(d.license, 100) or None
+    out.last_tag = _safe(d.last_tag, 200) or None
+    out.forge_description = _safe(d.forge_description, 300) or None
+    out.forge_topics = [_safe(t, 60) for t in d.forge_topics[:MAX_DATA_ITEMS]]
+    out.languages = out.languages[:MAX_DATA_ITEMS]
+    out.ecosystems = out.ecosystems[:MAX_DATA_ITEMS]
+    for author in out.top_authors:
+        author.name = _safe(author.name, 100)
+    return out
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
 
 
 def _finding(repo: RepoResult, f: Finding) -> FindingOut:
     where = f.location.render()
+    verdict = f.data.get(LIVENESS_KEY)
     return FindingOut(
         repo=repo.name,
         check_id=f.check_id,
@@ -229,6 +626,25 @@ def _finding(repo: RepoResult, f: Finding) -> FindingOut:
         snippet=_text(f.snippet, 200) or None,
         fixable=f.fixable,
         fingerprint=f.fingerprint(repo.name),
+        kind=_text(f.kind, 100) or None,
+        path=_text(f.location.path, 300) or None,
+        line=f.location.line,
+        commit=f.location.commit,
+        commit_date=_iso(f.location.commit_date),
+        data=_safe_data(f.data),
+        liveness=verdict if verdict in ("live", "dead", "unknown") else None,
+    )
+
+
+def _group(repo: RepoResult, members: list[Finding]) -> GroupOut:
+    first = members[0]
+    return GroupOut(
+        id=first.check_id,
+        kind=_text(first.kind, 100) or None,
+        title=_text(first.title, 200),
+        severity=max((f.severity for f in members), key=lambda s: s.rank).value,
+        count=len(members),
+        fingerprints=[f.fingerprint(repo.name) for f in members[:MAX_DATA_ITEMS]],
     )
 
 
@@ -247,11 +663,13 @@ class RepoDoctorTools:
         save: Callable[[ScanResult], object] | None = history.save_last_scan,
         store: ConfigStore | None = None,
         watch: bool = False,
+        scan_history: Callable[[], list[history.HistoryEntry]] = history.entries,
     ) -> None:
         self._config = config
         self._store = store
         self._load = load
         self._save = save
+        self._history = scan_history
         self._result: ScanResult | None = None
         # watch: dlouho běžící server hlídá změny souborů, které mezitím udělala aplikace (TUI)
         self._watch = watch
@@ -347,6 +765,9 @@ class RepoDoctorTools:
             "dirty": lambda r: r.state.uncommitted > 0,
             "unpushed": lambda r: r.state.unpushed > 0,
             "unchecked": lambda r: r.score is None,
+            "no_remote": lambda r: not r.remotes and not r.hosting_only,
+            "hosting_only": lambda r: r.hosting_only,
+            "incomplete": _incomplete,
         }
         repos = [r for r in repos if checks[state](r)]
         if min_score is not None:
@@ -374,8 +795,91 @@ class RepoDoctorTools:
             untrusted_owner=r.untrusted_owner,
             hosting_only=r.hosting_only,
             remotes=[
-                RemoteSummary(name=m.name, url=_text(m.url, 300), forge=m.forge) for m in r.remotes
+                RemoteSummary(
+                    name=m.name,
+                    url=_text(m.url, 300),
+                    forge=m.forge,
+                    host=m.host,
+                    owner_path=_text(m.owner_path, 300) or None,
+                )
+                for m in r.remotes
             ],
+            errors={k: _text(v, 300) for k, v in r.errors.items()},
+            forge=r.forge,
+            visibility=r.visibility,
+            archived=r.archived,
+            web_url=_text(r.web_url, 300) or None,
+            commit_count=s.commit_count,
+            pulse_30d=list(s.pulse),
+            sync=self._sync_state(r),
+            fix_branch=self._fix_branch_state(r),
+        )
+
+    def _local_repo(self, r: RepoResult) -> Path | None:
+        """Lokální klon, ze kterého jde číst stav gitu (ne kopie z hostingu, ne cizí repo)."""
+        if r.hosting_only or r.untrusted_owner:
+            return None
+        path = Path(r.path)
+        return path if (path / ".git").exists() else None
+
+    def _sync_state(self, r: RepoResult) -> SyncOut | None:
+        path = self._local_repo(r)
+        if path is None:
+            return None
+        st = sync.status(path)  # bez fetch: jen místní refy
+        return SyncOut(
+            state=st.state,
+            upstream=_text(st.upstream, 200) or None,
+            ahead=st.ahead,
+            behind=st.behind,
+            dirty=st.dirty,
+            can_fast_forward=st.can_fast_forward,
+            reason=_text(st.reason, 300) or None,
+        )
+
+    def _fix_branch_state(self, r: RepoResult) -> FixBranchOut | None:
+        path = self._local_repo(r)
+        if path is None:
+            return None
+        try:
+            st = publish.local_status(Git(path), self.config)
+        except (GitError, OSError) as err:
+            return FixBranchOut(note=_text(str(err), 300))
+        return FixBranchOut(
+            branch=st.branch,
+            default_branch=st.default,
+            remote=st.remote,
+            pushed=st.pushed,
+            commits=[
+                CommitOut(sha=c.short, subject=_safe(c.subject, 200))
+                for c in st.commits[:MAX_DATA_ITEMS]
+            ],
+            can_merge_local=st.can_merge_local,
+            merge_local_note=_text(st.merge_local_note, 300),
+            no_remote=st.no_remote,
+            default_ahead=st.default_ahead,
+            note=_text(st.local_note or st.hosting_note, 300),
+        )
+
+    def repo_card(self, repo: str) -> RepoCard:
+        r = self._repo(repo)
+        hosting = _hosting(r)
+        note = None
+        if hosting is None:
+            note = _text(r.skipped.get("forge-ci-failing") or "no hosting data in the scan", 300)
+        return RepoCard(
+            name=r.name,
+            path=r.path,
+            score=r.score,
+            band=band(r).value,
+            counts={s.value: n for s, n in r.counts().items()},
+            score_breakdown=_score_breakdown(r),
+            hosting=hosting,
+            hosting_note=note,
+            details=_details(r.details),
+            allowlisted=r.allowlisted,
+            hidden_fakes=r.hidden_fakes,
+            skipped={k: _text(v, 300) for k, v in r.skipped.items()},
             errors={k: _text(v, 300) for k, v in r.errors.items()},
         )
 
@@ -388,7 +892,11 @@ class RepoDoctorTools:
         limit: int = 25,
     ) -> FindingList:
         r = self._repo(repo)
-        return self._findings([(r, f) for f in r.findings], min_severity, category, offset, limit)
+        out = self._findings([(r, f) for f in r.findings], min_severity, category, offset, limit)
+        matching = self._filter([(r, f) for f in r.findings], min_severity, category)
+        grouped = finding_groups(self._sorted(matching))
+        out.groups = [_group(r, list(g.findings)) for g in grouped[:MAX_LIMIT]]
+        return out
 
     def search_findings(
         self,
@@ -411,6 +919,23 @@ class RepoDoctorTools:
             ]
         return self._findings(pairs, min_severity, category, offset, limit)
 
+    @staticmethod
+    def _filter(
+        pairs: list[tuple[RepoResult, Finding]], min_severity: str | None, category: str | None
+    ) -> list[tuple[RepoResult, Finding]]:
+        sev = _sev(min_severity)
+        if sev is not None:
+            pairs = [(r, f) for r, f in pairs if f.severity.rank >= sev.rank]
+        if category:
+            cat = Category(category.lower())
+            pairs = [(r, f) for r, f in pairs if f.category is cat]
+        return pairs
+
+    @staticmethod
+    def _sorted(pairs: list[tuple[RepoResult, Finding]]) -> list[Finding]:
+        """Pořadí jako `findings` (od nejzávažnějšího, pak podle kontroly)."""
+        return [f for _r, f in sorted(pairs, key=lambda p: (-p[1].severity.rank, p[1].check_id))]
+
     def _findings(
         self,
         pairs: list[tuple[RepoResult, Finding]],
@@ -419,12 +944,7 @@ class RepoDoctorTools:
         offset: int,
         limit: int,
     ) -> FindingList:
-        sev = _sev(min_severity)
-        if sev is not None:
-            pairs = [(r, f) for r, f in pairs if f.severity.rank >= sev.rank]
-        if category:
-            cat = Category(category.lower())
-            pairs = [(r, f) for r, f in pairs if f.category is cat]
+        pairs = self._filter(pairs, min_severity, category)
         pairs.sort(key=lambda p: (-p[1].severity.rank, p[0].name, p[1].check_id))
         page = _page(len(pairs), offset, limit)
         items = pairs[page.offset : page.offset + page.limit]
@@ -434,8 +954,10 @@ class RepoDoctorTools:
         result = self.result()
         if result is None:
             return ScanSummaryOut(available=False)
-        s = result.summary(self.config.limits.no_pulse_days)
+        visible = self._visible()
+        s = ScanResult(repos=visible).summary(self.config.limits.no_pulse_days)
         warnings = [_text(w, 300) for w in result.warnings[:20]]
+        delta, since, until = self._delta()
         # texty nálezů jsou v jazyce skenu (psát ho mohlo TUI nebo plánovaný sken v jiném jazyce)
         current = i18n.language()
         if result.language and result.language != current:
@@ -455,7 +977,38 @@ class RepoDoctorTools:
             low=s.by_severity[Severity.LOW],
             health=s.health,
             warnings=warnings,
+            started_at=result.started_at.isoformat(),
+            cancelled=result.cancelled,
+            tool_version=result.tool_version or None,
+            no_pulse=s.no_pulse,
+            unchecked=sum(1 for r in visible if r.score is None),
+            incomplete=sum(1 for r in visible if _incomplete(r)),
+            allowlisted=sum(r.allowlisted for r in visible),
+            hosting_issues={
+                _text(name, 100): [_safe(i, 300) for i in items[:20]]
+                for name, items in list(result.hosting_issues.items())[:20]
+            },
+            delta=delta,
+            delta_from=since,
+            delta_to=until,
         )
+
+    def _delta(self) -> tuple[dict[str, int], str | None, str | None]:
+        """Změna mezi posledními dvěma zaznamenanými skeny (panel „Od včerejška“ v aplikaci).
+
+        Historie má jen součty za všechna repa. Když server vidí jen část rep
+        (`restrict_to_roots`), rozdíl by prozradil pohyb v repech mimo rozsah – proto se nevrací."""
+        current_result = self.result()
+        if current_result is not None and len(self._visible()) != len(current_result.repos):
+            return {}, None, None
+        try:
+            items = self._history()
+        except OSError:
+            return {}, None, None
+        if len(items) < 2:
+            return {}, None, None
+        previous, current = items[-2], items[-1]
+        return history.delta(current, previous), previous.ts.isoformat(), current.ts.isoformat()
 
     async def scan(self, repo: str | None = None, timeout_s: float = 120.0) -> ScanSummaryOut:
         from repo_doctor.discovery import DiscoveredRepo
@@ -523,6 +1076,101 @@ class RepoDoctorTools:
             severity=check.severity.value,
             category=check.category.value,
             text=doc.text,
+        )
+
+    def allowlist_entries(
+        self,
+        check_id: str | None = None,
+        kind: str | None = None,
+        offset: int = 0,
+        limit: int = 25,
+    ) -> AllowlistOut:
+        entries = list(self.config.allowlist)
+        if self.config.mcp.restrict_to_roots:
+            # záznam pro konkrétní repo jen tehdy, když je repo vidět; obecné (bez repa) vždy
+            result = self.result()
+            names = {r.name for r in self._visible()} if result is not None else set()
+            entries = [e for e in entries if e.repo is None or e.repo in names]
+        stats = allow_stats(entries)
+        if check_id:
+            entries = [e for e in entries if e.check == check_id]
+        if kind:
+            wanted = None if kind == "none" else kind
+            entries = [e for e in entries if e.kind == wanted]
+        page = _page(len(entries), offset, limit)
+        items = entries[page.offset : page.offset + page.limit]
+        return AllowlistOut(
+            page=page,
+            entries=[
+                AllowEntryOut(
+                    fingerprint=e.hash,
+                    check=e.check,
+                    repo=_text(e.repo, 200) or None,
+                    kind=e.kind,
+                    reason=_safe(e.reason, 200),
+                )
+                for e in items
+            ],
+            stats=AllowStatsOut(
+                total=stats.total,
+                by_kind={(k or "none"): n for k, n in stats.by_kind.items()},
+                noisy=[NoisyCheck(check=c, count=n) for c, n in stats.noisy[:20]],
+            ),
+        )
+
+    def setup_overview(self) -> SetupOut:
+        from repo_doctor import tools as ext_tools
+        from repo_doctor.masking import redact_url_credentials
+
+        cfg = self.config
+        result = self.result()
+        issues = result.hosting_issues if result is not None else {}
+        out_tools = []
+        for st in ext_tools.status():
+            source = "missing" if st.path is None else "downloaded" if st.downloaded else "system"
+            out_tools.append(
+                ToolOut(
+                    id=st.tool.id,
+                    binary=st.tool.binary,
+                    purpose=_text(st.tool.purpose, 200),
+                    installed=st.installed,
+                    source=source,
+                    version=st.version,
+                    outdated=st.outdated,
+                )
+            )
+        return SetupOut(
+            roots=[
+                RootOut(
+                    path=r.path,
+                    enabled=r.enabled,
+                    depth=r.depth,
+                    exclude=[_text(x, 200) for x in r.exclude[:MAX_DATA_ITEMS]],
+                    follow_symlinks=r.follow_symlinks,
+                )
+                for r in cfg.roots
+            ],
+            hostings=[
+                HostingConfigOut(
+                    name=f.name,
+                    type=f.type,
+                    url=_text(redact_url_credentials(f.url), 300) if f.url else None,
+                    user=_safe(f.user, 100) or None,
+                    org=_safe(f.org, 100) or None,
+                    enabled=f.enabled,
+                    token_source=f.token_source,
+                    clone_protocol=f.clone_protocol,
+                    scan_remote=f.scan_remote,
+                    issues=[_safe(i, 300) for i in issues.get(f.name, [])[:20]],
+                )
+                for f in cfg.forges
+            ],
+            tools=out_tools,
+            mcp=MCPSettingsOut(
+                network=cfg.mcp.network,
+                restrict_to_roots=cfg.mcp.restrict_to_roots,
+                writes=list(cfg.mcp.writes),
+            ),
         )
 
     # -- zápisy (každý jde zapnout zvlášť v `[mcp] writes`; bez confirm=true jen náhled)
@@ -734,7 +1382,10 @@ It only sees repositories under the folders the user watches. By default this se
 read-only: it never modifies repositories, never fetches or clones, and runs offline unless
 the user enabled `[mcp] network = true`. Secrets and e-mail addresses are always masked.
 Start with `last_scan_summary`; if no scan is available, call `scan`. Then use `list_repos`,
-`repo_findings` and `explain_check`.
+`repo_findings` (findings with location, data, confidence and groups), `repo_status` (git state,
+ahead/behind, fix branch), `repo_card` (score breakdown, hosting data, code and history
+statistics) and `explain_check`. `allowlist_entries` lists hidden findings with their reasons,
+`setup_overview` the watched folders, hostings (never tokens) and optional tools.
 """
 
 WRITE_INSTRUCTIONS = """\
@@ -774,7 +1425,8 @@ def build_server(tools: RepoDoctorTools) -> MCPServer:
         """List scanned repositories, worst score first.
 
         Filters: `root` (a watched folder as configured, or a path prefix), `state`
-        (all | problems | clean | dirty | unpushed | unchecked), `min_score` / `max_score`.
+        (all | problems | clean | dirty | unpushed | unchecked | no_remote | hosting_only |
+        incomplete), `min_score` / `max_score`.
         Paged with `offset` and `limit` (max 100); follow `page.next_offset`.
 
         Example: list_repos(state="problems", max_score=60)
@@ -783,13 +1435,26 @@ def build_server(tools: RepoDoctorTools) -> MCPServer:
 
     @server.tool(annotations=ro)
     def repo_status(repo: str) -> RepoStatus:
-        """Git state of one repository from the last scan: branch, HEAD, uncommitted and
-        unpushed changes, remotes (without credentials) and scan errors.
+        """Git state of one repository: branch, HEAD, uncommitted and unpushed changes,
+        remotes (without credentials), scan errors and the 30-day commit pulse from the last
+        scan; `sync` (ahead/behind the upstream) and `fix_branch` (publishing state of the
+        repo-doctor fix branch) are read now from local refs – no fetch, no network.
 
         `repo` is the repository name or its full path.
         Example: repo_status(repo="api-gateway")
         """
         return tools.repo_status(repo)
+
+    @server.tool(annotations=ro)
+    def repo_card(repo: str) -> RepoCard:
+        """The repository card: score, band and how the score is composed (deductions per
+        severity with per-check caps), hosting data (CI, branch protection, alerts, open PRs),
+        languages, size, dependencies, history and hosting statistics, allowlisted and
+        skipped checks. All from the last scan.
+
+        Example: repo_card(repo="api-gateway")
+        """
+        return tools.repo_card(repo)
 
     @server.tool(annotations=ro)
     def repo_findings(
@@ -799,7 +1464,10 @@ def build_server(tools: RepoDoctorTools) -> MCPServer:
         offset: int = 0,
         limit: int = 25,
     ) -> FindingList:
-        """Findings of one repository, most severe first. Secrets are masked.
+        """Findings of one repository, most severe first. Secrets and e-mails are masked.
+        Each finding has its confidence, rule (`kind`), location and check `data`, plus the
+        result of a token check the user ran in the app; `groups` lists findings of the same
+        check and rule.
 
         `min_severity`: high | medium | low. `category`: security | maintenance | git | forge.
         Example: repo_findings(repo="infra-notes", min_severity="high")
@@ -824,11 +1492,38 @@ def build_server(tools: RepoDoctorTools) -> MCPServer:
 
     @server.tool(annotations=ro)
     def last_scan_summary() -> ScanSummaryOut:
-        """Summary of the last scan: time, repo count, findings by severity, overall health.
+        """Summary of the last scan: time, repo count, findings by severity, overall health,
+        unchecked and incomplete repos, hosting problems and the change between the last two
+        recorded scans (`delta`).
 
         `available` is false when no scan has been run yet – call `scan` then.
         """
         return tools.last_scan_summary()
+
+    @server.tool(annotations=ro)
+    def allowlist_entries(
+        check_id: str | None = None,
+        kind: str | None = None,
+        offset: int = 0,
+        limit: int = 25,
+    ) -> AllowlistOut:
+        """Allowlist (findings the user hid) with the kind of reason and statistics of the
+        checks most often hidden as false positives. Entries of repositories outside the
+        watched folders are left out.
+
+        `kind`: false_positive | accepted_risk | test_data | none.
+        Example: allowlist_entries(kind="false_positive")
+        """
+        return tools.allowlist_entries(check_id, kind, offset, limit)
+
+    @server.tool(annotations=ro)
+    def setup_overview() -> SetupOut:
+        """Watched folders, connected hostings (type, URL, where the token comes from – never
+        the token), optional external tools and what this MCP server may do.
+
+        Example: setup_overview()
+        """
+        return tools.setup_overview()
 
     @server.tool(
         annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True)
@@ -845,7 +1540,7 @@ def build_server(tools: RepoDoctorTools) -> MCPServer:
     @server.tool(annotations=ro)
     def explain_check(check_id: str) -> CheckExplanation:
         """Documentation of a check: what it detects, why it matters and how to fix it
-        (Markdown, in Czech).
+        (Markdown, in the server's language: Czech or English).
 
         Example: explain_check(check_id="secrets-history")
         """

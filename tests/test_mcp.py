@@ -24,6 +24,9 @@ TOOLS = {
     "last_scan_summary",
     "scan",
     "explain_check",
+    "repo_card",
+    "allowlist_entries",
+    "setup_overview",
 }
 
 
@@ -109,6 +112,9 @@ async def test_all_tools_read_only_offline_and_masked(
         for name, args in [
             ("list_repos", {}),
             ("repo_status", {"repo": "unik"}),
+            ("repo_card", {"repo": "unik"}),
+            ("allowlist_entries", {}),
+            ("setup_overview", {}),
             ("repo_findings", {"repo": "unik"}),
             ("search_findings", {}),
             ("last_scan_summary", {}),
@@ -199,6 +205,17 @@ async def test_stdio_server_lists_tools(tmp_path: Path) -> None:
             "health": None,
             "language": None,
             "warnings": [],
+            "started_at": None,
+            "cancelled": False,
+            "tool_version": None,
+            "no_pulse": 0,
+            "unchecked": 0,
+            "incomplete": 0,
+            "allowlisted": 0,
+            "hosting_issues": {},
+            "delta": {},
+            "delta_from": None,
+            "delta_to": None,
         }
 
 
