@@ -13,7 +13,7 @@ from rich.style import Style
 from rich.text import Text
 
 from repo_doctor.i18n import _
-from repo_doctor.models import RepoResult
+from repo_doctor.models import RepoResult, RepoState
 
 
 def relative_time(when: datetime | None, now: datetime) -> str:
@@ -54,6 +54,24 @@ def short_age(when: datetime | None, now: datetime) -> str:
     return _("před {n} r").format(n=days // 365)
 
 
+def remote_parts(state: RepoState) -> list[str]:
+    """Stav vůči remotu ve sloupci GIT (#285).
+
+    `↓N ↑N` = aktuální větev vůči sledované větvi, stejná čísla jako `↓ ↑` v Synchronizaci;
+    `⎇N` = nepushnuté commity v ostatních lokálních větvích. Bez sledované větve (a u výsledku
+    ze starší verze) `↑N` = nepushnuté commity ve všech větvích."""
+    if state.ahead is None or state.behind is None:
+        return [f"↑{state.unpushed}"] if state.unpushed else []
+    parts = []
+    if state.behind:
+        parts.append(f"↓{state.behind}")
+    if state.ahead:
+        parts.append(f"↑{state.ahead}")
+    if (other := state.unpushed - state.ahead) > 0:
+        parts.append(f"⎇{other}")
+    return parts
+
+
 def git_state(repo: RepoResult) -> str:
     if repo.untrusted_owner:
         return "safe.dir ✗"
@@ -62,8 +80,7 @@ def git_state(repo: RepoResult) -> str:
     parts = []
     if repo.state.uncommitted:
         parts.append(f"~{repo.state.uncommitted}")
-    if repo.state.unpushed:
-        parts.append(f"↑{repo.state.unpushed}")
+    parts.extend(remote_parts(repo.state))
     if repo.state.detached:
         parts.append("detached")
     if not repo.remotes:

@@ -158,6 +158,11 @@ get shorter, the *Next step* column shows only the key and the first word and th
 wrap into two rows; below 100 columns the left panel is hidden and the preview shows only *What to do*.
 Below 80 columns repo-doctor asks for a wider window and comes back by itself once it is wide enough.
 
+The GIT column of the overview shows `~N` uncommitted files, `↓N ↑N` commits of the current branch
+behind and ahead of its upstream (as of the last fetch – the same numbers as `↓ ↑` in **Sync**) and `⎇N`
+unpushed commits in the other local branches. Without an upstream, `↑N` counts unpushed commits in all
+branches. Sync (`7`) shows the live state; after its fetch or fast-forward the overview takes it over.
+
 ## Setting up folders
 
 The **Folders** screen (`1`): `n` adds (with suggestions and a check that the path exists),

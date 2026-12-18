@@ -76,7 +76,18 @@ class JState(BaseModel):
     detached: bool
     default_branch: str | None
     uncommitted: int
-    unpushed: int
+    unpushed: int = Field(description="Unpushed commits in all local branches")
+    upstream: str | None = Field(
+        description="Upstream of the current branch (null = none or detached HEAD)"
+    )
+    ahead: int | None = Field(
+        description="Commits of the current branch not in its upstream, as of the last fetch "
+        "(the same number as in `repo-doctor sync`); null without an upstream"
+    )
+    behind: int | None = Field(
+        description="Commits of the upstream not in the current branch, as of the last fetch; "
+        "null without an upstream"
+    )
     last_commit: datetime | None
     pulse_30d: list[int]
 
@@ -190,6 +201,9 @@ def build(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None =
                     default_branch=r.state.default_branch,
                     uncommitted=r.state.uncommitted,
                     unpushed=r.state.unpushed,
+                    upstream=r.state.upstream,
+                    ahead=r.state.ahead,
+                    behind=r.state.behind,
                     last_commit=r.state.last_commit,
                     pulse_30d=r.state.pulse,
                 ),

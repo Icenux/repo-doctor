@@ -63,6 +63,8 @@ MEDIA_EXT = (
 # Notebook a HAR bývají větší kvůli obrázkům a odpovědím; čtou se do násobku `max_file_kb`.
 STRUCTURED_LIMIT_FACTOR = 16
 UNSCANNED_SHOWN = 5
+# podíl limitu `history_timeout_s`, který smí v historii spotřebovat gitleaks (#285)
+GITLEAKS_SHARE = 0.5
 
 
 def _to_finding(check: Check, m: SecretMatch, *, history: bool) -> Finding:
@@ -154,6 +156,8 @@ class SecretsTree(Check):
                     history=False,
                     timeout=repo.config.limits.history_timeout_s,
                     max_mb=max_mb,
+                    # jen soubory, které prochází vestavěný skener – ne ignorované složky (#285)
+                    files=repo.all_files,
                 )
             except subprocess.TimeoutExpired:
                 found = []
@@ -293,17 +297,18 @@ class SecretsHistory(Check):
         if repo.head is None and not repo.git.branches():
             return []
         timeout = repo.config.limits.history_timeout_s
+        # Oba skenery mají jeden společný limit (#285): gitleaks smí spotřebovat nejvýš
+        # polovinu, vestavěný skener (jeho pravidla platí vždy) dostane zbytek, tedy aspoň
+        # druhou polovinu a k ní čas, který gitleaks nevyužil.
         deadline = time.monotonic() + timeout
         complete = True
+        gitleaks_complete = True
         found: list[SecretMatch] = []
-        incomplete: list[Finding] = []
         if gitleaks_available():
             try:
-                found = run_gitleaks(repo.path, history=True, timeout=timeout)
+                found = run_gitleaks(repo.path, history=True, timeout=timeout * GITLEAKS_SHARE)
             except subprocess.TimeoutExpired:
-                incomplete.append(
-                    self.incomplete(_("gitleaks nestihl projít historii v časovém limitu"))
-                )
+                gitleaks_complete = False
             # gitleaks prochází i refs/stash jako obyčejnou historii; stashe projde vestavěný
             # skener sám a označí je zdrojem „stash“ (jinak by nález vypadal jako z větve)
             if found and not repo.hosting_only and (stashes := _stash_commits(repo)):
@@ -347,13 +352,21 @@ class SecretsHistory(Check):
             if first is None or (not m.source and not first.source):
                 by_fp[m.fingerprint] = m
         findings = [_to_finding(self, m, history=True) for m in by_fp.values()]
-        findings.extend(incomplete)
-        if not complete:
-            findings.append(
-                self.incomplete(
-                    _("historie neprošla celá za {timeout:g} s").format(timeout=timeout)
-                )
+        # jedna příčina (časový limit) = jeden nález se stabilním otiskem, ať nestihl
+        # gitleaks, vestavěný skener, nebo oba
+        if not complete and not gitleaks_complete:
+            what = _("historie neprošla celá za {timeout:g} s (gitleaks ani vestavěný skener)")
+        elif not complete:
+            what = _("historie neprošla celá za {timeout:g} s")
+        elif not gitleaks_complete:
+            what = _(
+                "gitleaks nestihl projít historii za {share:g} s (vestavěný skener ji prošel celou)"
             )
+        else:
+            return findings
+        findings.append(
+            self.incomplete(what.format(timeout=timeout, share=timeout * GITLEAKS_SHARE))
+        )
         return findings
 
     @staticmethod

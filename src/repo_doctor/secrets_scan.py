@@ -1155,17 +1155,69 @@ def _report_line(
     return ""
 
 
+GITLEAKS_CONFIG = ".gitleaks.toml"
+
+
+def link_farm(repo: Path, farm: Path, files: Iterable[str]) -> list[str]:
+    """Složka `farm` se symlinky na běžné soubory `files` z repa (relativní cesty).
+
+    gitleaks bez gitu (`--no-git`) jinak prochází celý pracovní strom včetně ignorovaných
+    složek (`node_modules`, `build`, `.gradle`, `.venv`…), u velkých rep i desítky minut
+    (#285). Přes symlinky dostane jen soubory, které prochází vestavěný skener. Symlinky
+    a submoduly z repa se nepropojí (gitleaks je nesleduje ani bez farmy), cesta mimo repo
+    taky ne. Vrací propojené cesty."""
+    import os
+    import stat
+
+    root = repo.resolve()
+    linked: list[str] = []
+    wanted = list(files)
+    config = root / GITLEAKS_CONFIG
+    if GITLEAKS_CONFIG not in wanted and config.is_file() and not config.is_symlink():
+        wanted.append(GITLEAKS_CONFIG)  # gitleaks čte konfiguraci z cílové složky
+    for rel in wanted:
+        parts = PurePosixPath(rel).parts
+        if not parts or PurePosixPath(rel).is_absolute() or ".." in parts:
+            continue
+        target = root.joinpath(*parts)
+        try:
+            if not stat.S_ISREG(os.lstat(target).st_mode):
+                continue
+            link = farm.joinpath(*parts)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target)
+        except OSError:
+            continue
+        linked.append(rel)
+    return linked
+
+
 def run_gitleaks(
-    repo: Path, *, history: bool, timeout: float, max_mb: int | None = None
+    repo: Path,
+    *,
+    history: bool,
+    timeout: float,
+    max_mb: int | None = None,
+    files: Iterable[str] | None = None,
 ) -> list[SecretMatch]:
-    """Spustí gitleaks a výsledky okamžitě maskuje. Report jde do soukromého dočasného souboru."""
+    """Spustí gitleaks a výsledky okamžitě maskuje. Report jde do soukromého dočasného souboru.
+
+    `files` (jen bez historie) omezí sken na tyto soubory repa – sledované a nesledované
+    neignorované, stejně jako vestavěný skener; bez nich gitleaks projde celou složku."""
     with tempfile.TemporaryDirectory(prefix="repo-doctor-gl-") as tmp:
         report = Path(tmp) / "report.json"
+        source = repo
+        farm: Path | None = None
+        if not history and files is not None:
+            farm = Path(tmp) / "src"
+            farm.mkdir()
+            link_farm(repo, farm, files)
+            source = farm
         cmd = [
             gitleaks_path() or "gitleaks",
             "detect",
             "--source",
-            str(repo),
+            str(source),
             "--report-format",
             "json",
             "--report-path",
@@ -1178,6 +1230,8 @@ def run_gitleaks(
         ]
         if not history:
             cmd.append("--no-git")
+        if farm is not None:
+            cmd.append("--follow-symlinks")  # jen symlinky farmy, ty vedou do repa
         if max_mb is not None:
             cmd += ["--max-target-megabytes", str(max_mb)]
         # gitleaks volá `git log -p` sám – přebijeme filtry/textconv z konfigurace repa
@@ -1208,8 +1262,14 @@ def run_gitleaks(
             except ValueError:
                 ts = None
         file = str(item.get("File", ""))
-        if file.startswith(str(repo)):
-            file = file[len(str(repo)) :].lstrip("/")
+        link = str(item.get("SymlinkFile") or "")
+        if farm is not None and link.startswith(f"{farm}/"):
+            file = link[len(str(farm)) + 1 :]  # cesta v repu = cesta symlinku ve farmě
+        else:
+            for prefix in dict.fromkeys((str(repo), str(repo.resolve()))):
+                if file.startswith(f"{prefix}/"):
+                    file = file[len(prefix) + 1 :]
+                    break
         matches.append(
             SecretMatch(
                 rule=rule_id,

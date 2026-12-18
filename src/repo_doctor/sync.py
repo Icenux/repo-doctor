@@ -13,6 +13,7 @@ from typing import Literal
 
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.i18n import N_, _
+from repo_doctor.models import RepoState
 
 State = Literal[
     "clean", "behind", "ahead", "diverged", "no-upstream", "detached", "untrusted", "error"
@@ -36,8 +37,9 @@ class SyncStatus:
     state: State
     branch: str | None = None
     upstream: str | None = None
-    ahead: int = 0
+    ahead: int = 0  # aktuální větev vůči `upstream` (`Git.tracking`, jako RepoState)
     behind: int = 0
+    unpushed: int = 0  # nepushnuté commity ve všech větvích (`Git.unpushed_total`)
     dirty: int = 0  # změny ve sledovaných souborech (staged, modified, conflicted)
     files: list[str] = field(default_factory=list)  # soubory, které fast-forward změní
     kept: list[str] = field(default_factory=list)  # přestanou se verzovat, na disku zůstanou
@@ -198,18 +200,17 @@ def status(path: Path, *, fetch: bool = False) -> SyncStatus:
 
                 st.fetch_error = friendly_git_error(err.stderr, None)[:300]
         st.branch = git.current_branch()
+        st.unpushed = git.unpushed_total()
         if st.branch is None:
             st.state = "detached"
         else:
-            up = git.run(
-                "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False
-            ).strip()  # fmt: skip
-            if not up or not git.ok("rev-parse", "--verify", "--quiet", "@{u}^{commit}"):
+            # stejný výpočet jako sken (RepoState.ahead/behind) – přehled a Synchronizace se
+            # tak u téhož stavu refů shodnou (#285)
+            tracking = git.tracking()
+            if tracking is None:
                 st.state = "no-upstream"
             else:
-                st.upstream = up
-                counts = git.run("rev-list", "--left-right", "--count", "HEAD...@{u}").split()
-                st.ahead, st.behind = int(counts[0]), int(counts[1])
+                st.upstream, st.ahead, st.behind = tracking
                 st.state = (
                     "diverged" if st.ahead and st.behind
                     else "behind" if st.behind
@@ -231,6 +232,21 @@ def status(path: Path, *, fetch: bool = False) -> SyncStatus:
     except (GitError, OSError, ValueError) as err:
         st.state, st.reason = "error", str(err)[:300]
     return st
+
+
+def update_state(state: RepoState, st: SyncStatus) -> None:
+    """Přepíše stav repa ze skenu živým stavem ze Synchronizace (po fetch či dohnání).
+
+    Přehled jinak ukazoval čísla z doby skenu a se Synchronizací se rozcházel (#285)."""
+    if st.state in ("error", "untrusted"):
+        return
+    state.branch = st.branch
+    state.detached = st.state == "detached"
+    state.unpushed = st.unpushed
+    tracked = st.upstream is not None
+    state.upstream = st.upstream
+    state.ahead = st.ahead if tracked else None
+    state.behind = st.behind if tracked else None
 
 
 @dataclass
