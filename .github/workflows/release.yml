@@ -22,7 +22,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     # glibc 2.35 – sestavená aplikace poběží na Ubuntu 22.04+, Debianu 12+, Fedoře…
-    container: ubuntu:22.04
+    # připnuto na digest (obraz 22.04 se pod stejným jménem mění); při obnově ověř glibc 2.35
+    container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
     steps:
       - name: systémové nástroje
         run: |
@@ -37,6 +38,8 @@ jobs:
           done
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # sestavení nic nepushuje, token v .git/config nemá co dělat
       # Hostitelský runner mapuje svou cache nástrojů do kontejneru jako /__t a setup-python z ní
       # vezme hotový Python. Ten je sestavený pro novější glibc než 2.35 z kontejneru a hned při
       # spuštění spadne (GLIBC_2.38 not found). Bez cache hostitele setup-python stáhne build

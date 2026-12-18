@@ -559,7 +559,7 @@ def test_jwt_and_cors_helpers_are_linear() -> None:
 
 
 def test_trojan_source_joiners_and_marks_266(tmp_path: Path) -> None:
-    zwnj, zwj, lrm, rlm, alm = "‌", "‍", "‎", "‏", "؜"
+    zwnj, zwj, lrm, rlm, alm = "\u200c", "\u200d", "\u200e", "\u200f", "\u061c"
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("src/a.py", f"admin{zwnj} = True\n")
     rb.write("src/b.js", f"const is{zwj}Admin = false;\n")
@@ -567,9 +567,9 @@ def test_trojan_source_joiners_and_marks_266(tmp_path: Path) -> None:
     rb.write("src/d.go", f'x := "a{rlm}b"\n')
     rb.write("src/e.ts", f"let v{alm} = 1;\n")
     # emoji ZWJ, perský ZWNJ a značka směru v hebrejském textu jsou běžný text
-    rb.write("src/emoji.js", 'const family = "\U0001f468‍\U0001f469‍\U0001f467";\n')
-    rb.write("src/fa.py", 'label = "می‌خواهم"\n')
-    rb.write("src/he.py", 'label = "שלום‏ 1"\n').commit()
+    rb.write("src/emoji.js", 'const family = "\U0001f468\u200d\U0001f469\u200d\U0001f467";\n')
+    rb.write("src/fa.py", 'label = "می\u200cخواهم"\n')
+    rb.write("src/he.py", 'label = "שלום\u200f 1"\n').commit()
     got = {(f.location.path, f.key.split(":")[1]) for f in run("trojan-source", rb.path)}
     assert got == {
         ("src/a.py", "invisible"),
