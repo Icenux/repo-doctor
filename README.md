@@ -807,9 +807,27 @@ Claude Desktop (`claude_desktop_config.json`):
 { "mcpServers": { "repo-doctor": { "command": "repo-doctor", "args": ["mcp"] } } }
 ```
 
-Tools: `list_repos` (filter by folder, state and score), `repo_status`, `repo_findings`,
-`search_findings`, `last_scan_summary`, `scan` (an offline scan of all repos or one, with a time
-limit) and `explain_check`. Outputs are structured and paginated (`offset`, `limit` ≤ 100).
+Tools: `list_repos` (filter by folder, state and score), `repo_status`, `repo_card`,
+`repo_findings`, `search_findings`, `last_scan_summary`, `scan` (an offline scan of all repos or
+one, with a time limit), `explain_check`, `allowlist_entries` and `setup_overview`. Outputs are
+structured and paginated (`offset`, `limit` ≤ 100).
+
+The assistant sees the same data as the TUI and the JSON report:
+
+| Tool | What it returns |
+| --- | --- |
+| `last_scan_summary` | Time, repos, findings by severity, health, repos without a pulse, unchecked and incomplete repos, hosting problems, the change since the previous recorded scan. |
+| `list_repos` | Score, band, counts, branch, uncommitted/unpushed, hosting, visibility, archived, hosting-only, allowlisted, incomplete scan; filter `state` also by `no_remote`, `hosting_only`, `incomplete`. |
+| `repo_status` | Git state, remotes, 30-day pulse; ahead/behind the upstream and the fix-branch publishing state, read from local refs (no fetch). |
+| `repo_card` | Score breakdown (deductions per severity, per-check caps, HIGH guesses), CI, branch protection, alerts, open PRs, languages, size, dependencies, history, hosting statistics, skipped checks. |
+| `repo_findings`, `search_findings` | Severity, confidence, rule (`kind`), location (path, line, commit), check data, masked sample, token-check result, fingerprint; `repo_findings` also groups of identical findings. |
+| `allowlist_entries` | Hidden findings with the kind of reason and the checks most often hidden as false positives. |
+| `setup_overview` | Watched folders, hostings (type, URL, token source – never the token), optional tools, MCP settings. |
+
+Not available over MCP on purpose: verifying a token (it sends the token to its provider), PR and
+CI of the fix branch and the list of hosting repos without a clone (they need the hosting API with
+your token), and the live disk walk of the Cleanup screen (the `disk-usage` and `duplicate-clone`
+findings carry the same sizes and folders in their data).
 
 ### Writes (off by default)
 

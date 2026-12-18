@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Přidáno
+- **MCP server vidí stejná data jako TUI a JSON report (#285):** nálezy v `repo_findings` a `search_findings` mají pravidlo (`kind`), cestu, řádek, commit a jeho datum, data kontroly a výsledek ověření tokenu, pokud ho uživatel v aplikaci spustil; `repo_findings` vrací i skupiny stejných nálezů s otisky. Nový nástroj `repo_card` ukáže kartu repa: rozpad skóre po závažnostech se stropy kontrol a HIGH odhady, CI, ochranu větve, alerty, otevřené PR, jazyky, velikost, závislosti, historii, údaje z hostingu a přeskočené kontroly. `repo_status` přidává tep za 30 dní, stav proti sledované větvi (napřed/pozadu) a stav opravné větve, obojí jen z místních refů bez fetch. `last_scan_summary` počítá repa bez tepu, nezkontrolovaná a s neúplným skenem, problémy hostingů a rozdíl proti předchozímu zaznamenanému skenu. `list_repos` filtruje i repa bez remote, jen na hostingu a s neúplným skenem. Nové nástroje `allowlist_entries` (skryté nálezy s druhem důvodu a statistikou hlučných kontrol) a `setup_overview` (sledované složky, hostingy bez tokenů, volitelné nástroje, nastavení MCP). Vše jen pro čtení, s maskovanými tajemstvími i e-maily a v rozsahu sledovaných složek. Ověření tokenu, PR a CI opravné větve a seznam vzdálených rep bez klonu MCP schválně nenabízí, protože potřebují token u poskytovatele nebo hostingu.
+
 ### Opraveno
 - **Hláška `scan --scheduled` v nastaveném jazyce:** odmítnutí kombinace `--scheduled` s `--report` nebo `--output` se vypisovalo vždy česky, i s `--lang en`. Text je teď přeložený.
 - **Šipky a `h` / `l` v potvrzovacím dialogu:** klávesy měly přepínat mezi tlačítky, ale byly navázané na akci, kterou dialog nemá, takže nedělaly nic a fungoval jen `Tab`. Teď `←` / `h` vybere „Zrušit“ a `→` / `l` potvrzovací tlačítko; výchozí volba zůstává „Zrušit“.

@@ -23,6 +23,9 @@ READ_TOOLS = {
     "last_scan_summary",
     "scan",
     "explain_check",
+    "repo_card",
+    "allowlist_entries",
+    "setup_overview",
 }
 WRITE_TOOLS = {
     "fix_branch": "fix_branch",
