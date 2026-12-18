@@ -65,7 +65,7 @@ class FakeTools:
         if tool and tool.id in self.missing_ids:
             return None
         if tool and tool.id in self.downloaded:
-            return f"/home/u/.local/share/repo-doctor/tools/{binary}"
+            return f"/home/user/.local/share/repo-doctor/tools/{binary}"
         return f"/usr/bin/{binary}"
 
     def status(self) -> list[tools.ToolStatus]:

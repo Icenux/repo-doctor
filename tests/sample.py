@@ -74,7 +74,7 @@ def repo(
         else [RemoteInfo(name="origin", url=f"git@{forge}.example:nekdo/{name}.git", forge=forge)]
     )
     r = RepoResult(
-        path=f"/home/nekdo/{root}/{name}",
+        path=f"/home/user/{root}/{name}",
         name=name,
         root=f"~/{root}",
         remotes=remotes,
