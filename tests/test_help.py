@@ -81,7 +81,7 @@ async def test_dashboard_detail_and_fix_help(tmp_path: Path) -> None:
         assert isinstance(app.screen, HelpScreen)
         assert app.screen.context == "dashboard"
         text = body_text(app.screen)
-        assert "PŘEHLED (TRIÁŽ)" in text and "POHYB" in text and "GLOBÁLNÍ" in text
+        assert "DASHBOARD (TRIÁŽ)" in text and "POHYB" in text and "GLOBÁLNÍ" in text
         assert "KARTA REPA" not in text and "TYPICKÝ POSTUP" not in text
         await pilot.press("escape")
         assert isinstance(app.screen, DashboardScreen)

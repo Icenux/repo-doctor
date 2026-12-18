@@ -1,4 +1,5 @@
-"""Řádky triáže: proužek, měřič skóre, počty severit, git stav, hosting, aktivita a další krok."""
+"""Řádky triáže: proužek, měřič skóre, počty severit, git stav, hosting, viditelnost, aktivita
+a další krok."""
 
 from __future__ import annotations
 
@@ -31,12 +32,18 @@ AGE_W = 11  # „před 3 týd“, „bez commitu“
 COMMITS_W = 14  # „POSLEDNÍ MĚSÍC“: počet commitů za 30 dní, zarovnaný doprava
 ACT_W = AGE_W + 1 + COMMITS_W
 GIT_W = 14
-HOST_W = 19  # „GitHub · soukromé“
+HOST_W = 12  # „Forgejo“, „bez remote“
+VIS_MIN = 8  # „soukromé“; sloupec je aspoň tak široký jako jeho nadpis
 COUNTS_W = 8  # "12 12 12"
 NAME_PREF = 22  # název repa, když je místo; zbytek dostane „Další krok“
 NEXT_MIN = 20  # „f léčba · 4 opravy“ se vejde celé
 NEXT_MAX = 48
 NAME_MIN = 13  # nejdelší názvy ve wireframu („thesis-2019“, „infra-notes“) se vejdou celé
+
+
+def vis_w() -> int:
+    """Šířka sloupce VIDITELNOST: nadpis se vejde celý v každém jazyce."""
+    return max(VIS_MIN, Text(_("VIDITELNOST")).cell_len)
 
 
 @dataclass(frozen=True)
@@ -45,6 +52,12 @@ class Columns:
     show_activity: bool
     show_host: bool
     show_next: bool = True
+    # viditelnost je vlastní sloupec (#285); výchozí s hostingem, aby staré volání platilo
+    show_visibility: bool | None = None
+
+    @property
+    def visibility(self) -> bool:
+        return self.show_host if self.show_visibility is None else self.show_visibility
 
     @property
     def _avail(self) -> int:
@@ -52,6 +65,8 @@ class Columns:
         fixed = 1 + 1 + 3 + 1 + 5 + 2 + 1 + COUNTS_W + 3 + GIT_W
         if self.show_host:
             fixed += 1 + HOST_W
+        if self.visibility:
+            fixed += 1 + vis_w()
         if self.show_activity:
             fixed += 1 + ACT_W
         return self.width - fixed
@@ -86,6 +101,9 @@ def header_text(cols: Columns, p: Palette) -> Text:
     if cols.show_host:
         t.append(" ")
         t.append(pad("HOSTING", HOST_W, style))
+    if cols.visibility:
+        t.append(" ")
+        t.append(pad(_("VIDITELNOST"), vis_w(), style))
     if cols.show_activity:
         t.append(" ")
         t.append(pad(_("AKTIVITA"), AGE_W, style))
@@ -114,31 +132,30 @@ def step_text(step: Step, p: Palette, key_of: Callable[[str], str], width: int) 
 
 
 def host_text(repo: RepoResult, p: Palette, forge_labels: Mapping[str, str] | None) -> Text:
-    """„GitHub · soukromé“; bez hostingu „bez remote“ nebo „—“."""
+    """„GitHub“; bez hostingu „bez remote“ nebo „—“. Viditelnost má vlastní sloupec (#285)."""
     if not repo.forge:
         return Text(_("bez remote") if not repo.remotes else "—", style=Style(color=p.dim))
-    t = Text((forge_labels or {}).get(repo.forge, repo.forge), style=Style(color=p.text))
-    t.append(" · ", style=Style(color=p.dim))
-    t.append_text(visibility_text(repo, p))
-    return t
+    return Text((forge_labels or {}).get(repo.forge, repo.forge), style=Style(color=p.text))
 
 
 def visibility_text(repo: RepoResult, p: Palette) -> Text:
-    """Viditelnost repa na hostingu: veřejné, soukromé, neznámá (hosting ji nevrátil), — bez hostingu."""
+    """Viditelnost repa na hostingu: veřejné, soukromé, neznámá (hosting ji nevrátil), — bez hostingu.
+
+    Bez hostingu je vždy „—“: hodnota `visibility` tam nic neříká (#285)."""
+    if not repo.forge:
+        return Text("—", style=Style(color=p.dim))
     if repo.visibility == "public":
         return Text(_("veřejné"), style=Style(color=p.med))
     if repo.visibility == "private":
         return Text(_("soukromé"), style=Style(color=p.muted))
-    if repo.forge:
-        return Text(_("neznámá"), style=Style(color=p.dim))
-    return Text("—", style=Style(color=p.dim))
+    return Text(_("neznámá"), style=Style(color=p.dim))
 
 
 def activity_text(repo: RepoResult, p: Palette, now: datetime, stale_days: int) -> Text:
     """Stáří posledního commitu a počet commitů za 30 dní (prázdné, když žádný).
 
     Barva podle stáří: aktivní (≤ 30 dní) normálně, starší tlumeně,
-    nad limitem „bez tepu“ výstražně.
+    bez commitu déle než `stale_days` (`limits.no_pulse_days`) výstražně.
     """
     if repo.hosting_only:  # repo není lokálně, historii neznáme
         return pad("—", ACT_W, Style(color=p.dim))
@@ -156,6 +173,15 @@ def activity_text(repo: RepoResult, p: Palette, now: datetime, stale_days: int) 
     t.append(" ")
     t.append(f"{n:>{COMMITS_W}}" if n else " " * COMMITS_W, style=Style(color=p.accent))
     return t
+
+
+def only_guessed_high(repo: RepoResult) -> bool:
+    """Repo má HIGH nálezy, ale jen s jistotou „odhad“: ve sloupci ▲ dostane „?“ (#285).
+
+    Skupinu i filtr určuje `band_severity` – takové repo je v MED (#252) a bez značky by
+    nebylo poznat, proč tam je repo s HIGH nálezem."""
+    highs = [f for f in repo.findings if f.severity is Severity.HIGH]
+    return bool(highs) and not any(f.sets_band for f in highs)
 
 
 def security_incomplete(repo: RepoResult) -> bool:
@@ -195,10 +221,14 @@ def repo_row(
         t.append(pad(repo.name, cols.name_w, name_style))
     t.append(" ")
     counts = repo.counts()
+    guessed = only_guessed_high(repo)
     for sev in Severity:
         n = counts[sev]
         t.append(f"{n:>2}", style=Style(color=p.severity(sev)) if n else Style(color=p.dim))
-        if sev is not Severity.LOW:
+        if sev is Severity.HIGH and guessed:
+            # ▲? jako na kartě repa (#285): HIGH jsou jen odhady, repo je proto ve skupině MED
+            t.append("?", style=Style(color=p.severity(sev)))
+        elif sev is not Severity.LOW:
             t.append(" ")
     t.append("   ")
     state = git_state(repo)
@@ -211,6 +241,9 @@ def repo_row(
     if cols.show_host:
         t.append(" ")
         t.append(pad(host_text(repo, p, forge_labels), HOST_W))
+    if cols.visibility:
+        t.append(" ")
+        t.append(pad(visibility_text(repo, p), vis_w()))
     if cols.show_activity:
         t.append(" ")
         t.append_text(activity_text(repo, p, now or datetime.now(UTC), stale_days))

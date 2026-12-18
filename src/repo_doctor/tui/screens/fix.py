@@ -648,7 +648,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         )
         body.append(
             _(
-                "\nPři chybě CI, konfliktu nebo odmítnutí hostingu se workflow zastaví a upozorní tě v bloku Běží a čeká na přehledu. Větev i PR zůstanou k ručnímu dokončení.\n"
+                "\nPři chybě CI, konfliktu nebo odmítnutí hostingu se workflow zastaví a upozorní tě v bloku Běží a čeká na Dashboardu. Větev i PR zůstanou k ručnímu dokončení.\n"
             )
         )
 
@@ -658,7 +658,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
                 return
             if self.rd.workflows.start_heal(self.path, chosen):
                 self.notify(
-                    _("Workflow běží na pozadí. Průběh je v bloku Běží a čeká na přehledu."),
+                    _("Workflow běží na pozadí. Průběh je v bloku Běží a čeká na Dashboardu."),
                     title=_("Léčba a odeslání"),
                 )
                 self.app.pop_screen()

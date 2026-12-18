@@ -170,6 +170,8 @@ class UIConfig(_Model):
     scan_on_start: bool = False
     # jazyk rozhraní: auto = podle LANG / LC_ALL (cs_* → čeština, jinak angličtina)
     language: Literal["auto", "cs", "en"] = "auto"
+    # náhled vybraného repa pod seznamem na Dashboardu (#285); přepíná ho klávesa v
+    show_preview: bool = True
 
     @model_validator(mode="before")
     @classmethod

@@ -94,17 +94,15 @@ def hosting_issue_text(
     return t
 
 
-def activity_summary(
-    result: ScanResult, no_pulse: int, p: Palette, room: int, *, wide: bool
-) -> Text:
-    """„aktivní 8/23 · bez tepu 4“: repa s commitem za 30 dní a repa nad limitem bez tepu."""
+def activity_summary(result: ScanResult, p: Palette, room: int, *, wide: bool) -> Text:
+    """„aktivní 8/23“: repa s commitem za posledních 30 dní.
+
+    Počet „bez tepu“ tu není (#285): pojem nebyl srozumitelný a stáří posledního commitu
+    ukazuje sloupec AKTIVITA (nad `limits.no_pulse_days` výstražnou barvou)."""
     active = sum(1 for r in result.repos if sum(r.state.pulse))
     t = Text("    " if wide else "  ")
     t.append(_("aktivní "), style=Style(color=p.muted))
     t.append(f"{active}/{len(result.repos)}", style=Style(color=p.text, bold=True))
-    t.append(" · ", style=Style(color=p.dim))
-    t.append(_("bez tepu "), style=Style(color=p.muted))
-    t.append(str(no_pulse), style=Style(color=p.med, bold=True) if no_pulse else Style(color=p.dim))
     return t if t.cell_len <= room else Text()
 
 
@@ -139,7 +137,7 @@ def vitals_text(
     blocks = 10 if width >= 90 else 5
     t.append(gauge(s.health, blocks), style=Style(color=p.score(s.health)))
     t.append(f" {s.health}", style=Style(color=p.score(s.health), bold=True))
-    t.append_text(activity_summary(result, s.no_pulse, p, width - t.cell_len, wide=wide))
+    t.append_text(activity_summary(result, p, width - t.cell_len, wide=wide))
     t.append("\n")
     if scanning:
         bar_w = 20 if width >= 90 else 10

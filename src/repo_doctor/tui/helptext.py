@@ -36,7 +36,7 @@ GENERAL: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             N_("1. Sken (R) projde všechna repa ve sledovaných složkách (1)."),
             N_(
-                "2. Přehled seřadí repa podle závažnosti nálezů; ⏎ otevře kartu repa "
+                "2. Dashboard seřadí repa podle závažnosti nálezů; ⏎ otevře kartu repa "
                 "s vysvětlením a postupem u každého nálezu."
             ),
             N_("3. Léčba (f) připraví opravy do nové větve; nic se neposílá ven."),
@@ -51,13 +51,13 @@ GENERAL: tuple[tuple[str, tuple[str, ...]], ...] = (
         N_("Obrazovky"),
         (
             N_(
-                "Horní lišta ukazuje záložky s čísly: 0 přehled · 1 složky · 2 hostingy · "
+                "Horní lišta ukazuje záložky s čísly: 0 dashboard · 1 složky · 2 hostingy · "
                 "3 vzdálená repa · 6 úklid · 7 synchronizace · 5 export · 4 nastavení · "
                 "8 nástroje. Aktivní je zvýrazněná, vpravo je stav připojení a čas skenu."
             ),
             N_(
-                "Pod ní jsou drobečky (Přehled › repo › Léčba) a u repa jeho postup "
-                "sken → léčba → push → PR → CI → merge; na přehledu místo postupu řádek "
+                "Pod ní jsou drobečky (Dashboard › repo › Léčba) a u repa jeho postup "
+                "sken → léčba → push → PR → CI → merge; na Dashboardu místo postupu řádek "
                 "„Co teď“."
             ),
             N_(
@@ -66,13 +66,14 @@ GENERAL: tuple[tuple[str, tuple[str, ...]], ...] = (
                 "(hlavní zvýrazněná), vpravo vždy esc zpět, ? nápověda a ctrl+p příkazy."
             ),
             N_(
-                "Přehled (triáž) je domovská obrazovka, kam se vrátíš přes 0, q nebo Esc. "
+                "Dashboard (triáž) je domovská obrazovka, kam se vrátíš přes 0, q nebo Esc. "
                 "Na každé obrazovce ukáže ? nápovědu jen k ní."
             ),
             N_(
-                "Do 130 sloupců se záložky zkrátí a sloupec Další krok ukáže jen klávesu a "
-                "první slovo. Pod 100 sloupců zmizí levý panel a náhled ukazuje jen Co s tím; "
-                "pod 80 sloupců repo-doctor požádá o širší okno."
+                "Do 130 sloupců ukáže sloupec Další krok jen klávesu a první slovo a seznam "
+                "schová nejdřív Aktivitu, pak Hosting a nakonec Viditelnost. Zhruba pod 110 "
+                "sloupců se záložky zkrátí, pod 100 zůstanou jen jejich čísla, zmizí levý panel "
+                "a náhled ukazuje jen Co s tím; pod 80 sloupců repo-doctor požádá o širší okno."
             ),
         ),
     ),
@@ -124,7 +125,7 @@ GENERAL: tuple[tuple[str, tuple[str, ...]], ...] = (
 PAGES: dict[str, Page] = {
     "dashboard": Page(
         N_(
-            "Přehled všech repozitářů seřazených podle závažnosti nálezů (triáž). "
+            "Dashboard: všechny repozitáře seřazené podle závažnosti nálezů (triáž). "
             "Odtud se začíná i končí práce."
         ),
         (
@@ -139,7 +140,8 @@ PAGES: dict[str, Page] = {
             ),
             N_(
                 "Náhled dole ukazuje vlevo, proč má repo takové skóre (nálezy se značkou ✓ léčba "
-                "nebo ručně), vpravo co s tím a postup repa sken → léčba → push → PR → CI → merge."
+                "nebo ručně), vpravo co s tím a postup repa sken → léčba → push → PR → CI → merge. "
+                "v náhled skryje (seznam dostane jeho řádky) a znovu ukáže; volba se pamatuje."
             ),
             N_(
                 "/ hledá repo podle názvu, P nechá jen problémová repa, alt+1/2/3 filtruje "
@@ -152,7 +154,9 @@ PAGES: dict[str, Page] = {
             N_("S řadí podle sloupce, s obrátí řazení."),
             N_(
                 "Skupiny HIGH / MED / LOW / BEZ NÁLEZŮ třídí repa podle nejzávažnějšího nálezu; "
-                "uvnitř skupiny jdou repa podle skóre."
+                "uvnitř skupiny jdou repa podle skóre. HIGH nález s jistotou odhad se počítá "
+                "jako MED: repo je ve skupině MED a ve sloupci ▲ má otazník (1?). Filtr ▲ HIGH "
+                "v levém panelu počítá stejně, ukáže tedy stejná repa jako skupina HIGH."
             ),
             N_(
                 "Blok Běží a čeká nahoře v levém panelu ukazuje běžící opravy, selhaná CI, "
@@ -237,7 +241,7 @@ PAGES: dict[str, Page] = {
             N_("Nic se nepushuje – odeslání je samostatný krok na kartě repa."),
             N_(
                 "D vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; "
-                "průběh je v bloku Běží a čeká na přehledu."
+                "průběh je v bloku Běží a čeká na Dashboardu."
             ),
         ),
     ),

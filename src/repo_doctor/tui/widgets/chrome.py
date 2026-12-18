@@ -1,7 +1,7 @@
 """Společná kostra obrazovek (#214): horní lišta se záložkami a řádek s drobečky a postupem.
 
 Obsah bere z obrazovky, na které je: `tab` (aktivní záložka), `crumbs()` (drobečky)
-a `chrome_right()` (vpravo postup repa, na přehledu „Co teď“).
+a `chrome_right()` (vpravo postup repa, na Dashboardu „Co teď“).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 # (záložka, akce v keymap, název, krátký název) – pořadí podle návrhu, čísla se nemění
 TABS: tuple[tuple[str, str, str, str], ...] = (
-    ("dashboard", "screen_overview", N_("Přehled"), N_("Přehl.")),
+    ("dashboard", "screen_overview", "Dashboard", "Dash."),
     ("folders", "screen_folders", N_("Složky"), N_("Složky")),
     ("forges", "screen_forges", N_("Hostingy"), N_("Host.")),
     ("remote", "screen_remote", N_("Vzdálená"), N_("Vzdál.")),
@@ -32,7 +32,6 @@ TABS: tuple[tuple[str, str, str, str], ...] = (
     ("settings", "screen_settings", N_("Nastavení"), N_("Nast.")),
     ("tools", "screen_tools", N_("Nástroje"), N_("Nástr.")),
 )
-BRAND = "repo-doctor"
 
 
 def tab_label(tab: str) -> str:
@@ -40,27 +39,20 @@ def tab_label(tab: str) -> str:
 
 
 def _tabs_text(app: RepoDoctorApp, active: str, width: int) -> Text:
-    """Záložky, které se vejdou: plné názvy → zkrácené (i bez názvu aplikace, #220) → jen
-    čísla (aktivní s názvem)."""
+    """Záložky, které se vejdou: plné názvy → zkrácené → jen čísla (aktivní s názvem).
+
+    Název aplikace v liště není (#285): místo dostanou záložky."""
     return _tabs_fit(app, active, width)[0]
 
 
 def _tabs_fit(app: RepoDoctorApp, active: str, width: int) -> tuple[Text, bool]:
-    """Jako `_tabs_text`, navíc jestli jsou to plné názvy s názvem aplikace.
+    """Jako `_tabs_text`, navíc jestli jsou to plné názvy.
 
     Režim se nepozná z textu: anglicky má např. „Tools“ plný i zkrácený název stejný."""
     p = app.palette
-    modes = (
-        ("full", True),
-        ("short", True),
-        ("short", False),
-        ("numbers", True),
-        ("numbers", False),
-    )
-    for mode, brand in modes:
+    modes = ("full", "short", "numbers")
+    for mode in modes:
         t = Text()
-        if brand:
-            t.append(f"{BRAND}  ", style=Style(color=p.accent, bold=True))
         for tab, action, name, short in TABS:
             key = app.key(action)
             on = tab == active
@@ -75,8 +67,8 @@ def _tabs_fit(app: RepoDoctorApp, active: str, width: int) -> tuple[Text, bool]:
                     t.append(f" {label} ", style=Style(color=p.muted))
                 else:
                     t.append(" ")
-        if t.cell_len <= width or (mode, brand) == modes[-1]:
-            return t, (mode, brand) == modes[0]
+        if t.cell_len <= width or mode == modes[-1]:
+            return t, mode == modes[0]
     raise AssertionError  # pragma: no cover
 
 
@@ -199,7 +191,7 @@ def _justify(left: Text, right: Text | None, width: int) -> Text:
 
 
 def now_text(app: RepoDoctorApp, width: int) -> Text | None:
-    """Řádek „Co teď“ na přehledu: co čeká na uživatele napříč repy (#214, #215)."""
+    """Řádek „Co teď“ na Dashboardu: co čeká na uživatele napříč repy (#214, #215)."""
     from repo_doctor.tui.next_step import now_counts, now_label, waiting
 
     p = app.palette

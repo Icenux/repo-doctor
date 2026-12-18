@@ -1,8 +1,9 @@
-"""Obrazovka Přehled / Triáž."""
+"""Obrazovka Dashboard (triáž)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from rich.style import Style
@@ -16,6 +17,7 @@ from textual.screen import Screen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
+from repo_doctor.config import ConfigError
 from repo_doctor.czech import more as more_text
 from repo_doctor.czech import plural, repositories
 from repo_doctor.i18n import _
@@ -70,6 +72,7 @@ DASH_KEYS: list[str | tuple[str, str]] = [
     ("scan_all", _("sken všech")),
     ("scan_repo", _("sken repa")),
     ("search", _("hledat")),
+    ("toggle_preview", _("náhled")),
     ("collapse_band", _("sbalit")),
     ("toggle_offline", "offline"),
 ]
@@ -225,7 +228,7 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             panel,
             _("TRIÁŽ")
             if self.state.group_by == "triage"
-            else _("PŘEHLED · {v}").format(v=GROUP_LABELS[self.state.group_by]),
+            else _("SKUPINY · {v}").format(v=GROUP_LABELS[self.state.group_by]),
             sort,
         )
         if sidebar.display:
@@ -236,18 +239,26 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         # Rámeček a odsazení panelu (4) + posuvník seznamu (1) + mezera před ním (1):
         # tabulka končí před posuvníkem, nepřekrývá ji.
         panel_w = self.width - (SIDEBAR_W if self._sidebar_visible() else 0) - 4 - SCROLLBAR_GAP
-        cols = Columns(width=panel_w, show_activity=self.width >= 150, show_host=self.width >= 80)
+        cols = Columns(
+            width=panel_w,
+            show_activity=self.width >= 150,
+            show_host=self.width >= 80,
+            show_visibility=self.width >= 80,
+        )
 
         def tight(c: Columns, next_min: int = NEXT_MIN) -> bool:
             return c.name_w < MIN_NAME_W or c.next_w < next_min
 
-        # Když je málo místa, obětujeme nejdřív AKTIVITU, pak HOSTING: název repa
-        # a další krok jsou důležitější (#215). Aktivita zůstane, jen když se
-        # další krok vejde celý.
+        # Když je málo místa, obětujeme nejdřív AKTIVITU, pak HOSTING a nakonec
+        # VIDITELNOST: název repa a další krok jsou důležitější (#215). Aktivita zůstane,
+        # jen když se další krok vejde celý. Viditelnost (veřejné repo) mluví o riziku,
+        # proto zůstává déle než název hostingu (ten je i v levém panelu, #285).
         if cols.show_activity and tight(cols, NEXT_FULL):
-            cols = Columns(width=panel_w, show_activity=False, show_host=cols.show_host)
+            cols = replace(cols, show_activity=False)
         if cols.show_host and tight(cols):
-            cols = Columns(width=panel_w, show_activity=False, show_host=False)
+            cols = replace(cols, show_host=False)
+        if cols.show_visibility and tight(cols):
+            cols = replace(cols, show_visibility=False)
         return cols
 
     # ------------------------------------------------------------------ další krok (#215)
@@ -402,8 +413,32 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         p = self.rd.palette
         return {"high": p.high, "med": p.med, "ok": p.ok, "accent": p.accent}.get(level, p.muted)
 
+    @property
+    def preview_shown(self) -> bool:
+        return self.rd.config.ui.show_preview
+
+    def action_toggle_preview(self) -> None:
+        """Skryje nebo ukáže náhled pod seznamem (#285); stav se uloží do `[ui]`."""
+        shown = not self.preview_shown
+        try:
+            config = self.rd.store.set_value("ui", "show_preview", shown)
+        except ConfigError as err:
+            self.notify(str(err), severity="error")
+            return
+        self.rd.config_changed(config)  # překreslí i tuto obrazovku
+        key = self.rd.key("toggle_preview")
+        self.notify(
+            _("Náhled ukázán – {key} ho skryje.").format(key=key)
+            if shown
+            else _("Náhled skryt – {key} ho ukáže.").format(key=key)
+        )
+
     def _update_preview(self) -> None:
         app = self.rd
+        preview = self.query_one("#preview", Static)
+        preview.display = self.preview_shown
+        if not preview.display:
+            return
         width = self._columns().width
         repo = app.selected_repo
         sent = progress = None
@@ -461,12 +496,15 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             dim: bool = False,
             mark: bool = True,
             key: str = "",
+            color: str | None = None,
+            prefix: str = "",
         ) -> None:
             left = (("▸ " if active else "  ") if mark else "") + label
             right_w = len(count) + (len(key) + 2 if key else 0)
-            t = Text(
-                pad(left, w - right_w).plain,
-                style=Style(color=p.dim if dim else p.text, bold=active),
+            t = Text(prefix, style=Style(color=p.text))
+            t.append(
+                pad(left, w - right_w - len(prefix)).plain,
+                style=Style(color=color or (p.dim if dim else p.text), bold=active),
             )
             t.append(count, style=Style(color=p.muted))
             if key:
@@ -519,13 +557,16 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             Severity.LOW: "filter_low",
         }
         for sev, action in sev_keys.items():
-            n = sum(1 for r in app.result.repos if r.counts()[sev])
+            # počítá se jako skupiny: HIGH odhad je MED (#252), takže „▲ HIGH“ sedí se skupinou
+            n = sum(1 for r in app.result.repos if any(x.band_severity is sev for x in r.findings))
             item(
-                ("■ " if f.min_severity is sev else "□ ") + f"{sev.symbol} {sev.short}",
+                f"{sev.symbol} {sev.short}",
                 f" {n}",
                 f"f:sev:{sev.value}",
                 mark=False,
                 key=app.key(action),
+                color=p.severity(sev),
+                prefix="■ " if f.min_severity is sev else "□ ",
             )
         item(
             ("■" if f.problems_only else "□") + _(" jen problémová"),

@@ -15,7 +15,7 @@ from repo_doctor.i18n import _
 CONTEXTS: dict[str, str] = {
     "global": _("Globální"),
     "nav": _("Pohyb"),
-    "dashboard": _("Přehled (triáž)"),
+    "dashboard": _("Dashboard (triáž)"),
     "detail": _("Karta repa"),
     "allow": _("Skrytí nálezu"),
     "publish": _("Odeslání oprav"),
@@ -75,8 +75,8 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("help", "question_mark", "global", _("nápověda"), label="?"),
     _a("help_all", "H", "global", _("úplná nápověda (vše)"), show=False),
     _a("command_palette", "ctrl+p", "global", _("příkazová paleta"), show=False),
-    # záložky v horní liště (#214); karta repa, léčba a odeslání jsou pod Přehledem
-    _a("screen_overview", "0", "global", _("přehled (triáž)"), "go_home_screen", show=False),
+    # záložky v horní liště (#214); karta repa, léčba a odeslání jsou pod Dashboardem
+    _a("screen_overview", "0", "global", _("dashboard (triáž)"), "go_home_screen", show=False),
     _a("screen_folders", "1", "global", _("složky s repy"), "open_screen('folders')"),
     _a("screen_forges", "2", "global", _("hostingy (GitHub, Forgejo…)"), "open_screen('forges')"),
     _a("screen_remote", "3", "global", _("vzdálená repa"), "open_screen('remote')", show=False),
@@ -102,7 +102,7 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("half_page_up", "ctrl+u", "nav", _("půl stránky nahoru"), show=False),
     _a("focus_next", "tab", "nav", _("další panel"), show=False),
     _a("focus_previous", "shift+tab", "nav", _("předchozí panel"), show=False),
-    # přehled
+    # dashboard
     _a("open_card", "enter", "dashboard", _("karta repa"), label="⏎", meaning="enter"),
     _a("open_fix", "f", "dashboard", _("léčba (opravy)"), also=("detail",)),
     _a("collapse_band", "z", "dashboard", _("sbalit / rozbalit skupinu")),
@@ -122,6 +122,10 @@ ACTIONS: tuple[KeyAction, ...] = (
         also=("detail",),
     ),
     _a("inbox_read", "N", "dashboard", _("notifikace: označit vše jako přečtené"), show=False),
+    # v = přepnout podobu obrazovky, jako na stránce Odeslání oprav (#285: náhled pod seznamem)
+    _a(
+        "toggle_preview", "v", "dashboard", _("náhled pod seznamem: skrýt / ukázat"), meaning="view"
+    ),
     # karta repa
     _a("allowlist", "a", "detail", _("skrýt nález (allowlist)")),
     _a("open_editor", "o", "detail", _("otevřít v editoru")),
@@ -241,7 +245,7 @@ BY_ID: dict[str, KeyAction] = {a.id: a for a in ACTIONS}
 
 # Obrazovky, kde je vybrané jedno repo: tady musí mít klávesa všude stejný význam (#219).
 REPO_CONTEXTS = ("dashboard", "detail", "fix", "publish")
-# Vědomé výjimky (klávesa, kontext): P je na přehledu filtr „jen problémová“
+# Vědomé výjimky (klávesa, kontext): P je na Dashboardu filtr „jen problémová“
 # (netýká se vybraného repa), na stránce Odeslání oprav push opravné větve.
 KEY_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({("P", "dashboard"), ("P", "publish")})
 # Mimo obrazovky repa (nehlídá test): f = fetch na Synchronizaci (léčba tam není,

@@ -74,7 +74,11 @@ def fixes_text(n: int) -> str:
 
 
 def secrets_text(n: int) -> str:
-    return _("{n} tajemství ručně").format(n=n)
+    # česky má „tajemství“ jeden tvar pro všechna čísla; jednotné číslo má vlastní text,
+    # aby šlo přeložit jinak (anglicky „1 secret“, #285)
+    return plural(
+        n, _("1 tajemství ručně"), _("{n} tajemství ručně"), _("{n} tajemství ručně")
+    ).format(n=n)
 
 
 def manual_text(n: int) -> str:
@@ -185,7 +189,8 @@ NOW_FORMS: dict[str, tuple[str, str, str]] = {
         N_("{n} větve čekají na push"),
         N_("{n} větví čeká na push"),
     ),
-    "ci": (N_("{n} PR čeká na CI"), N_("{n} PR čekají na CI"), N_("{n} PR čeká na CI")),
+    # jednotné číslo vlastním textem: „{n} PR čeká“ je česky i tvar pro 5+ (#285)
+    "ci": (N_("1 PR čeká na CI"), N_("{n} PR čekají na CI"), N_("{n} PR čeká na CI")),
     "merge": (
         N_("{n} oprava čeká na merge"),
         N_("{n} opravy čekají na merge"),

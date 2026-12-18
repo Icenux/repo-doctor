@@ -77,6 +77,25 @@ def test_sort_by_activity_newest_first_without_commit_last() -> None:
 
 def test_activity_summary_in_top_bar() -> None:
     result = ScanResult(started_at=NOW, repos=[_repo("a", 1, 3), _repo("b", 150), _repo("c", 2, 1)])
-    text = activity_summary(result, 1, PALETTE, 80, wide=True).plain
-    assert "aktivní 2/3" in text and "bez tepu 1" in text
-    assert activity_summary(result, 1, PALETTE, 10, wide=True).plain == ""
+    text = activity_summary(result, PALETTE, 80, wide=True).plain
+    assert "aktivní 2/3" in text
+    # #285: nesrozumitelný počet „bez tepu“ ze souhrnu zmizel
+    assert "tep" not in text and "puls" not in text
+    assert activity_summary(result, PALETTE, 10, wide=True).plain == ""
+
+
+def test_vitals_without_no_pulse_in_both_languages() -> None:
+    from repo_doctor import i18n
+    from repo_doctor.tui.widgets.vitals import vitals_text
+
+    result = ScanResult(started_at=NOW, repos=[_repo("a", 1, 3), _repo("b", 150)])
+    for lang in ("cs", "en"):
+        i18n.set_language(lang)
+        try:
+            text = vitals_text(
+                result, PALETTE, 140, no_pulse_days=90, scanning=False, done=0, total=0, current=""
+            ).plain
+        finally:
+            i18n.set_language("cs")
+        assert "bez tepu" not in text and "no pulse" not in text, lang
+        assert ("aktivní 1/2" if lang == "cs" else "active 1/2") in text, lang

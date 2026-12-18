@@ -43,7 +43,7 @@ def test_legacy_ids_still_work() -> None:
     assert migrate_overrides({"screen_detail": "F2"}) == {"open_card": "F2"}
     km = build_keymap({"detail_fix": "ctrl+f", "screen_overview": "F1"})
     assert km["open_fix"] == "ctrl+f"
-    assert km["screen_overview"] == "f1"  # od #214 zase platná akce (záložka 0 Přehled)
+    assert km["screen_overview"] == "f1"  # od #214 zase platná akce (záložka 0 Dashboard)
 
 
 def test_open_fix_conflicts_in_both_contexts() -> None:

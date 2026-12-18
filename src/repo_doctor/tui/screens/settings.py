@@ -37,7 +37,7 @@ LIMIT_LABELS: dict[str, str] = {
     "binary_file_kb": _("binárka mimo LFS (KB)"),
     "stale_branch_days": _("stará branch (dní)"),
     "stash_days": _("zapomenutý stash (dní)"),
-    "no_pulse_days": _("bez tepu (dní)"),
+    "no_pulse_days": _("neaktivní repo (dní bez commitu)"),
     "stale_pr_days": _("neaktivní PR (dní)"),
     "history_timeout_s": _("limit skenu historie (s)"),
     "git_timeout_s": _("limit příkazu git (s)"),

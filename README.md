@@ -6,7 +6,7 @@ finds security and hygiene problems, produces a clear report and can **safely** 
 fixes – always as commits on a new branch that you review yourself – and, on request,
 push them, open a PR/MR and merge it.
 
-![Overview / triage](docs/screenshots/triaz.svg)
+![Dashboard / triage](docs/screenshots/triaz.svg)
 
 📖 **[User guide (wiki)](https://github.com/Icenux/repo-doctor/wiki)**: all screens with screenshots, checks, configuration and FAQ.
 
@@ -14,13 +14,14 @@ push them, open a PR/MR and merge it.
   a 0–100 score (a repository with a HIGH finding scores 1–39, one with only MED/LOW findings 40–100; every
   finding has a confidence – certain, likely or guess – and a guess such as an example key in the docs deducts
   points but never puts the repository into the HIGH band),
-  pulse (commits in the last 30 days), git state and visibility on the host.
+  activity (age of the last commit and commits in the last 30 days), git state, the host and the
+  visibility on it (public / private) in a column of its own.
 - **Every screen has the same frame:** numbered tabs at the top, breadcrumbs with the repo's progress
   (scan → treatment → push → PR → CI → merge), a status line with the result of the last action and a key bar
   with the screen's main action highlighted.
-- **The overview says what to do next:** a *Next step* column for every repo (key and action), a *Running and
+- **The Dashboard says what to do next:** a *Next step* column for every repo (key and action), a *Running and
   waiting* block with fixes in progress, failed CI and branches waiting for the next step, and a preview of the
-  selected repo (why the score is low, what to do about it).
+  selected repo (why the score is low, what to do about it) that `v` hides when you want more rows for the list.
 - **Repo card** with findings grouped by what to do with them (the treatment fixes it, a secret to rotate,
   manual steps), a diagnosis of every finding, an explanation, what the treatment does and what is left to you.
 - **Treatment:** a prescription with the files every fix changes, other fix variants (`v`), the problems that
@@ -33,7 +34,7 @@ push them, open a PR/MR and merge it.
 - **Heal and carry through (`D` in Treatment):** select several problems in a repo and let repo-doctor do the whole
   path in the background – fix branch, push, PR, waiting for CI and, **only after green CI**, merge. If CI fails
   (or does not start, or the host refuses) the workflow stops and you see it in the **Running and waiting** block on
-  the overview; `⏎` on it opens the Publishing fixes page of that repo. See [Heal and carry through](#heal-and-carry-through-one-go-to-merge).
+  the Dashboard; `⏎` on it opens the Publishing fixes page of that repo. See [Heal and carry through](#heal-and-carry-through-one-go-to-merge).
 - **Works fully offline** and without any host; network checks (OSV.dev, PyPI, npm, host APIs) are an add-on.
 - **Minimal CLI** for CI (`repo-doctor scan --report md|json|html`).
 - **What's new in 0.3:** a standalone application that needs no Python or other runtime – `.deb`, `.rpm`,
@@ -153,15 +154,17 @@ On the first run (without a configuration) a **wizard** opens: you enter the fol
 it found and you can optionally add a git host. `Ctrl+S` saves the configuration and starts the first scan.
 After that the TUI always opens immediately with the results of the last scan and a new scan runs in the background.
 
-The layout is designed for about 150 columns and adapts to narrower terminals: up to 130 columns the tabs
-get shorter, the *Next step* column shows only the key and the first word and the Publishing fixes cards
-wrap into two rows; below 100 columns the left panel is hidden and the preview shows only *What to do*.
+The layout is designed for about 150 columns and adapts to narrower terminals: up to 130 columns
+the *Next step* column shows only the key and the first word and the Publishing fixes cards wrap into two
+rows; the Dashboard list drops the *Activity* column first, then *Hosting* and last *Visibility*. Below about
+110 columns the tabs get shorter and below 100 columns only their numbers remain (the active tab keeps its
+name), the left panel is hidden and the preview shows only *What to do*.
 Below 80 columns repo-doctor asks for a wider window and comes back by itself once it is wide enough.
 
-The GIT column of the overview shows `~N` uncommitted files, `↓N ↑N` commits of the current branch
+The GIT column of the Dashboard shows `~N` uncommitted files, `↓N ↑N` commits of the current branch
 behind and ahead of its upstream (as of the last fetch – the same numbers as `↓ ↑` in **Sync**) and `⎇N`
 unpushed commits in the other local branches. Without an upstream, `↑N` counts unpushed commits in all
-branches. Sync (`7`) shows the live state; after its fetch or fast-forward the overview takes it over.
+branches. Sync (`7`) shows the live state; after its fetch or fast-forward the Dashboard takes it over.
 
 ## Setting up folders
 
@@ -305,7 +308,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `?` | help |
 | `H` | full help (everything) |
 | `ctrl+p` | command palette |
-| `0` | overview (triage) |
+| `0` | dashboard (triage) |
 | `1` | repo folders |
 | `2` | hostings (GitHub, Forgejo…) |
 | `3` | remote repos |
@@ -336,7 +339,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `tab` | next panel |
 | `shift+tab` | previous panel |
 
-**Overview (triage)**
+**Dashboard (triage)**
 
 | Key | Action |
 |---|---|
@@ -352,6 +355,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `P` | problem repos only |
 | `alt+g` | group: triage / folder / hosting / remote; on the repo card by action / category |
 | `N` | notifications: mark all as read |
+| `v` | preview below the list: hide / show |
 | `p` | publishing fixes: push, PR, merge and CI state |
 
 **Repo card**
@@ -591,7 +595,7 @@ fail_on = "high"          # CLI exit code threshold
 large_file_mb = 5
 stale_branch_days = 90
 stash_days = 30
-no_pulse_days = 90        # days without a commit counted as "no pulse" in report summaries
+no_pulse_days = 90        # days without a commit after which a repo counts as inactive (Activity colour, JSON no_pulse)
 stale_pr_days = 30
 history_timeout_s = 60    # then a scan-incomplete finding
 history_size = 30
@@ -642,6 +646,7 @@ hide_fake_secrets = true  # false = also report obviously made-up values (abcdef
 scan_on_start = false     # true = scan right after the TUI starts
 language = "auto"         # auto (by LANG) | cs | en; one-off --lang or REPO_DOCTOR_LANG
 editor = "nvim"            # the o key on the repo card; unset: $VISUAL / $EDITOR / vi
+show_preview = true       # preview below the Dashboard list; the v key toggles it and saves it here
 ```
 
 A `.repo-doctor.toml` in the repository root overrides `checks`, `limits`, `allowlist`,
@@ -708,7 +713,7 @@ The workflow **stops** and tells you when CI fails (with the names of the failed
 the host refuses a step, or when you quit the application. The branch and the PR stay where they are; press `D` on
 the Publishing fixes page to continue from where it stopped (steps that are done are skipped).
 
-**Running and waiting** (a block at the top of the left panel of the overview; in a terminal narrower than
+**Running and waiting** (a block at the top of the left panel of the Dashboard; in a terminal narrower than
 100 columns it is on the right of the status line) lists the running workflows (`⟳`), failed CI, branches and PRs
 waiting for the next step and unread treatment results. `⏎` or a click opens the Publishing fixes page of that repo
 and marks the item as read; `N` marks all as read. They are kept in `inbox.json` in the data directory (the last
@@ -822,9 +827,9 @@ The assistant sees the same data as the TUI and the JSON report:
 
 | Tool | What it returns |
 | --- | --- |
-| `last_scan_summary` | Time, repos, findings by severity, health, repos without a pulse, unchecked and incomplete repos, hosting problems, the change since the previous recorded scan. |
+| `last_scan_summary` | Time, repos, findings by severity, health, repos without a commit for `no_pulse_days` days, unchecked and incomplete repos, hosting problems, the change since the previous recorded scan. |
 | `list_repos` | Score, band, counts, branch, uncommitted/unpushed, hosting, visibility, archived, hosting-only, allowlisted, incomplete scan; filter `state` also by `no_remote`, `hosting_only`, `incomplete`. |
-| `repo_status` | Git state, remotes, 30-day pulse; ahead/behind the upstream and the fix-branch publishing state, read from local refs (no fetch). |
+| `repo_status` | Git state, remotes, commits per day over the last 30 days; ahead/behind the upstream and the fix-branch publishing state, read from local refs (no fetch). |
 | `repo_card` | Score breakdown (deductions per severity, per-check caps, HIGH guesses), CI, branch protection, alerts, open PRs, languages, size, dependencies, history, hosting statistics, skipped checks. |
 | `repo_findings`, `search_findings` | Severity, confidence, rule (`kind`), location (path, line, commit), check data, masked sample, token-check result, fingerprint; `repo_findings` also groups of identical findings. |
 | `allowlist_entries` | Hidden findings with the kind of reason and the checks most often hidden as false positives. |

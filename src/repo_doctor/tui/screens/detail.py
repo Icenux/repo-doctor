@@ -22,7 +22,7 @@ from repo_doctor.checkdocs import left_steps
 from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.cleanup import human
 from repo_doctor.config import ALLOW_KINDS, AllowEntry, AllowKind, ConfigError
-from repo_doctor.czech import commits, files, more, places
+from repo_doctor.czech import commits, files, more, places, plural
 from repo_doctor.grouping import FindingGroup, group
 from repo_doctor.i18n import N_, _
 from repo_doctor.liveness import DATA_KEY, SECRET_CHECKS, Verdict
@@ -849,7 +849,14 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         ]
         secrets = sum(1 for x in repo.findings if is_secret(x.check_id) and not x.fixable)
         if secrets:
-            parts.append(_("{n} tajemství je potřeba vyměnit ručně.").format(n=secrets))
+            parts.append(
+                plural(
+                    secrets,
+                    _("1 tajemství je potřeba vyměnit ručně."),
+                    _("{n} tajemství je potřeba vyměnit ručně."),
+                    _("{n} tajemství je potřeba vyměnit ručně."),
+                ).format(n=secrets)
+            )
         return StatusMessage(" ".join(parts), "information")
 
     def action_group_cycle(self) -> None:

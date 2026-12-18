@@ -1,9 +1,11 @@
-"""Přehled: název platformy místo zkratky, sloupec viditelnosti, konkrétní problém hostingu v liště."""
+"""Dashboard: název platformy místo zkratky, sloupec viditelnosti, konkrétní problém hostingu v liště."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+
+from textual.widgets import Static
 
 from repo_doctor.config import Config, ForgeConfig
 from repo_doctor.models import RepoResult, ScanResult
@@ -38,12 +40,16 @@ def _repo(name: str, forge: str | None, visibility: str) -> RepoResult:
     )
 
 
-def test_visibility_in_hosting_column_before_activity() -> None:
-    cols = Columns(width=140, show_activity=True, show_host=True)
+def test_visibility_has_own_column_after_hosting() -> None:
+    cols = Columns(width=160, show_activity=True, show_host=True, show_visibility=True)
     head = header_text(cols, PALETTE).plain
-    # #215: viditelnost je v jednom sloupci s hostingem („GitHub · veřejné“), další krok je poslední
-    assert head.index("HOSTING") < head.index("AKTIVITA") < head.index("DALŠÍ KROK")
-    assert "VIDITELNOST" not in head
+    # #285: viditelnost je vlastní sloupec s nadpisem hned za HOSTINGEM, další krok je poslední
+    assert (
+        head.index("HOSTING")
+        < head.index("VIDITELNOST")
+        < head.index("AKTIVITA")
+        < head.index("DALŠÍ KROK")
+    )
     labels = {"GH": "GitHub"}
     rows = {
         vis: repo_row(_repo("proj", "GH", vis), cols, PALETTE, labels).plain
@@ -51,19 +57,59 @@ def test_visibility_in_hosting_column_before_activity() -> None:
     }
     assert "veřejné" in rows["public"] and "soukromé" in rows["private"]
     assert "neznámá" in rows["unknown"]
-    assert all("GitHub · " in r and " GH " not in r for r in rows.values())
+    assert all("GitHub" in r and " · " not in r and " GH " not in r for r in rows.values())
     local = repo_row(_repo("lokalni", None, "unknown"), cols, PALETTE, labels).plain
     assert "bez remote" in local
-    # sloupce jsou zarovnané: viditelnost začíná všude na stejném místě
-    starts = {
-        r.index(w) for r, w in zip(rows.values(), ("veřejné", "soukromé", "neznámá"), strict=True)
-    }
-    assert len(starts) == 1
+    # repo bez hostingu nemá viditelnost, i když má v modelu výchozí „private“
+    no_forge = repo_row(_repo("lokalni", None, "private"), cols, PALETTE, labels).plain
+    assert "soukromé" not in no_forge and no_forge[head.index("VIDITELNOST")] == "—"
+    # oba sloupce jsou zarovnané pod svými nadpisy
+    for r, w in zip(rows.values(), ("veřejné", "soukromé", "neznámá"), strict=True):
+        assert r.index(w) == head.index("VIDITELNOST"), w
+        assert r.index("GitHub") == head.index("HOSTING")
+    assert local.rindex("bez remote") == head.index("HOSTING")  # první je stav repa
+
+
+def test_visibility_header_in_english() -> None:
+    from repo_doctor import i18n
+
+    i18n.set_language("en")
+    try:
+        cols = Columns(width=160, show_activity=False, show_host=True, show_visibility=True)
+        head = header_text(cols, PALETTE).plain
+        row = repo_row(_repo("proj", "GH", "public"), cols, PALETTE, {"GH": "GitHub"}).plain
+    finally:
+        i18n.set_language("cs")
+    assert "HOSTING" in head and "VISIBILITY" in head
+    assert row.index("public") == head.index("VISIBILITY")
 
 
 def test_visibility_hidden_with_hosting_on_narrow_screen() -> None:
     cols = Columns(width=70, show_activity=False, show_host=False)
     assert "VIDITELNOST" not in header_text(cols, PALETTE).plain
+    # viditelnost jde nechat i bez sloupce HOSTING (užší terminál, #285)
+    only_vis = Columns(width=100, show_activity=False, show_host=False, show_visibility=True)
+    head = header_text(only_vis, PALETTE).plain
+    assert "VIDITELNOST" in head and "HOSTING" not in head
+
+
+async def test_dashboard_hides_hosting_before_visibility(tmp_path: Path) -> None:
+    """Na užším terminálu zmizí nejdřív HOSTING, VIDITELNOST zůstane déle (#285)."""
+    app = make_app(tmp_path)
+    async with app.run_test(size=(150, 40)) as pilot:
+        await pilot.pause()
+
+        def head() -> str:
+            return str(app.screen.query_one("#triage-header", Static).content)
+
+        assert "HOSTING" in head() and "VIDITELNOST" in head()
+        await pilot.resize_terminal(120, 40)
+        await pilot.pause()
+        assert "HOSTING" not in head() and "VIDITELNOST" in head()
+        await pilot.resize_terminal(105, 40)
+        await pilot.pause()
+        assert "HOSTING" not in head() and "VIDITELNOST" not in head()
+        assert "REPOZITÁŘ" in head() and "DALŠÍ KROK" in head()
 
 
 def test_group_by_forge_uses_platform_name() -> None:
@@ -98,5 +144,5 @@ async def test_dashboard_shows_platform_and_visibility(tmp_path: Path) -> None:
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.pause()
         text = screen_text(app)
-        assert "veřejné" in text and "VIDITELNOST" not in text
+        assert "veřejné" in text and "VIDITELNOST" in text  # vlastní sloupec (#285)
         assert "GitHub" in text
