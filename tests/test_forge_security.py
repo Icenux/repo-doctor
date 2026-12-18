@@ -153,6 +153,39 @@ async def test_github_without_admin_skips_admin_only_settings() -> None:
 
 
 @respx.mock
+async def test_github_without_admin_reads_disabled_features_from_alert_api(
+    tmp_path: Path,
+) -> None:
+    """#285: bez práv správce GitHub `security_and_analysis` nevrátí, API alertů ale řekne, že
+    jsou Dependabot alerty a secret scanning vypnuté – to je nález, ne „vše v pořádku“."""
+    _gh_base_routes(_gh_repo(permissions={"admin": False, "push": True}))
+    # stejný vzor cesty v respx nahradí odpověď ze základních tras
+    respx.get(f"{GH}/repos/o/r/dependabot/alerts").respond(
+        403, json={"message": "Dependabot alerts are disabled for this repository."}
+    )
+    respx.get(f"{GH}/repos/o/r/secret-scanning/alerts").respond(
+        404, json={"message": "Secret scanning is disabled on this repository."}
+    )
+    respx.get(f"{GH}/repos/o/r/rules/branches/main").respond(json=[])
+    respx.get(f"{GH}/repos/o/r/rulesets").respond(403)
+    forge = build_forge(ForgeConfig(name="github", type="github"), token=TOKEN)
+    result = await forge.snapshot("o/r", deep=True)
+    await forge.client.aclose()
+    assert result.alerts is None and result.alerts_off == {"dependabot", "secret_scanning"}
+    assert result.security is not None
+    assert result.security.features == SecurityFeatures(
+        secret_scanning=False, push_protection=None, dependabot_alerts=False
+    )
+    rb, _ = with_remote(tmp_path)
+    assert keys("forge-security-features", rb.path, result) == {
+        "dependabot-alerts",
+        "secret-scanning",
+    }
+    with pytest.raises(SkipCheck, match="vypnuté"):
+        run("forge-security-alerts", rb.path, forge_snapshot=result)
+
+
+@respx.mock
 async def test_github_snapshot_without_deep_sends_no_extra_requests() -> None:
     _gh_base_routes(_gh_repo(permissions={"admin": True}))
     forge = build_forge(ForgeConfig(name="github", type="github"), token=TOKEN)
@@ -339,6 +372,28 @@ def test_security_features(tmp_path: Path) -> None:
     assert [f.key for f in run("forge-security-features", rb.path, forge_snapshot=private)] == [
         "dependabot-alerts"
     ]
+
+
+def test_security_features_unknown_state_is_not_silent(tmp_path: Path) -> None:
+    """#285: neznámý stav funkcí (bez práv správce) = přeskočeno s důvodem, ne prázdný výsledek."""
+    rb, _ = with_remote(tmp_path)
+    unknown = SecuritySettings(features=SecurityFeatures())
+    with pytest.raises(SkipCheck, match="Dependabot alerts, secret scanning, push protection"):
+        run("forge-security-features", rb.path, forge_snapshot=snap(security=unknown))
+    reason = SecuritySettings(features=SecurityFeatures(), skipped={PART_FEATURES: "bez práv"})
+    with pytest.raises(SkipCheck, match="bez práv"):
+        run("forge-security-features", rb.path, forge_snapshot=snap(security=reason))
+    # část známá a vypnutá: nález + upozornění, že zbytek se neprověřil
+    partial = SecuritySettings(features=SecurityFeatures(dependabot_alerts=False))
+    found = run("forge-security-features", rb.path, forge_snapshot=snap(security=partial))
+    assert [f.key for f in found] == ["dependabot-alerts", "forge-security-features"]
+    assert "secret scanning" in found[1].message and found[1].severity.short == "LOW"
+    # privátní repo: zajímá jen Dependabot
+    private = snap(
+        ForgeRepo("o/r", "main", True),
+        security=SecuritySettings(features=SecurityFeatures(dependabot_alerts=True)),
+    )
+    assert run("forge-security-features", rb.path, forge_snapshot=private) == []
 
 
 def test_actions_settings(tmp_path: Path) -> None:

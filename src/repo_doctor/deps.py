@@ -809,6 +809,16 @@ def parse_pom(text: str, source: str) -> list[Dependency]:
     return list(deps.values())
 
 
+# soubory požadavků jen pro vývoj a sestavení (`requirements-dev.txt`, `requirements-build.txt`)
+_DEV_REQUIREMENTS = re.compile(r"(dev|test|lint|doc|build|packaging)")
+# volitelné závislosti (`[project.optional-dependencies]`) jen pro vývoj a sestavení – do
+# instalace balíčku se bez výslovného extra nedostanou (#285: `build = ["pyinstaller"]`)
+DEV_EXTRAS = frozenset(
+    {"dev", "develop", "development", "test", "tests", "testing", "lint", "linting", "doc",
+     "docs", "build", "packaging", "typing", "ci"}
+)  # fmt: skip
+
+
 def dev_names(name: str, text: str) -> set[str]:
     """Názvy závislostí ze sekcí jen pro vývoj a build (bez normalizace ekosystému)."""
     out: set[str] = set()
@@ -827,7 +837,9 @@ def dev_names(name: str, text: str) -> set[str]:
                     )
         elif name == "pyproject.toml":
             data = tomllib.loads(text)
-            for group in (data.get("dependency-groups", {}) or {}).values():
+            extras = data.get("project", {}).get("optional-dependencies", {}) or {}
+            groups = [g for k, g in extras.items() if str(k).lower() in DEV_EXTRAS]
+            for group in [*groups, *(data.get("dependency-groups", {}) or {}).values()]:
                 for spec in group:
                     if isinstance(spec, str):
                         try:
@@ -837,6 +849,31 @@ def dev_names(name: str, text: str) -> set[str]:
     except (ValueError, AttributeError, tomllib.TOMLDecodeError):
         return set()
     return out
+
+
+def _pyproject_runtime(text: str) -> set[str]:
+    """Závislosti z `pyproject.toml`, které jdou do instalace: `[project].dependencies`,
+    extra mimo `DEV_EXTRAS` a závislosti Poetry (bez skupin a `dependency-groups`)."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return set()
+    project = data.get("project", {}) or {}
+    specs: list[object] = list(project.get("dependencies", []) or [])
+    for key, group in (project.get("optional-dependencies", {}) or {}).items():
+        if str(key).lower() not in DEV_EXTRAS and isinstance(group, list):
+            specs.extend(group)
+    names: set[str] = set()
+    for spec in specs:
+        if not isinstance(spec, str):
+            continue
+        try:
+            names.add(_norm_py(Requirement(spec).name))
+        except InvalidRequirement:
+            continue
+    poetry = data.get("tool", {}).get("poetry", {}).get("dependencies", {}) or {}
+    names.update(_norm_py(n) for n in poetry if n.lower() != "python")
+    return names
 
 
 def package_json_direct(text: str) -> tuple[set[str], bool]:
@@ -1045,7 +1082,7 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
             reqs = parse_requirements(text, f)
             data.dependencies.extend(reqs)
             direct_py.update(d.name for d in reqs)
-            if re.search(r"(dev|test|lint|doc)", name):
+            if _DEV_REQUIREMENTS.search(name):
                 dev.update(("PyPI", d.name) for d in reqs)
         elif name == "pyproject.toml":
             dev.update(("PyPI", n) for n in dev_names(name, text))
@@ -1188,9 +1225,8 @@ def _runtime_names(
                     for k, v in table.items()
                 )
         elif name == "pyproject.toml":
-            names, _, _ = pyproject_direct(text)
-            out.update(("PyPI", n) for n in names - dev_names(name, text))
-        elif not re.search(r"(dev|test|lint|doc)", name):
+            out.update(("PyPI", n) for n in _pyproject_runtime(text))
+        elif not _DEV_REQUIREMENTS.search(name):
             out.update(("PyPI", d.name) for d in parse_requirements(text, f))
     return out
 

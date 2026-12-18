@@ -43,6 +43,26 @@ class ForgeUnknownRemote(ForgeCheck):
         ]
 
 
+def _behind_known_upstream(repo: RepoContext, branch: str, hosting_sha: str) -> bool:
+    """Lokální výchozí větev je jen pozadu za svým upstreamem a ten je přesně stav hostingu.
+
+    Pak je příčina jediná (chybí pull) a hlásí ji `default-branch-behind` (#285)."""
+    if branch != repo.default_branch:
+        return False
+    info = next((b for b in repo.git.branches() if b.name == branch), None)
+    if info is None or not info.upstream or info.upstream_gone or not info.behind:
+        return False
+    upstream = repo.git.run(
+        "rev-parse",
+        "--verify",
+        "-q",
+        "--end-of-options",
+        f"refs/remotes/{info.upstream}",
+        check=False,
+    ).strip()
+    return upstream == hosting_sha
+
+
 @register
 class ForgeMirrorDrift(ForgeCheck):
     id = "forge-mirror-drift"
@@ -78,6 +98,8 @@ class ForgeMirrorDrift(ForgeCheck):
                     )
                     if ahead and not behind:
                         return findings  # jen nepushnuté commity – hlásí `unpushed`
+                    if not ahead and _behind_known_upstream(repo, branch, snap.default_branch_sha):
+                        return findings  # jen pozadu za stažený stav – hlásí default-branch-behind
                 else:
                     detail = _("hosting má commity, které lokálně nejsou (chybí fetch)")
                 findings.append(
@@ -149,15 +171,23 @@ class ForgeSecurityAlerts(ForgeCheck):
 
     def run(self, repo: RepoContext) -> list[Finding]:
         snap = _snapshot(repo)
-        if snap.alerts is None:
-            raise SkipCheck(
-                _("alerty nejsou dostupné (hosting je nepodporuje nebo token nemá oprávnění)")
-            )
         labels = {
             "dependabot": "Dependabot",
             "secret_scanning": "secret scanning",
             "code_scanning": "code scanning",
         }
+        if snap.alerts is None:
+            if snap.alerts_off:
+                # API odpovědělo, že alerty jsou v repu vypnuté – to není chybějící oprávnění;
+                # zapnutí hlídá forge-security-features (#285)
+                raise SkipCheck(
+                    _("alerty jsou v repu vypnuté ({kinds}) – není co číst").format(
+                        kinds=", ".join(labels.get(k, k) for k in sorted(snap.alerts_off))
+                    )
+                )
+            raise SkipCheck(
+                _("alerty nejsou dostupné (hosting je nepodporuje nebo token nemá oprávnění)")
+            )
         findings = []
         for kind, count in sorted(snap.alerts.items()):
             if count:

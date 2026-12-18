@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Three independent sub-findings: **changelog** (the repo has tags but no `CHANGELOG*`, `HISTORY*`, `NEWS*`, `CHANGES*` or `RELEASES*` in the root, `.github/`, `docs/` or `.gitlab/`), **security** (a public repository without `SECURITY.md`; only when the hosting confirms visibility) and **contributing** (at least 3 authors but no `CONTRIBUTING*`).
+Three independent sub-findings: **changelog** (the repo has tags but no `CHANGELOG*`, `HISTORY*`, `NEWS*`, `CHANGES*` or `RELEASES*` in the root, `.github/`, `docs/` or `.gitlab/`), **security** (a public repository without `SECURITY.md`; only when the hosting confirms visibility) and **contributing** (at least 3 people but no `CONTRIBUTING*`). People are counted, not name variants: bots (`dependabot[bot]`, Renovate…) are left out, and commits with the same address, the same name (ignoring diacritics and case) or a `noreply` address whose login matches the name count as one person; `.mailmap` applies too. The repo details (authors) show the same number.
 
 ## Why it matters
 

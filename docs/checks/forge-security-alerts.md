@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Počet otevřených alertů Dependabot, secret scanning a code scanning na GitHubu (pokud k nim token má přístup). Repo bez analýzy code scanningu nebo bez oprávnění tokenu se u dané části přeskočí. Ostatní hostingy alerty přes API neposkytují – kontrola je přeskočena.
+Počet otevřených alertů Dependabot, secret scanning a code scanning na GitHubu (pokud k nim token má přístup). Repo bez analýzy code scanningu nebo bez oprávnění tokenu se u dané části přeskočí. Když API odpoví, že jsou alerty v repu vypnuté, kontrola se přeskočí s tímto důvodem (ne „token nemá oprávnění“); samotné vypnutí hlásí `forge-security-features`. Ostatní hostingy alerty přes API neposkytují – kontrola je přeskočena.
 
 ## Proč to vadí
 

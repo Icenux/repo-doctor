@@ -90,6 +90,7 @@ def _to_finding(check: Check, m: SecretMatch, *, history: bool) -> Finding:
     if is_example_path(m.path):
         # #252: v návodu, příkladu nebo testu bývá ukázka – nižší jistota, nález zůstává
         msg += _(" (vypadá jako ukázka)")
+    confidence = match_confidence(m.rule, m.path)
     finding = check.finding(
         msg,
         path=m.path or None,
@@ -99,7 +100,10 @@ def _to_finding(check: Check, m: SecretMatch, *, history: bool) -> Finding:
         snippet=m.masked,
         kind=m.kind,
         key=f"{m.rule}:{m.fingerprint}",
-        confidence=match_confidence(m.rule, m.path),
+        # obecné pravidlo v ukázce (odhad) nesmí zůstat HIGH – v pásmu by se počítal jako MED
+        # a v seznamu straší jako únik; formát poskytovatele zůstává HIGH i v návodu (#285)
+        severity=Severity.LOW if confidence is Confidence.GUESS else None,
+        confidence=confidence,
         rule=m.rule,
     )
     if m.source:

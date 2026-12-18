@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Porovná název výchozí branche a její poslední commit lokálně a na hostingu (jen přes API, bez fetch). Lokální náskok hlásí `unpushed`, tady jde o rozdíl názvu nebo chybějící commity z hostingu.
+Porovná název výchozí branche a její poslední commit lokálně a na hostingu (jen přes API, bez fetch). Lokální náskok hlásí `unpushed`. Když je lokální větev jen pozadu za staženým upstreamem (`origin/main`) a ten odpovídá hostingu, chybí jen pull – to hlásí jednou `default-branch-behind`. Tady zůstává rozdíl názvu, hosting napřed před tím, co znají lokální refs (chybí fetch), a rozjeté větve (lokálně napřed i pozadu).
 
 ## Proč to vadí
 

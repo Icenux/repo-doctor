@@ -157,8 +157,30 @@ def test_install_scripts(tmp_path: Path) -> None:
     (f,) = run("deps-install-scripts", rb.path)
     assert f.severity is Severity.LOW and "esbuild" in f.message
     assert _packages(f) == ["esbuild", "sharp"]
+    assert f.message.startswith("2 závislosti spouštějí")
     rb.write(".npmrc", "# x\nignore-scripts=true\n").commit()
     assert run("deps-install-scripts", rb.path) == []
+
+
+def test_install_scripts_grammar_and_platform_only_package(tmp_path: Path) -> None:
+    """#285: „1 dependency runs“ (ne „run“) a volitelný balíček jen pro macOS je v textu označený."""
+    from repo_doctor.i18n import set_language
+
+    rb = RepoBuilder.create(tmp_path / "r")
+    lock = _npm_lock(
+        "fsevents",
+        fsevents={"hasInstallScript": True, "optional": True, "os": ["darwin"]},
+    )
+    rb.write("package-lock.json", lock).commit()
+    (f,) = run("deps-install-scripts", rb.path)
+    assert f.message.startswith("1 závislost spouští") and "fsevents (jen darwin)" in f.message
+    assert _packages(f) == ["fsevents"]
+    set_language("en")
+    try:
+        (f,) = run("deps-install-scripts", rb.path)
+    finally:
+        set_language("cs")
+    assert f.message.startswith("1 dependency runs its own") and "(darwin only)" in f.message
 
 
 # ------------------------------------------------------------------ síťová data z registrů

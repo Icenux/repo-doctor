@@ -553,7 +553,8 @@ CASES: tuple[Case, ...] = (
         "klíč v návodu (.rst) – náhodný řetězec jako ukázka a zástupné hodnoty vedle",
         _docs_example_secret,
         focus=("secrets-tree",),
-        expect=(Expect("secrets-tree", "docs/config.rst", H, GUESS),),
+        # #285: obecné tajemství v ukázce je odhad se závažností LOW
+        expect=(Expect("secrets-tree", "docs/config.rst", L, GUESS),),
         forbid=(Expect("secrets-tree", "docs/quickstart.rst"),),
     ),
     Case(

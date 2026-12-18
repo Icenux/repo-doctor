@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from repo_doctor.i18n import _
+from repo_doctor.identity import merge_people
 from repo_doctor.masking import redact, redact_url_credentials
 
 DEFAULT_TIMEOUT = 30.0
@@ -944,14 +945,18 @@ class Git:
         return int(out) if out.isdigit() else 0
 
     def authors(self) -> list[tuple[str, int]]:
-        """Autoři HEAD podle počtu commitů (bez merge), sestupně. Jen jména, ne e-maily."""
-        out = self.run("shortlog", "-sn", "--no-merges", "HEAD", "--", check=False)
-        result: list[tuple[str, int]] = []
+        """Lidé, kteří psali commity HEAD (bez merge), podle počtu commitů sestupně.
+
+        Jen jména, ne e-maily. Bez robotů a s jedním člověkem pod víc jmény a adresami
+        sloučeným do jednoho záznamu (`.mailmap`, stejná adresa, jméno, login z noreply),
+        viz `identity.merge_people`."""
+        out = self.run("log", "--no-merges", "--format=%aN%x00%aE", "HEAD", "--", check=False)
+        rows = []
         for line in out.splitlines():
-            count, _, name = line.strip().partition("\t")
-            if count.isdigit() and name:
-                result.append((name.strip(), int(count)))
-        return result
+            name, sep, email = line.partition("\0")
+            if sep:
+                rows.append((name, email))
+        return merge_people(rows)
 
     def last_tag(self) -> tuple[str, int | None] | None:
         """Nejbližší tag dosažitelný z HEAD a čas jeho commitu."""

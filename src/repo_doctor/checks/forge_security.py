@@ -15,6 +15,7 @@ from repo_doctor.forges.base import (
     PART_KEYS,
     PART_RULES,
     SecuritySettings,
+    no_admin_reason,
 )
 from repo_doctor.gitwrap import GitError
 from repo_doctor.i18n import N_, _
@@ -155,6 +156,28 @@ class ForgeSecurityFeatures(ForgeCheck):
                     key="push-protection",
                 )
             )
+        # neznámý stav (GitHub ho bez práv správce nevrátí) nesmí vypadat jako „vše zapnuté“ (#285)
+        unknown = [
+            label
+            for label, value, relevant in (
+                ("Dependabot alerts", features.dependabot_alerts, True),
+                ("secret scanning", features.secret_scanning, public),
+                (
+                    "push protection",
+                    features.push_protection,
+                    public and features.secret_scanning is not False,
+                ),
+            )
+            if relevant and value is None
+        ]
+        if unknown:
+            reason = _("stav {features} hosting neprozradil: {reason}").format(
+                features=", ".join(unknown),
+                reason=sec.skipped.get(PART_FEATURES) or no_admin_reason(),
+            )
+            if not findings:
+                raise SkipCheck(reason)
+            findings.append(self.incomplete(reason, severity=Severity.LOW))
         return findings
 
 

@@ -8,8 +8,9 @@ from repo_doctor import czech
 from repo_doctor.checks.base import Check, RepoContext, SkipCheck, register
 from repo_doctor.gitwrap import user_identity
 from repo_doctor.i18n import N_, _
+from repo_doctor.identity import is_bot, is_noreply, noreply_login, norm_name
 from repo_doctor.masking import REGISTRY, mask_email
-from repo_doctor.models import Category, Finding, LocalAction, Patch, Severity
+from repo_doctor.models import Category, Confidence, Finding, LocalAction, Patch, Severity
 from repo_doctor.secrets_scan import fingerprint
 
 MAX_COMMITS = 20_000
@@ -60,18 +61,6 @@ PERSONAL_DOMAINS = frozenset(
 )
 
 
-def is_noreply(email: str) -> bool:
-    """`noreply` adresy hostingů (GitHub, GitLab, Gitea/Forgejo i vlastní instance)."""
-    local, _sep, domain = email.casefold().partition("@")
-    return (
-        "noreply" in domain
-        or "no-reply" in domain
-        or local in {"noreply", "no-reply"}
-        or domain.endswith(".localhost")
-        or domain == "localhost"
-    )
-
-
 def is_personal_domain(email: str) -> bool:
     return email.casefold().rpartition("@")[2] in PERSONAL_DOMAINS
 
@@ -96,41 +85,70 @@ class EmailExposure(Check):
             raise SkipCheck(
                 _("neznám tvůj e-mail – nastav git config --global user.email nebo my_emails")
             )
-        # veřejná historie = to, co je na remotu; bez remote-tracking větví aspoň HEAD
+        noreply = repo.noreply_email or ""
+        login = noreply_login(noreply) if noreply else None
+        # veřejná historie = remote-tracking větve a tagy (vydání); bez remote větví aspoň HEAD
         refs = ["--remotes"] if repo.git.run("branch", "-r", check=False).strip() else ["HEAD"]
         out = repo.git.run(
             "log",
             f"--max-count={MAX_COMMITS}",
             "--format=%an%x00%ae%x00%cn%x00%ce",
             *refs,
+            "--tags",
             "--",
             check=False,
         )
         lines = out.splitlines()
-        counts: Counter[str] = Counter()
-        originals: dict[str, str] = {}
+        commits: list[list[tuple[str, str]]] = []
         for line in lines:
             parts = line.split("\0")
-            if len(parts) != 4:
-                continue
-            seen: set[str] = set()
-            for name, email in ((parts[0], parts[1]), (parts[2], parts[3])):
-                key = email.strip().casefold()
-                if not key or "@" not in key or is_noreply(key) or key in seen:
-                    continue
-                mine = key in emails or (
-                    name.strip().casefold() in names and is_personal_domain(key)
+            if len(parts) == 4:
+                commits.append(
+                    [(parts[0].strip(), parts[1].strip()), (parts[2].strip(), parts[3].strip())]
                 )
-                if mine:
-                    seen.add(key)
-                    counts[key] += 1
-                    originals.setdefault(key, email.strip())
+
+        def my_noreply(email: str) -> bool:
+            return bool(noreply) and (
+                email == noreply.casefold() or (login is not None and noreply_login(email) == login)
+            )
+
+        # tvoje jména: z konfigurace, login z noreply adresy a jména u commitů s tvou adresou
+        my_names = {norm_name(n) for n in names} | ({norm_name(login)} if login else set())
+        for pair in commits:
+            for name, email in pair:
+                key = email.casefold()
+                if key in emails or my_noreply(key):
+                    my_names.add(norm_name(name))
+        my_names.discard("")
+        counts: Counter[str] = Counter()
+        originals: dict[str, str] = {}
+        names_of: dict[str, set[str]] = {}  # adresa → normalizovaná jména, se kterými se objevila
+        for pair in commits:
+            seen: set[str] = set()
+            for name, email in pair:
+                key = email.casefold()
+                if not key or "@" not in key or is_noreply(key) or is_bot(name, key) or key in seen:
+                    continue
+                seen.add(key)
+                names_of.setdefault(key, set()).add(norm_name(name))
+                counts[key] += 1
+                originals.setdefault(key, email)
+        sure: list[str] = []
+        likely: list[str] = []
+        for key in counts:
+            used_by = names_of[key]
+            if key in emails or (used_by & my_names and is_personal_domain(key)):
+                sure.append(key)
+            elif used_by and used_by <= my_names:
+                # jiná doména, ale jen pod tvými jmény – nejspíš tvoje (pracovní, vlastní doména)
+                likely.append(key)
         findings: list[Finding] = []
-        noreply = repo.noreply_email or ""
         # noreply už nastavený: oprava by nic nezměnila, zbývá jen ruční přepis historie (#201)
         current = (repo.git.config_get("user.email") or "") if noreply else ""
         can_fix = bool(noreply) and current.casefold() != noreply.casefold()
-        for key, n in counts.most_common():
+        order = {key: i for i, (key, _n) in enumerate(counts.most_common())}
+        for key in sorted(sure, key=order.__getitem__):
+            n = counts[key]
             REGISTRY.add(originals[key])  # obrana do hloubky: nikde jinde se neobjeví celý
             masked = mask_email(originals[key])
             findings.append(
@@ -138,6 +156,26 @@ class EmailExposure(Check):
                     _("veřejná historie obsahuje tvůj e-mail {masked} ({commits})").format(
                         masked=masked, commits=czech.commits(n)
                     ),
+                    key=fingerprint(key),
+                    fixable=can_fix,
+                    email=masked,
+                    commits=n,
+                    noreply=noreply,
+                )
+            )
+        for key in sorted(likely, key=order.__getitem__):
+            n = counts[key]
+            REGISTRY.add(originals[key])
+            masked = mask_email(originals[key])
+            findings.append(
+                self.finding(
+                    _(
+                        "veřejná historie obsahuje další adresu, nejspíš tvoji: {masked} "
+                        "({commits} pod tvým jménem) – pokud není tvoje, přidej ji do allowlistu"
+                    ).format(masked=masked, commits=czech.commits(n)),
+                    title=_("Další osobní adresa v historii veřejného repa"),
+                    severity=Severity.LOW,
+                    confidence=Confidence.LIKELY,
                     key=fingerprint(key),
                     fixable=can_fix,
                     email=masked,

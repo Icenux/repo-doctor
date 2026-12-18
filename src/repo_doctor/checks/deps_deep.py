@@ -17,7 +17,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.deps import _require_network
-from repo_doctor.czech import count
+from repo_doctor.czech import count, plural
 from repo_doctor.deps import (
     _norm_py,
     cargo_direct,
@@ -397,33 +397,58 @@ class DepsInstallScripts(Check):
             ):
                 continue
             packages = _section(_json(repo.read_text(lock)), "packages")
-            scripted = {
-                key.rsplit("node_modules/", 1)[1]
-                for key, info in packages.items()
-                if key
-                and "node_modules/" in key
-                and isinstance(info, dict)
-                and info.get("hasInstallScript") is True
-            }
+            scripted: dict[str, str] = {}  # balíček → popisek do zprávy
+            for key, info in packages.items():
+                if not (
+                    key
+                    and "node_modules/" in key
+                    and isinstance(info, dict)
+                    and info.get("hasInstallScript") is True
+                ):
+                    continue
+                name = key.rsplit("node_modules/", 1)[1]
+                scripted[name] = _platform_label(name, info)
             if not scripted:
                 continue
+            n = len(scripted)
             findings.append(
                 self.finding(
-                    _(
-                        "{count} spouští při instalaci vlastní skripty ({names}). "
-                        "Zkompromitovaný balíček tak získá kód na tvém stroji už při npm install."
-                    ).format(
-                        count=count(
-                            len(scripted), _("závislost"), _("závislosti"), _("závislostí")
+                    plural(
+                        n,
+                        _(
+                            "{n} závislost spouští při instalaci vlastní skripty ({names}). "
+                            "Zkompromitovaný balíček tak získá kód na tvém stroji už při "
+                            "npm install."
                         ),
-                        names=_names(scripted),
-                    ),
+                        _(
+                            "{n} závislosti spouštějí při instalaci vlastní skripty ({names}). "
+                            "Zkompromitovaný balíček tak získá kód na tvém stroji už při "
+                            "npm install."
+                        ),
+                        _(
+                            "{n} závislostí spouští při instalaci vlastní skripty ({names}). "
+                            "Zkompromitovaný balíček tak získá kód na tvém stroji už při "
+                            "npm install."
+                        ),
+                    ).format(n=n, names=_names(set(scripted.values()))),
                     path=lock,
                     key=lock,
                     packages=sorted(scripted),
                 )
             )
         return findings
+
+
+def _platform_label(name: str, info: dict[str, Any]) -> str:
+    """`fsevents (jen darwin)` u volitelného balíčku jen pro některé systémy (#285).
+
+    Počítá se dál – na tom systému skript opravdu běží –, ale ze zprávy je vidět, že jinde ne."""
+    systems = info.get("os")
+    if info.get("optional") is True and isinstance(systems, list) and systems:
+        return _("{name} (jen {systems})").format(
+            name=name, systems=", ".join(str(s) for s in systems)
+        )
+    return name
 
 
 # --------------------------------------------------------------------------- opuštěné balíčky

@@ -15,7 +15,7 @@ from repo_doctor.forges import ForgeManager, build_forge, tokens
 from repo_doctor.forges.base import CIStatus, ForgeRepo, ForgeSnapshot, PullRequest, parse_time
 from repo_doctor.forges.tokens import TokenError, _run_cmd, resolve_token
 from repo_doctor.masking import install_log_redaction
-from tests.factory import RepoBuilder, with_remote
+from tests.factory import RepoBuilder, git, with_remote
 from tests.helpers import NOW, run
 
 TOKEN = "ghp_" + "S3cr3tT0k3n" * 4
@@ -557,6 +557,46 @@ def test_mirror_drift_variants(tmp_path: Path) -> None:
         "forge-mirror-drift", rb.path, forge_snapshot=snap_for(repo=repo, default_branch_sha=newer)
     )
     assert "+0 / −1" in f.message
+
+
+def test_mirror_drift_behind_fetched_upstream_is_reported_once(tmp_path: Path) -> None:
+    """Lokální main jen pozadu za staženým origin/main = hosting: hlásí jen default-branch-behind
+    (#285). Když hosting ukazuje jinam, než ví lokální refs, drift zůstává."""
+    rb, bare = with_remote(tmp_path)
+    other = tmp_path / "jinde"
+    git(tmp_path, "clone", "-q", str(bare), str(other))
+    git(other, "config", "user.name", "Test Tester")
+    git(other, "config", "user.email", "test@example.invalid")
+    pushed = RepoBuilder(other).write("x.txt", "x").commit("nový")
+    git(other, "push", "-q", "origin", "main")
+    rb.git("fetch", "-q", "origin")
+    repo = ForgeRepo("o/r", "main", False)
+    same = snap_for(repo=repo, default_branch_sha=pushed)
+    assert run("forge-mirror-drift", rb.path, forge_snapshot=same) == []
+    (behind,) = run("default-branch-behind", rb.path)
+    assert behind.data["count"] == 1
+    # hosting má novější stav, než zná origin/main – skutečný rozdíl, hlásí se
+    newer = RepoBuilder(other).write("y.txt", "y").commit("ještě novější")
+    git(other, "push", "-q", "origin", "main")
+    (f,) = run(
+        "forge-mirror-drift", rb.path, forge_snapshot=snap_for(repo=repo, default_branch_sha=newer)
+    )
+    assert "chybí fetch" in f.message
+    rb.git("fetch", "-q", "origin")
+    assert (
+        run(
+            "forge-mirror-drift",
+            rb.path,
+            forge_snapshot=snap_for(repo=repo, default_branch_sha=newer),
+        )
+        == []
+    )
+    # lokálně rozjeté (napřed i pozadu) – drift zůstává
+    rb.write("l.txt", "l").commit("lokální")
+    (f,) = run(
+        "forge-mirror-drift", rb.path, forge_snapshot=snap_for(repo=repo, default_branch_sha=newer)
+    )
+    assert "+1 / −2" in f.message
 
 
 def test_archived_active(tmp_path: Path) -> None:

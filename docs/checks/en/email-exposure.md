@@ -4,7 +4,12 @@
 
 ## What the check looks for
 
-For repositories that are **public** on the hosting (detected the same way as for `public-sensitive`) it goes through author and committer e-mails in the published history (remote-tracking branches, at most 20,000 commits). It reports only **your** addresses: the one from `git config --global user.email`, addresses from the `my_emails` option in the configuration, and addresses at common mail providers (Gmail, Proton, Seznam…) on commits with your name (`user.name`). Hosting `noreply` addresses and other contributors are not reported. The e-mail is always masked in the output (`u***@user.abc`).
+For repositories that are **public** on the hosting (detected the same way as for `public-sensitive`) it goes through author and committer e-mails in the published history (remote-tracking branches and tags – a commit reachable only from a release is public too; at most 20,000 commits). It reports only **your** addresses:
+
+- **certainly yours** (MEDIUM): the address from `git config --global user.email`, addresses from the `my_emails` option in the configuration, and addresses at common mail providers (Gmail, Proton, Seznam…) on commits with your name,
+- **probably yours** (LOW, confidence “likely”, a separate finding “Another personal address”): an address on another domain (work, your own) that appears in the history **only** under your names.
+
+Your names are `user.name`, the login from your hosting `noreply` address and the names on commits with your address or `noreply` address; names are compared ignoring diacritics, case and separators (`Jane Doe` = `jane-doe`). An address also used by someone with a different name (a shared team address, another contributor) is not reported. Hosting `noreply` addresses and bots (`dependabot[bot]`…) are not reported. If an address is not yours after all, add the finding to the allowlist. The e-mail is always masked in the output (`u***@user.abc`).
 
 ## Why it matters
 
@@ -16,7 +21,7 @@ An address in a public repo's history is available to anyone (`git log`, the hos
 
 ## What is left to you
 
-1. Older commits still contain the address – repo-doctor does not rewrite history (the steps are below).
+1. Older commits still contain the address – repo-doctor does not rewrite history (the steps are below). When rewriting, put every reported address in the map, not only the one from `user.email`.
 
 ## Steps
 

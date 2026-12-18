@@ -11,7 +11,7 @@ Soubory sledované gitem, podle kterých editor, terminál nebo AI asistent po o
 - `devcontainer.json` (`.devcontainer/`, `.devcontainer.json`) – `initializeCommand` (běží na hostiteli), `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, `postStartCommand`, `postAttachCommand`.
 - `.envrc` – direnv ho po `direnv allow` spouští jako shellový skript při každém vstupu do složky.
 - `.claude/settings.json` a `.claude/settings.local.json` – hooky a `statusLine` Claude Code, i v podsložkách monorepa (agent spuštěný v podsložce načte její nastavení); `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json` – příkazy MCP serverů.
-- Instrukce pro AI asistenty (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.cursor/rules/`, `.github/copilot-instructions.md`) – jen informativně (LOW): nic nespouštějí, ale asistent je čte jako pokyny.
+- Instrukce pro AI asistenty (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.cursor/rules/`, `.github/copilot-instructions.md`) – jen informativně (LOW): nic nespouštějí, ale asistent je čte jako pokyny. Hlásí se i ve vlastním repu (místní klon nemusí odpovídat tomu, co je na hostingu), s neutrální radou zkontrolovat je před spuštěním asistenta.
 
 Složky `.vscode` a `.claude` musí být celou složkou cesty (v kořeni i v podsložce, např. `packages/web/.claude/`); `foo.vscode/` ani `x.claude/` se nepočítají. Soubory se jen čtou (JSON s komentáři jako ve VS Code), nic se nespouští. Netrackované soubory se nehlásí – jde o to, co přijde s cizím repem. Zpráva ukazuje zkrácený příkaz bez přihlašovacích údajů; obsahuje-li tajemství, místo příkazu je jen upozornění (tajemství hlásí `secrets-tree`).
 

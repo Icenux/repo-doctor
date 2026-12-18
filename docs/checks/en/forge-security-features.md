@@ -9,7 +9,7 @@ On GitHub it finds out whether the repo has enabled:
 - Dependabot alerts (vulnerable dependencies),
 - secret scanning and push protection – only for public repos where they are free (for private repos it is the paid GitHub Advanced Security and it is not reported).
 
-Only a repo admin can see the settings; with a token without these rights the check is skipped with a reason. Gitea, Forgejo and GitLab (free) do not offer these features through the API – the check is skipped.
+Only a repo admin can see all the settings. Without these rights repo-doctor uses what the alerts API says (the answer “Dependabot alerts are disabled” or “Secret scanning is disabled” means off, a returned list of alerts means on). Whatever still cannot be found out is not taken as enabled: the check is skipped with a reason, and if it found something at the same time it adds an incomplete-scan notice. Gitea, Forgejo and GitLab (free) do not offer these features through the API – the check is skipped.
 
 ## Why it matters
 

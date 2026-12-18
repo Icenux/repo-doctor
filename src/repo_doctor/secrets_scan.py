@@ -370,7 +370,7 @@ FIXTURE_EXT = (".snap",)  # snímky testů (Jest) se berou jako fixtury
 # poskytovatele). Obecná pravidla podle entropie či klíčového slova by tam dávala falešné poplachy.
 FIXTURE_SKIP_RULES = frozenset({"generic-secret", "connection-string", "aws-secret-key", "jwt"})
 PLACEHOLDER = re.compile(
-    r"(?i)((?<![a-z])(example|sample|dummy|placeholder|changeme|change_me|redacted|fake|test[_-]?key|todo|"
+    r"(?i)((?<![a-z])(example|sample|dummy|placeholder|change[_-]?me|redacted|fake|test[_-]?key|todo|"
     r"replace[_-]?me)(?![a-z])|your[_-]|xxxx|\*\*\*\*|<[^>]*>|\$\{|\{\{)"
 )
 ALLOW_MARKERS = ("gitleaks:allow", "repo-doctor:allow")
@@ -513,6 +513,27 @@ def _looks_placeholder(value: str) -> bool:
     return len(set(value)) <= 3
 
 
+# Název klíče místo klíče: jen malá písmena ve slovech oddělených `-`/`_` (bez číslic) a jedno
+# ze slov je klíčové – `anthropic-key`, `github_token`, `db-password` (mapování názvů pravidel,
+# konfigurace odkazující na jiný klíč). Skutečné tajemství takhle nevypadá (#285).
+_KEY_NAME = re.compile(r"[a-z]+(?:[-_][a-z]+){0,3}")
+_KEY_WORDS = frozenset(
+    {"key", "keys", "secret", "secrets", "token", "tokens", "password", "passwd", "pass",
+     "api", "apikey", "auth", "credential", "credentials"}
+)  # fmt: skip
+
+
+def _looks_key_name(value: str) -> bool:
+    return bool(_KEY_NAME.fullmatch(value)) and bool(_KEY_WORDS & set(re.split(r"[-_]", value)))
+
+
+def not_a_generic_secret(value: str) -> bool:
+    """Hodnota obecného pravidla, která tajemstvím zjevně není: zástupná (`change-me-…`,
+    `your-…-here`, `example`, `xxxx`) nebo název jiného klíče (`anthropic-key`). Platí stejně
+    pro vestavěný skener (strom i historie) i pro nálezy gitleaks (#285)."""
+    return _looks_placeholder(value) or _looks_key_name(value)
+
+
 FINGERPRINT_SALT = b"repo-doctor/secret-fingerprint/v2"
 
 
@@ -579,6 +600,8 @@ def _first_match(rule: Rule, line: str) -> str | None:
     for m in rule.pattern.finditer(line):
         value = m.group(rule.group)
         if rule.id in PLACEHOLDER_RULES and _looks_placeholder(value):
+            continue
+        if rule.id == "generic-secret" and _looks_key_name(value):
             continue
         if rule.id not in NO_FAKE_FILTER and is_obvious_fake(value):
             continue
@@ -1280,7 +1303,15 @@ def run_gitleaks(
                 line=int(item.get("StartLine") or 0),
                 commit=str(item.get("Commit")) if item.get("Commit") else None,
                 commit_ts=ts,
-                fake=rule_id not in NO_FAKE_FILTER and is_obvious_fake(secret),
+                fake=rule_id not in NO_FAKE_FILTER
+                and (
+                    is_obvious_fake(secret)
+                    # obecné a neznámé pravidlo gitleaks (stejně jako `match_confidence`)
+                    or (
+                        (own_rule(rule_id) or "generic-secret") in GENERIC_RULES
+                        and not_a_generic_secret(secret)
+                    )
+                ),
             )
         )
         del secret

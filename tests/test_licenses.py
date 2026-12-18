@@ -133,6 +133,36 @@ def test_check_reports_copyleft_and_unknown_for_permissive_project(tmp_path: Pat
     assert by["crates.io:bez"].severity.value == "low"
 
 
+def test_build_only_dependencies_are_dev_only() -> None:
+    """#285: `requirements-build.txt` a extra `build`/`dev` nejsou běhové závislosti – licence
+    se u nich nekontroluje. Balíček, který je i v `dependencies`, zůstává běhový."""
+    from repo_doctor import deps as D
+
+    files = {
+        "pyproject.toml": (
+            '[project]\nname = "p"\ndependencies = ["httpx>=0.27", "rich"]\n'
+            '[project.optional-dependencies]\nbuild = ["pyinstaller>=6"]\n'
+            'dev = ["pytest", "rich>=13"]\ncli = ["typer"]\n'
+        ),
+        "requirements-build.txt": "pyinstaller==6.11.1\naltgraph==0.17.4\n",
+        "requirements.txt": "httpx==0.27.0\n",
+    }
+    data = D.collect(list(files), files.get)
+    assert {("PyPI", "pyinstaller"), ("PyPI", "altgraph"), ("PyPI", "pytest")} <= data.dev_only
+    assert not {("PyPI", "rich"), ("PyPI", "httpx"), ("PyPI", "typer")} & data.dev_only
+
+
+def test_gpl_build_tool_with_exception_is_not_reported(tmp_path: Path) -> None:
+    check = get_check("license-compat")
+    assert check is not None
+    deps: dict[Dependency, str | None] = {
+        _dep("PyPI", "pyinstaller"): "GPL-2.0-only",
+        _dep("PyPI", "gplka"): "GPL-2.0-only",
+    }
+    keys = {f.key for f in check.run(_check_ctx(tmp_path, MIT_TEXT, deps))}
+    assert keys == {"PyPI:gplka"}
+
+
 def test_check_quiet_for_copyleft_project_and_skips_offline(tmp_path: Path) -> None:
     check = get_check("license-compat")
     assert check is not None
