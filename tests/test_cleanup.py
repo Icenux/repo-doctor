@@ -270,3 +270,23 @@ async def test_long_confirm_keeps_buttons_visible_at_80x24(tmp_path: Path) -> No
             region = app.screen.query_one(bid, Button).region
             assert region.height and region.bottom <= 24, bid
         assert app.focused is app.screen.query_one("#cancel", Button)
+
+
+async def test_confirm_arrows_and_hl_switch_buttons(tmp_path: Path) -> None:
+    from textual.widgets import Button
+
+    from repo_doctor.tui.screens.dialogs import ConfirmDialog
+    from tests.tui_helpers import make_app
+
+    app = make_app(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(ConfirmDialog("Smazat", "tělo"))
+        await pilot.pause()
+        cancel = app.screen.query_one("#cancel", Button)
+        ok = app.screen.query_one("#ok", Button)
+        assert app.focused is cancel
+        for there, back in (("right", "left"), ("l", "h")):
+            await pilot.press(there)
+            assert app.focused is ok, there
+            await pilot.press(back)
+            assert app.focused is cancel, back
