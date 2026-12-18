@@ -171,6 +171,7 @@ class AutorunFiles(Check):
 
     def run(self, repo: RepoContext) -> list[Finding]:
         findings: list[Finding] = []
+        ai_files: list[str] = []
         for path in repo.tracked_files:
             lower = path.lower()
             parts = PurePosixPath(lower).parts
@@ -198,18 +199,21 @@ class AutorunFiles(Check):
             elif lower in MCP_FILES:
                 findings.extend(self._mcp(repo, path))
             if lower in AI_INSTRUCTIONS or lower.startswith(AI_DIRS):
-                findings.append(
-                    self.finding(
-                        _(
-                            "instrukce pro AI asistenta – asistent je čte jako pokyny "
-                            "(může podle nich spouštět příkazy nebo měnit soubory); "
-                            "u cizího repa si je přečti"
-                        ),
-                        severity=Severity.LOW,
-                        path=path,
-                        key=f"ai-instructions:{path}",
-                    )
+                ai_files.append(path)
+        # hlásí se vždy, i ve vlastním repu: místní klon nemusí odpovídat tomu, co je na hostingu (#285)
+        for path in ai_files:
+            findings.append(
+                self.finding(
+                    _(
+                        "instrukce pro AI asistenta – asistent je čte jako pokyny (může podle "
+                        "nich spouštět příkazy nebo měnit soubory); než ho v repu spustíš, "
+                        "zkontroluj, co v nich je"
+                    ),
+                    severity=Severity.LOW,
+                    path=path,
+                    key=f"ai-instructions:{path}",
                 )
+            )
         # při překročení limitu mají přednost závažnější nálezy
         findings.sort(key=lambda f: -f.severity.rank)
         return findings[:MAX_FINDINGS]

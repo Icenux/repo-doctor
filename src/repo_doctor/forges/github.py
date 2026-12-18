@@ -222,6 +222,8 @@ def _apply_rulesets(rules: BranchRules, items: list[Any]) -> None:
 
 
 WRITE_ROLES = ("admin", "maintain", "write")
+# odpověď API alertů, když je funkce v repu vypnutá (ne chybějící práva tokenu)
+_DISABLED = re.compile(r"\b(?:disabled|not enabled)\b", re.IGNORECASE)
 
 
 def _collaborator(d: dict[str, Any]) -> Collaborator | None:
@@ -459,7 +461,9 @@ class GitHubForge(Forge):
             "PUT", f"/repos/{repo.full_name}/pulls/{pr.number}/merge", json_body=payload, ttl=0
         )
 
-    async def security_alerts(self, repo: ForgeRepo) -> dict[str, int] | None:
+    async def security_alerts(
+        self, repo: ForgeRepo, off: set[str] | None = None
+    ) -> dict[str, int] | None:
         result: dict[str, int] = {}
         for kind, path in (
             ("dependabot", "dependabot/alerts"),
@@ -472,7 +476,11 @@ class GitHubForge(Forge):
                     params={"state": "open", "per_page": 100},
                     max_pages=5,
                 )
-            except (NotFoundError, ForbiddenError):
+            except (NotFoundError, ForbiddenError) as err:
+                # „Dependabot alerts are disabled for this repository.“ (403),
+                # „Secret scanning is disabled on this repository.“ (404)
+                if off is not None and _DISABLED.search(err.detail):
+                    off.add(kind)
                 continue
             result[kind] = len(items)
         return result or None

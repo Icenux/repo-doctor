@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-In `package-lock.json` and `npm-shrinkwrap.json` it counts packages flagged `hasInstallScript` (they run `preinstall`, `install` or `postinstall`). Skipped when `.npmrc` (in the lockfile's folder or the repo root) contains `ignore-scripts=true`. Informational: some packages (esbuild, sharp...) really need scripts.
+In `package-lock.json` and `npm-shrinkwrap.json` it counts packages flagged `hasInstallScript` (they run `preinstall`, `install` or `postinstall`). Skipped when `.npmrc` (in the lockfile's folder or the repo root) contains `ignore-scripts=true`. Informational: some packages (esbuild, sharp...) really need scripts. An optional package for some systems only (`optional` and `os` in the lockfile, e.g. `fsevents` for macOS) counts too – its script runs on that system –, but the message marks it `(darwin only)`.
 
 ## Why it matters
 

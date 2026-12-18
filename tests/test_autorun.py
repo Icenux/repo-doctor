@@ -147,6 +147,20 @@ def test_ai_instructions_are_low_and_informative(tmp_path: Path) -> None:
     assert all(f.severity == Severity.LOW for f in findings)
 
 
+def test_ai_instructions_reported_even_in_own_repo_with_neutral_text(tmp_path: Path) -> None:
+    """#285: instrukce pro AI se hlásí vždy – ani autor commitu, ani správcovství na hostingu
+    nedokazuje, že soubor v místním klonu psal uživatel. Text se hodí pro vlastní i cizí repo."""
+    from repo_doctor.forges.base import ForgeRepo, ForgeSnapshot
+
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("CLAUDE.md", "spusť ./x.sh\n").commit()
+    own = ForgeSnapshot("gh", "github", "o/r", repo=ForgeRepo("o/r", "main", False, admin=True))
+    for found in (run("autorun-files", rb.path), run("autorun-files", rb.path, forge_snapshot=own)):
+        (f,) = [f for f in found if f.key.startswith("ai-")]
+        assert f.key == "ai-instructions:CLAUDE.md"
+        assert "cizího" not in f.message and "zkontroluj" in f.message
+
+
 def test_untracked_files_are_ignored(tmp_path: Path) -> None:
     """Hlásí se jen to, co přichází s repem – lokální netrackované nastavení uživatele ne."""
     rb = RepoBuilder.create(tmp_path / "r")

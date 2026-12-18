@@ -85,8 +85,8 @@ PROJECTS: tuple[Project, ...] = (
             Expect("python-risks", "src/flask/app.py", L, CERTAIN),
             Expect("python-risks", "src/flask/cli.py", M, CERTAIN),
             Expect("python-risks", "src/flask/config.py", M, CERTAIN),
-            *(Expect("secrets-tree", "docs/config.rst", H, GUESS),) * 2,
-            Expect("secrets-tree", "docs/tutorial/deploy.rst", H, GUESS),
+            *(Expect("secrets-tree", "docs/config.rst", L, GUESS),) * 2,
+            Expect("secrets-tree", "docs/tutorial/deploy.rst", L, GUESS),
             Expect(
                 "supply-chain", "examples/celery/requirements.txt", L, CERTAIN, kind="no-hashes"
             ),

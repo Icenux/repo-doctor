@@ -13,7 +13,7 @@ from repo_doctor.checks import get_check
 from repo_doctor.config import Config
 from repo_doctor.fixes import apply, plan, render_diff
 from repo_doctor.gitwrap import Git, reset_ssh_cache
-from repo_doctor.models import Finding, RepoResult, ScanResult
+from repo_doctor.models import Confidence, Finding, RepoResult, ScanResult
 from repo_doctor.reports import render
 from tests.factory import RepoBuilder, git
 from tests.helpers import ctx
@@ -44,7 +44,7 @@ def repo(tmp_path: Path, home: Path) -> RepoBuilder:
     _commit(rb, "User Test", "user.jiny@yahoo.com", "b")  # osobní doména + moje jméno
     _commit(rb, "User Test", NOREPLY, "c")  # noreply se nehlásí
     _commit(rb, "Cizí Přispěvatel", "cizi@yahoo.com", "d")  # cizí člověk se nehlásí
-    _commit(rb, "User Test", "user@firma.example", "e")  # pracovní, není na seznamu
+    _commit(rb, "User Test", "user@firma.example", "e")  # jiná doména jen pod mým jménem
     return rb
 
 
@@ -56,8 +56,12 @@ def _run(path: Path, **kw: Any) -> list[Finding]:
 
 def test_reports_only_my_personal_emails_masked(repo: RepoBuilder) -> None:
     findings = _run(repo.path, visibility="public")
-    emails = sorted(str(f.data["email"]) for f in findings)
-    assert emails == ["u***@user.abc", "u***@yahoo.com"]
+    sure = sorted(str(f.data["email"]) for f in findings if f.confidence is Confidence.CERTAIN)
+    assert sure == ["u***@user.abc", "u***@yahoo.com"]
+    # adresa na jiné doméně jen pod mým jménem: zvlášť a s nižší jistotou (#285)
+    (likely,) = [f for f in findings if f.confidence is Confidence.LIKELY]
+    assert likely.data["email"] == "u***@firma.example" and likely.severity.short == "LOW"
+    assert "firma.example" in likely.message and "user@firma" not in likely.message
     for f in findings:
         assert MINE not in f.message and "user.jiny" not in f.message
         assert not f.fixable  # bez připojeného hostingu neznáme noreply adresu
@@ -65,7 +69,48 @@ def test_reports_only_my_personal_emails_masked(repo: RepoBuilder) -> None:
 
 def test_my_emails_option(repo: RepoBuilder) -> None:
     findings = _run(repo.path, visibility="public", config=Config(my_emails=["User@Firma.example"]))
-    assert "u***@firma.example" in {f.data["email"] for f in findings}
+    assert {f.data["email"]: f.confidence for f in findings}["u***@firma.example"] == (
+        Confidence.CERTAIN
+    )
+
+
+def test_name_variants_and_hosting_login(repo: RepoBuilder) -> None:
+    """Druhá adresa téhož člověka pod variantami jména a loginem z noreply se hlásí (#285)."""
+    _commit(repo, "ja", "ja@vlastni.example", "f")  # login z noreply adresy
+    _commit(repo, "Usér-Test", "ja@vlastni.example", "g")  # varianta jména
+    _commit(repo, "Cizí Přispěvatel", "cizi@jinde.example", "h")  # cizí člověk
+    _commit(repo, "User Test", "spolecna@tym.example", "i")  # sdílená adresa týmu
+    _commit(repo, "Kolega", "spolecna@tym.example", "j")
+    _commit(repo, "dependabot[bot]", "bot@jinde.example", "k")  # robot
+    found = {
+        str(f.data["email"]): f for f in _run(repo.path, visibility="public", noreply_email=NOREPLY)
+    }
+    assert found["j***@vlastni.example"].confidence is Confidence.LIKELY
+    assert found["j***@vlastni.example"].data["commits"] == 2
+    assert not {"c***@jinde.example", "s***@tym.example", "b***@jinde.example"} & set(found)
+    # bez známého loginu je „ja“ cizí jméno, adresa pod ním se celá nehlásí
+    without_login = {str(f.data["email"]) for f in _run(repo.path, visibility="public")}
+    assert "j***@vlastni.example" not in without_login
+
+
+def test_counts_commits_reachable_only_from_tags(tmp_path: Path, home: Path) -> None:
+    with (home / ".gitconfig").open("a") as fh:
+        fh.write(f"[user]\n\temail = {MINE}\n\tname = User Test\n")
+    reset_ssh_cache()
+    bare = tmp_path / "remote.git"
+    seed = RepoBuilder.create(tmp_path / "seed")
+    _commit(seed, "User Test", MINE, "a")
+    seed.branch("vydani")
+    seed.checkout("vydani")
+    _commit(seed, "User Test", MINE, "b")  # jen v tagu, ne ve větvi
+    seed.git("tag", "v1")
+    seed.checkout("main")
+    seed.git("branch", "-D", "vydani")
+    git(tmp_path, "clone", "-q", "--bare", str(seed.path), str(bare))
+    work = tmp_path / "work"
+    git(tmp_path, "clone", "-q", str(bare), str(work))
+    (f,) = _run(work, visibility="public")
+    assert f.data["commits"] == 2
 
 
 def test_private_or_unknown_visibility(repo: RepoBuilder) -> None:
@@ -165,7 +210,7 @@ def test_untrusted_owner_repo_is_never_changed(
     ],
 )
 def test_noreply_detection(email: str, expected: bool) -> None:
-    from repo_doctor.checks.privacy import is_noreply
+    from repo_doctor.identity import is_noreply
 
     assert is_noreply(email) is expected
 

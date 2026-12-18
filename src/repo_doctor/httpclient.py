@@ -299,8 +299,12 @@ class HttpClient:
                 detail=detail,
             )
         if status == 404:
+            # `detail` (zpráva API) jen pro kód, do textu chyby nepatří – 404 je běžný stav
             raise NotFoundError(
-                _("nenalezeno (404) – {short}").format(short=short), status=status, url=url
+                _("nenalezeno (404) – {short}").format(short=short),
+                status=status,
+                url=url,
+                detail=_error_detail(resp),
             )
         if status >= 500:
             raise UnavailableError(

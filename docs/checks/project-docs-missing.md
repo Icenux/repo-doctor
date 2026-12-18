@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Tři nezávislé podnálezy: **changelog** (repo má tagy, ale žádný `CHANGELOG*`, `HISTORY*`, `NEWS*`, `CHANGES*` ani `RELEASES*` v kořeni, `.github/`, `docs/` nebo `.gitlab/`), **security** (veřejné repo bez `SECURITY.md`; platí jen když hosting potvrdí viditelnost) a **contributing** (aspoň 3 autoři, ale žádný `CONTRIBUTING*`).
+Tři nezávislé podnálezy: **changelog** (repo má tagy, ale žádný `CHANGELOG*`, `HISTORY*`, `NEWS*`, `CHANGES*` ani `RELEASES*` v kořeni, `.github/`, `docs/` nebo `.gitlab/`), **security** (veřejné repo bez `SECURITY.md`; platí jen když hosting potvrdí viditelnost) a **contributing** (aspoň 3 lidé, ale žádný `CONTRIBUTING*`). Počítají se lidé, ne varianty jména: roboti (`dependabot[bot]`, Renovate…) se vynechají a jako jeden člověk se berou commity se stejnou adresou, stejným jménem (bez diakritiky a velikosti písmen) nebo s `noreply` adresou, jejíž login odpovídá jménu; platí i `.mailmap`. Stejný počet ukazuje detail repa (autoři).
 
 ## Proč to vadí
 

@@ -245,6 +245,8 @@ class ForgeSnapshot:
     ci: CIStatus | None = None
     protected: bool | None = None
     alerts: dict[str, int] | None = None
+    # druhy alertů, které API hlásí jako vypnuté v repu („Dependabot alerts are disabled…“)
+    alerts_off: set[str] = field(default_factory=set)
     open_items: list[PullRequest] = field(default_factory=list)
     security: SecuritySettings | None = None  # jen s `deep=True` (zapnuté kontroly nastavení)
     errors: list[str] = field(default_factory=list)
@@ -322,7 +324,10 @@ class Forge(abc.ABC):
     async def branch_protection(self, repo: ForgeRepo, branch: str) -> bool | None:
         return (await self.branch_head(repo, branch))[1]
 
-    async def security_alerts(self, repo: ForgeRepo) -> dict[str, int] | None:
+    async def security_alerts(
+        self, repo: ForgeRepo, off: set[str] | None = None
+    ) -> dict[str, int] | None:
+        """Počty otevřených alertů podle druhu; druhy, které jsou v repu vypnuté, přidá do `off`."""
         return None  # hosting je neumí zjistit
 
     async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
@@ -404,7 +409,7 @@ class Forge(abc.ABC):
             except HttpError as err:
                 snap.errors.append(f"CI: {err}")
         try:
-            snap.alerts = await self.security_alerts(repo)
+            snap.alerts = await self.security_alerts(repo, snap.alerts_off)
         except HttpError as err:
             snap.errors.append(f"alerty: {err}")
         try:
@@ -416,7 +421,33 @@ class Forge(abc.ABC):
                 snap.security = await self.security_settings(repo, branch)
             except HttpError as err:
                 snap.errors.append(f"security: {err}")
+            else:
+                _features_from_alerts(snap)
         return snap
+
+
+def _features_from_alerts(snap: ForgeSnapshot) -> None:
+    """Doplní neznámé bezpečnostní funkce z odpovědí API alertů (#285).
+
+    `security_and_analysis` i `vulnerability-alerts` vidí jen správce; seznam alertů ale
+    odpoví i bez nich – buď alerty vrátí (funkce je zapnutá), nebo řekne, že je vypnutá."""
+    sec = snap.security
+    if sec is None:
+        return
+    known = {
+        "dependabot": True if snap.alerts and "dependabot" in snap.alerts else None,
+        "secret_scanning": True if snap.alerts and "secret_scanning" in snap.alerts else None,
+    }
+    for kind in snap.alerts_off & known.keys():
+        known[kind] = False
+    if all(v is None for v in known.values()):
+        return
+    features = sec.features or SecurityFeatures()
+    if features.dependabot_alerts is None:
+        features.dependabot_alerts = known["dependabot"]
+    if features.secret_scanning is None:
+        features.secret_scanning = known["secret_scanning"]
+    sec.features = features
 
 
 MERGE_PREFERENCE = ("merge", "squash", "rebase")

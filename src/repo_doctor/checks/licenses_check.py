@@ -8,6 +8,10 @@ from repo_doctor.licenses import classify, project_license
 from repo_doctor.models import Category, Finding, Severity
 
 DISCLAIMER = N_("nejde o právní radu")
+# Nástroje pro sestavení s GPL a výslovnou výjimkou pro výsledek sestavení: PyInstaller
+# (výjimka pro bootloader – sestavená aplikace může mít jakoukoli licenci). Registr ukazuje
+# jen GPL bez výjimky, proto se poznají podle názvu (#285).
+GPL_EXCEPTION_TOOLS = frozenset({("PyPI", "pyinstaller")})
 
 
 @register
@@ -28,6 +32,8 @@ class LicenseCompat(Check):
             return []  # copyleft/neznámý projekt: GPL závislost nevadí, chybějící LICENSE řeší jiná kontrola
         findings: list[Finding] = []
         for dep, lic in sorted(data.licenses.items(), key=lambda kv: (kv[0].ecosystem, kv[0].name)):
+            if (dep.ecosystem, dep.name) in GPL_EXCEPTION_TOOLS:
+                continue
             dep_kind, dep_shown = classify(lic)
             where = f"{dep.ecosystem} {dep.name} {dep.version}"
             if dep_kind == "strong":

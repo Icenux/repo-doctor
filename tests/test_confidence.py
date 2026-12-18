@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from repo_doctor import secrets_scan
+from repo_doctor.checks import get_check
 from repo_doctor.config import Config, LimitsConfig
 from repo_doctor.mcpserver import _finding as mcp_finding
 from repo_doctor.models import Confidence, Finding, ScanResult, Severity
@@ -17,7 +18,7 @@ from repo_doctor.scoring import Band, band, deductions, guessed_high, score
 from repo_doctor.secrets_scan import is_example_path, match_confidence
 from tests import factory as fx
 from tests.factory import RepoBuilder
-from tests.helpers import run
+from tests.helpers import ctx, run
 from tests.sample import NOW, F, repo
 from tests.timing import cpu_budget
 from tests.tui_helpers import make_app, screen_text
@@ -236,7 +237,10 @@ def _expect_docs(findings: list[Finding]) -> None:
     assert found["docs/config.rst"].confidence is G
     assert found["README.md"].confidence is L_
     assert found["app/settings.py"].confidence is L_
-    assert all(f.severity is Severity.HIGH for f in found.values())  # nezahazuje se
+    # nezahazuje se; obecné tajemství v ukázce (odhad) je ale LOW, ne HIGH (#285)
+    assert found["docs/config.rst"].severity is Severity.LOW
+    assert found["README.md"].severity is Severity.HIGH
+    assert found["app/settings.py"].severity is Severity.HIGH
     assert "(vypadá jako ukázka)" in found["docs/config.rst"].message
     assert "(vypadá jako ukázka)" in found["README.md"].message
     assert "ukázka" not in found["app/settings.py"].message
@@ -260,6 +264,65 @@ def test_secrets_in_docs_gitleaks(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     ]
     _fake_gitleaks(monkeypatch, report)
     _expect_docs(run("secrets-tree", rb.path))
+
+
+# Hodnoty, které tajemstvím zjevně nejsou (#285): mapování názvů pravidel a zástupná hodnota
+NOT_SECRETS = (
+    'RULES = {\n    "anthropic-api-key": "anthropic-key",\n}\n'
+    'OTHER_SECRET_KEY = "change-me-in-production"\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("anthropic-key", True),
+        ("github_token", True),
+        ("change-me-in-production", True),
+        ("your-api-key-here", True),
+        ("xxxxxxxxxxxxxxxx", True),
+        ("correct-horse-battery", False),  # slova bez klíčového slova
+        ("anthropic-key-2026", False),  # číslice
+        ("Zq8vN3rT1xL5wP0k", False),
+    ],
+)
+def test_not_a_generic_secret(value: str, expected: bool) -> None:
+    assert secrets_scan.not_a_generic_secret(value) is expected
+
+
+def test_placeholders_and_key_names_are_not_secrets_in_tree_and_history(tmp_path: Path) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("README.md", "x\n").commit()
+    # commit mimo větve: větev se smaže, commit zůstane jen v reflogu
+    rb.branch("pokus").checkout("pokus")
+    rb.write("src/rules.py", NOT_SECRETS).write("tests/test_app.py", NOT_SECRETS).commit()
+    rb.checkout("main")
+    rb.git("branch", "-D", "pokus")
+    assert run("secrets-history", rb.path) == []
+    rb.write("src/rules.py", NOT_SECRETS).commit()
+    assert run("secrets-tree", rb.path) == []
+    # skutečně vypadající hodnota se hlásí dál
+    rb.write("src/real.py", f'API_KEY = "{fx.fake_generic_secret(90)}"\n').commit()
+    assert [f.location.path for f in run("secrets-tree", rb.path)] == ["src/real.py"]
+
+
+def test_placeholders_from_gitleaks_are_hidden_fakes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rb = RepoBuilder.create(tmp_path / "r")
+    rb.write("src/rules.py", NOT_SECRETS).commit()
+    report = [
+        {"RuleID": "generic-api-key", "File": f"{rb.path}/src/rules.py", "StartLine": n,
+         "Secret": secret, "Commit": rb.head()}
+        for n, secret in ((2, "anthropic-key"), (4, "change-me-in-production"))
+    ]  # fmt: skip
+    _fake_gitleaks(monkeypatch, report)
+    for check_id in ("secrets-tree", "secrets-history"):
+        check = get_check(check_id)
+        assert check is not None
+        c = ctx(rb.path)
+        assert check.run(c) == [], check_id
+        assert len(c.hidden_fakes) == 2  # počítají se jako skryté vymyšlené hodnoty
 
 
 # ------------------------------------------------------------------ skóre a pásmo

@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-V `package-lock.json` a `npm-shrinkwrap.json` spočítá balíčky s příznakem `hasInstallScript` (spouštějí `preinstall`, `install` nebo `postinstall`). Přeskočí se, když `.npmrc` (ve složce lockfilu nebo v kořeni repa) obsahuje `ignore-scripts=true`. Informativní: část balíčků (esbuild, sharp…) skripty opravdu potřebuje.
+V `package-lock.json` a `npm-shrinkwrap.json` spočítá balíčky s příznakem `hasInstallScript` (spouštějí `preinstall`, `install` nebo `postinstall`). Přeskočí se, když `.npmrc` (ve složce lockfilu nebo v kořeni repa) obsahuje `ignore-scripts=true`. Informativní: část balíčků (esbuild, sharp…) skripty opravdu potřebuje. Volitelný balíček jen pro některé systémy (`optional` a `os` v lockfilu, např. `fsevents` pro macOS) se počítá taky – na tom systému skript běží –, ve zprávě je ale označený `(jen darwin)`.
 
 ## Proč to vadí
 

@@ -4,7 +4,7 @@
 
 ## What the check looks for
 
-Compares the default branch name and its last commit locally and on the hosting (API only, no fetch). Being ahead locally is reported by `unpushed`; this is about a different name or commits from the hosting that are missing locally.
+Compares the default branch name and its last commit locally and on the hosting (API only, no fetch). Being ahead locally is reported by `unpushed`. When the local branch is only behind its fetched upstream (`origin/main`) and that matches the hosting, only a pull is missing – `default-branch-behind` reports that once. This check keeps a different name, a hosting ahead of what the local refs know (fetch missing) and diverged branches (ahead and behind locally).
 
 ## Why it matters
 
