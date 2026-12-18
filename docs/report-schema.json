@@ -459,8 +459,45 @@
           "type": "integer"
         },
         "unpushed": {
+          "description": "Unpushed commits in all local branches",
           "title": "Unpushed",
           "type": "integer"
+        },
+        "upstream": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Upstream of the current branch (null = none or detached HEAD)",
+          "title": "Upstream"
+        },
+        "ahead": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Commits of the current branch not in its upstream, as of the last fetch (the same number as in `repo-doctor sync`); null without an upstream",
+          "title": "Ahead"
+        },
+        "behind": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Commits of the upstream not in the current branch, as of the last fetch; null without an upstream",
+          "title": "Behind"
         },
         "last_commit": {
           "anyOf": [
@@ -488,6 +525,9 @@
         "default_branch",
         "uncommitted",
         "unpushed",
+        "upstream",
+        "ahead",
+        "behind",
         "last_commit",
         "pulse_30d"
       ],

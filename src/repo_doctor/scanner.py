@@ -440,21 +440,17 @@ class Scanner:
             day = int((now.timestamp() - ts) // 86400)
             if 0 <= day < 30:
                 pulse[29 - day] += 1
-        unpushed = 0
-        if git.remotes():
-            for b in git.branches():
-                unpushed += (
-                    b.ahead
-                    if b.upstream and not b.upstream_gone
-                    else git.count_not_on_remotes(b.name)
-                )
+        tracking = git.tracking()
         return RepoState(
             branch=branch,
             detached=branch is None and head is not None,
             head=head,
             default_branch=ctx.default_branch,
             uncommitted=ctx.status.dirty,
-            unpushed=unpushed,
+            unpushed=git.unpushed_total(),
+            upstream=tracking[0] if tracking else None,
+            ahead=tracking[1] if tracking else None,
+            behind=tracking[2] if tracking else None,
             last_commit=datetime.fromtimestamp(last, UTC) if last else None,
             pulse=pulse,
             commit_count=git.commit_count(),

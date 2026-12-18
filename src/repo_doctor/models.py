@@ -146,7 +146,12 @@ class RepoState(BaseModel):
     head: str | None = None
     default_branch: str | None = None
     uncommitted: int = 0
-    unpushed: int = 0
+    unpushed: int = 0  # nepushnuté commity ve všech lokálních větvích (`Git.unpushed_total`)
+    # aktuální větev vůči sledované větvi při skenu (`Git.tracking`, stejně jako Synchronizace);
+    # None = bez sledované větve, detached HEAD, nebo výsledek ze starší verze
+    upstream: str | None = None
+    ahead: int | None = None
+    behind: int | None = None
     last_commit: datetime | None = None
     pulse: list[int] = Field(default_factory=list)  # commity za den, nejstarší první
     commit_count: int = 0

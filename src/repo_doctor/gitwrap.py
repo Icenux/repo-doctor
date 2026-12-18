@@ -866,6 +866,36 @@ class Git:
             return (0, 0)
         return int(out[0]), int(out[1])
 
+    def tracking(self) -> tuple[str, int, int] | None:
+        """Aktuální větev vůči své sledované větvi (`@{u}`): (upstream, napřed, pozadu).
+
+        Jediný zdroj stavu „napřed / pozadu“ pro sken, Synchronizaci, CLI i reporty (#285).
+        Měří se proti remote-tracking refu z posledního fetch (bez sítě) a proti remotu, který
+        má větev nastavený (`branch.<jméno>.remote`), ne proti všem remotům. None = detached
+        HEAD nebo větev bez existující sledované větve."""
+        if self.current_branch() is None:
+            return None
+        up = self.run("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False)
+        if not up.strip() or not self.ok("rev-parse", "--verify", "--quiet", "@{u}^{commit}"):
+            return None
+        counts = self.run("rev-list", "--left-right", "--count", "HEAD...@{u}", check=False)
+        parts = counts.split()
+        if len(parts) != 2 or not all(p.isdigit() for p in parts):
+            return None
+        return up.strip(), int(parts[0]), int(parts[1])
+
+    def unpushed_total(self) -> int:
+        """Nepushnuté commity ve všech lokálních větvích (hodnota `RepoState.unpushed`).
+
+        Větev se sledovanou větví: commity napřed před ní; bez ní (nebo když na remotu
+        zmizela): commity, které nejsou na žádném remotu. Bez remotu 0 (řeší `no-remote`)."""
+        if not self.remotes():
+            return 0
+        return sum(
+            b.ahead if b.upstream and not b.upstream_gone else self.count_not_on_remotes(b.name)
+            for b in self.branches()
+        )
+
     def merged_branches(self, target: str) -> list[str]:
         out = self.run(
             "for-each-ref",

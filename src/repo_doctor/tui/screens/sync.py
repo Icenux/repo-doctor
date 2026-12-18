@@ -28,6 +28,7 @@ from repo_doctor.sync import (
     kept_note,
     restored_note,
     status,
+    update_state,
 )
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, deliver, notify_from_thread
@@ -132,6 +133,7 @@ class SyncScreen(BaseScreen):
     def _loaded(self, statuses: list[SyncStatus], fetched: bool) -> None:
         self.rows = [Row(s, s.can_fast_forward) for s in statuses]
         self.loaded = True
+        self._share_state(statuses)
         self.refresh_table()
         failed = [s.name for s in statuses if s.fetch_error]
         if fetched and failed:
@@ -144,6 +146,19 @@ class SyncScreen(BaseScreen):
                 ),
                 severity="warning",
             )
+
+    def _share_state(self, statuses: list[SyncStatus]) -> None:
+        """Živý stav vůči remotu se propíše do výsledků skenu, ať ho přehled ukazuje stejně (#285)."""
+        by_path = {Path(r.path).expanduser(): r for r in self.rd.result.repos if not r.hosting_only}
+        changed: set[str] = set()
+        for st in statuses:
+            repo = by_path.get(st.path)
+            if repo is not None:
+                update_state(repo.state, st)
+                changed.add(repo.path)
+        if changed:
+            self.rd._results_changed(changed)
+            self.rd._refresh_views()
 
     def refresh_table(self) -> None:
         p = self.rd.palette
