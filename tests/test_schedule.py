@@ -274,3 +274,20 @@ async def test_settings_install_and_remove(tmp_path: Path) -> None:
         app.screen.query_one("#ok", Button).press()
         await settle(app, pilot)
         assert backend.installed is None
+
+
+def test_scheduled_with_report_is_refused_in_the_chosen_language(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from repo_doctor import i18n
+
+    root = str(tmp_path / "projekty")
+    try:
+        code = cli.main(
+            ["--lang", "en", "scan", root, "--offline", "--scheduled", "--report", "json"]
+        )
+        err = capsys.readouterr().err
+    finally:
+        i18n.set_language("cs")
+    assert code == 2
+    assert "--scheduled cannot be combined with --report or --output." in err
