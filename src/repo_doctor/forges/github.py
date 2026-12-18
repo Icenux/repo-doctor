@@ -310,11 +310,13 @@ class GitHubForge(Forge):
     async def latest_ci_status(self, repo: ForgeRepo, branch: str, sha: str | None) -> CIStatus:
         try:
             data = await self.client.get_json(
-                f"/repos/{repo.full_name}/actions/runs", params={"branch": branch, "per_page": 1}
+                f"/repos/{repo.full_name}/actions/runs", params={"branch": branch, "per_page": 20}
             )
         except (NotFoundError, ForbiddenError):
             return CIStatus("unknown", branch)
-        runs = data.get("workflow_runs") or []
+        # Běhy, které pouští sám GitHub (graf závislostí, Dependabot…: událost `dynamic`), nejsou
+        # CI projektu – jejich pád je chyba na straně hostingu, ne v repu (#285).
+        runs = [r for r in data.get("workflow_runs") or [] if r.get("event") != "dynamic"]
         if not runs:
             return CIStatus("none", branch)
         run = runs[0]

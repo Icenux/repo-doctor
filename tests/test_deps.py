@@ -211,6 +211,40 @@ async def test_enrich() -> None:
 
 
 @respx.mock
+async def test_enrich_respects_upper_bound_declared_by_the_project() -> None:
+    """#285: novější verze za horní mezí z `pyproject.toml` je vědomě odložená, ne zastaralá."""
+    pyproject = (
+        '[project]\nname = "x"\ndependencies = ["requests>=2.30,<2.32", "idna>=3"]\n'
+        '[project.optional-dependencies]\ndev = ["ruff<=0.5"]\n'
+        '[dependency-groups]\ntest = ["pytest<9"]\n'
+    )
+    caps = D.pyproject_caps(pyproject)
+    assert {k: str(v) for k, v in caps.items()} == {
+        "requests": "<2.32",
+        "ruff": "<=0.5",
+        "pytest": "<9",
+    }
+    assert D.pyproject_caps("[project") == {}
+    respx.post(D.OSV_BATCH_URL).respond(json={"results": [{}, {}]})
+    respx.get("https://pypi.org/pypi/requests/json").respond(json={"info": {"version": "2.32.3"}})
+    respx.get("https://pypi.org/pypi/idna/json").respond(json={"info": {"version": "3.9"}})
+    deps = [
+        D.Dependency("PyPI", "requests", "2.31.0", "requirements.txt", direct=True),
+        D.Dependency("PyPI", "idna", "3.7", "requirements.txt", direct=True),
+    ]
+    data = D.DepsData(dependencies=deps, caps=caps)
+    async with HttpClient() as c:
+        await D.enrich(c, data, ttl=0)
+    assert [o.dep.name for o in data.outdated] == ["idna"]  # requests drží mez <2.32
+    # verze uvnitř meze se hlásí dál
+    respx.get("https://pypi.org/pypi/requests/json").respond(json={"info": {"version": "2.31.5"}})
+    data = D.DepsData(dependencies=deps[:1], caps=caps)
+    async with HttpClient() as c:
+        await D.enrich(c, data, ttl=0)
+    assert [(o.dep.name, o.latest) for o in data.outdated] == [("requests", "2.31.5")]
+
+
+@respx.mock
 async def test_enrich_errors_recorded() -> None:
     respx.post(D.OSV_BATCH_URL).respond(503)
     respx.get("https://pypi.org/pypi/requests/json").respond(404)

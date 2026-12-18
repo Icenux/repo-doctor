@@ -18,6 +18,7 @@ from pathlib import PurePosixPath
 from typing import Any, Literal
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
@@ -111,6 +112,9 @@ class DepsData:
     dev_only: set[tuple[str, str]] = field(default_factory=set)
     license_errors: set[Dependency] = field(default_factory=set)  # registr neodpověděl
     registry: dict[Dependency, RegistryInfo] = field(default_factory=dict)  # přímé PyPI a npm
+    # horní meze, které si projekt sám zapsal do `pyproject.toml` (`balicek<2`): novější verze
+    # za mezí je vědomě odložená, ne zastaralá závislost (#285)
+    caps: dict[str, SpecifierSet] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     network_done: bool = False
 
@@ -851,6 +855,44 @@ def dev_names(name: str, text: str) -> set[str]:
     return out
 
 
+def pyproject_caps(text: str) -> dict[str, SpecifierSet]:
+    """Horní meze (`<`, `<=`) u závislostí v `pyproject.toml` – `[project].dependencies`,
+    všechny extra a `dependency-groups`. Klíč je normalizovaný název balíčku."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return {}
+    project = data.get("project", {}) or {}
+    specs: list[object] = list(project.get("dependencies", []) or [])
+    for groups in (project.get("optional-dependencies", {}), data.get("dependency-groups", {})):
+        for group in (groups or {}).values():
+            if isinstance(group, list):
+                specs.extend(group)
+    caps: dict[str, SpecifierSet] = {}
+    for spec in specs:
+        if not isinstance(spec, str):
+            continue
+        try:
+            req = Requirement(spec)
+        except InvalidRequirement:
+            continue
+        upper = ",".join(str(s) for s in req.specifier if s.operator in ("<", "<="))
+        if upper:
+            caps[_norm_py(req.name)] = SpecifierSet(upper)
+    return caps
+
+
+def held_back(caps: dict[str, SpecifierSet], dep: Dependency, latest: str) -> bool:
+    """Nejnovější verze leží za horní mezí, kterou si projekt zapsal sám."""
+    cap = caps.get(dep.name) if dep.ecosystem == "PyPI" else None
+    if cap is None:
+        return False
+    try:
+        return not cap.contains(Version(latest), prereleases=True)
+    except InvalidVersion:
+        return False
+
+
 def _pyproject_runtime(text: str) -> set[str]:
     """Závislosti z `pyproject.toml`, které jdou do instalace: `[project].dependencies`,
     extra mimo `DEV_EXTRAS` a závislosti Poetry (bez skupin a `dependency-groups`)."""
@@ -1086,6 +1128,7 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
                 dev.update(("PyPI", d.name) for d in reqs)
         elif name == "pyproject.toml":
             dev.update(("PyPI", n) for n in dev_names(name, text))
+            data.caps.update(pyproject_caps(text))
             names, pinned, has = pyproject_direct(text)
             direct_py.update(names)
             if (
@@ -1550,7 +1593,12 @@ async def enrich(
             if want_registry:
                 data.registry[dep] = info
             level = compare_versions(dep.version, info.latest) if info.latest else None
-            if want_outdated and info.latest and level:
+            if (
+                want_outdated
+                and info.latest
+                and level
+                and not held_back(data.caps, dep, info.latest)
+            ):
                 data.outdated.append(Outdated(dep, info.latest, level))
 
         await asyncio.gather(*(one(d) for d in direct[:200]))
