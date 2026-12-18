@@ -20,8 +20,8 @@ class ConfirmDialog(ModalScreen[bool]):
 
     BINDINGS = [
         Binding("escape", "cancel", _("zrušit"), key_display="esc"),
-        Binding("left,h", "focus_previous", show=False),
-        Binding("right,l", "focus_next", show=False),
+        Binding("left,h", "button('cancel')", show=False),
+        Binding("right,l", "button('ok')", show=False),
     ]
 
     def __init__(
@@ -63,6 +63,10 @@ class ConfirmDialog(ModalScreen[bool]):
 
     def action_cancel(self) -> None:
         self.dismiss(False)
+
+    def action_button(self, button_id: str) -> None:
+        """Šipky a h/l přepínají mezi tlačítky (vlevo Zrušit, vpravo potvrzení)."""
+        self.query_one(f"#{button_id}", Button).focus()
 
 
 class InputDialog(ModalScreen[str | None]):
