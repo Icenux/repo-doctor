@@ -105,6 +105,15 @@ async def test_github_ci_states_and_missing() -> None:
         ([{"status": "completed", "conclusion": "success"}], "success"),
         ([{"status": "completed", "conclusion": "timed_out"}], "failure"),
         ([{"status": "completed", "conclusion": "cancelled"}], "none"),
+        # běh, který pouští sám GitHub (graf závislostí), není CI projektu (#285)
+        (
+            [
+                {"status": "completed", "conclusion": "failure", "event": "dynamic"},
+                {"status": "completed", "conclusion": "success", "event": "push"},
+            ],
+            "success",
+        ),
+        ([{"status": "completed", "conclusion": "failure", "event": "dynamic"}], "none"),
     ]:
         route.respond(json={"workflow_runs": runs})
         forge.client.cache._mem.clear()

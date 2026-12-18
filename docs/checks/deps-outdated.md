@@ -4,7 +4,7 @@
 
 ## Co kontrola hledá
 
-Pro přímé závislosti (Python z `pyproject.toml`/`requirements*.txt`, npm z `package.json`) zjistí nejnovější verzi z PyPI JSON API a npm registry a rozliší major / minor / patch. Výsledky registrů se cachují 24 h (`limits.registry_cache_hours`). V offline režimu je přeskočena.
+Pro přímé závislosti (Python z `pyproject.toml`/`requirements*.txt`, npm z `package.json`) zjistí nejnovější verzi z PyPI JSON API a npm registry a rozliší major / minor / patch. Výsledky registrů se cachují 24 h (`limits.registry_cache_hours`). Verze za horní mezí, kterou si projekt sám zapsal do `pyproject.toml` (`balicek<2`), se nehlásí – je odložená vědomě. V offline režimu je přeskočena.
 
 ## Proč to vadí
 

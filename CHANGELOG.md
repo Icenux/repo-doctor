@@ -4,6 +4,11 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **`forge-ci-failing` nebere běhy, které pouští sám GitHub (#285):** za poslední běh CI na větvi se bral i „Graph Update“ grafu závislostí (událost `dynamic`). Když spadl na chybě u GitHubu, repo svítilo jako „CI selhalo“, i když vlastní CI prošlo.
+- **`deps-outdated` respektuje horní mez z `pyproject.toml` (#285):** verze za mezí, kterou si projekt zapsal sám (`balicek<2`), je odložená vědomě a jako zastaralá se nehlásí.
+- **Test instalace na Archu má obraz připnutý na digest (#285).**
+
 ## [0.5.0] – 2026-12-18
 
 ### Přidáno
