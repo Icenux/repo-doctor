@@ -576,6 +576,14 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
     return t
 
 
+def id_cell(check_id: str, width: int) -> str:
+    """Id kontroly ve sloupci `width` (včetně mezery): delší se zkrátí výpustkou, od zprávy
+    ho vždy dělí mezera (#285). Celé id je v titulku diagnózy."""
+    if len(check_id) < width:
+        return f"{check_id:<{width}}"
+    return check_id[: max(1, width - 2)] + "… "
+
+
 def confidence_text(finding: Finding, p: Palette) -> Text:
     """Jistota nálezu (#252); u HIGH odhadu i to, že repo do pásma HIGH nesráží."""
     c = finding.confidence
@@ -742,7 +750,7 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
                     continue
                 f = item
                 n = node.add_leaf(
-                    leaf_text(f, f"{f.check_id:<{id_w}}", short_desc(f), desc_w), data=f
+                    leaf_text(f, id_cell(f.check_id, id_w), short_desc(f), desc_w), data=f
                 )
                 if first is None:
                     first = n
@@ -806,15 +814,19 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         """Patička (#216): počet oprav u léčby a soubor právě vybraného nálezu."""
         repo = self.repo
         n = sum(1 for f in repo.findings if f.fixable) if repo else 0
+        hosting_only = repo is not None and repo.hosting_only
         keys: list[str | tuple[str, str]] = [
-            ("open_fix", _("léčba ({fixes})").format(fixes=fixes_text(n)) if n else _("léčba"))
+            # repo jen na hostingu: léčba a odeslání potřebují klon, další krok je klon (#285)
+            ("screen_remote", _("naklonovat (vzdálená repa)"))
+            if hosting_only
+            else ("open_fix", _("léčba ({fixes})").format(fixes=fixes_text(n)) if n else _("léčba"))
         ]
         path = self.current.location.path if self.current else None
         if path:
             keys.append(("open_editor", _("otevřít {file}").format(file=path.rsplit("/", 1)[-1])))
         keys += [
             ("allowlist", _("skrýt nález")),
-            ("publish_open", _("odeslání oprav")),
+            *([] if hosting_only else [("publish_open", _("odeslání oprav"))]),
             ("group_cycle", _("seskupit jinak")),
             "scan_repo",
             "open_web",

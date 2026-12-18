@@ -114,6 +114,8 @@ Button.-primary { background: $accent 20%; }
 .form Input { width: 70; }
 .form .row { height: auto; }
 .form .error { color: $rd-high; }
+/* seznamy v Nastavení v plné výšce: posouvá se jen stránka, ne seznam v ní (#285) */
+#settings SelectionList { max-height: 999; }
 
 HelpScreen VerticalScroll { width: 90; max-width: 95%; height: 90%; border: round $accent; background: $panel; padding: 0 2; }
 

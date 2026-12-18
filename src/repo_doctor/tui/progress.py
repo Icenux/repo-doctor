@@ -43,8 +43,21 @@ def _local_progress(status: PublishStatus, scanned: bool) -> list[Step]:
     return [Step(_(label), state) for label, state in zip(LOCAL_LABELS, states, strict=True)]
 
 
-def repo_progress(status: PublishStatus | None, *, scanned: bool = True) -> list[Step]:
-    """Kroky s jejich stavem. Bez `status` (zatím nenačtený) je na řadě léčba."""
+HOSTING_LABELS = (N_("sken"), N_("klon"), N_("léčba"))
+
+
+def repo_progress(
+    status: PublishStatus | None, *, scanned: bool = True, hosting_only: bool = False
+) -> list[Step]:
+    """Kroky s jejich stavem. Bez `status` (zatím nenačtený) je na řadě léčba.
+
+    Repo jen na hostingu (#285): sken běžel nad kopií v mezipaměti, na řadě je klon
+    (Vzdálená repa); léčba přijde až po něm."""
+    if hosting_only:
+        steps: list[StepState] = (
+            ["done", "current", "todo"] if scanned else ["current", "todo", "todo"]
+        )
+        return [Step(_(label), state) for label, state in zip(HOSTING_LABELS, steps, strict=True)]
     if status is not None and status.local_only:
         return _local_progress(status, scanned)
     first: StepState = "done" if scanned else "current"

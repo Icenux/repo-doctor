@@ -134,7 +134,7 @@ class ForgesScreen(BaseScreen):
             if f.name in self.reports and rep is None:
                 status = Text(_("testuji…"), style=Style(color=p.muted))
             elif rep is None:
-                status = Text(_("neotestováno (T)"), style=Style(color=p.dim))
+                status = self._scan_status(f.name)
             elif rep.ok:
                 status = Text(
                     _("✓ {v} · {repo_count} rep").format(
@@ -176,6 +176,29 @@ class ForgesScreen(BaseScreen):
         if table.row_count:
             table.move_cursor(row=min(row, table.row_count - 1))
         self._detail()
+
+    def _scan_status(self, name: str) -> Text:
+        """Stav hostingu z posledního skenu (#285), dokud ho uživatel neotestuje (T).
+
+        Sken z hostingu četl, když u některého repa načetl údaje z API (výchozí větev),
+        nebo z jeho seznamu rep stáhl repo jen na hostingu."""
+        p = self.rd.palette
+        result = self.rd.result
+        when = result.finished_at
+        read = sum(
+            1
+            for r in result.repos
+            if r.forge == name and (r.hosting_only or "default_branch" in r.forge_info)
+        )
+        if when is None or result.offline or (not read and name not in result.hosting_issues):
+            return Text(_("neotestováno (T)"), style=Style(color=p.dim))
+        at = f"{when.astimezone():%Y-%m-%d %H:%M}"
+        if not read:
+            return Text(_("✗ sken {at}").format(at=at), style=Style(color=p.high))
+        return Text(
+            _("✓ sken {at} · {repo_count} rep").format(at=at, repo_count=read),
+            style=Style(color=p.ok),
+        )
 
     def _detail(self) -> None:
         p = self.rd.palette

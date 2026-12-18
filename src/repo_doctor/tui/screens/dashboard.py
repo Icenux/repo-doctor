@@ -425,7 +425,9 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                 status = PublishStatus(no_remote=True)
             compact = not self._sidebar_visible()
             right_w = width - 2 if compact else preview_right_w(width)
-            progress = progress_text(app, repo_progress(status), right_w)
+            progress = progress_text(
+                app, repo_progress(status, hosting_only=repo.hosting_only), right_w
+            )
         self.query_one("#preview", Static).update(
             preview_text(
                 repo,

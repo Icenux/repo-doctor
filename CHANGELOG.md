@@ -13,6 +13,15 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 - **Dvojí „Nekompletní sken“ u timeoutu historie (#285):** gitleaks spotřeboval celý `limits.history_timeout_s`, vestavěný skener pak začínal bez času a oba přidaly nález se stejným otiskem. Oba skenery mají teď společný limit: gitleaks smí použít nejvýš polovinu, vestavěný skener zbytek. Za časový limit je jediný nález, ve kterém je, který skener nedoběhl.
 - **Hláška `scan --scheduled` v nastaveném jazyce:** odmítnutí kombinace `--scheduled` s `--report` nebo `--output` se vypisovalo vždy česky, i s `--lang en`. Text je teď přeložený.
 - **Šipky a `h` / `l` v potvrzovacím dialogu:** klávesy měly přepínat mezi tlačítky, ale byly navázané na akci, kterou dialog nemá, takže nedělaly nic a fungoval jen `Tab`. Teď `←` / `h` vybere „Zrušit“ a `→` / `l` potvrzovací tlačítko; výchozí volba zůstává „Zrušit“.
+- **Ostatní obrazovky po prvním ostrém použití (#285):**
+  - Export: po exportu z pole cesty (`Enter`) zůstával fokus v poli a číslice záložek (`4` Nastavení…) se psaly do cesty. Po úspěšném exportu se fokus vrátí na výběr formátu a záložky fungují.
+  - Repo jen na hostingu (sken z kopie v mezipaměti) nenabízí léčbu: náhled na přehledu, patička karty repa i fáze nahoře ukazují jako další krok klon (`3` Vzdálená repa), fáze jsou `sken → klon → léčba`; odeslání oprav se u něj nenabízí.
+  - Úklid ukazuje průběh (`Počítám velikosti… 2/37 · repo`) a hlavičku tabulky hned od začátku. Spočítané velikosti platí do dalšího skenu nebo úklidu, návrat na obrazovku je nepočítá znovu; `ctrl+r` je spočítá znovu ručně.
+  - Karta repa: dlouhé ID kontroly (`forge-no-branch-protection`) se zkrátí výpustkou a od zprávy ho vždy dělí mezera; celé ID je v titulku diagnózy.
+  - Vzdálená repa: popis využije volnou šířku řádku a když se nevejde, končí výpustkou. Sloupec „stav“ (skoro vždy prázdný) zmizel, archiv a fork jsou štítek u názvu repa.
+  - Nastavení: seznamy kontrol a zápisů MCP nemají vlastní posuvník vedle posuvníku stránky, stránka se posouvá za vybraným řádkem. Horní a spodní lišta počítají šířku stejně i před rozvržením obrazovky, takže stav připojení a `esc zpět` jsou na všech obrazovkách na stejném místě.
+  - Nápověda: klávesy mají ve zvýrazněném poli mezeru i vpravo a zalomená odrážka pokračuje pod textem, ne u levého okraje.
+  - Hostingy: místo „neotestováno (T)“ po skenu, který z hostingu četl, je stav z posledního skenu s časem a počtem rep (`✓ sken 2026-12-18 10:46 · 12 rep`); `T` dál otestuje připojení hned.
 - **Mezera za popiskem v diagnóze na kartě repa:** v angličtině je popisek „confidence“ delší než sloupec počítaný pro české popisky, takže hodnota stála hned za ním (`confidencecertain`). Šířka sloupce se teď bere z nejdelšího přeloženého popisku, u jednoho nálezu i u skupiny stejných nálezů.
 
 ## [0.4.9] – 2026-12-17

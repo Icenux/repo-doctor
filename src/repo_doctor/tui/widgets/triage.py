@@ -322,7 +322,16 @@ def preview_text(
         line.append_text(pad(Text(text, style=Style(color=color)), right_w - 3))
         right.append(line)
 
-    if fixable:
+    if repo.hosting_only:
+        # sken běžel nad kopií v mezipaměti: léčba i odeslání potřebují lokální klon (#285)
+        action(key_of("screen_remote"), _("naklonovat (vzdálená repa)"), p.text)
+        if fixable:
+            action(
+                "",
+                _("po klonu léčba opraví sama: {what}").format(what=more_fixes(fixable)),
+                p.muted,
+            )
+    elif fixable:
         action(
             key_of("open_fix"),
             _("léčba opraví sama: {what}").format(what=more_fixes(fixable)),
@@ -332,11 +341,12 @@ def preview_text(
         action(key_of("open_card"), _("karta: {what}").format(what=secrets_text(secrets)), p.high)
     elif manual:
         action(key_of("open_card"), _("karta: {what}").format(what=manual_text(manual)), p.muted)
-    action(
-        key_of("publish_open"),
-        _("odeslání: {what}").format(what=sent or _("není co odeslat")),
-        p.muted,
-    )
+    if not repo.hosting_only:
+        action(
+            key_of("publish_open"),
+            _("odeslání: {what}").format(what=sent or _("není co odeslat")),
+            p.muted,
+        )
     if progress is not None:
         right.append(progress)
     if compact:  # úzký terminál (#220): jen „Co s tím“

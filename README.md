@@ -456,6 +456,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `A` | select all / none |
 | `⏎` | move to trash |
 | `X` | delete permanently |
+| `ctrl+r` | recalculate sizes |
 
 **Sync**
 

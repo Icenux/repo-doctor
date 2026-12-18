@@ -32,6 +32,7 @@ from repo_doctor.cleanup import (
     mark_busy,
 )
 from repo_doctor.i18n import _
+from repo_doctor.models import RepoResult
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, deliver
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
@@ -102,6 +103,7 @@ class CleanupScreen(BaseScreen):
         yield KeyBar(["cleanup_toggle", "cleanup_all", "cleanup_apply"])
 
     def on_mount(self) -> None:
+        self._columns()
         p = self.rd.palette
         cfg = self.rd.config.cleanup
         self.query_one("#cleanup-note", Static).update(
@@ -112,20 +114,47 @@ class CleanupScreen(BaseScreen):
                 style=Style(color=p.muted),
             )
         )
-        self.query_one("#cleanup-summary", Static).update(
-            Text(_("Počítám velikosti…"), style=Style(color=p.muted))
-        )
-        self.load()
         self.query_one(DataTable).focus()
+        cached = self.rd.cleanup_cache
+        if cached is not None:
+            # výsledek platí do dalšího skenu, úklidu nebo ručního načtení (#285)
+            self._loaded(cached)
+        else:
+            self.action_cleanup_refresh()
+
+    def _columns(self) -> None:
+        """Hlavička tabulky – vidět je hned, i když se velikosti ještě počítají (#285)."""
+        table = self.query_one(DataTable)
+        table.clear(columns=True)
+        table.add_columns(" ", "repo", _("složka"), _("velikost"), _("stav"))
+
+    def action_cleanup_refresh(self) -> None:
+        self.rd.cleanup_cache = None
+        self.loaded = False
+        self.items = []
+        self.refresh_table()
+        self._progress(0, len(self._repos()), "")
+        self.load()
+
+    def _repos(self) -> list[RepoResult]:
+        return [r for r in self.rd.result.repos if not (r.untrusted_owner or r.hosting_only)]
+
+    def _progress(self, done: int, total: int, name: str) -> None:
+        """Průběh počítání velikostí: kolik rep je hotových a které se právě prochází."""
+        p = self.rd.palette
+        text = _("Počítám velikosti… {done}/{total}").format(done=done, total=total)
+        if name:
+            text += f" · {name}"
+        self.query_one("#cleanup-summary", Static).update(Text(text, style=Style(color=p.muted)))
 
     @work(thread=True, exclusive=True, group="cleanup-load")
     def load(self) -> None:
         cfg = self.rd.config.cleanup
         items: list[Item] = []
         now = self.rd.now() or datetime.now(UTC)
-        for repo in self.rd.result.repos:
-            if repo.untrusted_owner or repo.hosting_only:
-                continue
+        repos = self._repos()
+        for i, repo in enumerate(repos):
+            deliver(self, self._progress, i, len(repos), repo.name)
             path = Path(repo.path).expanduser()
             if not path.is_dir():
                 continue
@@ -146,18 +175,22 @@ class CleanupScreen(BaseScreen):
                 and not item.candidate.busy
             )
         items.sort(key=lambda i: (-i.candidate.size, i.key))
-        deliver(self, self._loaded, items)
+        # zavřená obrazovka: výsledek si aspoň zapamatuje aplikace pro příští návrat
+        deliver(self, self._loaded, items, closed=self._remember)
+
+    def _remember(self, items: list[Item]) -> None:
+        self.rd.cleanup_cache = items
 
     def _loaded(self, items: list[Item]) -> None:
         self.items, self.loaded = items, True
+        self._remember(items)
         self.refresh_table()
 
     def refresh_table(self) -> None:
         p = self.rd.palette
         table = self.query_one(DataTable)
         row = table.cursor_row
-        table.clear(columns=True)
-        table.add_columns(" ", "repo", _("složka"), _("velikost"), _("stav"))
+        self._columns()
         for item in self.items:
             c = item.candidate
             mark = Text(
@@ -188,7 +221,8 @@ class CleanupScreen(BaseScreen):
             table.add_row("", Text(_("nic k úklidu"), style=Style(color=p.muted)), "", "", "")
         if table.row_count:
             table.move_cursor(row=min(row, table.row_count - 1))
-        self._summary()
+        if self.loaded:
+            self._summary()
 
     def _summary(self) -> None:
         p = self.rd.palette
@@ -328,12 +362,17 @@ class CleanupScreen(BaseScreen):
     @work(thread=True, exclusive=True, group="cleanup-apply")
     def do_apply(self, chosen: list[Item], permanent: bool) -> None:
         result = apply_cleanup([i.candidate for i in chosen], permanent=permanent)
-        deliver(self, self._applied, result, permanent, closed=self._report_applied)
+        deliver(self, self._applied, result, permanent, closed=self._applied_closed)
+
+    def _applied_closed(self, result: CleanResult, permanent: bool) -> None:
+        self.rd.cleanup_cache = None  # složky se mezitím smazaly – příště spočítat znovu
+        self._report_applied(result, permanent)
 
     def _applied(self, result: CleanResult, permanent: bool) -> None:
         self._report_applied(result, permanent)
         removed = {str(p) for p, _ in result.removed}
         self.items = [i for i in self.items if i.key not in removed]
+        self._remember(self.items)
         self.refresh_table()
 
     def _report_applied(self, result: CleanResult, permanent: bool) -> None:

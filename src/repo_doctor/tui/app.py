@@ -168,6 +168,8 @@ class RepoDoctorApp(App[int]):
         self._dashboard: DashboardScreen | None = None
         # stavový řádek (#214): výsledky akcí místo vyskakovacích hlášek
         self.status_log: list[StatusMessage] = []
+        # Úklid (#285): spočítané velikosti platí do dalšího skenu, úklidu nebo načtení znovu
+        self.cleanup_cache: list[Any] | None = None
 
     # ------------------------------------------------------------------ stavový řádek
     def get_system_commands(self, screen: Screen[Any]) -> Iterable[SystemCommand]:
@@ -569,6 +571,7 @@ class RepoDoctorApp(App[int]):
 
         Karta repa jinak ukazovala nálezy z doby otevření a s léčbou (ta čte aktuální
         výsledky) se rozcházela (#230). `None` = změnilo se všechno (celý sken)."""
+        self.cleanup_cache = None
         for screen in self.screen_stack:
             hook = getattr(screen, "on_results_changed", None)
             if callable(hook):
