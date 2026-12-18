@@ -994,7 +994,13 @@ class RepoDoctorTools:
         )
 
     def _delta(self) -> tuple[dict[str, int], str | None, str | None]:
-        """Změna mezi posledními dvěma zaznamenanými skeny (panel „Od včerejška“ v aplikaci)."""
+        """Změna mezi posledními dvěma zaznamenanými skeny (panel „Od včerejška“ v aplikaci).
+
+        Historie má jen součty za všechna repa. Když server vidí jen část rep
+        (`restrict_to_roots`), rozdíl by prozradil pohyb v repech mimo rozsah – proto se nevrací."""
+        current_result = self.result()
+        if current_result is not None and len(self._visible()) != len(current_result.repos):
+            return {}, None, None
         try:
             items = self._history()
         except OSError:

@@ -250,13 +250,19 @@ def test_summary_counts_delta_and_hosting_issues(tmp_path: Path) -> None:
     assert out.medium == 1 and out.tool_version == "0.0.0" and out.cancelled is False
     assert out.started_at is not None
     assert out.hosting_issues == {"gh": ["token pro u***@user.abc vypršel"]}
-    assert out.delta == {"high": 2, "low": 1, "no_pulse": 1}
-    assert (out.delta_from, out.delta_to) == (t1.isoformat(), t2.isoformat())
+    # historie má jen součty za všechna repa: s repem mimo rozsah by rozdíl prozradil jeho pohyb
+    assert out.delta == {} and (out.delta_from, out.delta_to) == (None, None)
+    # server vidí všechna repa (omezení na složky, nic mimo ně) → rozdíl se vrací
+    inside = ScanResult(repos=repos[:2], tool_version="0.0.0")
+    seen = _tools(inside, root, entries=entries).last_scan_summary()
+    assert seen.delta == {"high": 2, "low": 1, "no_pulse": 1}
+    assert (seen.delta_from, seen.delta_to) == (t1.isoformat(), t2.isoformat())
     # bez dvou zaznamenaných skenů rozdíl není
-    single = _tools(result, root, entries=entries[:1]).last_scan_summary()
+    single = _tools(inside, root, entries=entries[:1]).last_scan_summary()
     assert single.delta == {} and single.delta_from is None
-    # bez omezení na složky se počítá i repo mimo ně
-    assert _tools(result, root, restrict=False).last_scan_summary().repos == 3
+    # bez omezení na složky se počítá i repo mimo ně a rozdíl platí pro všechna
+    free = _tools(result, root, restrict=False, entries=entries).last_scan_summary()
+    assert free.repos == 3 and free.delta == {"high": 2, "low": 1, "no_pulse": 1}
 
 
 def test_list_repos_new_flags_and_states(tmp_path: Path) -> None:
