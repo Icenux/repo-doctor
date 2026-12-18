@@ -181,7 +181,7 @@ def scan(
     from repo_doctor.scanner import ScanEvent, Scanner, ScanOptions
 
     if scheduled and (output is not None or report != "md"):
-        _err("--scheduled nejde kombinovat s --report ani --output.")
+        _err(_("--scheduled nejde kombinovat s --report ani --output."))
         raise typer.Exit(2)
     if report not in FORMATS:
         _err(

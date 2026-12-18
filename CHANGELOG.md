@@ -5,6 +5,7 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 ## [Nevydáno]
 
 ### Opraveno
+- **Hláška `scan --scheduled` v nastaveném jazyce:** odmítnutí kombinace `--scheduled` s `--report` nebo `--output` se vypisovalo vždy česky, i s `--lang en`. Text je teď přeložený.
 - **Šipky a `h` / `l` v potvrzovacím dialogu:** klávesy měly přepínat mezi tlačítky, ale byly navázané na akci, kterou dialog nemá, takže nedělaly nic a fungoval jen `Tab`. Teď `←` / `h` vybere „Zrušit“ a `→` / `l` potvrzovací tlačítko; výchozí volba zůstává „Zrušit“.
 - **Mezera za popiskem v diagnóze na kartě repa:** v angličtině je popisek „confidence“ delší než sloupec počítaný pro české popisky, takže hodnota stála hned za ním (`confidencecertain`). Šířka sloupce se teď bere z nejdelšího přeloženého popisku, u jednoho nálezu i u skupiny stejných nálezů.
 
