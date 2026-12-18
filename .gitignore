@@ -26,3 +26,6 @@ snapshot_report.html
 /docs/REVIEW.md
 /docs/design/
 /docs/pr-screenshots/
+
+# pracovní složky asistenta (worktree, lokální nastavení)
+/.claude/
