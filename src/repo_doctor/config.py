@@ -142,7 +142,7 @@ class LimitsConfig(_Model):
     stash_days: int = Field(default=30, ge=1)
     no_pulse_days: int = Field(default=90, ge=1)
     stale_pr_days: int = Field(default=30, ge=1)
-    history_timeout_s: float = Field(default=60.0, gt=0)
+    history_timeout_s: float = Field(default=120.0, gt=0)
     git_timeout_s: float = Field(default=30.0, gt=0)
     history_size: int = Field(default=30, ge=1, le=1000)
     http_cache_minutes: int = Field(default=15, ge=0)

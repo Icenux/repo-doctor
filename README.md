@@ -597,7 +597,7 @@ stale_branch_days = 90
 stash_days = 30
 no_pulse_days = 90        # days without a commit after which a repo counts as inactive (Activity colour, JSON no_pulse)
 stale_pr_days = 30
-history_timeout_s = 60    # then a scan-incomplete finding
+history_timeout_s = 120   # for the history scan (gitleaks at most half); then a scan-incomplete finding
 history_size = 30
 
 [[allowlist]]
