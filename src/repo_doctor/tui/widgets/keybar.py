@@ -75,7 +75,8 @@ class KeyBar(Static):
             return
         app: RepoDoctorApp = self.app  # type: ignore[assignment]
         p = app.palette
-        width = max(10, self.size.width or app.size.width) - 2
+        # stejně jako horní lišta: před rozvržením šířka okna bez odsazení (#285)
+        width = max(10, self.size.width or app.size.width - 2) - 2
         parts = self._parts(app)
         primary = self.primary or (parts[0][0] if parts else None)
         right = Text()

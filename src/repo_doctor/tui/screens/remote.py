@@ -6,6 +6,7 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from rich.cells import cell_len
 from rich.style import Style
 from rich.text import Text
 from textual import work
@@ -149,21 +150,33 @@ class RemoteScreen(BaseScreen):
         p = self.rd.palette
         page = self.query_one("#remote-page")
         table = self.query_one(DataTable)
+        row = table.cursor_row
         table.clear(columns=True)
         note = Text()
         if self.view == "missing":
             page.border_title = _(" vzdálená repa · na hostingu bez lokálního klonu ")
-            table.add_columns("hosting", _("repozitář"), _("viditelnost"), _("stav"), _("popis"))
+            # sloupec „stav“ byl skoro vždy prázdný (#285): archiv a fork jsou štítek u názvu
+            table.add_columns("hosting", _("repozitář"), _("viditelnost"), _("popis"))
             if not self.loaded:
                 note.append(_("Načítám seznam repozitářů z hostingů…"), style=Style(color=p.muted))
+            rows: list[tuple[str, Text, Text]] = []
             for name, repo in self.missing:
                 vis = (
                     Text(_("◉ veřejné"), style=Style(color=p.high))
                     if not repo.private
                     else Text(_("○ privátní"), style=Style(color=p.muted))
                 )
-                state = _("archiv") if repo.archived else ("fork" if repo.fork else "")
-                table.add_row(name, repo.full_name, vis, state, repo.description[:50])
+                label = Text(repo.full_name)
+                tag = _("archiv") if repo.archived else ("fork" if repo.fork else "")
+                if tag:
+                    label.append(f" · {tag}", style=Style(color=p.muted))
+                rows.append((name, label, vis))
+            # popis dostane zbytek šířky řádku a když se nevejde, zkrátí se výpustkou (#285)
+            desc_w = self._desc_width(rows)
+            for (name, label, vis), (_forge, repo) in zip(rows, self.missing, strict=True):
+                desc = Text(repo.description, style=Style(color=p.muted))
+                desc.truncate(desc_w, overflow="ellipsis")
+                table.add_row(name, label, vis, desc)
             if self.loaded and not self.missing and not self.errors:
                 note.append(
                     _("Všechna repa z hostingů mají lokální klon. ✓"), style=Style(color=p.ok)
@@ -193,9 +206,27 @@ class RemoteScreen(BaseScreen):
                 ).format(len=len(orphans)),
                 style=Style(color=p.muted),
             )
+        if table.row_count:  # překreslení (načtení, změna šířky) kurzor nepřesune
+            table.move_cursor(row=min(row, table.row_count - 1))
         for err in self.errors:
             note.append(f"\n! {err}", style=Style(color=p.med))
         self.query_one("#remote-note", Static).update(note)
+
+    def _desc_width(self, rows: list[tuple[str, Text, Text]]) -> int:
+        """Kolik buněk zbývá na popis: šířka tabulky bez ostatních sloupců (každý má po
+        jedné buňce odsazení z obou stran) a bez místa pro svislý posuvník."""
+        table = self.query_one(DataTable)
+        width = table.size.width or self.app.size.width - 4  # panel: rámeček a odsazení
+        columns = [
+            ["hosting", *(r[0] for r in rows)],
+            [_("repozitář"), *(r[1].plain for r in rows)],
+            [_("viditelnost"), *(r[2].plain for r in rows)],
+        ]
+        used = sum(max(cell_len(c) for c in col) + 2 for col in columns)
+        return max(10, width - used - 2 - 2)
+
+    def on_resize(self) -> None:
+        self.render_view()
 
     def action_clone(self) -> None:
         if self.view != "missing" or not self.missing:

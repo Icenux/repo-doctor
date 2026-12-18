@@ -162,7 +162,9 @@ class TopBar(Static):
             return
         app: RepoDoctorApp = self.app  # type: ignore[assignment]
         screen = self.screen
-        width = max(20, (self.size.width or app.size.width) - 2)
+        # před rozvržením je `size` nulová: obsah lišty je o odsazení (0 1) užší než okno,
+        # jinak by byl stav připojení o kus jinde než po rozvržení (#285)
+        width = max(20, (self.size.width or app.size.width - 2) - 2)
         active = getattr(screen, "tab", "")
         # záložky mají přednost: když se plné nevejdou, zkrátí se nejdřív stav připojení
         for right in (connection_text(app), connection_text(app, short=True)):

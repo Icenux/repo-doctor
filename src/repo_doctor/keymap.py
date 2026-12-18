@@ -195,6 +195,7 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("cleanup_all", "A", "cleanup", _("vybrat vše / nic"), meaning="select_all"),
     _a("cleanup_apply", "enter", "cleanup", _("přesunout do koše"), label="⏎"),
     _a("cleanup_permanent", "X", "cleanup", _("trvale smazat"), show=False),
+    _a("cleanup_refresh", "ctrl+r", "cleanup", _("spočítat velikosti znovu"), show=False),
     # synchronizace
     _a("sync_fetch", "f", "sync", _("stáhnout novinky (fetch)")),
     _a("sync_toggle", "space", "sync", _("vybrat repo"), label="space"),

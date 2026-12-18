@@ -231,8 +231,12 @@ class RepoChromeMixin(ChromeMixin):
 
         if not self.progress_loaded:
             return None
-        scanned = self._app.repo(self.path) is not None
-        steps = repo_progress(self.progress_status, scanned=scanned)
+        repo = self._app.repo(self.path)
+        steps = repo_progress(
+            self.progress_status,
+            scanned=repo is not None,
+            hosting_only=repo is not None and repo.hosting_only,
+        )
         return progress_text(self._app, steps, width)
 
     def set_progress(self, status: Any) -> None:

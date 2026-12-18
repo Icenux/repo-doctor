@@ -9,6 +9,7 @@ from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
+from textual.geometry import Region
 from textual.widgets import Button, DataTable, Input, Label, Select, SelectionList, Static
 from textual.widgets.selection_list import Selection
 
@@ -531,6 +532,17 @@ class SettingsScreen(BaseScreen):
             items = split_list(value)
             if items != getattr(self.rd.config, wid):
                 self._save(store.set_top, wid, items or None)
+
+    @on(SelectionList.SelectionHighlighted)
+    def _follow_highlight(self, event: SelectionList.SelectionHighlighted[str]) -> None:
+        """Seznamy kontrol nemají vlastní posuvník (#285: dva vedle sebe) – stránka se
+        posune tak, aby byl vybraný řádek vidět."""
+        lst = event.selection_list
+        if event.selection_index is None or not lst.is_mounted:
+            return
+        page = self.query_one("#settings", VerticalScroll)
+        top = lst.virtual_region.y + event.selection_index
+        page.scroll_to_region(Region(0, top, 1, 1), animate=False, immediate=True)
 
     @on(SelectionList.SelectedChanged, "#checks")
     def _checks(self, event: SelectionList.SelectedChanged[str]) -> None:

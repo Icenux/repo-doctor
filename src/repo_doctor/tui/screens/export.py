@@ -138,4 +138,7 @@ class ExportScreen(BaseScreen):
             )
             return
         out.update(Text(_("✓ Uloženo: {target}").format(target=target), style=Style(color=p.ok)))
+        # hotovo: fokus pryč z pole cesty, jinak by číslice záložek (4 Nastavení…) psaly do
+        # cesty a obrazovka by se nepřepnula (#285)
+        self.query_one(RadioSet).focus()
         self.notify(_("Report uložen: {target}").format(target=target))

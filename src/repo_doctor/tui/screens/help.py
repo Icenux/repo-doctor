@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
+from rich.cells import cell_len
 from rich.console import Group, RenderableType
 from rich.style import Style
 from rich.table import Table
@@ -72,10 +73,14 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
     ) -> RenderableType:
         p = self.rd.palette
         table = Table.grid(padding=(0, 2))
-        table.add_column(justify="right")
+        # klávesy zarovnané doprava ručně: rich při zarovnání doprava zahodí koncovou mezeru
+        # a klávesa by se lepila na pravý okraj svého zvýrazněného pole (#285)
+        table.add_column(no_wrap=True)
         table.add_column(style=Style(color=p.text))
         cap = Style(color=p.background, bgcolor=p.accent, bold=True)
-        for n, (context, items) in enumerate(grouped(self.rd.keymap_ids, contexts).items()):
+        groups = grouped(self.rd.keymap_ids, contexts)
+        key_w = max((cell_len(key) for items in groups.values() for key, _d in items), default=1)
+        for n, (context, items) in enumerate(groups.items()):
             if not items:
                 continue
             table.add_row(Text(""), Text(""))
@@ -84,8 +89,19 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
                     Text(""), Text(context.upper(), style=Style(color=p.accent, bold=True))
                 )
             for key, desc in items:
-                table.add_row(Text(f" {key} ", style=cap), Text(desc))
+                cell = Text(" " * (key_w - cell_len(key)))
+                cell.append(f" {key} ", style=cap)
+                table.add_row(cell, Text(desc))
         return table
+
+    def _bullet(self, text: str) -> RenderableType:
+        """Odrážka, jejíž zalomený řádek pokračuje pod textem, ne u levého okraje (#285)."""
+        style = Style(color=self.rd.palette.text)
+        grid = Table.grid()
+        grid.add_column(no_wrap=True)
+        grid.add_column()
+        grid.add_row(Text("  • ", style=style), Text(text, style=style))
+        return grid
 
     def _heading(self, text: str) -> Text:
         return Text(text.upper(), style=Style(color=self.rd.palette.accent, bold=True))
@@ -97,7 +113,7 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
         if page is not None:
             parts.append(Text(_(page.intro), style=Style(color=p.text)))
             for point in page.points:
-                parts.append(Text(f"  • {_(point)}", style=Style(color=p.text)))
+                parts.append(self._bullet(_(point)))
         contexts = tuple(dict.fromkeys((self.context, "nav", "global")))
         parts.append(self._shortcuts(contexts, first_heading=False))
         parts.append(
