@@ -211,7 +211,7 @@ class ChromeMixin:
 
 
 class RepoChromeMixin(ChromeMixin):
-    """Obrazovka jednoho repa: drobečky `Přehled › repo › …` a vpravo postup repa."""
+    """Obrazovka jednoho repa: drobečky `Dashboard › repo › …` a vpravo postup repa."""
 
     path: str
     crumb_label: str = ""  # poslední drobeček (Léčba, Odeslání oprav); karta repa nemá

@@ -203,7 +203,7 @@ async def test_screen_switching_and_help(tmp_path: Path) -> None:
         await pilot.press("question_mark")
         await pilot.pause()
         assert isinstance(app.screen, HelpScreen)
-        assert "PŘEHLED (TRIÁŽ)" in screen_text(app)
+        assert "DASHBOARD (TRIÁŽ)" in screen_text(app)
         await pilot.press("j", "k", "escape")
         assert isinstance(app.screen, DashboardScreen)
         await pilot.press("t")  # přepínač tématu zrušen (#89): klávesa nedělá nic
@@ -1182,15 +1182,16 @@ def test_scan_bar_is_green_where_filled() -> None:
 
 
 async def test_dashboard_tabs_show_settings(tmp_path: Path) -> None:
-    """Nastavení je v liště záložek (#89, #214): na 160 sloupcích celé, na 120 zkrácené."""
+    """Nastavení je v liště záložek (#89, #214): na 120 sloupcích celé (bez názvu aplikace,
+    #285), na 105 zkrácené."""
     app = make_app(tmp_path)
-    async with app.run_test(size=(160, 40)) as pilot:
+    async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         assert "Nastavení" in screen_text(app)
     app = make_app(tmp_path)
-    async with app.run_test(size=(120, 32)) as pilot:
+    async with app.run_test(size=(105, 32)) as pilot:
         await pilot.pause()
-        assert "Nast." in screen_text(app)
+        assert "Nast." in screen_text(app) and "Nastavení" not in screen_text(app)
 
 
 async def test_group_header_is_not_a_cursor_stop(tmp_path: Path) -> None:
@@ -1230,6 +1231,8 @@ async def test_next_step_column_and_hidden_by_filter(tmp_path: Path) -> None:
         text = screen_text(app)
         assert "DALŠÍ KROK" in text and "nic k řešení" in text
         assert "PROČ TAK NÍZKÉ SKÓRE" in text and "CO S TÍM" in text
+        # načítání opravných větví po startu (vlákno) by jinak větev mohlo zase odebrat
+        await settle(app, pilot)
         api = next(r for r in app.result.repos if r.name == "api-gateway")
         app.fix_branches[api.path] = FixBranch("repo-doctor/fixes-2026-12-15", pushed=False)
         app._refresh_views()
@@ -1328,23 +1331,28 @@ async def test_too_narrow_terminal_shows_message_and_recovers(tmp_path: Path) ->
         assert not isinstance(app.screen, TooNarrowScreen)
 
 
-async def test_tabs_shorten_and_drop_brand_before_numbers(tmp_path: Path) -> None:
+async def test_tabs_shorten_before_numbers_without_brand(tmp_path: Path) -> None:
     from repo_doctor.tui.widgets.chrome import _tabs_text
 
     app = make_app(tmp_path)
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.pause()
         wide = _tabs_text(app, "dashboard", 200).plain
+        full = _tabs_text(app, "dashboard", 100).plain
         mid = _tabs_text(app, "dashboard", 92).plain
         narrow = _tabs_text(app, "dashboard", 60).plain
-        assert "repo-doctor" in wide and "Nástroje" in wide
+        # #285: název aplikace v liště není, první záložka je Dashboard
+        assert "repo-doctor" not in wide and wide.startswith(" 0 Dashboard ")
+        assert "Nástroje" in wide and "Přehled" not in wide
+        # uvolněné místo dostanou záložky: plné názvy se vejdou do 100 sloupců (dřív 113)
+        assert "Hostingy" in full and "Nástroje" in full
         assert "Host." in mid and "Nástr." in mid
-        assert "Host." not in narrow and "Přehled" in narrow
+        assert "Host." not in narrow and "Dashboard" in narrow
 
 
 async def test_tabs_full_mode_detected_in_english(tmp_path: Path) -> None:
-    """Anglicky má „Tools“ plný i krátký název stejný: zkrácené záložky bez názvu aplikace
-    se nesmí brát jako plné (lišta pak mezi 121 a 131 sloupci ztratila repo-doctor)."""
+    """Anglicky má „Tools“ plný i krátký název stejný: zkrácené záložky se nesmí brát jako
+    plné (lišta by pak zkrátila názvy, i když se plné vejdou vedle stavu připojení)."""
     from repo_doctor import i18n
     from repo_doctor.tui.widgets.chrome import TopBar
 
@@ -1353,11 +1361,12 @@ async def test_tabs_full_mode_detected_in_english(tmp_path: Path) -> None:
         app = make_app(tmp_path)
         async with app.run_test(size=(150, 35)) as pilot:
             await pilot.pause()
-            for width in (131, 128, 125, 122):
+            for width in (131, 125, 118, 112):
                 await pilot.resize_terminal(width, 35)
                 await pilot.pause()
                 line = str(app.screen.query_one(TopBar).content).split("\n")[0]
-                assert line.startswith("repo-doctor") and "Hostings" in line, (width, line)
+                assert "repo-doctor" not in line, (width, line)
+                assert line.startswith(" 0 Dashboard ") and "Hostings" in line, (width, line)
     finally:
         i18n.set_language("cs")
 

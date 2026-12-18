@@ -14,4 +14,4 @@ Two clones of the same repo drift apart: changes in one are missing in the other
 
 1. Compare the clones (`git -C <path> log --oneline -5`, `git status`) and move the remaining work to the main clone (push/pull, or `git fetch ../other-clone`).
 2. Delete a clone without uncommitted and unpushed changes – repo-doctor does not delete it on its own; on the **Cleanup** screen (`6`) it moves it to the trash after confirmation.
-3. Grouping by remote (`alt+g`) helps on the overview.
+3. Grouping by remote (`alt+g`) helps on the Dashboard.

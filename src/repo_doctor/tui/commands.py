@@ -38,7 +38,7 @@ class RepoCommands(Provider):
         for a in dash_actions:
             cmds.append(
                 (
-                    _("Přehled: {description}").format(description=a.description),
+                    _("Dashboard: {description}").format(description=a.description),
                     partial(self._dash, a.action),
                     _("klávesa {display}").format(display=a.display),
                 )
@@ -49,7 +49,7 @@ class RepoCommands(Provider):
                 (
                     _("Filtr kategorie: {label}").format(label=label),
                     partial(self._category, cat),
-                    _("přehled"),
+                    "dashboard",
                 )
             )
         cmds.append((_("Konec"), app.exit, _("klávesa {key}").format(key=app.key("quit"))))

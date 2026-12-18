@@ -1,4 +1,4 @@
-"""Čistá logika přehledu: filtry, řazení a seskupení (bez závislosti na Textualu)."""
+"""Čistá logika Dashboardu: filtry, řazení a seskupení (bez závislosti na Textualu)."""
 
 from __future__ import annotations
 
@@ -72,7 +72,10 @@ def forge_key(repo: RepoResult) -> str:
 def matches(repo: RepoResult, f: Filters) -> bool:
     if f.problems_only and not repo.findings:
         return False
-    if f.min_severity and not any(x.severity.rank >= f.min_severity.rank for x in repo.findings):
+    # závažnost jako u skupin: HIGH odhad je MED (#252, #285), filtr HIGH = skupina HIGH
+    if f.min_severity and not any(
+        x.band_severity.rank >= f.min_severity.rank for x in repo.findings
+    ):
         return False
     if f.category and not any(x.category is f.category for x in repo.findings):
         return False

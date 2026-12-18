@@ -266,7 +266,7 @@ asyncio.run(main())
     for needle in (
         "TRIAGE",
         "scan all",
-        "Overview",
+        "Dashboard",
         "repositories",
         "HIGH",
         "sorted by finding severity",

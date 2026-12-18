@@ -307,7 +307,7 @@ def next_step(st: PublishStatus, key: Key) -> list[tuple[str, str]]:
             (
                 _("KDYŽ CI SELŽE"),
                 _(
-                    "Uvidíš ji červeně tady i v „Běží a čeká“ na přehledu. Větev a PR zůstanou, nic se nemergne."
+                    "Uvidíš ji červeně tady i v „Běží a čeká“ na Dashboardu. Větev a PR zůstanou, nic se nemergne."
                 ),
             )
         )
