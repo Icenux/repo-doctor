@@ -3,7 +3,7 @@
 # a je přiložený ke každému vydání na GitHubu.
 pkgname=repo-doctor-bin
 pkgver=@VERSION@
-pkgrel=1
+pkgrel=2
 pkgdesc="TUI pro audit a údržbu lokálních git repozitářů (bezpečnost, hygiena, git hostingy)"
 arch=('x86_64')
 url="https://github.com/Icenux/repo-doctor"

@@ -4,11 +4,6 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
-### Opraveno
-- **`forge-ci-failing` nebere běhy, které pouští sám GitHub (#285):** za poslední běh CI na větvi se bral i „Graph Update“ grafu závislostí (událost `dynamic`). Když spadl na chybě u GitHubu, repo svítilo jako „CI selhalo“, i když vlastní CI prošlo.
-- **`deps-outdated` respektuje horní mez z `pyproject.toml` (#285):** verze za mezí, kterou si projekt zapsal sám (`balicek<2`), je odložená vědomě a jako zastaralá se nehlásí.
-- **Test instalace na Archu má obraz připnutý na digest (#285).**
-
 ## [0.5.0] – 2026-12-18
 
 ### Přidáno
@@ -24,6 +19,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 - **Aktuální screenshot v README (#285):** obrázek Dashboardu v README je znovu vygenerovaný z ukázkových dat a ukazuje současný vzhled (záložka Dashboard bez názvu aplikace, barevný filtr, nové značky ve sloupci GIT). Starší obrázky ve `docs/screenshots/`, na které nic neodkazuje, jsou smazané. Ukázková data testů používají jako domovskou složku zástupného uživatele `user`, kterého kontrola osobních údajů bere jako neutrální, takže vlastní sken repa je už nehlásí.
 
 ### Opraveno
+- **`forge-ci-failing` nebere běhy, které pouští sám GitHub (#285):** za poslední běh CI na větvi se bral i „Graph Update“ grafu závislostí (událost `dynamic`). Když spadl na chybě u GitHubu, repo svítilo jako „CI selhalo“, i když vlastní CI prošlo.
+- **`deps-outdated` respektuje horní mez z `pyproject.toml` (#285):** verze za mezí, kterou si projekt zapsal sám (`balicek<2`), je odložená vědomě a jako zastaralá se nehlásí.
+- **Test instalace na Archu má obraz připnutý na digest (#285).**
 - **Vlastní repo podle vlastního skenu (#285):** sestavení vydání už nenechává token v `.git/config` (`persist-credentials: false`) a jeho obraz je připnutý na digest; test skrytých znaků Unicode je skládá z escape sekvencí, takže ve zdrojáku žádné nejsou; přibyl `SECURITY.md` s postupem soukromého nahlášení zranitelnosti; zámky závislostí jsou aktualizované (mj. sse-starlette 4, mypy 2.5, uvicorn 0.58).
 - **Stav vůči remotu na Dashboardu a v Synchronizaci (#285):** sloupec GIT ukazoval jako `↑N` součet nepushnutých commitů ve všech lokálních větvích z doby skenu, Synchronizace aktuální větev vůči sledované větvi, živě. U téhož repa tak Dashboard hlásil `↑45` a Synchronizace „pozadu o 25, napřed 0“. Obojí teď počítá jedna funkce: `↓N ↑N` ve sloupci GIT je aktuální větev vůči sledované větvi (podle posledního fetch, stejná čísla jako `↓ ↑` v Synchronizaci a v `repo-doctor sync`), nepushnuté commity v ostatních větvích jsou zvlášť jako `⎇N`. Měří se vždy vůči remotu, který má větev nastavený, i když má repo víc remotů. Po fetch nebo dohnání v Synchronizaci převezme Dashboard živý stav. JSON report má ve `state` nová pole `upstream`, `ahead` a `behind` (`schema_version` zůstává 3).
 - **Sken tajemství v aktuálních souborech u velkých rep (#285):** `gitleaks` procházel celý pracovní strom včetně ignorovaných složek (`node_modules`, `build`, `.gradle`, `.venv`…) a u velkých rep nedoběhl ani za 900 s, i když se jeho nálezy z těch složek stejně zahazovaly. Teď dostane jen sledované a nesledované neignorované soubory, stejně jako vestavěný skener, takže sken trvá úměrně sledovanému obsahu. Nálezy ve sledovaných souborech i jejich otisky se nemění.
