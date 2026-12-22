@@ -756,7 +756,10 @@ _NOT_SCRIPTS = frozenset(
 # Vygenerované spouštěče Gradle a Maven wrapperu: projekt je nepíše, jen kopíruje z nástroje
 # (`gradle wrapper`, `mvn wrapper:wrapper`). Pozná se podle názvu a hlavičky generátoru.
 _WRAPPER_MARKERS = {
-    "gradlew": re.compile(r"Gradle start up script for (?:POSIX|UN\*X)|GradleWrapperMain"),
+    # Gradle 8.x a starší píše „Gradle start up script“, novější „gradlew start up script“
+    "gradlew": re.compile(
+        r"(?:Gradle|gradlew) start up script for (?:POSIX|UN\*X)|GradleWrapperMain"
+    ),
     "mvnw": re.compile(r"Maven\d?\s+(?:Wrapper\s+)?Start\s*Up\s+(?:Batch\s+)?script", re.I),
 }
 

@@ -4,6 +4,9 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Opraveno
+- **`shell-risks` poznává `gradlew` z novějšího Gradle:** Gradle 9 píše do hlavičky `gradlew start up script for POSIX` (dřív `Gradle start up script`) a třídu `GradleWrapperMain` už nevolá, takže vygenerovaný spouštěč se hodnotil jako ručně psaný skript bez `set -e`. Rizikové vzory se v něm hledají dál.
+
 ## [0.5.0] – 2026-12-18
 
 ### Přidáno
