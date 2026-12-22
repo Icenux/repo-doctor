@@ -448,6 +448,8 @@ def test_generated_wrappers_are_not_rated(tmp_path: Path) -> None:
     """gradlew/mvnw z generátoru se nehodnotí (#253), ani v podsložce monorepa."""
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("gradlew", _GRADLEW)
+    # novější Gradle (9.x) má v hlavičce „gradlew start up script“ a bez GradleWrapperMain
+    rb.write("android/gradlew", _GRADLEW.replace("Gradle start up", "gradlew start up"))
     rb.write("services/ads/gradlew", _GRADLEW)
     rb.write("mvnw", _MVNW)
     rb.write(
