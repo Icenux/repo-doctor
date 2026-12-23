@@ -207,4 +207,12 @@ PAGES: dict[str, Page] = {
             "Settings (4) and the repo-doctor config allowlist command show which checks you hide most often as false positives – from config.toml only, nothing is sent.",
         ),
     ),
+    "hidden": Page(
+        "Hidden findings of a repo (h on the repo card): what is hidden by the allowlist, when and why.",
+        (
+            "Hidden findings are not counted in the score; the repo is still scanned and they stay listed here.",
+            "a returns the selected finding to the findings (removes its entry from config.toml) and the score is recalculated.",
+            "Entries hidden before the date was recorded show “not recorded”; an entry whose finding is no longer found can be removed the same way.",
+        ),
+    ),
 }

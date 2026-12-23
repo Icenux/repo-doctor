@@ -365,7 +365,8 @@ An invalid or conflicting mapping is reported at startup with a clear error
 |---|---|
 | `f` | treatment (fixes) |
 | `i` | ignore repo: greyed out in the IGNORED group (display only, still scanned) |
-| `a` | hide finding (allowlist), restore a hidden one |
+| `a` | hide finding (allowlist) |
+| `h` | hidden findings (allowlist): what, when and why |
 | `o` | open in editor |
 | `w` | open on the web |
 | `y` | copy path |
@@ -381,6 +382,12 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `a` | accepted risk |
 | `t` | test data |
 | `v` | own reason (text) |
+
+**Hidden findings**
+
+| Key | Action |
+|---|---|
+| `a` | restore the finding (remove it from the allowlist) |
 
 **Publishing fixes**
 

@@ -84,7 +84,7 @@ Button.-primary { background: $accent 20%; }
 #card-body { height: 1fr; }
 #findings-panel { width: 45%; min-width: 34; max-width: 72; }
 #findings-panel Tree { height: 1fr; }
-#findings-hint { height: 2; color: $rd-muted; padding: 0 1; }
+#findings-hint { height: auto; max-height: 3; color: $rd-muted; padding: 0 1; }
 #diagnosis { width: 1fr; padding: 0 1; }
 
 /* treatment */

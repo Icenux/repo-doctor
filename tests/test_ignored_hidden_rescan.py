@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import respx
-from textual.widgets import Tree
 
 from repo_doctor import mirrors
 from repo_doctor.config import AllowEntry, Config, RootConfig
@@ -18,8 +17,9 @@ from repo_doctor.models import ScanResult
 from repo_doctor.scanner import ScanEvent, Scanner, ScanOptions
 from repo_doctor.scoring import Band
 from repo_doctor.tui.screens.dashboard import DashboardScreen
-from repo_doctor.tui.screens.detail import HIDDEN_KEY, DetailScreen
+from repo_doctor.tui.screens.detail import DetailScreen
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
+from repo_doctor.tui.screens.hidden import UNKNOWN_DATE, HiddenScreen
 from repo_doctor.tui.triage_model import IGNORED_KEY, TriageState, build_groups
 from tests.factory import RepoBuilder, git
 from tests.sample import NOW, F, repo, sample_result
@@ -55,6 +55,33 @@ def test_ignored_repo_stays_in_its_group_when_grouped_by_folder() -> None:
     assert len(groups) == 1 and len(groups[0].repos) == 3
 
 
+def test_ignored_row_is_grey_not_green() -> None:
+    """The ignored row and its group header are grey in every part (#299) – the green dim of
+    the palette read as a colour, not as grey."""
+    from rich.color import Color
+    from rich.console import Console
+
+    from repo_doctor.tui.theme import PALETTE
+    from repo_doctor.tui.widgets.triage import Columns, group_header, repo_row
+
+    grey = Color.parse(PALETTE.ignored).get_truecolor()
+    assert grey.red == grey.green == grey.blue  # really grey, no hue
+    result = _result()
+    bad = result.repos[0]
+    group = build_groups(result, TriageState(), ignored={bad.path})[1]
+    cols = Columns(width=140, show_activity=True, show_host=True)
+    console = Console(width=200, color_system="truecolor")
+    for text in (
+        repo_row(bad, cols, PALETTE, ignored=True),
+        group_header(group, 140, PALETTE, collapsed=False, toggle_key="z"),
+    ):
+        coloured = [s for s in text.render(console) if s.text.strip() and s.style and s.style.color]
+        assert coloured
+        for seg in coloured:
+            assert seg.style is not None and seg.style.color is not None
+            assert seg.style.color.get_truecolor() == grey, seg.text
+
+
 async def test_dashboard_i_ignores_repo_and_saves_it(tmp_path: Path) -> None:
     app = make_app(tmp_path, result=_result())
     async with app.run_test(size=(160, 48)) as pilot:
@@ -63,6 +90,7 @@ async def test_dashboard_i_ignores_repo_and_saves_it(tmp_path: Path) -> None:
         assert isinstance(dash, DashboardScreen)
         assert app.selected_repo is not None
         path = app.selected_repo.path
+        assert "ignore / unignore" in screen_text(app)  # the key is in the bar at the bottom
         await pilot.press("i")
         await pilot.pause()
         assert app.config.ui.ignored_repos == [path]
@@ -238,12 +266,9 @@ async def test_scanner_keeps_hidden_findings(tmp_path: Path) -> None:
     assert second.score == 100
 
 
-def _hidden_node(screen: DetailScreen) -> Any:
-    tree: Tree[Any] = screen.query_one(Tree)
-    return next(n for n in tree.root.children if n.data == HIDDEN_KEY)
+async def test_card_hides_finding_and_hidden_screen_shows_what_when_why(tmp_path: Path) -> None:
+    from datetime import date
 
-
-async def test_card_hides_shows_and_restores_finding(tmp_path: Path) -> None:
     app = make_app(tmp_path, result=_result())
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause()
@@ -259,40 +284,57 @@ async def test_card_hides_shows_and_restores_finding(tmp_path: Path) -> None:
         await pilot.press("p")  # false positive
         await pilot.pause()
         assert screen.repo.findings == [] and screen.repo.score == 100 and before != 100
-        node = _hidden_node(screen)
-        assert not node.is_expanded  # hidden ones are collapsed
-        assert "HIDDEN (ALLOWLIST) · 1" in node.label.plain
-        node.expand()
-        await pilot.pause()
-        screen.query_one(Tree).move_cursor(node.children[0])
-        await pilot.pause()
-        assert screen.current is not None
-        assert screen.current.fingerprint(screen.repo.name) == target.fingerprint("bad")
+        (entry,) = app.config.allowlist
+        assert entry.added == date.today()
         text = screen_text(app)
-        assert "not counted in the score" in text and "restore to findings" in text
+        assert "⊘ 1 hidden (h)" in text  # visible in the findings title, not buried at the bottom
+        assert "hidden (1)" in text  # and in the bar
+        await pilot.press("h")
+        await pilot.pause()
+        hidden = app.screen
+        assert isinstance(hidden, HiddenScreen)
+        text = screen_text(app)
+        assert "1 finding hidden by the allowlist" in text
+        assert "license-missing" in text  # what
+        assert date.today().isoformat() in text  # when
+        assert "false positive" in text  # why
         await pilot.press("a")  # restores without a dialog
         await pilot.pause()
-        assert app.screen is screen
+        assert app.screen is hidden
         assert app.config.allowlist == []
+        assert "Nothing is hidden in this repo." in screen_text(app)
+        await pilot.press("escape")
+        await pilot.pause()
+        back: object = app.screen
+        assert back is screen
         assert [f.check_id for f in screen.repo.findings] == ["license-missing"]
         assert screen.repo.hidden == [] and screen.repo.allowlisted == 0
         assert screen.repo.score == before
+        assert "hidden (h)" not in screen_text(app)
 
 
-async def test_card_old_scan_without_hidden_findings_asks_for_rescan(tmp_path: Path) -> None:
+async def test_hidden_screen_old_entry_and_old_scan(tmp_path: Path) -> None:
     result = _result()
-    result.repos[1].allowlisted = 2  # a saved scan from an older version: only the count
+    result.repos[1].allowlisted = 1  # a saved scan from an older version: only the count
     app = make_app(tmp_path, result=result)
+    app.config = app.config.model_copy(
+        update={
+            "allowlist": [
+                AllowEntry(hash="ab" * 8, reason="test data", check="stashes", repo="clean")
+            ]
+        }
+    )
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause()
         app.open_detail(result.repos[1].path)
         await pilot.pause()
-        screen = app.screen
-        assert isinstance(screen, DetailScreen)
-        node = _hidden_node(screen)
-        node.expand()
+        await pilot.press("h")
         await pilot.pause()
-        assert "after a repo scan (r)" in screen_text(app)
+        assert isinstance(app.screen, HiddenScreen)
+        text = screen_text(app)
+        assert "stashes" in text and "test data" in text
+        assert UNKNOWN_DATE in text  # an entry from before the date was recorded
+        assert "scan the repo (r)" in text
 
 
 # ----------------------------------------------------------------------------- copy from the hosting

@@ -15,7 +15,7 @@ import asyncio
 import contextlib
 import re
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -1269,7 +1269,13 @@ class RepoDoctorTools:
                     "The write action 'allowlist' was disabled in the meantime (Settings → MCP)."
                 )
             saved = store.add_allow(
-                AllowEntry(hash=fingerprint, reason=reason, check=finding.check_id, repo=r.name)
+                AllowEntry(
+                    hash=fingerprint,
+                    reason=reason,
+                    check=finding.check_id,
+                    repo=r.name,
+                    added=date.today(),
+                )
             )
             self.config = self.config.model_copy(update={"allowlist": saved.allowlist})
         except ConfigError as err:

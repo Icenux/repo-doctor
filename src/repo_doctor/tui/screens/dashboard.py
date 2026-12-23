@@ -73,6 +73,7 @@ DASH_KEYS: list[str | tuple[str, str]] = [
     ("scan_all", "scan all"),
     ("scan_repo", "scan repo"),
     ("search", "search"),
+    ("ignore_repo", "ignore / unignore"),
     ("toggle_preview", "preview"),
     ("collapse_band", "collapse"),
     ("toggle_offline", "offline"),

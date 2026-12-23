@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
@@ -153,6 +154,8 @@ class AllowEntry(_Model):
     check: str | None = None
     repo: str | None = None
     kind: AllowKind | None = None
+    # when the finding was hidden (shown with the hidden findings); older entries have none
+    added: date | None = None
 
 
 # `[ui]` keys removed in #89 (single theme, left panel without a toggle) and `language`

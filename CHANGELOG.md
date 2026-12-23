@@ -4,6 +4,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [Unreleased]
 
+### Added
+- **Hidden findings screen:** `h` on the repo card opens a screen with the findings hidden by the allowlist – what (check, finding, place), when it was hidden and why. `a` there returns the selected finding to the findings. The card shows the number of hidden findings in the findings title, in the hint and in the bar (before, they were in a collapsed group at the end of the list that was easy to miss). New allowlist entries record the date (`added` in config.toml); older entries show "not recorded".
+
+### Fixed
+- **Ignored repos are grey on the Dashboard (#299):** the row and the IGNORED group header used the dark green of the palette, which did not read as grey; they now use a real grey.
+- **The ignore key is in the bar:** the Dashboard bar shows `i ignore / unignore` and the repo card bar `i ignore repo` / `unignore repo`, so the action can be found without the help.
+
 ### Fixed
 - **A short network hiccup no longer marks a hosting as unavailable:** requests to hosting APIs that fail with a connection error, a timeout or 502/503/504 are retried twice (after 0.5 s and 2 s). Before, one failed connection among the many parallel requests of a scan showed the repo as "unavailable: ConnectError" or "timeout" in the summary, although the hosting was fine. Requests that change something (POST, PATCH…) are repeated only when they surely did not reach the server (the connection was not established).
 
