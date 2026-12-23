@@ -3,7 +3,7 @@
 # and attached to every release on GitHub.
 pkgname=repo-doctor-bin
 pkgver=@VERSION@
-pkgrel=2
+pkgrel=3
 pkgdesc="TUI for auditing and maintaining local git repositories (security, hygiene, git hosting)"
 arch=('x86_64')
 url="https://github.com/Icenux/repo-doctor"
