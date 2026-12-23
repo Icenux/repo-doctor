@@ -182,8 +182,10 @@ def sync(item: HostingRepo, timeout: float = 600.0) -> None:
     if path.exists() or path.is_symlink():
         git = Git(path, timeout=timeout)
         if _usable(git, item.url, path):
+            before = _refs(git)
             git.fetch_exact(timeout=timeout)
             _checkout_default(git, item.repo.default_branch)
+            _drop_rewritten(git, before, timeout)
             return
         _remove(path)  # broken copy or different URL (e.g. changed clone_protocol)
     Git.clone(item.url, path, timeout=timeout, env=_ENV)
@@ -191,8 +193,39 @@ def sync(item: HostingRepo, timeout: float = 600.0) -> None:
 
 def refresh(git: Git, timeout: float = 600.0) -> None:
     """Bring the cached copy in line with the hosting: fetch, then current branch = its state on the hosting."""
+    before = _refs(git)
     git.fetch_exact(timeout=timeout)
     _checkout_default(git, git.current_branch())
+    _drop_rewritten(git, before, timeout)
+
+
+def _refs(git: Git) -> dict[str, str]:
+    """Ref name -> commit (tags peeled), for comparing the copy before and after a fetch."""
+    out = git.run("for-each-ref", "--format=%(refname) %(objectname) %(*objectname)", check=False)
+    refs: dict[str, str] = {}
+    for line in out.splitlines():
+        name, sha, *peeled = line.split()
+        refs[name] = peeled[0] if peeled else sha
+    return refs
+
+
+def _drop_rewritten(git: Git, before: dict[str, str], timeout: float) -> None:
+    """After a history rewrite on the hosting (a ref deleted or moved somewhere that does not
+    contain its old commit) drop the old commits from the copy for good: the reflog and the
+    objects nothing points to any more. An ordinary fetch of new commits skips this."""
+    after = _refs(git)
+    rewritten = False
+    for name, old in before.items():
+        new = after.get(name)
+        if new == old:
+            continue
+        if new is None or not git.ok("merge-base", "--is-ancestor", old, new):
+            rewritten = True
+            break
+    if not rewritten:
+        return
+    git.run("reflog", "expire", "--expire=now", "--all", check=False)
+    git.run("gc", "--quiet", "--prune=now", check=False, timeout=timeout)
 
 
 def _checkout_default(git: Git, branch: str | None) -> None:
