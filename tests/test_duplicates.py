@@ -1,4 +1,4 @@
-"""Duplicitní klony: stejný remote (SSH i HTTPS, alias) nebo kořenový commit bez remote."""
+"""Duplicate clones: the same remote (SSH and HTTPS, alias) or a root commit without a remote."""
 
 from __future__ import annotations
 
@@ -15,21 +15,21 @@ from tests.sample import NOW
 
 
 def _clone_pair(tmp_path: Path) -> tuple[Path, list[RepoBuilder]]:
-    root = tmp_path / "projekty"
-    a = RepoBuilder.create(root / "prace" / "proj")
+    root = tmp_path / "projects"
+    a = RepoBuilder.create(root / "work" / "proj")
     a.write("a.txt", "a").commit("init")
-    a.remote("origin", "git@github.com:Ja/Proj.git")
-    b = RepoBuilder.create(root / "stare" / "proj")
+    a.remote("origin", "git@github.com:Me/Proj.git")
+    b = RepoBuilder.create(root / "old" / "proj")
     git(b.path, "pull", "-q", str(a.path), "main")
-    b.remote("origin", "https://github.com/ja/proj")
-    b.write("rozdelane.txt", "x")  # necommitnuté změny
-    c = RepoBuilder.create(root / "jine")
+    b.remote("origin", "https://github.com/me/proj")
+    b.write("in-progress.txt", "x")  # uncommitted changes
+    c = RepoBuilder.create(root / "other")
     c.write("x", "x").commit()
-    c.remote("origin", "https://github.com/ja/jine.git")
-    # bez remote, stejný kořen
-    d = RepoBuilder.create(root / "lokalni-1")
+    c.remote("origin", "https://github.com/me/other.git")
+    # no remote, same root
+    d = RepoBuilder.create(root / "local-1")
     d.write("r", "r").commit("root")
-    e = RepoBuilder.create(root / "lokalni-2")
+    e = RepoBuilder.create(root / "local-2")
     git(e.path, "pull", "-q", str(d.path), "main")
     git(a.path, "worktree", "add", "-q", str(root / "proj-feature"), "-b", "feature")
     return root, [a, b, c, d, e]
@@ -40,22 +40,22 @@ async def test_scanner_reports_duplicates(tmp_path: Path) -> None:
     before = [b.snapshot() for b in builders]
     cfg = Config(roots=[RootConfig(path=str(root))])
     result = await Scanner(cfg, ScanOptions(offline=True, now=NOW), ssh_config=SshConfig()).run()
-    by_name = {r.path.split("projekty/")[-1]: r for r in result.repos}
+    by_name = {r.path.split("projects/")[-1]: r for r in result.repos}
     dup = {
         k: [f for f in r.findings if f.check_id == "duplicate-clone"] for k, r in by_name.items()
     }
-    assert len(dup["prace/proj"]) == 1 and len(dup["stare/proj"]) == 1
-    assert dup["jine"] == []
-    assert len(dup["lokalni-1"]) == 1 and len(dup["lokalni-2"]) == 1
-    # kopie bez remote se ke smazání nenabízí (nepushnuté commity nejde spočítat)
-    assert {dup[k][0].data["removable"] for k in ("lokalni-1", "lokalni-2")} == {"no"}
-    assert dup["proj-feature"] == []  # git worktree není duplicitní klon
-    stare = dup["stare/proj"][0]
-    assert "github.com/ja/proj" in stare.message
-    assert stare.data["removable"] == "no"  # má necommitnuté změny
-    assert "necommitnuté 1" in str(stare.data["compare"])
-    # skóre započítává nový nález, repa beze změny
-    assert by_name["prace/proj"].score is not None and by_name["prace/proj"].score < 100
+    assert len(dup["work/proj"]) == 1 and len(dup["old/proj"]) == 1
+    assert dup["other"] == []
+    assert len(dup["local-1"]) == 1 and len(dup["local-2"]) == 1
+    # a copy without a remote is not offered for deletion (unpushed commits cannot be counted)
+    assert {dup[k][0].data["removable"] for k in ("local-1", "local-2")} == {"no"}
+    assert dup["proj-feature"] == []  # a git worktree is not a duplicate clone
+    old = dup["old/proj"][0]
+    assert "github.com/me/proj" in old.message
+    assert old.data["removable"] == "no"  # has uncommitted changes
+    assert "uncommitted 1" in str(old.data["compare"])
+    # the score counts the new finding, repos unchanged
+    assert by_name["work/proj"].score is not None and by_name["work/proj"].score < 100
     assert [b.snapshot() for b in builders] == before
 
 
@@ -88,9 +88,9 @@ def test_remote_key_normalization() -> None:
             remotes=[RemoteInfo(name=name, url="u", host=url_host, owner_path=path)],
         )
 
-    assert remote_key(repo("GitHub.com.", "Ja/Proj.git")) == "github.com/ja/proj"
-    assert remote_key(repo("github.com", "ja/proj")) == "github.com/ja/proj"
-    assert remote_key(repo("ssh.github.com", "ja/proj")) == "github.com/ja/proj"
+    assert remote_key(repo("GitHub.com.", "Me/Proj.git")) == "github.com/me/proj"
+    assert remote_key(repo("github.com", "me/proj")) == "github.com/me/proj"
+    assert remote_key(repo("ssh.github.com", "me/proj")) == "github.com/me/proj"
     assert remote_key(RepoResult(path="/y", name="y", root="~")) is None
 
 
@@ -98,14 +98,14 @@ def test_untrusted_and_triage_grouping() -> None:
     from repo_doctor.models import ScanResult
 
     def r(path: str, host: str | None, untrusted: bool = False) -> RepoResult:
-        remotes = [RemoteInfo(name="origin", url="u", host=host, owner_path="ja/p")] if host else []
+        remotes = [RemoteInfo(name="origin", url="u", host=host, owner_path="me/p")] if host else []
         return RepoResult(
             path=path, name=path, root="~", remotes=remotes, untrusted_owner=untrusted
         )
 
     result = ScanResult(repos=[r("/a", "github.com"), r("/b", "github.com", True), r("/c", None)])
-    assert duplicate_groups(result) == []  # cizí vlastník se nepočítá
+    assert duplicate_groups(result) == []  # a foreign owner does not count
     state = TriageState(group_by="remote")
     groups = build_groups(result, state)
     labels = sorted(g.label for g in groups)
-    assert labels == ["bez remote", "github.com/ja/p"]
+    assert labels == ["github.com/me/p", "no remote"]

@@ -1,8 +1,8 @@
-"""Notifikace workflow léčby (#70): co se s opravami stalo, kde, a kam po kliknutí.
+"""Treatment workflow notifications (#70): what happened to the fixes, where, and where a click leads.
 
-Ukládá se do `inbox.json` v datové složce, takže přežijí restart. Zápis je atomický (dočasný soubor
-+ `os.replace`) a seznam je omezený na posledních `LIMIT` položek. Text je krátký: název repa,
-číslo PR a odkaz – nikdy tajemství ani cesty k souborům s nálezy (zprávy procházejí `redact`).
+Stored in `inbox.json` in the data folder, so they survive a restart. Writes are atomic (temporary file
++ `os.replace`) and the list is limited to the last `LIMIT` items. The text is short: repo name,
+PR number and link – never secrets or paths to files with findings (messages go through `redact`).
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class Entry:
     kind: str
     level: str
     text: str
-    url: str = ""  # odkaz na PR/MR na webu
+    url: str = ""  # link to the PR/MR on the web
     read: bool = False
 
 
@@ -41,7 +41,7 @@ def inbox_file() -> Path:
 
 @dataclass
 class Inbox:
-    """Seznam notifikací, nejnovější první. Vlákna-bezpečný (zapisuje pracovní vlákno workflow)."""
+    """List of notifications, newest first. Thread-safe (the workflow worker thread writes to it)."""
 
     file: Path = field(default_factory=inbox_file)
     entries: list[Entry] = field(default_factory=list)
@@ -93,7 +93,7 @@ class Inbox:
             return sum(1 for e in self.entries if not e.read)
 
     def mark_read(self, entry_id: str | None = None) -> None:
-        """Označí jednu notifikaci (nebo všechny) jako přečtenou."""
+        """Mark one notification (or all of them) as read."""
         with self._lock:
             changed = False
             for e in self.entries:
@@ -112,4 +112,4 @@ class Inbox:
             tmp.chmod(0o600)
             tmp.replace(self.file)
         except OSError:
-            pass  # notifikace jsou pohodlí; nezapsání nesmí shodit workflow
+            pass  # notifications are a convenience; a failed write must not break the workflow

@@ -1,15 +1,16 @@
-"""Ruční měření přesnosti na připnutých veřejných projektech (#256) – mimo CI.
+"""Manual precision measurement on pinned public projects (#256) – outside CI.
 
-    python -m tests.oss_corpus [--workdir SLOŽKA] [--gitleaks]
+    python -m tests.oss_corpus [--workdir FOLDER] [--gitleaks]
 
-Stáhne každý projekt přesně na připnutý commit (`git fetch --depth 1`, jen git), naskenuje
-ho offline a vypíše rozdíl proti označeným očekáváním: plané nálezy, chybějící nálezy
-a souhrn přesnosti a úplnosti. Skončí kódem 1, když se něco liší.
+Fetches each project exactly at its pinned commit (`git fetch --depth 1`, git only), scans
+it offline and prints the difference against the labelled expectations: false findings,
+missing findings and a precision and recall summary. Exits with code 1 when anything differs.
 
-Síť potřebuje jen stažení; testy tenhle modul nevolají (pytest ho nesbírá – nezačíná
-`test_`). Domov, konfigurace i cache běží v pracovní složce, nikdy nad skutečnou
-konfigurací. Očekávání jsou ručně posouzená: co je skutečný nález podle záměru kontroly,
-ne jen opis posledního výsledku. Po vědomé změně kontroly je uprav tady.
+Only the download needs network; the tests never call this module (pytest does not collect
+it – it does not start with `test_`). Home, config and cache live in the work folder, never
+over the real config. The expectations are judged by hand: what is a real finding by the
+check's intent, not just a copy of the last result. Update them here after a deliberate
+change to a check.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from pathlib import Path
 
 from tests.corpus import CERTAIN, GUESS, Case, Expect, H, L, M, evaluate, summarize
 
-# kontroly nad obsahem souborů – nezávisí na hloubce historie ani na hostingu
+# checks over file contents – they depend neither on history depth nor on the hosting
 FOCUS = (
     "autorun-files",
     "ci-security",
@@ -77,7 +78,7 @@ PROJECTS: tuple[Project, ...] = (
         "pallets/flask",
         "main",
         "49943b5a94413a530761350f04e896f76e8d620e",
-        "Python knihovna: ukázkové klíče v návodu, testovací .env, exec konfigurace",
+        "Python library: sample keys in the tutorial, a test .env, exec of config",
         expect=(
             Expect("autorun-files", ".devcontainer/devcontainer.json", M, CERTAIN),
             Expect("env-committed", "tests/test_apps/.env", L, GUESS),
@@ -96,21 +97,21 @@ PROJECTS: tuple[Project, ...] = (
         "expressjs/express",
         "master",
         "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
-        "npm knihovna bez lockfile",
+        "npm library without a lockfile",
         expect=(Expect("deps-lockfile-missing", "package.json", L, CERTAIN),),
     ),
     Project(
         "spf13/cobra",
         "main",
         "27be41434d8149d6d08273b751ec070ad9bf6479",
-        "Go knihovna, CI s akcemi podle tagu",
+        "Go library, CI with actions pinned by tag",
         expect=((UNPINNED_M,) * 2 + (UNPINNED_L,) * 8),
     ),
     Project(
         "BurntSushi/ripgrep",
         "master",
         "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
-        "Rust nástroj: testovací data v archivech, cesty v testech, CRLF v datech, skripty v ci/",
+        "Rust tool: test data in archives, paths in tests, CRLF in data, scripts in ci/",
         expect=(
             *(UNPINNED_M,) * 10,
             *(UNPINNED_L,) * 10,
@@ -128,14 +129,14 @@ PROJECTS: tuple[Project, ...] = (
         "slimphp/Slim",
         "4.x",
         "7b020de7d22e511414fe69c7c3af913c049f6075",
-        "PHP knihovna bez composer.lock",
+        "PHP library without composer.lock",
         expect=((UNPINNED_M,) * 2 + (UNPINNED_L,)),
     ),
     Project(
         "GoogleCloudPlatform/microservices-demo",
         "main",
         "bf5eb8237cf98aa42c3c94fd331c038738843646",
-        "monorepo služeb: Dockerfile bez USER, tfvars se zástupnými hodnotami, workflow_run",
+        "services monorepo: Dockerfile without USER, tfvars with placeholder values, workflow_run",
         expect=(
             Expect("ci-security", ".github/workflows/ci-pr.yaml", L, kind="persist-credentials"),
             Expect(
@@ -193,7 +194,7 @@ def _git(*args: str, cwd: Path) -> None:
 
 
 def fetch(project: Project, root: Path) -> Path:
-    """Mělký klon přesně na připnutý commit (už stažený se jen přepne zpět)."""
+    """A shallow clone exactly at the pinned commit (an already fetched one is just switched back)."""
     path = root / project.name
     if not (path / ".git").is_dir():
         path.mkdir(parents=True, exist_ok=True)
@@ -205,7 +206,7 @@ def fetch(project: Project, root: Path) -> Path:
 
 
 def _isolate(home: Path) -> None:
-    """Sken nikdy nad skutečnou konfigurací: vlastní HOME, XDG a globální git config."""
+    """Never scan over the real config: own HOME, XDG and global git config."""
     home.mkdir(parents=True, exist_ok=True)
     gitconfig = home / "gitconfig"
     gitconfig.write_text("[user]\n\tname = User\n\temail = user@user.abc\n")
@@ -217,15 +218,16 @@ def _isolate(home: Path) -> None:
         XDG_STATE_HOME=str(home / ".local/state"),
         GIT_CONFIG_GLOBAL=str(gitconfig),
         GIT_CONFIG_NOSYSTEM="1",
-        REPO_DOCTOR_LANG="cs",
     )
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--workdir", type=Path, help="kam stahovat (výchozí: dočasná složka)")
     parser.add_argument(
-        "--gitleaks", action="store_true", help="tajemství hledat gitleaksem, je-li v PATH"
+        "--workdir", type=Path, help="where to download (default: a temporary folder)"
+    )
+    parser.add_argument(
+        "--gitleaks", action="store_true", help="search for secrets with gitleaks if it is in PATH"
     )
     args = parser.parse_args(argv)
     work = args.workdir or Path(tempfile.mkdtemp(prefix="rd-oss-"))
@@ -238,13 +240,15 @@ def main(argv: list[str] | None = None) -> int:
     from repo_doctor.scanner import Scanner, ScanOptions
 
     patch = pytest.MonkeyPatch()
-    if not args.gitleaks:  # stejný skener jako v testech, výsledek nezávisí na stroji
+    if (
+        not args.gitleaks
+    ):  # the same scanner as in the tests, the result does not depend on the machine
         patch.setattr("repo_doctor.secrets_scan.gitleaks_available", lambda: False)
         patch.setattr("repo_doctor.checks.secrets.gitleaks_available", lambda: False)
 
-    root = work / "projekty"
+    root = work / "projects"
     for project in PROJECTS:
-        print(f"stahuji {project.slug}@{project.sha[:12]}", file=sys.stderr)
+        print(f"fetching {project.slug}@{project.sha[:12]}", file=sys.stderr)
         fetch(project, root)
     cfg = Config(roots=[RootConfig(path=str(root))])
     options = ScanOptions(offline=True, use_forges=False, only=list(FOCUS), jobs=2)
@@ -256,16 +260,16 @@ def main(argv: list[str] | None = None) -> int:
         case = project.case()
         out = evaluate(case, by_name.get(project.name, []))
         outcomes.append(out)
-        state = "OK" if not out.false_pos and not out.false_neg else "ROZDÍL"
+        state = "OK" if not out.false_pos and not out.false_neg else "DIFF"
         print(f"{project.slug}@{project.sha[:12]} – {state}")
         for line in out.false_pos:
-            print(f"  + planý / neoznačený: {line}")
+            print(f"  + false / unlabelled: {line}")
         for line in out.false_neg:
-            print(f"  - chybí: {line}")
+            print(f"  - missing: {line}")
         for exp, fixed in {**out.missing, **out.extra}.items():
-            print(f"  ? známá chyba {'opravená' if fixed else 'trvá'}: {exp.label()}")
+            print(f"  ? known bug {'fixed' if fixed else 'remains'}: {exp.label()}")
     summary = summarize(outcomes)
-    print(f"souhrn: {summary}")
+    print(f"summary: {summary}")
     return 0 if summary.fp == 0 and summary.fn == 0 else 1
 
 

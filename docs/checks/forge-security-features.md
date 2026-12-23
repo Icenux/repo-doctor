@@ -1,21 +1,21 @@
-# forge-security-features – Vypnuté bezpečnostní funkce hostingu
+# forge-security-features – Disabled hosting security features
 
-**Kategorie:** Hosting · **Severity:** MED (Dependabot alerty, secret scanning), LOW (push protection) · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** MED (Dependabot alerts, secret scanning), LOW (push protection) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Na GitHubu zjistí, jestli má repo zapnuté:
+On GitHub it finds out whether the repo has enabled:
 
-- Dependabot alerty (zranitelné závislosti),
-- secret scanning a push protection – jen u veřejných rep, kde jsou zdarma (u privátních je to placená funkce GitHub Advanced Security a nehlásí se).
+- Dependabot alerts (vulnerable dependencies),
+- secret scanning and push protection – only for public repos where they are free (for private repos it is the paid GitHub Advanced Security and it is not reported).
 
-Plné nastavení vidí jen správce repa. Bez těchto práv repo-doctor vezme, co řekne API alertů (odpověď „Dependabot alerts are disabled“ nebo „Secret scanning is disabled“ znamená vypnuto, vrácený seznam alertů zapnuto). Co ani tak zjistit nejde, se nepovažuje za zapnuté: kontrola se přeskočí s důvodem, a pokud zároveň něco našla, přidá upozornění na neúplný sken. Gitea, Forgejo ani GitLab (zdarma) tyto funkce přes API nenabízejí – kontrola se přeskočí.
+Only a repo admin can see all the settings. Without these rights repo-doctor uses what the alerts API says (the answer “Dependabot alerts are disabled” or “Secret scanning is disabled” means off, a returned list of alerts means on). Whatever still cannot be found out is not taken as enabled: the check is skipped with a reason, and if it found something at the same time it adds an incomplete-scan notice. Gitea, Forgejo and GitLab (free) do not offer these features through the API – the check is skipped.
 
-## Proč to vadí
+## Why it matters
 
-Vypnuté funkce znamenají, že se o zranitelné závislosti nebo uniklém tokenu nedozvíš, i když je hosting umí najít zadarmo. Push protection zastaví push s tajemstvím dřív, než se dostane do historie.
+Disabled features mean you will not learn about a vulnerable dependency or a leaked token, even though the hosting can find them for free. Push protection stops a push with a secret before it gets into the history.
 
-## Postup
+## Steps
 
-1. Settings → Code security (Security & analysis) na GitHubu.
-2. Zapni Dependabot alerts, Secret scanning a Push protection.
+1. Settings → Code security (Security & analysis) on GitHub.
+2. Enable Dependabot alerts, Secret scanning and Push protection.

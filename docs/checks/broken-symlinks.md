@@ -1,19 +1,19 @@
-# broken-symlinks – Rozbité symlinky
+# broken-symlinks – Broken symlinks
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Projde sledované symlinky (režim 120000), přečte jejich cíl a ověří, že cíl mezi sledovanými soubory existuje. Cíl se spočítá jen z textu, od adresáře symlinku, a jeho existence se zjišťuje podle seznamu sledovaných souborů; na disk se nesahá. Proto je rozbitý i symlink na nesledovaný nebo ignorovaný soubor (klon ho nedostane). Symlink s absolutní cestou, zpětným lomítkem (UNC), písmenem disku nebo cílem mimo repo (`..`) se nehlásí jako rozbitý, ale jako symlink mířící mimo repozitář (jinde nefunguje) a cílová cesta se vůbec neověřuje. U bare repa se kontrola přeskočí.
+Walks the tracked symlinks (mode 120000), reads their target and checks that the target exists among the tracked files. The target is computed from text only, from the symlink's directory, and its existence is decided from the list of tracked files; the disk is not touched. So a symlink to an untracked or ignored file is reported too (a clone will not have it). A symlink with an absolute path, a backslash (UNC), a drive letter or a target outside the repository (`..`) is reported as pointing outside the repository (it will not work elsewhere) and its target is never checked. Bare repositories are skipped.
 
-## Proč to vadí
+## Why it matters
 
-Rozbitý symlink je nejčastěji pozůstatek po přesunu nebo smazání cíle. Absolutní cesty z cizího počítače u jiných lidí nefungují a nástroje (build, editory) na nich padají.
+A broken symlink is usually left over after a target was moved or deleted. Absolute paths from someone else's machine do not work for other people, and tools (builds, editors) fail on them.
 
-## Postup
+## Steps
 
-1. Oprav cíl: `ln -sfn <správný cíl> <symlink>` a commit.
-2. Nebo symlink smaž (`git rm <symlink>`), pokud už není potřeba.
-3. U symlinků na vygenerované soubory zvaž skutečnou kopii nebo krok v buildu, který je vytvoří.
+1. Fix the target: `ln -sfn <right target> <symlink>` and commit.
+2. Or delete the symlink (`git rm <symlink>`) if it is no longer needed.
+3. For symlinks to generated files, consider a real copy or a build step that creates them.
 
-Automatická oprava není: správný cíl z repa nejde poznat a smazání odkazu by mohlo rozbít build.
+There is no automatic fix: the right target cannot be told from the repo and deleting the link could break the build.

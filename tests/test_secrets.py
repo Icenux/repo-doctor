@@ -50,7 +50,7 @@ ALL_FAKES = {
     "huggingface-token": lambda: f"HF={fx.fake_hf_token()}",
     "age-secret-key": fx.fake_age_key,
 }
-# Pravidla omezená na konkrétní soubory: (řádek, cesta)
+# Rules limited to specific files: (line, path)
 PATH_FAKES = {
     "npmrc-auth": (
         lambda: "//registry.npmjs.org/:_auth" + "Token=" + fx.fake_generic_secret(),
@@ -66,7 +66,7 @@ def test_rules_detect_and_mask(rule: str) -> None:
     (m,) = scan_text(line, "config/app.env")
     assert m.rule == rule
     assert "…(" in m.masked
-    # žádná část delší než 4 znaky z tajemství se neobjeví v maskované podobě
+    # no part of the secret longer than 4 characters shows up in the masked form
     assert len(m.masked.split("…")[0]) <= 4
 
 
@@ -99,15 +99,15 @@ def test_public_dev_keys_are_not_findings(monkeypatch: pytest.MonkeyPatch) -> No
 @pytest.mark.parametrize(
     "line,path",
     [
-        # context-only pravidla bez slova v řádku nic nehlásí
+        # context-only rules report nothing without the keyword on the line
         ("token = " + "M" + "a" * 0 + fx.fake_discord_token()[1:], "app.py"),
-        # npmrc s proměnnou prostředí
+        # npmrc with an environment variable
         ("//registry.npmjs.org/:_auth" + "Token=${NPM_TOKEN}", ".npmrc"),
-        # auth v JSON, které není base64 z uživatel:heslo
+        # auth in JSON that is not base64 of user:password
         ('{"au' + 'th": "' + fx.fake_generic_secret() + '"}', "config.json"),
-        # Azure vývojový emulátor má placeholder hodnotu
+        # the Azure development emulator has a placeholder value
         ("Account" + "Key=" + "x" * 86 + "==", "app.env"),
-        # zjevně vymyšlená hodnota s novým prefixem
+        # an obviously made-up value with a new prefix
         ("HF=" + "h" + "f_" + "abcdefghijklmnopqrstuvwxyzABCDEFGH", "app.env"),
         ("DO=" + "do" + "p_v1_" + "0123456789abcdef" * 4, "app.env"),
     ],
@@ -142,11 +142,11 @@ SEQ_MIXED = "".join(c.upper() if i % 2 == 0 else c for i, c in enumerate(SEQ_UP)
 @pytest.mark.parametrize(
     "value",
     [
-        "sk_" + "live_" + SEQ_MIXED[:18],  # Stripe: prefix nesmí ředit řadu
+        "sk_" + "live_" + SEQ_MIXED[:18],  # Stripe: the prefix must not dilute the sequence
         "AI" + "zaSyA-" + SEQ_DIGITS + SEQ_UP[:21],
         "gl" + "pat-" + SEQ_MIXED[:20],
         "abcdef123456",
-        "9f8e7d6c5b4a",  # dvě řady přes sebe (9876… a fedc…)
+        "9f8e7d6c5b4a",  # two interleaved sequences (9876… and fedc…)
         "0a1b2c3d4e5f",
         "z" * 10,
         "abc...xyz",
@@ -159,7 +159,7 @@ def test_is_obvious_fake_recognizes_made_up_values(value: str) -> None:
 @pytest.mark.parametrize(
     "value",
     [
-        "Company123456",  # skutečné slabé heslo s řadou na konci
+        "Company123456",  # a real weak password with a sequence at the end
         "hunter2secret",
         "wrong-key-that-does-not-match",
         "a3F9kQ2xZ7mP4wL8",
@@ -187,7 +187,7 @@ def test_is_obvious_fake_keeps_real_looking_values(value: str) -> None:
         "GH=" + "gh" + "p_" + SEQ_DIGITS * 4,
         'token = "' + "zxyx" * 6 + '"',
         "export API_KEY=" + SEQ_DIGITS * 2,
-        # pevný prefix (sk-ant-api03-, glpat-, xoxb-…) nesmí ředit řadu v těle hodnoty (#90)
+        # a fixed prefix (sk-ant-api03-, glpat-, xoxb-…) must not dilute the sequence in the value body (#90)
         "ANTHROPIC_API_KEY=" + "sk-" + "ant-" + "api03-" + SEQ_MIXED + SEQ_DIGITS[:6],
         "OPENAI_API_KEY=" + "sk-" + "proj-" + SEQ_MIXED + "01",
         "t: " + "gl" + "pat-" + SEQ_MIXED[:20],
@@ -199,7 +199,7 @@ def test_obviously_fake_values_are_not_findings(line: str) -> None:
 
 
 def test_fake_filter_keeps_realistic_values() -> None:
-    # náhodné hodnoty z továrny se nesmí tvářit jako sekvence
+    # random values from the factory must not look like sequences
     for rule in ("aws-access-key", "github-token", "openai-key", "generic-secret"):
         assert scan_text(ALL_FAKES[rule](), "config/app.env"), rule
 
@@ -213,7 +213,7 @@ def test_fake_filter_keeps_realistic_values() -> None:
         "DATABASE_URL=postgres://app:" + "Company" + "123456" + "@db/app",
         "DATABASE_URL=postgres://app:" + "Qwerty" + "123456" + "@db/app",
         'secret_key = "some-long-text-with-' + "abc...xyz" + '-inside"',
-        # prefix se odřezává jen u klíčů s pevným prefixem vendora, ne u obecných hesel (#90)
+        # the prefix is stripped only from keys with a fixed vendor prefix, not from generic passwords (#90)
         'password = "' + "Company" + "_123456" + '"',
         'api_key = "' + "Prod" + "-" + SEQ_UP[:12] + '"',
         "DATABASE_URL=postgres://app:" + "Company" + "_123456" + "@db/app",
@@ -227,7 +227,7 @@ def test_sequence_share_and_periodic() -> None:
     assert secrets_scan._sequence_share(SEQ_DIGITS) == 1.0
     assert secrets_scan._sequence_share("QPONMLk") == 1.0
     assert secrets_scan._sequence_share("9QPONMLK") == pytest.approx(7 / 8)
-    assert secrets_scan._sequence_share("12345") == 0.0  # pět znaků ještě není řada
+    assert secrets_scan._sequence_share("12345") == 0.0  # five characters are not a sequence yet
     assert secrets_scan._sequence_share("abc123def456") == 0.0
     assert secrets_scan._sequence_share("Company123456") < secrets_scan.SEQUENCE_SHARE
     assert secrets_scan._sequence_share("9a" * 10) == 0.0
@@ -282,7 +282,7 @@ def test_secrets_tree_and_history(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("config/prod.env", f"A=1\nB=2\nC=3\nAWS_ACCESS_KEY_ID={key}\n").commit("add")
     rb.remove("config/prod.env").write("README.md", "x").commit("rm")
-    rb.write("app.py", f'token = "{fx.fake_github_token()}"\n')  # nesledovaný, neignorovaný
+    rb.write("app.py", f'token = "{fx.fake_github_token()}"\n')  # untracked, not ignored
     tree = run("secrets-tree", rb.path)
     assert [f.location.path for f in tree] == ["app.py"]
     hist = run("secrets-history", rb.path)
@@ -290,7 +290,7 @@ def test_secrets_tree_and_history(tmp_path: Path) -> None:
     f = hist[0]
     assert f.location.path == "config/prod.env"
     assert f.location.line == 4
-    assert f.snippet == key[:4] + "…(20 znaků)"
+    assert f.snippet == key[:4] + "…(20 characters)"
     assert key not in f.model_dump_json()
     assert "a" in (f.location.commit or "") or f.location.commit
     assert f.kind == "AWS access key"
@@ -353,10 +353,10 @@ def test_gitleaks_integration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     ]
     calls = _fake_gitleaks(monkeypatch, report)
     tree = run("secrets-tree", rb.path)
-    assert len(tree) == 1 and tree[0].snippet == secret[:4] + "…(40 znaků)"
+    assert len(tree) == 1 and tree[0].snippet == secret[:4] + "…(40 characters)"
     assert "--no-git" in calls[0]
     hist = run("secrets-history", rb.path)
-    assert len(hist) == 1  # deduplikace podle otisku
+    assert len(hist) == 1  # deduplicated by fingerprint
     assert "--no-git" not in calls[1]
     assert secret not in json.dumps([f.model_dump(mode="json") for f in tree + hist])
 
@@ -381,7 +381,7 @@ def _fakes_report(rb: RepoBuilder) -> tuple[list[Any], str]:
         _leak("gcp-api-key", "AI" + "zaSyA-" + SEQ_DIGITS + SEQ_UP[:21], rb, 2),
         _leak("gitlab-pat", "gl" + "pat-" + SEQ_MIXED[:20], rb, 3),
         _leak("generic-api-key", "9f8e7d" + "6c5b4a", rb, 4),
-        _leak("generic-api-key", "Company" + "123456", rb, 5),  # skutečné slabé heslo zůstává
+        _leak("generic-api-key", "Company" + "123456", rb, 5),  # a real weak password stays
         _leak("github-pat", real, rb, 6),
     ]
     return report, real
@@ -397,10 +397,10 @@ def test_gitleaks_obvious_fakes_are_hidden_and_counted(
     c = ctx(rb.path)
     tree = get_check("secrets-tree").run(c)  # type: ignore[union-attr]
     hist = get_check("secrets-history").run(c)  # type: ignore[union-attr]
-    # zůstalo slabé heslo a náhodný token; čtyři vymyšlené hodnoty zmizely
+    # the weak password and the random token stay; four made-up values are gone
     assert sorted(f.location.line or 0 for f in tree) == [5, 6]
     assert sorted(f.location.line or 0 for f in hist) == [5, 6]
-    # strom i historie hlásí tytéž hodnoty – počítají se jednou
+    # tree and history report the same values – they are counted once
     assert len(c.hidden_fakes) == 4
 
 
@@ -432,16 +432,16 @@ def test_repo_config_cannot_turn_the_filter_on_or_off(tmp_path: Path) -> None:
 
 
 async def test_scan_reports_hidden_fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    rb = RepoBuilder.create(tmp_path / "projekty" / "r")
+    rb = RepoBuilder.create(tmp_path / "projects" / "r")
     rb.write("app.env", "x").commit()
     report, _real = _fakes_report(rb)
     _fake_gitleaks(monkeypatch, report)
-    cfg = Config(roots=[RootConfig(path=str(tmp_path / "projekty"))])
+    cfg = Config(roots=[RootConfig(path=str(tmp_path / "projects"))])
     result = await Scanner(cfg, ScanOptions(offline=True, now=NOW), ssh_config=SshConfig()).run()
     (repo,) = result.repos
     assert repo.hidden_fakes == 4
-    assert "vymyšlené hodnoty: 4" in markdown.render(result)
-    assert "vymyšlené hodnoty: 4" in html.render(result)
+    assert "made-up values: 4" in markdown.render(result)
+    assert "made-up values: 4" in html.render(result)
     assert json.loads(jsonreport.render(result))["repos"][0]["hidden_fakes"] == 4
 
 
@@ -492,7 +492,7 @@ def test_gitleaks_bad_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         ("deploy/kubeconfig.yaml.example", False),
         ("deploy/kubeconfig-notes.yaml", False),
         ("config", False),
-        (".npmrc", False),  # jen s tokenem, posuzuje se obsah
+        (".npmrc", False),  # only with a token, the content decides
         ("infra/terraform.tfstate.example", False),
     ],
 )
@@ -510,7 +510,7 @@ def test_env_committed(tmp_path: Path) -> None:
 
 
 def test_android_debug_keystore_is_low(tmp_path: Path) -> None:
-    # #273: jen přesně `debug.keystore` vedle build.gradle modulu nebo v `.android/`
+    # #273: only exactly `debug.keystore` next to a module's build.gradle or in `.android/`
     rb = RepoBuilder.create(tmp_path / "r")
     store = b"\xfe\xed\xfe\xed" + bytes(range(64))
     for module in ("android/app", "lib", ""):
@@ -518,13 +518,13 @@ def test_android_debug_keystore_is_low(tmp_path: Path) -> None:
     rb.write("android/app/build.gradle", "android {}\n")
     rb.write("lib/build.gradle.kts", "android {}\n").write("build.gradle", "\n")
     rb.write("home/.android/debug.keystore", store)
-    # jiný název, jiná velikost písmen nebo složka bez modulu Gradle zůstávají HIGH
+    # another name, different letter case or a folder without a Gradle module stay HIGH
     rb.write("android/app/release.keystore", store)
     rb.write("android/app/Debug.keystore", store)
     rb.write("android/app/debug.keystore.jks", store)
     rb.write("android/app/my-debug.keystore", store)
     rb.write("keys/debug.keystore", store)
-    rb.write("android/debug.keystore", store)  # build.gradle je až v android/app
+    rb.write("android/debug.keystore", store)  # build.gradle is only in android/app
     rb.write("keys/android/debug.keystore", store)
     rb.commit()
     findings = {f.location.path: f for f in run("env-committed", rb.path)}
@@ -595,7 +595,7 @@ def test_env_committed_private_repo_and_severity(tmp_path: Path) -> None:
     assert findings[".bash_history"].severity is Severity.MEDIUM
     assert findings["data/app.sqlite"].severity is Severity.MEDIUM
     assert findings["backup/prod.sql"].severity is Severity.LOW
-    assert "databáze" in findings["backup/prod.sql"].message
+    assert "database" in findings["backup/prod.sql"].message
 
 
 def test_env_committed_fix_ignore_patterns(tmp_path: Path) -> None:
@@ -628,7 +628,7 @@ def test_public_sensitive(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("hosts.yml", "web:\n  ansible_host: 100.101.102.103\n")
     rb.write("config.yaml", "db: 192.168.1.20\n")
-    rb.write("docs.md", "ukázka 10.0.0.1\n")
+    rb.write("docs.md", "example 10.0.0.1\n")
     rb.write("public.json", '{"dns": "8.8.8.8", "bind": "0.0.0.0", "lo": "127.0.0.1"}')
     rb.write("app.toml", 'url = "https://git.tail1234.ts.net"\n')
     rb.write("infra/terraform.tfstate", "{}").commit()
@@ -655,7 +655,7 @@ ARG GITHUB_TOKEN
 ADD https://example.com/x.tgz /tmp/
 RUN apt-get update && \\
     apt-get install -y curl
-# komentář
+# comment
 """.replace("@TOKEN@", "Zx81kLmQ" + "20pRtY7w")
 
 
@@ -664,13 +664,13 @@ def test_docker_hygiene(tmp_path: Path) -> None:
     rb.write("Dockerfile", DOCKERFILE).commit()
     findings = run("docker-hygiene", rb.path)
     msgs = " | ".join(f.message for f in findings)
-    assert "FROM python – bez tagu" in msgs
+    assert "FROM python – no tag" in msgs
     assert "FROM node:latest – tag :latest" in msgs
     assert "FROM base" not in msgs and "alpine" not in msgs and "IMAGE" not in msgs
     assert "ENV API_TOKEN" in msgs and "ENV OLD_PASSWORD" in msgs
     assert "GITHUB_TOKEN" not in msgs and "PATH" not in msgs
-    assert "ADD z URL" in msgs
-    assert "pod rootem" in msgs
+    assert "ADD from a URL" in msgs
+    assert "runs as root" in msgs
     assert any(f.key == "dockerignore" and f.fixable for f in findings)
 
 
@@ -703,14 +703,14 @@ def test_fingerprint_is_slow_keyed_and_stable() -> None:
     from repo_doctor.secrets_scan import fingerprint
 
     secret = fx.fake_generic_secret(21)
-    assert fingerprint(secret) == fingerprint(secret)  # stabilní (allowlist)
+    assert fingerprint(secret) == fingerprint(secret)  # stable (allowlist)
     assert len(fingerprint(secret)) == 16
     assert fingerprint(secret) != hashlib.sha256(secret.encode()).hexdigest()[:16]
     assert fingerprint(secret) != fingerprint(secret + "x")
 
 
 def test_suite_hides_installed_gitleaks() -> None:
-    # výsledek sady nesmí záviset na tom, jestli má vývojář gitleaks v PATH (#193)
+    # the suite result must not depend on whether the developer has gitleaks in PATH (#193)
     import repo_doctor.checks.secrets as check_mod
 
     assert secrets_scan.gitleaks_available() is False
@@ -740,7 +740,7 @@ def test_gitleaks_mode_keeps_stash_source(tmp_path: Path, monkeypatch: pytest.Mo
     rb.write("app.env", f"AWS={secret}\n")
     rb.git("stash", "push", "-q")
     stash = rb.git("rev-parse", "refs/stash").strip()
-    # gitleaks vidí stash jako obyčejný commit v `git log --all`
+    # gitleaks sees the stash as an ordinary commit in `git log --all`
     _fake_gitleaks(monkeypatch, [_leak("aws-access-token", secret, rb, 1, Commit=stash)])
     (f,) = run("secrets-history", rb.path)
     assert f.data["source"] == "stash" and "stash@{0}" in f.message
@@ -748,8 +748,8 @@ def test_gitleaks_mode_keeps_stash_source(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 def test_builtin_scanner_ignores_fake_filter_option(tmp_path: Path) -> None:
-    # vestavěná pravidla vymyšlené hodnoty za tajemství nepovažují vůbec; volba
-    # hide_fake_secrets mění jen nálezy gitleaksu (rozhodnutí v #193)
+    # the built-in rules never treat made-up values as secrets; the option
+    # hide_fake_secrets only changes gitleaks findings (decision in #193)
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("app.env", "STRIPE=sk_" + "live_" + SEQ_MIXED[:24] + "\n").commit()
     assert run("secrets-tree", rb.path, Config(hide_fake_secrets=False)) == []

@@ -1,15 +1,15 @@
-# forge-security-alerts – Otevřené bezpečnostní alerty
+# forge-security-alerts – Open security alerts
 
-**Kategorie:** Hosting · **Severity:** HIGH (secret scanning), MED (Dependabot, code scanning) · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** HIGH (secret scanning), MED (Dependabot, code scanning) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Počet otevřených alertů Dependabot, secret scanning a code scanning na GitHubu (pokud k nim token má přístup). Repo bez analýzy code scanningu nebo bez oprávnění tokenu se u dané části přeskočí. Když API odpoví, že jsou alerty v repu vypnuté, kontrola se přeskočí s tímto důvodem (ne „token nemá oprávnění“); samotné vypnutí hlásí `forge-security-features`. Ostatní hostingy alerty přes API neposkytují – kontrola je přeskočena.
+The number of open Dependabot, secret scanning and code scanning alerts on GitHub (if the token has access to them). A repo without a code scanning analysis, or a token without the permission, skips that part. When the API answers that alerts are turned off for the repo, the check is skipped with that reason (not “the token lacks permission”); the fact that they are off is reported by `forge-security-features`. Other hostings do not provide alerts through the API – the check is skipped.
 
-## Proč to vadí
+## Why it matters
 
-Hosting už problém našel; neřešený alert je známá díra.
+The hosting has already found the problem; an unresolved alert is a known hole.
 
-## Postup
+## Steps
 
-1. Projdi alerty na webu hostingu a vyřeš je (aktualizace závislosti, rotace tajemství, oprava kódu).
+1. Go through the alerts on the hosting's website and resolve them (update the dependency, rotate the secret, fix the code).

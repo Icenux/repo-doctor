@@ -1,4 +1,4 @@
-"""Kontrola ci-security: workflow se jen čtou; připnutí akcí přes SHA z API."""
+"""The ci-security check: workflows are only read; actions are pinned via SHAs from the API."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ jobs:
   x:
     runs-on: ubuntu-latest
     steps:
-      - uses: ja/moje-akce@main
+      - uses: me/my-action@main
       - uses: https://code.forgejo.org/actions/setup-node@v4
 """
 
@@ -97,18 +97,18 @@ def test_risky_workflow(tmp_path: Path) -> None:
     before = rb.snapshot()
     findings = _run(rb.path, visibility="public")
     kinds = {(f.kind, f.severity.value) for f in findings}
-    assert ("unpinned", "low") in kinds  # actions/checkout@v4 – první strana, tag (#254)
-    assert ("unpinned", "high") in kinds  # tj-actions s tajemstvími ve workflow
+    assert ("unpinned", "low") in kinds  # actions/checkout@v4 – first party, tag (#254)
+    assert ("unpinned", "high") in kinds  # tj-actions with secrets in the workflow
     assert ("pull_request_target", "high") in kinds
     assert ("injection", "high") in kinds
     assert ("secret-log", "medium") in kinds
-    assert ("permissions", "medium") in kinds  # cizí PR bez permissions
+    assert ("permissions", "medium") in kinds  # foreign PR without permissions
     assert ("self-hosted", "high") in kinds
     secret_logs = [f for f in findings if f.kind == "secret-log"]
-    assert len(secret_logs) == 2  # echo i set -x
+    assert len(secret_logs) == 2  # echo and set -x
     inj = next(f for f in findings if f.kind == "injection")
     assert inj.location.line == 14
-    assert all(not f.fixable for f in findings)  # bez SHA z API se nic nepřipíná
+    assert all(not f.fixable for f in findings)  # without SHAs from the API nothing is pinned
     assert rb.snapshot() == before
 
 
@@ -123,19 +123,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: github/codeql-action/init@v3.28.0
       - uses: actions/setup-node@main
-      - uses: nekdo/akce@v2
-      - uses: nekdo/toolchain@master
-      - uses: nekdo/rc@v2.0.0-rc.1
-      - uses: nekdo/kratke@1a2b3c4
-      - uses: nekdo/stabilni@stable
+      - uses: someone/action@v2
+      - uses: someone/toolchain@master
+      - uses: someone/rc@v2.0.0-rc.1
+      - uses: someone/short@1a2b3c4
+      - uses: someone/steady@stable
   call:
-    uses: nekdo/proj/.github/workflows/ci.yml@main
+    uses: someone/proj/.github/workflows/ci.yml@main
 """
 
 
 def test_unpinned_graded_by_owner_and_ref(tmp_path: Path) -> None:
-    """#254: akce GitHubu na tagu LOW, na větvi MED; třetí strana bez tajemství MED i na větvi
-    (HIGH jen s tajemstvími). Větve jsou v nálezech před tagy."""
+    """#254: GitHub actions on a tag LOW, on a branch MED; third party without secrets MED even on
+    a branch (HIGH only with secrets). Branches come before tags in the findings."""
     rb = _repo(tmp_path, {".github/workflows/g.yml": GRADED})
     unpinned = [f for f in _run(rb.path) if f.kind == "unpinned"]
     found = {f.data["action"]: f for f in unpinned}
@@ -143,22 +143,22 @@ def test_unpinned_graded_by_owner_and_ref(tmp_path: Path) -> None:
         "actions/checkout@v4": "low",
         "github/codeql-action/init@v3.28.0": "low",
         "actions/setup-node@main": "medium",
-        "nekdo/akce@v2": "medium",
-        "nekdo/toolchain@master": "medium",
-        "nekdo/rc@v2.0.0-rc.1": "medium",
-        "nekdo/kratke@1a2b3c4": "medium",
-        "nekdo/stabilni@stable": "medium",
-        "nekdo/proj/.github/workflows/ci.yml@main": "medium",
+        "someone/action@v2": "medium",
+        "someone/toolchain@master": "medium",
+        "someone/rc@v2.0.0-rc.1": "medium",
+        "someone/short@1a2b3c4": "medium",
+        "someone/steady@stable": "medium",
+        "someone/proj/.github/workflows/ci.yml@main": "medium",
     }
     kinds = [f.data["ref_type"] for f in unpinned]
-    assert kinds == sorted(kinds)  # „branch“ < „version“: větve první
+    assert kinds == sorted(kinds)  # "branch" < "version": branches first
     assert [f.data["action"] for f in unpinned][:3] == [
         "actions/setup-node@main",
-        "nekdo/toolchain@master",
-        "nekdo/stabilni@stable",
+        "someone/toolchain@master",
+        "someone/steady@stable",
     ]
-    branch = found["nekdo/toolchain@master"]
-    assert "master je větev" in branch.message
+    branch = found["someone/toolchain@master"]
+    assert "master is a branch" in branch.message
     assert branch.data["owner"] == "third-party" and branch.data["ref_type"] == "branch"
     assert found["actions/checkout@v4"].data == {
         "action": "actions/checkout@v4",
@@ -166,27 +166,27 @@ def test_unpinned_graded_by_owner_and_ref(tmp_path: Path) -> None:
         "owner": "first-party",
         "ref_type": "version",
     }
-    assert "větev" not in found["nekdo/akce@v2"].message
+    assert "is a branch" not in found["someone/action@v2"].message
 
 
 def test_unpinned_secrets_still_high_and_keys_stable(tmp_path: Path) -> None:
-    """Tajemství dál zvedají akci třetí strany na HIGH; klíč (otisk pro allowlist) je stejný
-    jako před odstupňováním (#254), takže dřívější výjimky dál platí."""
+    """Secrets still raise a third-party action to HIGH; the key (allowlist fingerprint) is the same
+    as before the grading (#254), so earlier exceptions still apply."""
     text = GRADED.replace("permissions:", "env:\n  T: ${{ secrets.DEPLOY }}\npermissions:")
     rb = _repo(tmp_path, {".github/workflows/g.yml": text})
     found = {f.data["action"]: f for f in _run(rb.path) if f.kind == "unpinned"}
-    assert found["nekdo/akce@v2"].severity.value == "high"
-    assert "tajemstvími" in found["nekdo/akce@v2"].message
-    assert found["actions/checkout@v4"].severity.value == "low"  # první strana i s tajemstvími
-    both = found["nekdo/toolchain@master"]
-    assert both.severity.value == "high"  # větev třetí strany s tajemstvími
-    assert "větev" in both.message and "tajemstvími" in both.message
-    assert found["actions/setup-node@main"].severity.value == "medium"  # první strana, větev
-    assert found["nekdo/akce@v2"].key == "unpinned:.github/workflows/g.yml:nekdo/akce@v2"
+    assert found["someone/action@v2"].severity.value == "high"
+    assert "uses secrets" in found["someone/action@v2"].message
+    assert found["actions/checkout@v4"].severity.value == "low"  # first party even with secrets
+    both = found["someone/toolchain@master"]
+    assert both.severity.value == "high"  # third-party branch with secrets
+    assert "is a branch" in both.message and "uses secrets" in both.message
+    assert found["actions/setup-node@main"].severity.value == "medium"  # first party, branch
+    assert found["someone/action@v2"].key == "unpinned:.github/workflows/g.yml:someone/action@v2"
     assert found["actions/checkout@v4"].fingerprint("r") == Finding(
         check_id="ci-security",
         title="x",
-        message="jiný text",
+        message="different text",
         severity="medium",
         category="security",
         location={"path": ".github/workflows/g.yml"},
@@ -195,12 +195,12 @@ def test_unpinned_secrets_still_high_and_keys_stable(tmp_path: Path) -> None:
 
 
 def test_graded_unpinned_all_fixable(tmp_path: Path) -> None:
-    """Oprava (připnutí na SHA) funguje pro všechny stupně – tag, větev i první stranu."""
+    """The fix (pinning to a SHA) works for all grades – tag, branch and first party."""
     rb = _repo(tmp_path, {".github/workflows/g.yml": GRADED})
     shas = {
         "actions/checkout@v4": SHA,
-        "nekdo/toolchain@master": SHA,
-        "nekdo/akce@v2": SHA,
+        "someone/toolchain@master": SHA,
+        "someone/action@v2": SHA,
     }
     c = ctx(rb.path, action_shas=shas)
     check = get_check("ci-security")
@@ -211,8 +211,8 @@ def test_graded_unpinned_all_fixable(tmp_path: Path) -> None:
     assert patch is not None
     new = patch.changes[0].content or ""
     assert f"actions/checkout@{SHA} # v4" in new
-    assert f"nekdo/toolchain@{SHA} # master" in new
-    assert f"nekdo/akce@{SHA} # v2" in new
+    assert f"someone/toolchain@{SHA} # master" in new
+    assert f"someone/action@{SHA} # v2" in new
 
 
 def test_private_repo_self_hosted_not_reported(tmp_path: Path) -> None:
@@ -222,7 +222,7 @@ def test_private_repo_self_hosted_not_reported(tmp_path: Path) -> None:
 
 def test_write_all_trusted_owner_and_forgejo_url(tmp_path: Path) -> None:
     rb = _repo(tmp_path, {".forgejo/workflows/x.yaml": WRITE_ALL})
-    cfg = Config(ci=CIConfig(trusted_action_owners=["ja"]))
+    cfg = Config(ci=CIConfig(trusted_action_owners=["me"]))
     findings = _run(rb.path, config=cfg)
     assert {f.kind for f in findings} == {"permissions", "unpinned"}
     unpinned = [f for f in findings if f.kind == "unpinned"]
@@ -259,24 +259,24 @@ def test_pin_actions_keeps_format() -> None:
     text = (
         "    steps:\n"
         "      - uses: actions/checkout@v4\n"
-        "      - uses: 'tj-actions/changed-files@v45'  # komentář\n"
+        "      - uses: 'tj-actions/changed-files@v45'  # comment\n"
         "        with: {fetch-depth: 0}\n"
         "      - uses: actions/checkout@v4.1.0\n"
     )
     new = pin_actions(text, {"actions/checkout@v4": SHA, "tj-actions/changed-files@v45": "a" * 40})
     assert f"      - uses: actions/checkout@{SHA} # v4\n" in new
-    assert f"      - uses: 'tj-actions/changed-files@{'a' * 40}' # v45 – komentář\n" in new
-    assert "      - uses: actions/checkout@v4.1.0\n" in new  # jiný tag se nemění
+    assert f"      - uses: 'tj-actions/changed-files@{'a' * 40}' # v45 – comment\n" in new
+    assert "      - uses: actions/checkout@v4.1.0\n" in new  # a different tag does not change
 
 
 @respx.mock
 async def test_scan_resolves_sha_and_fix_pins_in_fix_branch(tmp_path: Path) -> None:
     rb = _repo(tmp_path, {".github/workflows/risky.yml": RISKY})
-    rb.remote("origin", "https://github.com/ja/projekt.git")
+    rb.remote("origin", "https://github.com/me/project.git")
     respx.get("https://api.github.com/repos/actions/checkout/commits/v4").respond(json={"sha": SHA})
     respx.get("https://api.github.com/repos/tj-actions/changed-files/commits/v45").respond(404)
-    respx.get("https://api.github.com/repos/ja/projekt").respond(
-        json={"full_name": "ja/projekt", "private": False, "default_branch": "main"}
+    respx.get("https://api.github.com/repos/me/project").respond(
+        json={"full_name": "me/project", "private": False, "default_branch": "main"}
     )
     cfg = Config(roots=[RootConfig(path=str(rb.path))])
     net = NetServices.create(cfg)
@@ -296,18 +296,16 @@ async def test_scan_resolves_sha_and_fix_pins_in_fix_branch(tmp_path: Path) -> N
     c = ctx(rb.path)
     patches = plan(c, findings)
     assert len(patches) == 1
-    assert patches[0].notes == []  # všechny opravitelné nálezy připnuté – bez „oprav ručně“ (#199)
+    assert patches[0].notes == []  # all fixable findings pinned – no "fix by hand" (#199)
     diff = patches[0].diff()
     assert f"+      - uses: actions/checkout@{SHA} # v4" in diff
-    assert '"tj-actions/changed-files@v45"' in diff  # nezjištěné SHA zůstává (jen kontext)
-    assert rb.snapshot() == before  # plán nic nezměnil
+    assert '"tj-actions/changed-files@v45"' in diff  # an unresolved SHA stays (context only)
+    assert rb.snapshot() == before  # the plan changed nothing
     res = apply(Git(rb.path), patches, today=date(2026, 10, 13))
     assert res.branch == "repo-doctor/fixes-2026-10-13"
     pinned_text = git(rb.path, "show", f"{res.branch}:.github/workflows/risky.yml")
     assert f"actions/checkout@{SHA} # v4" in pinned_text
-    assert (
-        rb.path / ".github/workflows/risky.yml"
-    ).read_text() == RISKY  # pracovní strom beze změny
+    assert (rb.path / ".github/workflows/risky.yml").read_text() == RISKY  # working tree unchanged
 
 
 PIPED = f"""\
@@ -371,7 +369,7 @@ permissions:
   contents: read
 jobs:
   call:
-    uses: nekdo/proj/.github/workflows/release.yml@v1
+    uses: someone/proj/.github/workflows/release.yml@v1
     secrets: inherit
   local:
     uses: ./.github/workflows/local.yml
@@ -437,8 +435,8 @@ def test_more_rules(tmp_path: Path) -> None:
     by_kind: dict[str, list[Finding]] = {}
     for f in findings:
         by_kind.setdefault(f.kind or "", []).append(f)
-    # volaný workflow z cizího repa: nepřipnutý (high – dostává všechna tajemství) a inherit
-    (reusable,) = [f for f in by_kind["unpinned"] if "volaný workflow" in f.message]
+    # called workflow from a foreign repo: unpinned (high – it gets all secrets) and inherit
+    (reusable,) = [f for f in by_kind["unpinned"] if "called workflow" in f.message]
     assert reusable.severity.value == "high"
     assert [f.key for f in by_kind["secrets-inherit"]] == [
         "inherit:.github/workflows/more.yml:call"
@@ -449,9 +447,9 @@ def test_more_rules(tmp_path: Path) -> None:
     assert "curl" in pipe.message
     (env,) = by_kind["env-injection"]
     assert "$BRANCH" in env.message and env.severity.value == "high"
-    # issue_comment: checkout s ref z výstupu kroku = kód z PR
-    assert {f.title for f in by_kind["pull_request_target"]} == {"pull_request_target s kódem z PR"}
-    # první checkout bez persist-credentials: false (cizí kód), druhý ho má
+    # issue_comment: checkout with a ref from a step output = PR code
+    assert {f.title for f in by_kind["pull_request_target"]} == {"pull_request_target with PR code"}
+    # the first checkout without persist-credentials: false (foreign code), the second has it
     (persist,) = by_kind["persist-credentials"]
     assert persist.severity.value == "medium" and persist.location.line == 22
 
@@ -460,7 +458,7 @@ def test_issue_comment_checkout_title(tmp_path: Path) -> None:
     text = MORE.replace("  pull_request_target:\n", "")
     rb = _repo(tmp_path, {".github/workflows/c.yml": text})
     prt = [f for f in _run(rb.path) if f.kind == "pull_request_target"]
-    assert [f.title for f in prt] == ["issue_comment s kódem z PR"]
+    assert [f.title for f in prt] == ["issue_comment with PR code"]
 
 
 def test_workflow_run_artifact_origin(tmp_path: Path) -> None:
@@ -508,9 +506,9 @@ def test_dependabot_without_github_actions(tmp_path: Path) -> None:
         ),
         (f"    - uses: actions/checkout@{SHA} # v4.1.0\n", [("actions/checkout", "4.1.0")]),
         (f"    - uses: actions/checkout@{SHA}\n", []),
-        ("    - uses: ja/akce@main\n", []),
+        ("    - uses: me/action@main\n", []),
         ("    - uses: ./.github/actions/local\n", []),
-        ("    uses: nekdo/proj/.github/workflows/x.yml@v2\n", [("nekdo/proj", "2")]),
+        ("    uses: someone/proj/.github/workflows/x.yml@v2\n", [("someone/proj", "2")]),
     ],
 )
 def test_action_versions(text: str, expected: list[tuple[str, str]]) -> None:

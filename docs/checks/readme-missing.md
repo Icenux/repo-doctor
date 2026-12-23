@@ -1,23 +1,23 @@
-# readme-missing – Chybí README
+# readme-missing – No README
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ano
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-V kořeni repozitáře chybí `README*`.
+There is no `README*` in the repository root.
 
-## Proč to vadí
+## Why it matters
 
-Bez README za půl roku nebudeš vědět, k čemu repo je a jak ho spustit.
+Without a README, in half a year you will not know what the repo is for and how to run it.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Přidá kostru `README.md` s názvem projektu, instalací podle správce balíčků a licencí.
+1. Adds a `README.md` skeleton with the project name, installation by package manager and the licence.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Doplň popis projektu a použití.
+1. Add the project description and usage.
 
-## Postup
+## Steps
 
-1. Oprava (`f`) vytvoří kostru README z názvu repa a zjištěného ekosystému.
+1. The fix (`f`) creates a README skeleton from the repo name and the detected ecosystem.

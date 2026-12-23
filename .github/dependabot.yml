@@ -1,5 +1,5 @@
-# Akce GitHub Actions (připnuté SHA s verzí v komentáři) aktualizuje Dependabot každé pondělí.
-# Python zámky (requirements-*.txt s hashi) řeší workflow dependency-updates.yml.
+# Dependabot updates the GitHub Actions (pinned SHAs with the version in a comment) every Monday.
+# The Python locks (requirements-*.txt with hashes) are handled by the dependency-updates.yml workflow.
 version: 2
 updates:
   - package-ecosystem: github-actions

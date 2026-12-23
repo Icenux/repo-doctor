@@ -1,9 +1,9 @@
-"""Infrastruktura jako kód: Kubernetes / Helm, Terraform a Ansible (`iac-risks`).
+"""Infrastructure as code: Kubernetes / Helm, Terraform and Ansible (`iac-risks`).
 
-Jen čtení. YAML přes `yaml.safe_load_all` (vlastní tagy jako `!vault` se nevytvářejí) a
-procházení s limitem uzlů a hloubky – aliasy (billion laughs) ani hluboké zanoření sken
-nezahltí, složené uzly se nikdy nepřevádějí přes `str()`. Helm šablony a HCL se čtou po
-řádcích jednoduchými regexy bez vnořených kvantifikátorů.
+Read-only. YAML via `yaml.safe_load_all` (custom tags like `!vault` are not constructed) and
+traversal with node and depth limits – neither aliases (billion laughs) nor deep nesting can
+overwhelm the scan, composite nodes are never converted via `str()`. Helm templates and HCL are
+read line by line with simple regexes without nested quantifiers.
 """
 
 from __future__ import annotations
@@ -18,51 +18,53 @@ import yaml
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.docker import SECRET_NAME, looks_secret
 from repo_doctor.checks.quality import _is_vendored
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
 
 MAX_FILES = 3000
 MAX_FINDINGS = 50
-MAX_DOCS = 200  # dokumentů v jednom YAML souboru
-MAX_NODES = 20_000  # uzlů prošlých v jednom dokumentu
+MAX_DOCS = 200  # documents in one YAML file
+MAX_NODES = 20_000  # nodes visited in one document
 MAX_DEPTH = 40
 MAX_LINE = 1000
 
 Rule = tuple[Severity, str]
 
 K8S_RULES: dict[str, Rule] = {
-    "privileged": (Severity.MEDIUM, N_("kontejner běží s privileged: true (skoro root na uzlu)")),
-    "host-path": (Severity.MEDIUM, N_("svazek hostPath zpřístupní soubory uzlu")),
-    "host-network": (Severity.MEDIUM, N_("hostNetwork: true obchází izolaci sítě podu")),
-    "host-pid": (Severity.MEDIUM, N_("hostPID / hostIPC: true – pod vidí procesy uzlu")),
+    "privileged": (
+        Severity.MEDIUM,
+        "the container runs with privileged: true (nearly root on the node)",
+    ),
+    "host-path": (Severity.MEDIUM, "a hostPath volume exposes the node's files"),
+    "host-network": (Severity.MEDIUM, "hostNetwork: true bypasses the pod's network isolation"),
+    "host-pid": (Severity.MEDIUM, "hostPID / hostIPC: true – the pod sees the node's processes"),
     "root": (
         Severity.LOW,
-        N_("kontejner může běžet pod rootem (chybí runAsNonRoot: true nebo runAsUser > 0)"),
+        "the container may run as root (runAsNonRoot: true or runAsUser > 0 is missing)",
     ),
-    "no-limits": (Severity.LOW, N_("kontejner nemá resources.limits (může vyčerpat uzel)")),
+    "no-limits": (Severity.LOW, "the container has no resources.limits (it can exhaust the node)"),
 }
 TF_RULES: dict[str, Rule] = {
     "open-ingress": (
         Severity.MEDIUM,
-        N_("vstupní pravidlo povoluje celý internet (0.0.0.0/0 nebo ::/0)"),
+        "an ingress rule allows the whole internet (0.0.0.0/0 or ::/0)",
     ),
     "public-bucket": (
         Severity.MEDIUM,
-        N_("bucket nebo objekt je veřejný (public-read, allUsers, vypnutý public access block)"),
+        "the bucket or object is public (public-read, allUsers, public access block turned off)",
     ),
     "var-secret": (
         Severity.HIGH,
-        N_("výchozí hodnota proměnné obsahuje tajemství (zůstane v repu i ve stavu)"),
+        "a variable default contains a secret (it stays in the repository and in the state)",
     ),
 }
 ANSIBLE_RULES: dict[str, Rule] = {
     "plain-secret": (
         Severity.MEDIUM,
-        N_("heslo nebo token v čistém textu – patří do ansible-vault"),
+        "a password or token in plain text – it belongs in ansible-vault",
     ),
     "no-log": (
         Severity.LOW,
-        N_("úloha pracuje s heslem bez no_log: true – hodnota se vypíše do logu"),
+        "a task handles a password without no_log: true – the value is printed to the log",
     ),
 }
 
@@ -70,7 +72,7 @@ WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "Rep
 
 
 class _Tagged:
-    """Hodnota s vlastním tagem (`!vault`, `!Ref`…) – nic se nevytváří ani nevyhodnocuje."""
+    """Value with a custom tag (`!vault`, `!Ref`…) – nothing is constructed or evaluated."""
 
 
 TAGGED = _Tagged()
@@ -87,9 +89,9 @@ _BRACKETS = re.compile(r"[\[\]{}]")
 
 
 def too_deep(text: str, limit: int = MAX_DEPTH) -> bool:
-    """Má text víc než `limit` vnořených závorek `[`/`{`? Parser PyYAML je rekurzivní a na
-    hluboce vnořeném vstupu je kvadraticky pomalý, proto se takový soubor vůbec neparsuje.
-    Počítá hrubě (i závorky v řetězcích) – běžný YAML se k limitu ani nepřiblíží."""
+    """Does the text have more than `limit` nested `[`/`{` brackets? The PyYAML parser is recursive and
+    quadratically slow on deeply nested input, so such a file is not parsed at all.
+    Counts roughly (brackets in strings too) – ordinary YAML does not come close to the limit."""
     depth = 0
     for match in _BRACKETS.finditer(text):
         depth += 1 if match.group() in "[{" else -1
@@ -104,7 +106,7 @@ class _BadYaml(Exception):
 
 
 def _load_all(text: str, *, strict: bool = False) -> list[Any]:
-    """Dokumenty YAML; se `strict` vyhodí `_BadYaml`, když soubor nejde naparsovat."""
+    """YAML documents; with `strict` raises `_BadYaml` when the file cannot be parsed."""
     docs: list[Any] = []
     if too_deep(text):
         return docs
@@ -120,7 +122,7 @@ def _load_all(text: str, *, strict: bool = False) -> list[Any]:
     return docs
 
 
-# manifest Kubernetes poznaný jen podle textu (YAML nejde naparsovat)
+# Kubernetes manifest recognised by text only (YAML cannot be parsed)
 _K8S_API = re.compile(r"^apiVersion\s*:", re.MULTILINE)
 _K8S_KIND = re.compile(r"^kind\s*:", re.MULTILINE)
 
@@ -142,10 +144,10 @@ def _list(value: Any) -> list[Any]:
 
 
 def walk(doc: Any) -> Iterator[tuple[Any, Any, dict[Any, Any]]]:
-    """Projde všechny dvojice (klíč, hodnota, slovník) s limitem uzlů a hloubky.
+    """Walk all (key, value, dict) triples with node and depth limits.
 
-    Každý složený uzel se navštíví jen jednou (aliasy sdílejí objekty), takže cena je
-    lineární ve velikosti souboru, ne v rozbalené velikosti."""
+    Each composite node is visited only once (aliases share objects), so the cost is
+    linear in the file size, not in the expanded size."""
     seen: set[int] = set()
     stack: list[tuple[Any, int]] = [(doc, 0)]
     budget = MAX_NODES
@@ -205,7 +207,7 @@ def _non_root(ctx: dict[Any, Any]) -> bool | None:
 
 
 def k8s_hits(doc: Any) -> dict[str, set[str]]:
-    """{pravidlo: {název objektu}} pro jeden dokument manifestu."""
+    """{rule: {object name}} for one manifest document."""
     hits: dict[str, set[str]] = {}
     if not isinstance(doc, dict) or not _text(doc.get("apiVersion")) or not _text(doc.get("kind")):
         return hits
@@ -249,7 +251,7 @@ _HELM_LINE = {
 
 
 def helm_hits(text: str) -> dict[str, int]:
-    """Řádkové hledání v Helm šabloně (`{{ }}` nejsou validní YAML): {pravidlo: první řádek}."""
+    """Line-based search in a Helm template (`{{ }}` is not valid YAML): {rule: first line}."""
     hits: dict[str, int] = {}
     for lineno, line in enumerate(text.splitlines(), start=1):
         if len(line) > MAX_LINE:
@@ -290,10 +292,10 @@ def _strip_hcl_comment(line: str) -> str:
 
 
 def terraform_hits(text: str) -> dict[str, list[tuple[int, str]]]:
-    """{pravidlo: [(řádek, název bloku)]} z řádkového čtení HCL."""
+    """{rule: [(line, block name)]} from line-based reading of HCL."""
     hits: dict[str, list[tuple[int, str]]] = {}
     depth = 0
-    block: tuple[str, str, str] | None = None  # (resource|variable, typ, název)
+    block: tuple[str, str, str] | None = None  # (resource|variable, type, name)
     block_lines: list[tuple[int, str]] = []
     ingress_depth: int | None = None
     heredoc: str | None = None
@@ -356,7 +358,7 @@ def terraform_hits(text: str) -> dict[str, list[tuple[int, str]]]:
                     add("open-ingress", lineno, f"{block[1]}.{block[2]}")
                 if _TF_PUBLIC.match(line):
                     add("public-bucket", lineno, f"{block[1]}.{block[2]}")
-        # hrubé počítání závorek mimo řetězce (pro HCL bloky stačí)
+        # rough bracket counting outside strings (good enough for HCL blocks)
         code = re.sub(r'"(\\.|[^"\\])*"', '""', line)
         depth += code.count("{") - code.count("}")
         if ingress_depth is not None and depth <= ingress_depth:
@@ -384,7 +386,7 @@ def _is_play(doc: Any) -> bool:
 _INVENTORY_NAMES = frozenset({"inventory", "hosts"})
 _INVENTORY_DIRS = frozenset({"inventory", "inventories"})
 _INVENTORY_KEYS = frozenset({"hosts", "children", "vars"})
-# volný zápis argumentů (`mysql_user: name=app password=…`) a řádky inventáře INI
+# free-form arguments (`mysql_user: name=app password=…`) and INI inventory lines
 _KEY_VALUE = re.compile(
     r"(?:^|[ \t])([A-Za-z_][A-Za-z0-9_]*+)=(\"[^\"\n]*+\"|'[^'\n]*+'|[^\s\"']\S*+)"
 )
@@ -396,7 +398,7 @@ def _inventory_path(path: str) -> bool:
 
 
 def _ini_inventory(path: str) -> bool:
-    """Inventář Ansible ve formátu INI: `hosts`, `inventory`, `*.ini` ve složce inventáře."""
+    """Ansible inventory in INI format: `hosts`, `inventory`, `*.ini` in an inventory folder."""
     p = PurePosixPath(path)
     if _is_vendored(path):
         return False
@@ -404,7 +406,7 @@ def _ini_inventory(path: str) -> bool:
 
 
 def _is_inventory(doc: Any) -> bool:
-    """Inventář YAML: skupiny (`all:`, `web:`) se `hosts:`, `children:` nebo `vars:`."""
+    """YAML inventory: groups (`all:`, `web:`) with `hosts:`, `children:` or `vars:`."""
     return (
         isinstance(doc, dict)
         and bool(doc)
@@ -413,7 +415,7 @@ def _is_inventory(doc: Any) -> bool:
 
 
 def key_values(text: str) -> dict[str, str]:
-    """`klíč=hodnota` z jednoho řádku (bez uvozovek kolem hodnoty), řádek zkrácený na `MAX_LINE`."""
+    """`key=value` from one line (without quotes around the value), line truncated to `MAX_LINE`."""
     return {m.group(1): m.group(2).strip("\"'") for m in _KEY_VALUE.finditer(text[:MAX_LINE])}
 
 
@@ -441,7 +443,7 @@ def _plain_secret(key: Any, value: Any) -> bool:
 
 
 def _tasks(doc: Any) -> Iterator[dict[Any, Any]]:
-    """Úlohy z playbooku nebo seznamu úloh (i v block/rescue/always), s limitem."""
+    """Tasks from a playbook or task list (also inside block/rescue/always), with a limit."""
     queue: list[Any] = [doc]
     count = 0
     while queue and count < MAX_NODES:
@@ -465,13 +467,13 @@ _COMMAND_MODULES = frozenset({"command", "shell", "raw", "script", "win_command"
 
 
 def _task_args(task: dict[Any, Any]) -> Iterator[tuple[Any, Any]]:
-    """Argumenty modulů úlohy – slovník i volný zápis `modul: name=app password=…`."""
+    """Task module arguments – both a dict and the free form `module: name=app password=…`."""
     for key, value in task.items():
         if _text(key) in _TASK_META:
             continue
         if isinstance(value, str) and "=" in value:
             if _text(key).rsplit(".", 1)[-1] in _COMMAND_MODULES:
-                continue  # volný text je příkazová řádka, ne argumenty modulu
+                continue  # free text is a command line, not module arguments
             yield from key_values(value).items()
         else:
             yield from _dict(value).items()
@@ -485,7 +487,7 @@ def _task_has_password(task: dict[Any, Any]) -> bool:
 
 
 def _task_plain_secret(task: dict[Any, Any]) -> bool:
-    """Heslo zapsané přímo v argumentu úlohy (ne `{{ proměnná }}` ani `!vault`)."""
+    """Password written directly in a task argument (not `{{ variable }}` or `!vault`)."""
     return any(_plain_secret(k, v) for k, v in _task_args(task))
 
 
@@ -510,7 +512,7 @@ def ansible_hits(kind: str, docs: list[Any]) -> dict[str, int]:
 
 
 def ini_inventory_hits(text: str) -> int:
-    """Řádky inventáře INI (`hosts.ini`) s heslem v čistém textu (`ansible_ssh_pass=…`)."""
+    """INI inventory lines (`hosts.ini`) with a plain-text password (`ansible_ssh_pass=…`)."""
     count = 0
     for line in text.splitlines()[:MAX_NODES]:
         stripped = line.strip()
@@ -521,13 +523,13 @@ def ini_inventory_hits(text: str) -> int:
     return count
 
 
-# --------------------------------------------------------------------------- kontrola
+# --------------------------------------------------------------------------- check
 
 
 @register
 class IacRisks(Check):
     id = "iac-risks"
-    title = N_("Rizikové nastavení infrastruktury (Kubernetes, Terraform, Ansible)")
+    title = "Risky infrastructure settings (Kubernetes, Terraform, Ansible)"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -536,7 +538,7 @@ class IacRisks(Check):
         unparsable: list[str] = []
         for path in _yaml_files(repo):
             if path.startswith((".github/", ".gitea/", ".forgejo/", ".gitlab")):
-                continue  # CI workflow řeší ci-security
+                continue  # CI workflows are handled by ci-security
             text = repo.read_text(path)
             if text is None or "\0" in text:
                 continue
@@ -546,8 +548,8 @@ class IacRisks(Check):
             try:
                 docs = _load_all(text, strict=True)
             except _BadYaml:
-                # jen soubory, které by kontrola jinak prošla: manifest nebo playbook Ansible;
-                # jiný neplatný YAML (a šablony s {{ }}) by byl jen šum
+                # only files the check would otherwise go through: a manifest or Ansible playbook;
+                # other invalid YAML (and templates with {{ }}) would be just noise
                 if (
                     "{{" not in text
                     and "{%" not in text
@@ -605,7 +607,7 @@ class IacRisks(Check):
         count: int = 1,
     ) -> Finding:
         severity, text = rules[rule]
-        message = _(text)
+        message = text
         if names:
             shown = ", ".join(n[:60] for n in names[:3]) + (" …" if len(names) > 3 else "")
             message = f"{shown}: {message}"

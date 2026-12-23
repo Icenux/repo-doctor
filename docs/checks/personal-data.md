@@ -1,25 +1,25 @@
-# personal-data – Osobní údaje v souborech a historii
+# personal-data – Personal data in files and history
 
-**Kategorie:** Bezpečnost · **Severity:** LOW (MEDIUM ve veřejném repu) · **Automatická oprava:** ne
+**Category:** Security · **Severity:** LOW (MEDIUM in a public repo) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-- **Tvoje výrazy** z volby `my_terms` v globální konfiguraci (jméno, login, názvy strojů a serverů, interní domény…) ve verzovaných souborech a v přidaných řádcích celé historie (`git log --all`, v časovém limitu `limits.history_timeout_s`). Hledá se bez ohledu na velikost písmen a jen celé výrazy (`nekdo42` nenajde v `nekdo42x`); výrazy kratší než 3 znaky se ignorují. V historii hledá i tvou domovskou složku (`/home/<login>`). Výskyt, který je i v aktuálních souborech, se z historie nehlásí znovu.
-- **Absolutní cesty do domovské složky** (`/home/<jméno>/…`, `/Users/<jméno>/…`, `C:\Users\<jméno>\…`) v souborech – prozrazují uživatelské jméno a strukturu disku. Vzorová a zástupná jména z návodů a testů (`user`, `username`, `runner`, `ubuntu`, `foo`, `foobar`, `hello`, `someone`, číslované `user1`, `test2`, `$USER`…) se nehlásí; jméno, které vypadá jako skutečný účet, ano.
-- **GPS souřadnice v EXIF** obrázků (`.jpg`, `.png`, `.webp`, `.tif`) – místo, kde byla fotka pořízená.
-- **Autora v metadatech** PDF (`/Author`, XMP `dc:creator`, i v komprimovaných proudech objektů) a dokumentů Office (`.docx`, `.xlsx`, `.pptx` – `dc:creator`, `cp:lastModifiedBy`; `.odt`, `.ods`, `.odp`). Výchozí hodnoty programů (`Microsoft Office User`, `Unknown`…) se nehlásí.
+- **Your terms** from the `my_terms` option in the global configuration (name, login, machine and server names, internal domains…) in versioned files and in added lines of the whole history (`git log --all`, within the `limits.history_timeout_s` time limit). Matching ignores case and only whole terms count (`nekdo42` is not found in `nekdo42x`); terms shorter than 3 characters are ignored. In the history it also looks for your home folder (`/home/<login>`). An occurrence that is also in the current files is not reported again from the history.
+- **Absolute paths into a home folder** (`/home/<name>/…`, `/Users/<name>/…`, `C:\Users\<name>\…`) in files – they reveal the user name and the disk layout. Sample and placeholder names from guides and tests (`user`, `username`, `runner`, `ubuntu`, `foo`, `foobar`, `hello`, `someone`, numbered `user1`, `test2`, `$USER`…) are not reported; a name that looks like a real account is.
+- **GPS coordinates in the EXIF** of images (`.jpg`, `.png`, `.webp`, `.tif`) – the place where the photo was taken.
+- **The author in the metadata** of PDFs (`/Author`, XMP `dc:creator`, also in compressed object streams) and Office documents (`.docx`, `.xlsx`, `.pptx` – `dc:creator`, `cp:lastModifiedBy`; `.odt`, `.ods`, `.odp`). Default values of programs (`Microsoft Office User`, `Unknown`…) are not reported.
 
-Velikost písmen se nerozlišuje ani u písmen s diakritikou, v souborech i v historii. Nález tvé domovské složky z historie říká „přidal cestu do tvé domovské složky“. Různí uživatelé ve stejném souboru jsou samostatné nálezy, i když mají stejné počáteční písmeno.
+Case is ignored also for letters with diacritics, in files and in the history. A finding of your home folder from the history says “added a path into your home folder”. Different users in the same file are separate findings even if their names start with the same letter.
 
-Výraz, jméno ani cesta se nikdy nevypisují celé – jen první znak (`n***`), stejně jako e-maily. Volbu `my_terms` zná jen globální konfigurace (`~/.config/repo-doctor/config.toml`, v TUI Nastavení); `.repo-doctor.toml` v repu ji nezná, seznam by jinak skončil v gitu. Soubory se jen čtou (obrázky do 256 kB od začátku, PDF do 16 MB, metadata Office do 1 MB), nic se nespouští. Nejvýš 50 nálezů na repo.
+A term, name or path is never shown in full – only its first character (`n***`), just like e-mails. Only the global configuration knows the `my_terms` option (`~/.config/repo-doctor/config.toml`, Settings in the TUI); `.repo-doctor.toml` in a repo does not, otherwise the list would end up in git. Files are only read (images up to 256 kB from the start, PDFs up to 16 MB, Office metadata up to 1 MB), nothing is executed. At most 50 findings per repo.
 
-## Proč to vadí
+## Why it matters
 
-Jméno, login, názvy vlastních strojů nebo serverů a domovské cesty prozrazují, kdo repo psal a jak vypadá jeho síť a počítač. Fotka s GPS ukáže, kde bydlíš. Ve veřejném repu je to vidět hned, v privátním po první změně viditelnosti, forku nebo úniku – proto nižší závažnost.
+A name, login, the names of your own machines or servers and home paths reveal who wrote the repo and what their network and computer look like. A photo with GPS shows where you live. In a public repo it is visible right away, in a private one after the first visibility change, fork or leak – hence the lower severity.
 
-## Postup
+## Steps
 
-1. V aktuálních souborech výraz nebo cestu nahraď neutrální hodnotou (`User`, `projekty`, `git.example.ts.net`) nebo proměnnou (`$HOME`, `~`).
-2. Metadata odstraň: obrázky `exiftool -gps:all= foto.jpg` (nebo export bez metadat v editoru), PDF a dokumenty uložením bez osobních údajů (Office: Soubor → Informace → Zkontrolovat dokument).
-3. Výskyt jen v historii zmizí až přepisem historie (`git filter-repo --replace-text`); u veřejného repa počítej s tím, že kopie už existují.
-4. Neodstranitelné výskyty (vlastní jméno v `LICENSE`) přidej do allowlistu. Otisk nálezu neobsahuje výraz ani jeho hash, jen jeho pořadí v `my_terms` a cestu souboru – když výrazy v `my_terms` přeřadíš, záznamy v allowlistu je potřeba obnovit. U cesty do domovské složky je v otisku první písmeno jména a pořadí jména se stejným písmenem v souboru (`n***`, `n***#2`).
+1. In the current files replace the term or path with a neutral value (`User`, `projects`, `git.example.ts.net`) or a variable (`$HOME`, `~`).
+2. Remove the metadata: images with `exiftool -gps:all= photo.jpg` (or an export without metadata in an editor), PDFs and documents by saving them without personal data (Office: File → Info → Inspect Document).
+3. An occurrence only in the history disappears only by rewriting the history (`git filter-repo --replace-text`); for a public repo assume that copies already exist.
+4. Add unavoidable occurrences (your own name in `LICENSE`) to the allowlist. The finding fingerprint contains neither the term nor its hash, only its position in `my_terms` and the file path – if you reorder the terms in `my_terms`, the allowlist entries need to be renewed. For a path into a home folder the fingerprint holds the first letter of the name and the order of names with that letter in the file (`n***`, `n***#2`).

@@ -2,7 +2,7 @@
 # name: test_report_snapshot[html]
   '''
   <!doctype html>
-  <html lang="cs">
+  <html lang="en">
   <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -44,26 +44,26 @@
   <header>
   <h1>repo-doctor · report</h1>
   <div class="panel vitals">
-  <span>14 repozitářů</span>
+  <span>14 repositories</span>
   <span class="sev-high" title="HIGH">▲ 4</span>
   <span class="sev-medium" title="MED">◆ 22</span>
   <span class="sev-low" title="LOW">● 28</span>
-  <span>zdraví <b class="s-ok">74</b></span>
-  <span class=muted>sken 2026-09-30 14:32 UTC</span>
-  <button id=theme type=button title="Přepnout světlý/tmavý režim">◐ téma</button>
+  <span>health <b class="s-ok">74</b></span>
+  <span class=muted>scan 2026-09-30 14:32 UTC</span>
+  <button id=theme type=button title="Switch between light and dark mode">◐ theme</button>
   </div>
-  <div class="panel"><b>Upozornění</b><ul><li>Složka ~/sandbox neexistuje – přeskočena.</li></ul></div>
+  <div class="panel"><b>Warnings</b><ul><li>Folder ~/sandbox does not exist – skipped.</li></ul></div>
   <div class="panel filters">
   <label class="sev-high"><input type=checkbox name=sev value="high" checked> ▲ HIGH</label><label class="sev-medium"><input type=checkbox name=sev value="medium" checked> ◆ MED</label><label class="sev-low"><input type=checkbox name=sev value="low" checked> ● LOW</label>
-  <label>repo <select id=f-repo><option value="">všechna</option><option value="infra-notes">infra-notes</option><option value="api-gateway">api-gateway</option><option value="scraper">scraper</option><option value="cz-tools">cz-tools</option><option value="blog">blog</option><option value="dotfiles">dotfiles</option><option value="game-proto">game-proto</option><option value="old-cli">old-cli</option><option value="thesis-2019">thesis-2019</option><option value="homelab">homelab</option><option value="kbd-layout">kbd-layout</option><option value="notes">notes</option><option value="scripts">scripts</option><option value="website">website</option></select></label>
-  <label>kategorie <select id=f-cat><option value="">všechny</option><option value="security">Bezpečnost</option><option value="maintenance">Údržba</option><option value="git">Stav gitu</option><option value="forge">Hosting</option></select></label>
-  <label>hledat <input id=f-q type=search placeholder="text nálezu"></label>
+  <label>repo <select id=f-repo><option value="">all</option><option value="infra-notes">infra-notes</option><option value="api-gateway">api-gateway</option><option value="scraper">scraper</option><option value="dev-tools">dev-tools</option><option value="blog">blog</option><option value="dotfiles">dotfiles</option><option value="game-proto">game-proto</option><option value="old-cli">old-cli</option><option value="thesis-2019">thesis-2019</option><option value="homelab">homelab</option><option value="kbd-layout">kbd-layout</option><option value="notes">notes</option><option value="scripts">scripts</option><option value="website">website</option></select></label>
+  <label>category <select id=f-cat><option value="">all</option><option value="security">Security</option><option value="maintenance">Maintenance</option><option value="git">Git state</option><option value="forge">Hosting</option></select></label>
+  <label>search <input id=f-q type=search placeholder="finding text"></label>
   </div>
   </header>
   <main>
-  <details class="panel repo stripe s-bad" data-repo="infra-notes" open><summary><span class="score s-bad">11 █░░░░</span><h2>infra-notes</h2><span class=muted>HIGH</span><span class="sev-high" title="HIGH">▲ 2</span><span class="sev-medium" title="MED">◆ 4</span><span class="sev-low" title="LOW">● 4</span><span class=muted>github ◉ veřejné</span></summary><p class=muted>/home/user/projekty/infra-notes</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="high" data-cat="security" data-confidence="certain"><td class="sev-high">▲ HIGH</td><td><code>public-sensitive</code></td><td>veřejné repo obsahuje adresy 100.x (Tailscale) · hosts.yml</td><td>hosts.yml</td></tr><tr class=f data-sev="high" data-cat="security" data-confidence="certain"><td class="sev-high">▲ HIGH</td><td><code>secrets-history</code></td><td>AWS access key v commitu a81f3c2 · config/prod.env</td><td>config/prod.env:4 · commit a81f3c2 · 14. 3. 2026 <code>AKIA…(20 znaků)</code></td></tr><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>docker-hygiene</code></td><td>kontejner běží pod rootem (ve finální fázi chybí USER)</td><td>Dockerfile</td></tr><tr class=f data-sev="medium" data-cat="forge" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>forge-ci-failing</code></td><td>poslední běh CI na main selhal (#142)</td><td></td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>chybí .env, .venv/</td><td>.gitignore</td></tr><tr class=f data-sev="medium" data-cat="git" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>unpushed</code></td><td>branch main: 2 commitů oproti origin/main</td><td></td></tr><tr class=f data-sev="low" data-cat="forge" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>forge-stale-prs</code></td><td>2 otevřené PR bez aktivity 30+ dní</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>license-missing</code> ✓</td><td>V kořeni repozitáře není LICENSE (ani COPYING).</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>precommit-missing</code> ✓</td><td>Chybí .pre-commit-config.yaml (kontrola tajemství a formátu před commitem).</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>uncommitted</code></td><td>3 změněných souborů</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-bad" data-repo="api-gateway" open><summary><span class="score s-bad">25 █░░░░</span><h2>api-gateway</h2><span class=muted>HIGH</span><span class="sev-high" title="HIGH">▲ 1</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 3</span><span class=muted>forgejo ○ privátní</span></summary><p class=muted>/home/user/projekty/api-gateway</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="high" data-cat="security" data-confidence="certain"><td class="sev-high">▲ HIGH</td><td><code>deps-vulnerable</code></td><td>jsonwebtoken 8.5.1 (npm): GHSA-8cf7-32gw-wr33</td><td>package-lock.json</td></tr><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>docker-hygiene</code></td><td>FROM node:latest – tag :latest</td><td>Dockerfile</td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>chybí .env</td><td>.gitignore</td></tr><tr class=f data-sev="medium" data-cat="git" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>unpushed</code></td><td>branch main: 5 commitů oproti origin/main</td><td></td></tr><tr class=f data-sev="low" data-cat="forge" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>forge-no-branch-protection</code></td><td>výchozí branche main nemá ochranu</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stale-branches</code></td><td>feature/old: bez commitu 120 dní</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stashes</code></td><td>stash@{0} (45 dní): WIP</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-bad" data-repo="scraper" open><summary><span class="score s-bad">27 █░░░░</span><h2>scraper</h2><span class=muted>HIGH</span><span class="sev-high" title="HIGH">▲ 1</span><span class="sev-medium" title="MED">◆ 2</span><span class="sev-low" title="LOW">● 4</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/projekty/scraper</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="high" data-cat="security" data-confidence="certain"><td class="sev-high">▲ HIGH</td><td><code>secrets-tree</code></td><td>OpenAI API klíč v souboru scrape.py</td><td>scrape.py:12 <code>sk-p…(56 znaků)</code></td></tr><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>deps-lockfile-missing</code></td><td>pyproject.toml deklaruje závislosti, ale chybí uv.lock</td><td>pyproject.toml</td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>large-files</code></td><td>soubor 48.2 MB v aktuálním stromu</td><td>data/dump.sqlite</td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>Nenalezena konfigurace CI.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>deps-outdated</code></td><td>3× minor: httpx 0.25.0→0.28.1</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>readme-missing</code> ✓</td><td>V kořeni repozitáře není README.</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>uncommitted</code></td><td>12 změněných souborů</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="cz-tools" open><summary><span class="score s-ok">73 ████░</span><h2>cz-tools</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 3</span><span class=muted>github ◉ veřejné</span></summary><p class=muted>/home/user/projekty/cz-tools</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>deps-outdated</code></td><td>1× major: typer 0.9.0→0.15.1</td><td></td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>chybí __pycache__/</td><td>.gitignore</td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>large-files</code></td><td>binárka 3.1 MB v aktuálním stromu</td><td>dist/tool.zip</td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>Nenalezena konfigurace CI.</td><td></td></tr><tr class=f data-sev="low" data-cat="forge" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>forge-no-branch-protection</code></td><td>výchozí branche main nemá ochranu</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>precommit-missing</code> ✓</td><td>Chybí .pre-commit-config.yaml.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="blog" open><summary><span class="score s-ok">75 ████░</span><h2>blog</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 2</span><span class=muted>forgejo ○ privátní</span></summary><p class=muted>/home/user/git-archiv/blog</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>deps-outdated</code></td><td>2× major: astro 2.0.0→5.1.0</td><td></td></tr><tr class=f data-sev="medium" data-cat="forge" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>forge-ci-failing</code></td><td>poslední běh CI na main selhal (#17)</td><td></td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>chybí node_modules/</td><td>.gitignore</td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>precommit-missing</code> ✓</td><td>Chybí .pre-commit-config.yaml.</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stale-branches</code></td><td>draft: mergnutá do main</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="dotfiles" open><summary><span class="score s-ok">75 ████░</span><h2>dotfiles</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 2</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/projekty/dotfiles</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>chybí .env</td><td>.gitignore</td></tr><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>public-sensitive</code></td><td>privátní IP adresy · ssh/config</td><td>ssh/config</td></tr><tr class=f data-sev="medium" data-cat="git" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>unpushed</code></td><td>branch main: 1 commitů oproti origin/main</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>Nenalezena konfigurace CI.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>license-missing</code> ✓</td><td>V kořeni není LICENSE.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="game-proto" open><summary><span class="score s-ok">75 ████░</span><h2>game-proto</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 2</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/git-archiv/game-proto</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>deps-lockfile-missing</code></td><td>package.json deklaruje závislosti, ale chybí package-lock.json</td><td>package.json</td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-missing</code> ✓</td><td>Repozitář nemá .gitignore (ekosystém: node).</td><td></td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>large-files</code></td><td>binárka 2.5 MB v aktuálním stromu</td><td>assets/music.mp3</td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>detached-head</code></td><td>HEAD ukazuje přímo na commit 1b2c3d4, ne na branch.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>readme-missing</code> ✓</td><td>V kořeni repozitáře není README.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="old-cli" open><summary><span class="score s-ok">87 ████░</span><h2>old-cli</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 1</span><span class="sev-low" title="LOW">● 2</span><span class=muted> ○ privátní</span></summary><p class=muted>/home/user/git-archiv/old-cli</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="git" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>no-remote</code></td><td>Repozitář nemá žádný remote – commity existují jen na tomto disku.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>Nenalezena konfigurace CI.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>readme-missing</code> ✓</td><td>V kořeni repozitáře není README.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="thesis-2019" open><summary><span class="score s-ok">92 █████</span><h2>thesis-2019</h2><span class=muted>LOW</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="sev-low" title="LOW">● 3</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/git-archiv/thesis-2019</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>Nenalezena konfigurace CI.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>license-missing</code> ✓</td><td>V kořeni není LICENSE.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>precommit-missing</code> ✓</td><td>Chybí .pre-commit-config.yaml.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="homelab" open><summary><span class="score s-ok">97 █████</span><h2>homelab</h2><span class=muted>LOW</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="sev-low" title="LOW">● 1</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/projekty/homelab</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stashes</code></td><td>stash@{0} (40 dní): wip</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="kbd-layout" open><summary><span class="score s-ok">97 █████</span><h2>kbd-layout</h2><span class=muted>LOW</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="sev-low" title="LOW">● 1</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/projekty/kbd-layout</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stashes</code></td><td>stash@{0} (40 dní): wip</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="notes" open><summary><span class="score s-ok">97 █████</span><h2>notes</h2><span class=muted>LOW</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="sev-low" title="LOW">● 1</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/projekty/notes</p><table><thead><tr><th>severity</th><th>kontrola</th><th>nález</th><th>kde</th></tr></thead><tbody><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stashes</code></td><td>stash@{0} (40 dní): wip</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="scripts" ><summary><span class="score s-ok">100 █████</span><h2>scripts</h2><span class=muted>BEZ NÁLEZŮ</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="zero" title="LOW">● 0</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/projekty/scripts</p><p class=muted>Bez nálezů ✓</p></details><details class="panel repo stripe s-ok" data-repo="website" ><summary><span class="score s-ok">100 █████</span><h2>website</h2><span class=muted>BEZ NÁLEZŮ</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="zero" title="LOW">● 0</span><span class=muted>github ○ privátní</span></summary><p class=muted>/home/user/projekty/website</p><p class=muted>Bez nálezů ✓</p></details>
+  <details class="panel repo stripe s-bad" data-repo="infra-notes" open><summary><span class="score s-bad">11 █░░░░</span><h2>infra-notes</h2><span class=muted>HIGH</span><span class="sev-high" title="HIGH">▲ 2</span><span class="sev-medium" title="MED">◆ 4</span><span class="sev-low" title="LOW">● 4</span><span class=muted>github ◉ public</span></summary><p class=muted>/home/user/projects/infra-notes</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="high" data-cat="security" data-confidence="certain"><td class="sev-high">▲ HIGH</td><td><code>public-sensitive</code></td><td>public repo contains 100.x addresses (Tailscale) · hosts.yml</td><td>hosts.yml</td></tr><tr class=f data-sev="high" data-cat="security" data-confidence="certain"><td class="sev-high">▲ HIGH</td><td><code>secrets-history</code></td><td>AWS access key in commit a81f3c2 · config/prod.env</td><td>config/prod.env:4 · commit a81f3c2 · 14. 3. 2026 <code>AKIA…(20 characters)</code></td></tr><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>docker-hygiene</code></td><td>the container runs as root (USER missing in the final stage)</td><td>Dockerfile</td></tr><tr class=f data-sev="medium" data-cat="forge" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>forge-ci-failing</code></td><td>the last CI run on main failed (#142)</td><td></td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>missing .env, .venv/</td><td>.gitignore</td></tr><tr class=f data-sev="medium" data-cat="git" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>unpushed</code></td><td>branch main: 2 commits ahead of origin/main</td><td></td></tr><tr class=f data-sev="low" data-cat="forge" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>forge-stale-prs</code></td><td>2 open PRs without activity for 30+ days</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>license-missing</code> ✓</td><td>There is no LICENSE (or COPYING) in the repository root.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>precommit-missing</code> ✓</td><td>No .pre-commit-config.yaml (secret and format checks before each commit).</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>uncommitted</code></td><td>3 changed files</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-bad" data-repo="api-gateway" open><summary><span class="score s-bad">25 █░░░░</span><h2>api-gateway</h2><span class=muted>HIGH</span><span class="sev-high" title="HIGH">▲ 1</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 3</span><span class=muted>forgejo ○ private</span></summary><p class=muted>/home/user/projects/api-gateway</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="high" data-cat="security" data-confidence="certain"><td class="sev-high">▲ HIGH</td><td><code>deps-vulnerable</code></td><td>jsonwebtoken 8.5.1 (npm): GHSA-8cf7-32gw-wr33</td><td>package-lock.json</td></tr><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>docker-hygiene</code></td><td>FROM node:latest – tag :latest</td><td>Dockerfile</td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>missing .env</td><td>.gitignore</td></tr><tr class=f data-sev="medium" data-cat="git" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>unpushed</code></td><td>branch main: 5 commits ahead of origin/main</td><td></td></tr><tr class=f data-sev="low" data-cat="forge" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>forge-no-branch-protection</code></td><td>the default branch main is not protected</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stale-branches</code></td><td>feature/old: no commit for 120 days</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stashes</code></td><td>stash@{0} (45 days): WIP</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-bad" data-repo="scraper" open><summary><span class="score s-bad">27 █░░░░</span><h2>scraper</h2><span class=muted>HIGH</span><span class="sev-high" title="HIGH">▲ 1</span><span class="sev-medium" title="MED">◆ 2</span><span class="sev-low" title="LOW">● 4</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/projects/scraper</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="high" data-cat="security" data-confidence="certain"><td class="sev-high">▲ HIGH</td><td><code>secrets-tree</code></td><td>OpenAI API key in file scrape.py</td><td>scrape.py:12 <code>sk-p…(56 characters)</code></td></tr><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>deps-lockfile-missing</code></td><td>pyproject.toml declares dependencies, but uv.lock is missing</td><td>pyproject.toml</td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>large-files</code></td><td>file 48.2 MB in the current tree</td><td>data/dump.sqlite</td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>No CI configuration found.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>deps-outdated</code></td><td>3× minor: httpx 0.25.0→0.28.1</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>readme-missing</code> ✓</td><td>There is no README in the repository root.</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>uncommitted</code></td><td>12 changed files</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="dev-tools" open><summary><span class="score s-ok">73 ████░</span><h2>dev-tools</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 3</span><span class=muted>github ◉ public</span></summary><p class=muted>/home/user/projects/dev-tools</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>deps-outdated</code></td><td>1× major: typer 0.9.0→0.15.1</td><td></td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>missing __pycache__/</td><td>.gitignore</td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>large-files</code></td><td>binary 3.1 MB in the current tree</td><td>dist/tool.zip</td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>No CI configuration found.</td><td></td></tr><tr class=f data-sev="low" data-cat="forge" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>forge-no-branch-protection</code></td><td>the default branch main is not protected</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>precommit-missing</code> ✓</td><td>No .pre-commit-config.yaml.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="blog" open><summary><span class="score s-ok">75 ████░</span><h2>blog</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 2</span><span class=muted>forgejo ○ private</span></summary><p class=muted>/home/user/git-archive/blog</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>deps-outdated</code></td><td>2× major: astro 2.0.0→5.1.0</td><td></td></tr><tr class=f data-sev="medium" data-cat="forge" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>forge-ci-failing</code></td><td>the last CI run on main failed (#17)</td><td></td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>missing node_modules/</td><td>.gitignore</td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>precommit-missing</code> ✓</td><td>No .pre-commit-config.yaml.</td><td></td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stale-branches</code></td><td>draft: merged into main</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="dotfiles" open><summary><span class="score s-ok">75 ████░</span><h2>dotfiles</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 2</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/projects/dotfiles</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-incomplete</code> ✓</td><td>missing .env</td><td>.gitignore</td></tr><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>public-sensitive</code></td><td>private IP addresses · ssh/config</td><td>ssh/config</td></tr><tr class=f data-sev="medium" data-cat="git" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>unpushed</code></td><td>branch main: 1 commit ahead of origin/main</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>No CI configuration found.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>license-missing</code> ✓</td><td>There is no LICENSE in the root.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="game-proto" open><summary><span class="score s-ok">75 ████░</span><h2>game-proto</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 3</span><span class="sev-low" title="LOW">● 2</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/git-archive/game-proto</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="security" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>deps-lockfile-missing</code></td><td>package.json declares dependencies, but package-lock.json is missing</td><td>package.json</td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>gitignore-missing</code> ✓</td><td>The repository has no .gitignore (ecosystem: node).</td><td></td></tr><tr class=f data-sev="medium" data-cat="maintenance" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>large-files</code></td><td>binary 2.5 MB in the current tree</td><td>assets/music.mp3</td></tr><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>detached-head</code></td><td>HEAD points directly at commit 1b2c3d4, not at a branch.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>readme-missing</code> ✓</td><td>There is no README in the repository root.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="old-cli" open><summary><span class="score s-ok">87 ████░</span><h2>old-cli</h2><span class=muted>MED</span><span class="zero" title="HIGH">▲ 0</span><span class="sev-medium" title="MED">◆ 1</span><span class="sev-low" title="LOW">● 2</span><span class=muted> ○ private</span></summary><p class=muted>/home/user/git-archive/old-cli</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="medium" data-cat="git" data-confidence="certain"><td class="sev-medium">◆ MED</td><td><code>no-remote</code></td><td>The repository has no remote – the commits exist only on this disk.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>No CI configuration found.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>readme-missing</code> ✓</td><td>There is no README in the repository root.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="thesis-2019" open><summary><span class="score s-ok">92 █████</span><h2>thesis-2019</h2><span class=muted>LOW</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="sev-low" title="LOW">● 3</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/git-archive/thesis-2019</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>ci-missing</code> ✓</td><td>No CI configuration found.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>license-missing</code> ✓</td><td>There is no LICENSE in the root.</td><td></td></tr><tr class=f data-sev="low" data-cat="maintenance" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>precommit-missing</code> ✓</td><td>No .pre-commit-config.yaml.</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="homelab" open><summary><span class="score s-ok">97 █████</span><h2>homelab</h2><span class=muted>LOW</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="sev-low" title="LOW">● 1</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/projects/homelab</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stashes</code></td><td>stash@{0} (40 days): wip</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="kbd-layout" open><summary><span class="score s-ok">97 █████</span><h2>kbd-layout</h2><span class=muted>LOW</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="sev-low" title="LOW">● 1</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/projects/kbd-layout</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stashes</code></td><td>stash@{0} (40 days): wip</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="notes" open><summary><span class="score s-ok">97 █████</span><h2>notes</h2><span class=muted>LOW</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="sev-low" title="LOW">● 1</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/projects/notes</p><table><thead><tr><th>severity</th><th>check</th><th>finding</th><th>where</th></tr></thead><tbody><tr class=f data-sev="low" data-cat="git" data-confidence="certain"><td class="sev-low">● LOW</td><td><code>stashes</code></td><td>stash@{0} (40 days): wip</td><td></td></tr></tbody></table></details><details class="panel repo stripe s-ok" data-repo="scripts" ><summary><span class="score s-ok">100 █████</span><h2>scripts</h2><span class=muted>NO FINDINGS</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="zero" title="LOW">● 0</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/projects/scripts</p><p class=muted>No findings ✓</p></details><details class="panel repo stripe s-ok" data-repo="website" ><summary><span class="score s-ok">100 █████</span><h2>website</h2><span class=muted>NO FINDINGS</span><span class="zero" title="HIGH">▲ 0</span><span class="zero" title="MED">◆ 0</span><span class="zero" title="LOW">● 0</span><span class=muted>github ○ private</span></summary><p class=muted>/home/user/projects/website</p><p class=muted>No findings ✓</p></details>
   </main>
-  <footer class=muted>✓ = opravitelné automaticky: <code>repo-doctor fix</code> v příkazové řádce nebo obrazovka Léčba v TUI (<code>repo-doctor</code>).<br>Jistota: bez označení = jistý nález; „pravděpodobný“ = obecné pravidlo nebo nejasný obsah; „odhad“ = nejspíš ukázka nebo nevinné hodnoty – strhne body, ale repo do pásma HIGH (skóre 1–39) nedá.</footer>
+  <footer class=muted>✓ = can be fixed automatically: <code>repo-doctor fix</code> on the command line or the Treatment screen in the TUI (<code>repo-doctor</code>).<br>Confidence: no mark = certain finding; “likely” = generic rule or unclear content; “guess” = most likely an example or innocent values – it deducts points but does not put the repo into the HIGH band (score 1–39).</footer>
   <script>
   (function(){
     const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
@@ -111,8 +111,8 @@
     "offline": false,
     "cancelled": false,
     "roots": [
-      "~/projekty",
-      "~/git-archiv"
+      "~/projects",
+      "~/git-archive"
     ],
     "summary": {
       "repos": 14,
@@ -127,8 +127,8 @@
     "repos": [
       {
         "name": "infra-notes",
-        "path": "/home/user/projekty/infra-notes",
-        "root": "~/projekty",
+        "path": "/home/user/projects/infra-notes",
+        "root": "~/projects",
         "score": 11,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -136,11 +136,11 @@
         "forge": "github",
         "visibility": "public",
         "archived": false,
-        "web_url": "https://github.example/nekdo/infra-notes",
+        "web_url": "https://github.example/someone/infra-notes",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/infra-notes.git",
+            "url": "git@github.example:someone/infra-notes.git",
             "forge": "github"
           }
         ],
@@ -164,12 +164,12 @@
         "findings": [
           {
             "id": "public-sensitive",
-            "fingerprint": "bb37e8bac5efe8aa",
+            "fingerprint": "9c341cadcdd54fb5",
             "severity": "high",
             "confidence": "certain",
             "category": "security",
-            "title": "Veřejné repo obsahuje konfiguraci infrastruktury",
-            "message": "veřejné repo obsahuje adresy 100.x (Tailscale) · hosts.yml",
+            "title": "Public repo contains infrastructure configuration",
+            "message": "public repo contains 100.x addresses (Tailscale) · hosts.yml",
             "location": {
               "path": "hosts.yml",
               "line": null,
@@ -183,31 +183,31 @@
           },
           {
             "id": "secrets-history",
-            "fingerprint": "997f0ff726ebec11",
+            "fingerprint": "4ff1685a24a23169",
             "severity": "high",
             "confidence": "certain",
             "category": "security",
-            "title": "Tajemství v historii commitů",
-            "message": "AWS access key v commitu a81f3c2 · config/prod.env",
+            "title": "Secrets in commit history",
+            "message": "AWS access key in commit a81f3c2 · config/prod.env",
             "location": {
               "path": "config/prod.env",
               "line": 4,
               "commit": "a81f3c2d9e",
               "commit_date": "2026-03-14T00:00:00Z"
             },
-            "snippet": "AKIA…(20 znaků)",
+            "snippet": "AKIA…(20 characters)",
             "kind": "AWS access key",
             "fixable": false,
             "data": {}
           },
           {
             "id": "docker-hygiene",
-            "fingerprint": "1007ecadaa71aa6e",
+            "fingerprint": "d9bc38370adaa5f0",
             "severity": "medium",
             "confidence": "certain",
             "category": "security",
-            "title": "Hygiena Dockerfile",
-            "message": "kontejner běží pod rootem (ve finální fázi chybí USER)",
+            "title": "Dockerfile hygiene",
+            "message": "the container runs as root (USER missing in the final stage)",
             "location": {
               "path": "Dockerfile",
               "line": null,
@@ -221,12 +221,12 @@
           },
           {
             "id": "forge-ci-failing",
-            "fingerprint": "a49d601912000770",
+            "fingerprint": "46ec2be63c9335dc",
             "severity": "medium",
             "confidence": "certain",
             "category": "forge",
-            "title": "CI na výchozí branchi selhává",
-            "message": "poslední běh CI na main selhal (#142)",
+            "title": "CI fails on the default branch",
+            "message": "the last CI run on main failed (#142)",
             "location": {
               "path": null,
               "line": null,
@@ -240,12 +240,12 @@
           },
           {
             "id": "gitignore-incomplete",
-            "fingerprint": "23daf71bcf787531",
+            "fingerprint": "b8a6040b9f76f30f",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Neúplný .gitignore",
-            "message": "chybí .env, .venv/",
+            "title": "Incomplete .gitignore",
+            "message": "missing .env, .venv/",
             "location": {
               "path": ".gitignore",
               "line": null,
@@ -264,12 +264,12 @@
           },
           {
             "id": "unpushed",
-            "fingerprint": "4764044a4fd8a805",
+            "fingerprint": "01ccdfbe2a0d996e",
             "severity": "medium",
             "confidence": "certain",
             "category": "git",
-            "title": "Nepushnuté commity",
-            "message": "branch main: 2 commitů oproti origin/main",
+            "title": "Unpushed commits",
+            "message": "branch main: 2 commits ahead of origin/main",
             "location": {
               "path": null,
               "line": null,
@@ -285,12 +285,12 @@
           },
           {
             "id": "forge-stale-prs",
-            "fingerprint": "1d9df05bb2252152",
+            "fingerprint": "f70f2ebcf9bc9b06",
             "severity": "low",
             "confidence": "certain",
             "category": "forge",
-            "title": "Neaktivní pull requesty a issues",
-            "message": "2 otevřené PR bez aktivity 30+ dní",
+            "title": "Inactive pull requests and issues",
+            "message": "2 open PRs without activity for 30+ days",
             "location": {
               "path": null,
               "line": null,
@@ -304,12 +304,12 @@
           },
           {
             "id": "license-missing",
-            "fingerprint": "8cd524bbb32899d3",
+            "fingerprint": "d2cd6ea6e4f86414",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí licence",
-            "message": "V kořeni repozitáře není LICENSE (ani COPYING).",
+            "title": "No license",
+            "message": "There is no LICENSE (or COPYING) in the repository root.",
             "location": {
               "path": null,
               "line": null,
@@ -323,12 +323,12 @@
           },
           {
             "id": "precommit-missing",
-            "fingerprint": "c645ddb9d448be1e",
+            "fingerprint": "02559835dc34ae9a",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí pre-commit",
-            "message": "Chybí .pre-commit-config.yaml (kontrola tajemství a formátu před commitem).",
+            "title": "No pre-commit",
+            "message": "No .pre-commit-config.yaml (secret and format checks before each commit).",
             "location": {
               "path": null,
               "line": null,
@@ -342,12 +342,12 @@
           },
           {
             "id": "uncommitted",
-            "fingerprint": "c239360bb435f5a9",
+            "fingerprint": "440098c6f0328d8f",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
-            "title": "Necommitnuté změny",
-            "message": "3 změněných souborů",
+            "title": "Uncommitted changes",
+            "message": "3 changed files",
             "location": {
               "path": null,
               "line": null,
@@ -406,7 +406,7 @@
           "authors": 2,
           "top_authors": [
             {
-              "name": "Nekdo",
+              "name": "Someone",
               "commits": 380
             },
             {
@@ -417,7 +417,7 @@
           "branches": 4,
           "last_tag": "v2.3.0",
           "last_tag_date": "2026-08-20T00:00:00Z",
-          "forge_description": "Inventář a konfigurace domácí sítě",
+          "forge_description": "Home network inventory and configuration",
           "forge_topics": [
             "ansible",
             "terraform",
@@ -432,8 +432,8 @@
       },
       {
         "name": "api-gateway",
-        "path": "/home/user/projekty/api-gateway",
-        "root": "~/projekty",
+        "path": "/home/user/projects/api-gateway",
+        "root": "~/projects",
         "score": 25,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -441,11 +441,11 @@
         "forge": "forgejo",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://forgejo.example/nekdo/api-gateway",
+        "web_url": "https://forgejo.example/someone/api-gateway",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@forgejo.example:nekdo/api-gateway.git",
+            "url": "git@forgejo.example:someone/api-gateway.git",
             "forge": "forgejo"
           }
         ],
@@ -473,7 +473,7 @@
             "severity": "high",
             "confidence": "certain",
             "category": "security",
-            "title": "Zranitelné závislosti",
+            "title": "Vulnerable dependencies",
             "message": "jsonwebtoken 8.5.1 (npm): GHSA-8cf7-32gw-wr33",
             "location": {
               "path": "package-lock.json",
@@ -492,7 +492,7 @@
             "severity": "medium",
             "confidence": "certain",
             "category": "security",
-            "title": "Hygiena Dockerfile",
+            "title": "Dockerfile hygiene",
             "message": "FROM node:latest – tag :latest",
             "location": {
               "path": "Dockerfile",
@@ -507,12 +507,12 @@
           },
           {
             "id": "gitignore-incomplete",
-            "fingerprint": "c3fea8726ab88a01",
+            "fingerprint": "53b22be5d3372fd9",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Neúplný .gitignore",
-            "message": "chybí .env",
+            "title": "Incomplete .gitignore",
+            "message": "missing .env",
             "location": {
               "path": ".gitignore",
               "line": null,
@@ -530,12 +530,12 @@
           },
           {
             "id": "unpushed",
-            "fingerprint": "522e3f910027ae84",
+            "fingerprint": "a82eb8e28465d2d2",
             "severity": "medium",
             "confidence": "certain",
             "category": "git",
-            "title": "Nepushnuté commity",
-            "message": "branch main: 5 commitů oproti origin/main",
+            "title": "Unpushed commits",
+            "message": "branch main: 5 commits ahead of origin/main",
             "location": {
               "path": null,
               "line": null,
@@ -551,12 +551,12 @@
           },
           {
             "id": "forge-no-branch-protection",
-            "fingerprint": "b56daced3bb5aca2",
+            "fingerprint": "d9b29d10fd5e31d8",
             "severity": "low",
             "confidence": "certain",
             "category": "forge",
-            "title": "Výchozí branche bez ochrany",
-            "message": "výchozí branche main nemá ochranu",
+            "title": "Default branch without protection",
+            "message": "the default branch main is not protected",
             "location": {
               "path": null,
               "line": null,
@@ -570,12 +570,12 @@
           },
           {
             "id": "stale-branches",
-            "fingerprint": "8205320824d3e2e1",
+            "fingerprint": "d52301c15fdb5a1a",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
-            "title": "Zastaralé lokální branche",
-            "message": "feature/old: bez commitu 120 dní",
+            "title": "Stale local branches",
+            "message": "feature/old: no commit for 120 days",
             "location": {
               "path": null,
               "line": null,
@@ -589,12 +589,12 @@
           },
           {
             "id": "stashes",
-            "fingerprint": "9a9b5e7c6c309c88",
+            "fingerprint": "882c7b16c035ce51",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
-            "title": "Zapomenuté stashe",
-            "message": "stash@{0} (45 dní): WIP",
+            "title": "Forgotten stashes",
+            "message": "stash@{0} (45 days): WIP",
             "location": {
               "path": null,
               "line": null,
@@ -638,8 +638,8 @@
       },
       {
         "name": "scraper",
-        "path": "/home/user/projekty/scraper",
-        "root": "~/projekty",
+        "path": "/home/user/projects/scraper",
+        "root": "~/projects",
         "score": 27,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -647,11 +647,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://github.example/nekdo/scraper",
+        "web_url": "https://github.example/someone/scraper",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/scraper.git",
+            "url": "git@github.example:someone/scraper.git",
             "forge": "github"
           }
         ],
@@ -675,31 +675,31 @@
         "findings": [
           {
             "id": "secrets-tree",
-            "fingerprint": "483bf7bb7e07f6de",
+            "fingerprint": "f25c853870a9542b",
             "severity": "high",
             "confidence": "certain",
             "category": "security",
-            "title": "Tajemství v aktuálních souborech",
-            "message": "OpenAI API klíč v souboru scrape.py",
+            "title": "Secrets in current files",
+            "message": "OpenAI API key in file scrape.py",
             "location": {
               "path": "scrape.py",
               "line": 12,
               "commit": null,
               "commit_date": null
             },
-            "snippet": "sk-p…(56 znaků)",
+            "snippet": "sk-p…(56 characters)",
             "kind": null,
             "fixable": false,
             "data": {}
           },
           {
             "id": "deps-lockfile-missing",
-            "fingerprint": "f0422431ed9a1e22",
+            "fingerprint": "43b1ea28ba54a35a",
             "severity": "medium",
             "confidence": "certain",
             "category": "security",
-            "title": "Chybí lockfile",
-            "message": "pyproject.toml deklaruje závislosti, ale chybí uv.lock",
+            "title": "No lockfile",
+            "message": "pyproject.toml declares dependencies, but uv.lock is missing",
             "location": {
               "path": "pyproject.toml",
               "line": null,
@@ -713,12 +713,12 @@
           },
           {
             "id": "large-files",
-            "fingerprint": "ad5641dc2a53101e",
+            "fingerprint": "468faca519657764",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Velké soubory mimo Git LFS",
-            "message": "soubor 48.2 MB v aktuálním stromu",
+            "title": "Large files outside Git LFS",
+            "message": "file 48.2 MB in the current tree",
             "location": {
               "path": "data/dump.sqlite",
               "line": null,
@@ -732,12 +732,12 @@
           },
           {
             "id": "ci-missing",
-            "fingerprint": "64458e39f224f645",
+            "fingerprint": "754cb98f8035d5ca",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí CI",
-            "message": "Nenalezena konfigurace CI.",
+            "title": "No CI",
+            "message": "No CI configuration found.",
             "location": {
               "path": null,
               "line": null,
@@ -755,7 +755,7 @@
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Zastaralé závislosti",
+            "title": "Outdated dependencies",
             "message": "3× minor: httpx 0.25.0→0.28.1",
             "location": {
               "path": null,
@@ -770,12 +770,12 @@
           },
           {
             "id": "readme-missing",
-            "fingerprint": "c08c5ca3d1f10ab4",
+            "fingerprint": "142823817fd46ba1",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí README",
-            "message": "V kořeni repozitáře není README.",
+            "title": "No README",
+            "message": "There is no README in the repository root.",
             "location": {
               "path": null,
               "line": null,
@@ -789,12 +789,12 @@
           },
           {
             "id": "uncommitted",
-            "fingerprint": "331b6a7acb9b8415",
+            "fingerprint": "a42a6f7ce05314f6",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
-            "title": "Necommitnuté změny",
-            "message": "12 změněných souborů",
+            "title": "Uncommitted changes",
+            "message": "12 changed files",
             "location": {
               "path": null,
               "line": null,
@@ -839,9 +839,9 @@
         }
       },
       {
-        "name": "cz-tools",
-        "path": "/home/user/projekty/cz-tools",
-        "root": "~/projekty",
+        "name": "dev-tools",
+        "path": "/home/user/projects/dev-tools",
+        "root": "~/projects",
         "score": 73,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -849,11 +849,11 @@
         "forge": "github",
         "visibility": "public",
         "archived": false,
-        "web_url": "https://github.example/nekdo/cz-tools",
+        "web_url": "https://github.example/someone/dev-tools",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/cz-tools.git",
+            "url": "git@github.example:someone/dev-tools.git",
             "forge": "github"
           }
         ],
@@ -877,11 +877,11 @@
         "findings": [
           {
             "id": "deps-outdated",
-            "fingerprint": "c7d0eefe817e737c",
+            "fingerprint": "8bda152aab40b619",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Zastaralé závislosti",
+            "title": "Outdated dependencies",
             "message": "1× major: typer 0.9.0→0.15.1",
             "location": {
               "path": null,
@@ -896,12 +896,12 @@
           },
           {
             "id": "gitignore-incomplete",
-            "fingerprint": "9eeb4d597f6e5262",
+            "fingerprint": "7384a5b8ea4ec35d",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Neúplný .gitignore",
-            "message": "chybí __pycache__/",
+            "title": "Incomplete .gitignore",
+            "message": "missing __pycache__/",
             "location": {
               "path": ".gitignore",
               "line": null,
@@ -915,12 +915,12 @@
           },
           {
             "id": "large-files",
-            "fingerprint": "dffcdd2260d2dedb",
+            "fingerprint": "4521af075518308b",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Velké soubory mimo Git LFS",
-            "message": "binárka 3.1 MB v aktuálním stromu",
+            "title": "Large files outside Git LFS",
+            "message": "binary 3.1 MB in the current tree",
             "location": {
               "path": "dist/tool.zip",
               "line": null,
@@ -934,12 +934,12 @@
           },
           {
             "id": "ci-missing",
-            "fingerprint": "5059a1a177ea13a7",
+            "fingerprint": "fe50845cd1f62d8e",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí CI",
-            "message": "Nenalezena konfigurace CI.",
+            "title": "No CI",
+            "message": "No CI configuration found.",
             "location": {
               "path": null,
               "line": null,
@@ -953,12 +953,12 @@
           },
           {
             "id": "forge-no-branch-protection",
-            "fingerprint": "828f208171cf31ff",
+            "fingerprint": "81a54db6e38f1827",
             "severity": "low",
             "confidence": "certain",
             "category": "forge",
-            "title": "Výchozí branche bez ochrany",
-            "message": "výchozí branche main nemá ochranu",
+            "title": "Default branch without protection",
+            "message": "the default branch main is not protected",
             "location": {
               "path": null,
               "line": null,
@@ -972,12 +972,12 @@
           },
           {
             "id": "precommit-missing",
-            "fingerprint": "ff99a3192913cf16",
+            "fingerprint": "81cb6ebe92ccc676",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí pre-commit",
-            "message": "Chybí .pre-commit-config.yaml.",
+            "title": "No pre-commit",
+            "message": "No .pre-commit-config.yaml.",
             "location": {
               "path": null,
               "line": null,
@@ -1021,8 +1021,8 @@
       },
       {
         "name": "dotfiles",
-        "path": "/home/user/projekty/dotfiles",
-        "root": "~/projekty",
+        "path": "/home/user/projects/dotfiles",
+        "root": "~/projects",
         "score": 75,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1030,11 +1030,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://github.example/nekdo/dotfiles",
+        "web_url": "https://github.example/someone/dotfiles",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/dotfiles.git",
+            "url": "git@github.example:someone/dotfiles.git",
             "forge": "github"
           }
         ],
@@ -1058,12 +1058,12 @@
         "findings": [
           {
             "id": "gitignore-incomplete",
-            "fingerprint": "e640745eba318af0",
+            "fingerprint": "f12e0a1aff92f788",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Neúplný .gitignore",
-            "message": "chybí .env",
+            "title": "Incomplete .gitignore",
+            "message": "missing .env",
             "location": {
               "path": ".gitignore",
               "line": null,
@@ -1077,12 +1077,12 @@
           },
           {
             "id": "public-sensitive",
-            "fingerprint": "a4fdd3646a2bce0d",
+            "fingerprint": "138d70cf3af404f2",
             "severity": "medium",
             "confidence": "certain",
             "category": "security",
-            "title": "Veřejné repo obsahuje konfiguraci infrastruktury",
-            "message": "privátní IP adresy · ssh/config",
+            "title": "Public repo contains infrastructure configuration",
+            "message": "private IP addresses · ssh/config",
             "location": {
               "path": "ssh/config",
               "line": null,
@@ -1096,12 +1096,12 @@
           },
           {
             "id": "unpushed",
-            "fingerprint": "5e6927985f4e7f5d",
+            "fingerprint": "8c832013864da228",
             "severity": "medium",
             "confidence": "certain",
             "category": "git",
-            "title": "Nepushnuté commity",
-            "message": "branch main: 1 commitů oproti origin/main",
+            "title": "Unpushed commits",
+            "message": "branch main: 1 commit ahead of origin/main",
             "location": {
               "path": null,
               "line": null,
@@ -1117,12 +1117,12 @@
           },
           {
             "id": "ci-missing",
-            "fingerprint": "9422a4cbf87e6ea1",
+            "fingerprint": "cfb09ec72d24fe8a",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí CI",
-            "message": "Nenalezena konfigurace CI.",
+            "title": "No CI",
+            "message": "No CI configuration found.",
             "location": {
               "path": null,
               "line": null,
@@ -1136,12 +1136,12 @@
           },
           {
             "id": "license-missing",
-            "fingerprint": "c52bb7290e0447fa",
+            "fingerprint": "be8555cadc82be36",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí licence",
-            "message": "V kořeni není LICENSE.",
+            "title": "No license",
+            "message": "There is no LICENSE in the root.",
             "location": {
               "path": null,
               "line": null,
@@ -1185,8 +1185,8 @@
       },
       {
         "name": "blog",
-        "path": "/home/user/git-archiv/blog",
-        "root": "~/git-archiv",
+        "path": "/home/user/git-archive/blog",
+        "root": "~/git-archive",
         "score": 75,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1194,11 +1194,11 @@
         "forge": "forgejo",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://forgejo.example/nekdo/blog",
+        "web_url": "https://forgejo.example/someone/blog",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@forgejo.example:nekdo/blog.git",
+            "url": "git@forgejo.example:someone/blog.git",
             "forge": "forgejo"
           }
         ],
@@ -1226,7 +1226,7 @@
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Zastaralé závislosti",
+            "title": "Outdated dependencies",
             "message": "2× major: astro 2.0.0→5.1.0",
             "location": {
               "path": null,
@@ -1241,12 +1241,12 @@
           },
           {
             "id": "forge-ci-failing",
-            "fingerprint": "e08ac30b3993ea09",
+            "fingerprint": "6b0b86ac9e18baab",
             "severity": "medium",
             "confidence": "certain",
             "category": "forge",
-            "title": "CI na výchozí branchi selhává",
-            "message": "poslední běh CI na main selhal (#17)",
+            "title": "CI fails on the default branch",
+            "message": "the last CI run on main failed (#17)",
             "location": {
               "path": null,
               "line": null,
@@ -1260,12 +1260,12 @@
           },
           {
             "id": "gitignore-incomplete",
-            "fingerprint": "262caa1d876d0a3f",
+            "fingerprint": "4038d44163185765",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Neúplný .gitignore",
-            "message": "chybí node_modules/",
+            "title": "Incomplete .gitignore",
+            "message": "missing node_modules/",
             "location": {
               "path": ".gitignore",
               "line": null,
@@ -1279,12 +1279,12 @@
           },
           {
             "id": "precommit-missing",
-            "fingerprint": "0f7cfc6b215895e1",
+            "fingerprint": "23935efd722def72",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí pre-commit",
-            "message": "Chybí .pre-commit-config.yaml.",
+            "title": "No pre-commit",
+            "message": "No .pre-commit-config.yaml.",
             "location": {
               "path": null,
               "line": null,
@@ -1298,12 +1298,12 @@
           },
           {
             "id": "stale-branches",
-            "fingerprint": "475c1253da38ec04",
+            "fingerprint": "64a0aff3ac59a490",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
-            "title": "Zastaralé lokální branche",
-            "message": "draft: mergnutá do main",
+            "title": "Stale local branches",
+            "message": "draft: merged into main",
             "location": {
               "path": null,
               "line": null,
@@ -1347,8 +1347,8 @@
       },
       {
         "name": "game-proto",
-        "path": "/home/user/git-archiv/game-proto",
-        "root": "~/git-archiv",
+        "path": "/home/user/git-archive/game-proto",
+        "root": "~/git-archive",
         "score": 75,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1356,11 +1356,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://github.example/nekdo/game-proto",
+        "web_url": "https://github.example/someone/game-proto",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/game-proto.git",
+            "url": "git@github.example:someone/game-proto.git",
             "forge": "github"
           }
         ],
@@ -1384,12 +1384,12 @@
         "findings": [
           {
             "id": "deps-lockfile-missing",
-            "fingerprint": "ea5e8259e98f1710",
+            "fingerprint": "4ca5c1d30e19740c",
             "severity": "medium",
             "confidence": "certain",
             "category": "security",
-            "title": "Chybí lockfile",
-            "message": "package.json deklaruje závislosti, ale chybí package-lock.json",
+            "title": "No lockfile",
+            "message": "package.json declares dependencies, but package-lock.json is missing",
             "location": {
               "path": "package.json",
               "line": null,
@@ -1403,12 +1403,12 @@
           },
           {
             "id": "gitignore-missing",
-            "fingerprint": "8787a413ab021982",
+            "fingerprint": "9b98f54bd35fa7cd",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí .gitignore",
-            "message": "Repozitář nemá .gitignore (ekosystém: node).",
+            "title": "No .gitignore",
+            "message": "The repository has no .gitignore (ecosystem: node).",
             "location": {
               "path": null,
               "line": null,
@@ -1422,12 +1422,12 @@
           },
           {
             "id": "large-files",
-            "fingerprint": "517add375b14682a",
+            "fingerprint": "3cef3135cb2f79eb",
             "severity": "medium",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Velké soubory mimo Git LFS",
-            "message": "binárka 2.5 MB v aktuálním stromu",
+            "title": "Large files outside Git LFS",
+            "message": "binary 2.5 MB in the current tree",
             "location": {
               "path": "assets/music.mp3",
               "line": null,
@@ -1441,12 +1441,12 @@
           },
           {
             "id": "detached-head",
-            "fingerprint": "35efb61211d36460",
+            "fingerprint": "075400bb83eb83d3",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
             "title": "Detached HEAD",
-            "message": "HEAD ukazuje přímo na commit 1b2c3d4, ne na branch.",
+            "message": "HEAD points directly at commit 1b2c3d4, not at a branch.",
             "location": {
               "path": null,
               "line": null,
@@ -1460,12 +1460,12 @@
           },
           {
             "id": "readme-missing",
-            "fingerprint": "f3bf2b6966f44913",
+            "fingerprint": "5aa91cd1fcc9a611",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí README",
-            "message": "V kořeni repozitáře není README.",
+            "title": "No README",
+            "message": "There is no README in the repository root.",
             "location": {
               "path": null,
               "line": null,
@@ -1509,8 +1509,8 @@
       },
       {
         "name": "old-cli",
-        "path": "/home/user/git-archiv/old-cli",
-        "root": "~/git-archiv",
+        "path": "/home/user/git-archive/old-cli",
+        "root": "~/git-archive",
         "score": 87,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1540,12 +1540,12 @@
         "findings": [
           {
             "id": "no-remote",
-            "fingerprint": "adf87c7e2025f851",
+            "fingerprint": "31b27af0b45953d8",
             "severity": "medium",
             "confidence": "certain",
             "category": "git",
-            "title": "Repo bez remote (bez zálohy)",
-            "message": "Repozitář nemá žádný remote – commity existují jen na tomto disku.",
+            "title": "Repo without a remote (no backup)",
+            "message": "The repository has no remote – the commits exist only on this disk.",
             "location": {
               "path": null,
               "line": null,
@@ -1559,12 +1559,12 @@
           },
           {
             "id": "ci-missing",
-            "fingerprint": "d48d0a134e00f551",
+            "fingerprint": "a10d425e8a7d2123",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí CI",
-            "message": "Nenalezena konfigurace CI.",
+            "title": "No CI",
+            "message": "No CI configuration found.",
             "location": {
               "path": null,
               "line": null,
@@ -1578,12 +1578,12 @@
           },
           {
             "id": "readme-missing",
-            "fingerprint": "406eb1ecb81f60ec",
+            "fingerprint": "19b556d03273bacf",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí README",
-            "message": "V kořeni repozitáře není README.",
+            "title": "No README",
+            "message": "There is no README in the repository root.",
             "location": {
               "path": null,
               "line": null,
@@ -1627,8 +1627,8 @@
       },
       {
         "name": "thesis-2019",
-        "path": "/home/user/git-archiv/thesis-2019",
-        "root": "~/git-archiv",
+        "path": "/home/user/git-archive/thesis-2019",
+        "root": "~/git-archive",
         "score": 92,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1636,11 +1636,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": true,
-        "web_url": "https://github.example/nekdo/thesis-2019",
+        "web_url": "https://github.example/someone/thesis-2019",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/thesis-2019.git",
+            "url": "git@github.example:someone/thesis-2019.git",
             "forge": "github"
           }
         ],
@@ -1664,12 +1664,12 @@
         "findings": [
           {
             "id": "ci-missing",
-            "fingerprint": "9713f9deeb53e9d9",
+            "fingerprint": "802b9b7a199c380e",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí CI",
-            "message": "Nenalezena konfigurace CI.",
+            "title": "No CI",
+            "message": "No CI configuration found.",
             "location": {
               "path": null,
               "line": null,
@@ -1683,12 +1683,12 @@
           },
           {
             "id": "license-missing",
-            "fingerprint": "c48ea08fccfd797a",
+            "fingerprint": "37579ea1b494cc28",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí licence",
-            "message": "V kořeni není LICENSE.",
+            "title": "No license",
+            "message": "There is no LICENSE in the root.",
             "location": {
               "path": null,
               "line": null,
@@ -1702,12 +1702,12 @@
           },
           {
             "id": "precommit-missing",
-            "fingerprint": "5f27347a9c5f367f",
+            "fingerprint": "be79c3c99dd86996",
             "severity": "low",
             "confidence": "certain",
             "category": "maintenance",
-            "title": "Chybí pre-commit",
-            "message": "Chybí .pre-commit-config.yaml.",
+            "title": "No pre-commit",
+            "message": "No .pre-commit-config.yaml.",
             "location": {
               "path": null,
               "line": null,
@@ -1751,8 +1751,8 @@
       },
       {
         "name": "notes",
-        "path": "/home/user/projekty/notes",
-        "root": "~/projekty",
+        "path": "/home/user/projects/notes",
+        "root": "~/projects",
         "score": 97,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1760,11 +1760,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://github.example/nekdo/notes",
+        "web_url": "https://github.example/someone/notes",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/notes.git",
+            "url": "git@github.example:someone/notes.git",
             "forge": "github"
           }
         ],
@@ -1788,12 +1788,12 @@
         "findings": [
           {
             "id": "stashes",
-            "fingerprint": "2a1c8bb598a8968c",
+            "fingerprint": "278487b35db08845",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
-            "title": "Zapomenuté stashe",
-            "message": "stash@{0} (40 dní): wip",
+            "title": "Forgotten stashes",
+            "message": "stash@{0} (40 days): wip",
             "location": {
               "path": null,
               "line": null,
@@ -1837,8 +1837,8 @@
       },
       {
         "name": "website",
-        "path": "/home/user/projekty/website",
-        "root": "~/projekty",
+        "path": "/home/user/projects/website",
+        "root": "~/projects",
         "score": 100,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1846,11 +1846,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://github.example/nekdo/website",
+        "web_url": "https://github.example/someone/website",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/website.git",
+            "url": "git@github.example:someone/website.git",
             "forge": "github"
           }
         ],
@@ -1903,8 +1903,8 @@
       },
       {
         "name": "homelab",
-        "path": "/home/user/projekty/homelab",
-        "root": "~/projekty",
+        "path": "/home/user/projects/homelab",
+        "root": "~/projects",
         "score": 97,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1912,11 +1912,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://github.example/nekdo/homelab",
+        "web_url": "https://github.example/someone/homelab",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/homelab.git",
+            "url": "git@github.example:someone/homelab.git",
             "forge": "github"
           }
         ],
@@ -1940,12 +1940,12 @@
         "findings": [
           {
             "id": "stashes",
-            "fingerprint": "1071e0e289dedd4d",
+            "fingerprint": "7c133989615b96eb",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
-            "title": "Zapomenuté stashe",
-            "message": "stash@{0} (40 dní): wip",
+            "title": "Forgotten stashes",
+            "message": "stash@{0} (40 days): wip",
             "location": {
               "path": null,
               "line": null,
@@ -1989,8 +1989,8 @@
       },
       {
         "name": "scripts",
-        "path": "/home/user/projekty/scripts",
-        "root": "~/projekty",
+        "path": "/home/user/projects/scripts",
+        "root": "~/projects",
         "score": 100,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -1998,11 +1998,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://github.example/nekdo/scripts",
+        "web_url": "https://github.example/someone/scripts",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/scripts.git",
+            "url": "git@github.example:someone/scripts.git",
             "forge": "github"
           }
         ],
@@ -2055,8 +2055,8 @@
       },
       {
         "name": "kbd-layout",
-        "path": "/home/user/projekty/kbd-layout",
-        "root": "~/projekty",
+        "path": "/home/user/projects/kbd-layout",
+        "root": "~/projects",
         "score": 97,
         "untrusted_owner": false,
         "hosting_only": false,
@@ -2064,11 +2064,11 @@
         "forge": "github",
         "visibility": "private",
         "archived": false,
-        "web_url": "https://github.example/nekdo/kbd-layout",
+        "web_url": "https://github.example/someone/kbd-layout",
         "remotes": [
           {
             "name": "origin",
-            "url": "git@github.example:nekdo/kbd-layout.git",
+            "url": "git@github.example:someone/kbd-layout.git",
             "forge": "github"
           }
         ],
@@ -2092,12 +2092,12 @@
         "findings": [
           {
             "id": "stashes",
-            "fingerprint": "5c24a2bb7f7b1422",
+            "fingerprint": "c61ea8d914695aee",
             "severity": "low",
             "confidence": "certain",
             "category": "git",
-            "title": "Zapomenuté stashe",
-            "message": "stash@{0} (40 dní): wip",
+            "title": "Forgotten stashes",
+            "message": "stash@{0} (40 days): wip",
             "location": {
               "path": null,
               "line": null,
@@ -2141,7 +2141,7 @@
       }
     ],
     "warnings": [
-      "Složka ~/sandbox neexistuje – přeskočena."
+      "Folder ~/sandbox does not exist – skipped."
     ]
   }
   
@@ -2151,181 +2151,181 @@
   '''
   # repo-doctor – report
   
-  Sken 2026-09-30 14:32 UTC.
+  Scan 2026-09-30 14:32 UTC.
   
-  | repozitáře | ▲ HIGH | ◆ MED | ● LOW | zdraví |
+  | repositories | ▲ HIGH | ◆ MED | ● LOW | health |
   |---:|---:|---:|---:|---:|
   | 14 | 4 | 22 | 28 | 74/100 |
   
-  > **Upozornění**
+  > **Warnings**
   >
-  > - Složka ~/sandbox neexistuje – přeskočena.
+  > - Folder ~/sandbox does not exist – skipped.
   
-  ## Přehled
+  ## Overview
   
-  | skóre | repozitář | pásmo | nálezy | hosting |
+  | score | repository | band | findings | hosting |
   |---:|---|---|---|---|
-  | 11 █░░░░ | `infra-notes` | HIGH | ▲2 ◆4 ●4 | github ◉ veřejné |
-  | 25 █░░░░ | `api-gateway` | HIGH | ▲1 ◆3 ●3 | forgejo ○ privátní |
-  | 27 █░░░░ | `scraper` | HIGH | ▲1 ◆2 ●4 | github ○ privátní |
-  | 73 ████░ | `cz-tools` | MED | ▲0 ◆3 ●3 | github ◉ veřejné |
-  | 75 ████░ | `blog` | MED | ▲0 ◆3 ●2 | forgejo ○ privátní |
-  | 75 ████░ | `dotfiles` | MED | ▲0 ◆3 ●2 | github ○ privátní |
-  | 75 ████░ | `game-proto` | MED | ▲0 ◆3 ●2 | github ○ privátní |
-  | 87 ████░ | `old-cli` | MED | ▲0 ◆1 ●2 | — ○ privátní |
-  | 92 █████ | `thesis-2019` | LOW | ▲0 ◆0 ●3 | github ○ privátní |
-  | 97 █████ | `homelab` | LOW | ▲0 ◆0 ●1 | github ○ privátní |
-  | 97 █████ | `kbd-layout` | LOW | ▲0 ◆0 ●1 | github ○ privátní |
-  | 97 █████ | `notes` | LOW | ▲0 ◆0 ●1 | github ○ privátní |
-  | 100 █████ | `scripts` | BEZ NÁLEZŮ | ▲0 ◆0 ●0 | github ○ privátní |
-  | 100 █████ | `website` | BEZ NÁLEZŮ | ▲0 ◆0 ●0 | github ○ privátní |
+  | 11 █░░░░ | `infra-notes` | HIGH | ▲2 ◆4 ●4 | github ◉ public |
+  | 25 █░░░░ | `api-gateway` | HIGH | ▲1 ◆3 ●3 | forgejo ○ private |
+  | 27 █░░░░ | `scraper` | HIGH | ▲1 ◆2 ●4 | github ○ private |
+  | 73 ████░ | `dev-tools` | MED | ▲0 ◆3 ●3 | github ◉ public |
+  | 75 ████░ | `blog` | MED | ▲0 ◆3 ●2 | forgejo ○ private |
+  | 75 ████░ | `dotfiles` | MED | ▲0 ◆3 ●2 | github ○ private |
+  | 75 ████░ | `game-proto` | MED | ▲0 ◆3 ●2 | github ○ private |
+  | 87 ████░ | `old-cli` | MED | ▲0 ◆1 ●2 | — ○ private |
+  | 92 █████ | `thesis-2019` | LOW | ▲0 ◆0 ●3 | github ○ private |
+  | 97 █████ | `homelab` | LOW | ▲0 ◆0 ●1 | github ○ private |
+  | 97 █████ | `kbd-layout` | LOW | ▲0 ◆0 ●1 | github ○ private |
+  | 97 █████ | `notes` | LOW | ▲0 ◆0 ●1 | github ○ private |
+  | 100 █████ | `scripts` | NO FINDINGS | ▲0 ◆0 ●0 | github ○ private |
+  | 100 █████ | `website` | NO FINDINGS | ▲0 ◆0 ●0 | github ○ private |
   
   ## infra-notes – 11/100
   
-  `/home/user/projekty/infra-notes`
+  `/home/user/projects/infra-notes`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ▲ HIGH | `public-sensitive` | veřejné repo obsahuje adresy 100.x (Tailscale) · hosts.yml | hosts.yml |
-  | ▲ HIGH | `secrets-history` | AWS access key v commitu a81f3c2 · config/prod.env | config/prod.env:4 · commit a81f3c2 · 14. 3. 2026 · 'AKIA…(20 znaků)' |
-  | ◆ MED | `docker-hygiene` | kontejner běží pod rootem (ve finální fázi chybí USER) | Dockerfile |
-  | ◆ MED | `forge-ci-failing` | poslední běh CI na main selhal (#142) |  |
-  | ◆ MED | `gitignore-incomplete` ✓ | chybí .env, .venv/ | .gitignore |
-  | ◆ MED | `unpushed` | branch main: 2 commitů oproti origin/main |  |
-  | ● LOW | `forge-stale-prs` | 2 otevřené PR bez aktivity 30+ dní |  |
-  | ● LOW | `license-missing` ✓ | V kořeni repozitáře není LICENSE (ani COPYING). |  |
-  | ● LOW | `precommit-missing` ✓ | Chybí .pre-commit-config.yaml (kontrola tajemství a formátu před commitem). |  |
-  | ● LOW | `uncommitted` | 3 změněných souborů |  |
+  | ▲ HIGH | `public-sensitive` | public repo contains 100.x addresses (Tailscale) · hosts.yml | hosts.yml |
+  | ▲ HIGH | `secrets-history` | AWS access key in commit a81f3c2 · config/prod.env | config/prod.env:4 · commit a81f3c2 · 14. 3. 2026 · 'AKIA…(20 characters)' |
+  | ◆ MED | `docker-hygiene` | the container runs as root (USER missing in the final stage) | Dockerfile |
+  | ◆ MED | `forge-ci-failing` | the last CI run on main failed (#142) |  |
+  | ◆ MED | `gitignore-incomplete` ✓ | missing .env, .venv/ | .gitignore |
+  | ◆ MED | `unpushed` | branch main: 2 commits ahead of origin/main |  |
+  | ● LOW | `forge-stale-prs` | 2 open PRs without activity for 30+ days |  |
+  | ● LOW | `license-missing` ✓ | There is no LICENSE (or COPYING) in the repository root. |  |
+  | ● LOW | `precommit-missing` ✓ | No .pre-commit-config.yaml (secret and format checks before each commit). |  |
+  | ● LOW | `uncommitted` | 3 changed files |  |
   
   ## api-gateway – 25/100
   
-  `/home/user/projekty/api-gateway`
+  `/home/user/projects/api-gateway`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
   | ▲ HIGH | `deps-vulnerable` | jsonwebtoken 8.5.1 (npm): GHSA-8cf7-32gw-wr33 | package-lock.json |
   | ◆ MED | `docker-hygiene` | FROM node:latest – tag :latest | Dockerfile |
-  | ◆ MED | `gitignore-incomplete` ✓ | chybí .env | .gitignore |
-  | ◆ MED | `unpushed` | branch main: 5 commitů oproti origin/main |  |
-  | ● LOW | `forge-no-branch-protection` | výchozí branche main nemá ochranu |  |
-  | ● LOW | `stale-branches` | feature/old: bez commitu 120 dní |  |
-  | ● LOW | `stashes` | stash@{0} (45 dní): WIP |  |
+  | ◆ MED | `gitignore-incomplete` ✓ | missing .env | .gitignore |
+  | ◆ MED | `unpushed` | branch main: 5 commits ahead of origin/main |  |
+  | ● LOW | `forge-no-branch-protection` | the default branch main is not protected |  |
+  | ● LOW | `stale-branches` | feature/old: no commit for 120 days |  |
+  | ● LOW | `stashes` | stash@{0} (45 days): WIP |  |
   
   ## scraper – 27/100
   
-  `/home/user/projekty/scraper`
+  `/home/user/projects/scraper`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ▲ HIGH | `secrets-tree` | OpenAI API klíč v souboru scrape.py | scrape.py:12 · 'sk-p…(56 znaků)' |
-  | ◆ MED | `deps-lockfile-missing` | pyproject.toml deklaruje závislosti, ale chybí uv.lock | pyproject.toml |
-  | ◆ MED | `large-files` | soubor 48.2 MB v aktuálním stromu | data/dump.sqlite |
-  | ● LOW | `ci-missing` ✓ | Nenalezena konfigurace CI. |  |
+  | ▲ HIGH | `secrets-tree` | OpenAI API key in file scrape.py | scrape.py:12 · 'sk-p…(56 characters)' |
+  | ◆ MED | `deps-lockfile-missing` | pyproject.toml declares dependencies, but uv.lock is missing | pyproject.toml |
+  | ◆ MED | `large-files` | file 48.2 MB in the current tree | data/dump.sqlite |
+  | ● LOW | `ci-missing` ✓ | No CI configuration found. |  |
   | ● LOW | `deps-outdated` | 3× minor: httpx 0.25.0→0.28.1 |  |
-  | ● LOW | `readme-missing` ✓ | V kořeni repozitáře není README. |  |
-  | ● LOW | `uncommitted` | 12 změněných souborů |  |
+  | ● LOW | `readme-missing` ✓ | There is no README in the repository root. |  |
+  | ● LOW | `uncommitted` | 12 changed files |  |
   
-  ## cz-tools – 73/100
+  ## dev-tools – 73/100
   
-  `/home/user/projekty/cz-tools`
+  `/home/user/projects/dev-tools`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
   | ◆ MED | `deps-outdated` | 1× major: typer 0.9.0→0.15.1 |  |
-  | ◆ MED | `gitignore-incomplete` ✓ | chybí __pycache__/ | .gitignore |
-  | ◆ MED | `large-files` | binárka 3.1 MB v aktuálním stromu | dist/tool.zip |
-  | ● LOW | `ci-missing` ✓ | Nenalezena konfigurace CI. |  |
-  | ● LOW | `forge-no-branch-protection` | výchozí branche main nemá ochranu |  |
-  | ● LOW | `precommit-missing` ✓ | Chybí .pre-commit-config.yaml. |  |
+  | ◆ MED | `gitignore-incomplete` ✓ | missing __pycache__/ | .gitignore |
+  | ◆ MED | `large-files` | binary 3.1 MB in the current tree | dist/tool.zip |
+  | ● LOW | `ci-missing` ✓ | No CI configuration found. |  |
+  | ● LOW | `forge-no-branch-protection` | the default branch main is not protected |  |
+  | ● LOW | `precommit-missing` ✓ | No .pre-commit-config.yaml. |  |
   
   ## blog – 75/100
   
-  `/home/user/git-archiv/blog`
+  `/home/user/git-archive/blog`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
   | ◆ MED | `deps-outdated` | 2× major: astro 2.0.0→5.1.0 |  |
-  | ◆ MED | `forge-ci-failing` | poslední běh CI na main selhal (#17) |  |
-  | ◆ MED | `gitignore-incomplete` ✓ | chybí node_modules/ | .gitignore |
-  | ● LOW | `precommit-missing` ✓ | Chybí .pre-commit-config.yaml. |  |
-  | ● LOW | `stale-branches` | draft: mergnutá do main |  |
+  | ◆ MED | `forge-ci-failing` | the last CI run on main failed (#17) |  |
+  | ◆ MED | `gitignore-incomplete` ✓ | missing node_modules/ | .gitignore |
+  | ● LOW | `precommit-missing` ✓ | No .pre-commit-config.yaml. |  |
+  | ● LOW | `stale-branches` | draft: merged into main |  |
   
   ## dotfiles – 75/100
   
-  `/home/user/projekty/dotfiles`
+  `/home/user/projects/dotfiles`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ◆ MED | `gitignore-incomplete` ✓ | chybí .env | .gitignore |
-  | ◆ MED | `public-sensitive` | privátní IP adresy · ssh/config | ssh/config |
-  | ◆ MED | `unpushed` | branch main: 1 commitů oproti origin/main |  |
-  | ● LOW | `ci-missing` ✓ | Nenalezena konfigurace CI. |  |
-  | ● LOW | `license-missing` ✓ | V kořeni není LICENSE. |  |
+  | ◆ MED | `gitignore-incomplete` ✓ | missing .env | .gitignore |
+  | ◆ MED | `public-sensitive` | private IP addresses · ssh/config | ssh/config |
+  | ◆ MED | `unpushed` | branch main: 1 commit ahead of origin/main |  |
+  | ● LOW | `ci-missing` ✓ | No CI configuration found. |  |
+  | ● LOW | `license-missing` ✓ | There is no LICENSE in the root. |  |
   
   ## game-proto – 75/100
   
-  `/home/user/git-archiv/game-proto`
+  `/home/user/git-archive/game-proto`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ◆ MED | `deps-lockfile-missing` | package.json deklaruje závislosti, ale chybí package-lock.json | package.json |
-  | ◆ MED | `gitignore-missing` ✓ | Repozitář nemá .gitignore (ekosystém: node). |  |
-  | ◆ MED | `large-files` | binárka 2.5 MB v aktuálním stromu | assets/music.mp3 |
-  | ● LOW | `detached-head` | HEAD ukazuje přímo na commit 1b2c3d4, ne na branch. |  |
-  | ● LOW | `readme-missing` ✓ | V kořeni repozitáře není README. |  |
+  | ◆ MED | `deps-lockfile-missing` | package.json declares dependencies, but package-lock.json is missing | package.json |
+  | ◆ MED | `gitignore-missing` ✓ | The repository has no .gitignore (ecosystem: node). |  |
+  | ◆ MED | `large-files` | binary 2.5 MB in the current tree | assets/music.mp3 |
+  | ● LOW | `detached-head` | HEAD points directly at commit 1b2c3d4, not at a branch. |  |
+  | ● LOW | `readme-missing` ✓ | There is no README in the repository root. |  |
   
   ## old-cli – 87/100
   
-  `/home/user/git-archiv/old-cli`
+  `/home/user/git-archive/old-cli`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ◆ MED | `no-remote` | Repozitář nemá žádný remote – commity existují jen na tomto disku. |  |
-  | ● LOW | `ci-missing` ✓ | Nenalezena konfigurace CI. |  |
-  | ● LOW | `readme-missing` ✓ | V kořeni repozitáře není README. |  |
+  | ◆ MED | `no-remote` | The repository has no remote – the commits exist only on this disk. |  |
+  | ● LOW | `ci-missing` ✓ | No CI configuration found. |  |
+  | ● LOW | `readme-missing` ✓ | There is no README in the repository root. |  |
   
   ## thesis-2019 – 92/100
   
-  `/home/user/git-archiv/thesis-2019`
+  `/home/user/git-archive/thesis-2019`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ● LOW | `ci-missing` ✓ | Nenalezena konfigurace CI. |  |
-  | ● LOW | `license-missing` ✓ | V kořeni není LICENSE. |  |
-  | ● LOW | `precommit-missing` ✓ | Chybí .pre-commit-config.yaml. |  |
+  | ● LOW | `ci-missing` ✓ | No CI configuration found. |  |
+  | ● LOW | `license-missing` ✓ | There is no LICENSE in the root. |  |
+  | ● LOW | `precommit-missing` ✓ | No .pre-commit-config.yaml. |  |
   
   ## homelab – 97/100
   
-  `/home/user/projekty/homelab`
+  `/home/user/projects/homelab`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ● LOW | `stashes` | stash@{0} (40 dní): wip |  |
+  | ● LOW | `stashes` | stash@{0} (40 days): wip |  |
   
   ## kbd-layout – 97/100
   
-  `/home/user/projekty/kbd-layout`
+  `/home/user/projects/kbd-layout`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ● LOW | `stashes` | stash@{0} (40 dní): wip |  |
+  | ● LOW | `stashes` | stash@{0} (40 days): wip |  |
   
   ## notes – 97/100
   
-  `/home/user/projekty/notes`
+  `/home/user/projects/notes`
   
-  | severity | kontrola | nález | kde |
+  | severity | check | finding | where |
   |---|---|---|---|
-  | ● LOW | `stashes` | stash@{0} (40 dní): wip |  |
+  | ● LOW | `stashes` | stash@{0} (40 days): wip |  |
   
-  ## Bez nálezů ✓
+  ## No findings ✓
   
   `scripts`, `website`
   
   ---
-  ✓ = opravitelné automaticky: `repo-doctor fix` v příkazové řádce nebo obrazovka Léčba v TUI (`repo-doctor`).
+  ✓ = can be fixed automatically: `repo-doctor fix` on the command line or the Treatment screen in the TUI (`repo-doctor`).
   
-  Jistota: bez označení = jistý nález; „pravděpodobný“ = obecné pravidlo nebo nejasný obsah; „odhad“ = nejspíš ukázka nebo nevinné hodnoty – strhne body, ale repo do pásma HIGH (skóre 1–39) nedá.
+  Confidence: no mark = certain finding; “likely” = generic rule or unclear content; “guess” = most likely an example or innocent values – it deducts points but does not put the repo into the HIGH band (score 1–39).
   
   '''
 # ---

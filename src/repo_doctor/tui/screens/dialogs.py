@@ -1,4 +1,4 @@
-"""Modální dialogy. Potvrzovací dialog má vždy výchozí volbu „Zrušit“."""
+"""Modal dialogs. A confirmation dialog always has "Cancel" as the default choice."""
 
 from __future__ import annotations
 
@@ -10,16 +10,15 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static
 
-from repo_doctor.i18n import _
 from repo_doctor.keymap import BY_ID, key_label
 from repo_doctor.tui.bindings import bindings
 
 
 class ConfirmDialog(ModalScreen[bool]):
-    """Ano/ne dialog. Esc i výchozí tlačítko = Zrušit."""
+    """Yes/no dialog. Esc and the default button = Cancel."""
 
     BINDINGS = [
-        Binding("escape", "cancel", _("zrušit"), key_display="esc"),
+        Binding("escape", "cancel", "cancel", key_display="esc"),
         Binding("left,h", "button('cancel')", show=False),
         Binding("right,l", "button('ok')", show=False),
     ]
@@ -29,7 +28,7 @@ class ConfirmDialog(ModalScreen[bool]):
         title: str,
         body: str | Text,
         *,
-        confirm_label: str = _("Potvrdit"),
+        confirm_label: str = "Confirm",
         danger: bool = False,
     ) -> None:
         super().__init__()
@@ -42,13 +41,13 @@ class ConfirmDialog(ModalScreen[bool]):
         with Vertical(classes="dialog", id="confirm") as box:
             box.border_title = f" {self.title_text} "
             with VerticalScroll(id="confirm-scroll"):
-                yield Static(self.body, id="confirm-body")  # dlouhý seznam se posouvá
+                yield Static(self.body, id="confirm-body")  # a long list scrolls
             with Horizontal(classes="buttons"):
-                yield Button(_("Zrušit"), id="cancel")
+                yield Button("Cancel", id="cancel")
                 yield Button(
                     self.confirm_label, id="ok", variant="error" if self.danger else "primary"
                 )
-            yield Static(_("tab přepnout · enter = zvolené tlačítko · esc zrušit"), classes="hint")
+            yield Static("tab switch · enter = selected button · esc cancel", classes="hint")
 
     def on_mount(self) -> None:
         self.query_one("#cancel", Button).focus()
@@ -65,14 +64,14 @@ class ConfirmDialog(ModalScreen[bool]):
         self.dismiss(False)
 
     def action_button(self, button_id: str) -> None:
-        """Šipky a h/l přepínají mezi tlačítky (vlevo Zrušit, vpravo potvrzení)."""
+        """Arrows and h/l switch between the buttons (Cancel on the left, confirmation on the right)."""
         self.query_one(f"#{button_id}", Button).focus()
 
 
 class InputDialog(ModalScreen[str | None]):
-    """Dotaz na text (např. důvod pro allowlist). Prázdná hodnota se nepřijme."""
+    """Text prompt (e.g. a reason for the allowlist). An empty value is not accepted."""
 
-    BINDINGS = [Binding("escape", "cancel", _("zrušit"), key_display="esc")]
+    BINDINGS = [Binding("escape", "cancel", "cancel", key_display="esc")]
 
     def __init__(
         self,
@@ -81,7 +80,7 @@ class InputDialog(ModalScreen[str | None]):
         *,
         placeholder: str = "",
         value: str = "",
-        confirm_label: str = _("Uložit"),
+        confirm_label: str = "Save",
     ) -> None:
         super().__init__()
         self.title_text = title
@@ -97,9 +96,9 @@ class InputDialog(ModalScreen[str | None]):
             yield Input(compact=True, value=self.value, placeholder=self.placeholder, id="value")
             yield Static("", classes="error", id="error")
             with Horizontal(classes="buttons"):
-                yield Button(_("Zrušit"), id="cancel")
+                yield Button("Cancel", id="cancel")
                 yield Button(self.confirm_label, id="ok", variant="primary")
-            yield Static(_("enter uložit · esc zrušit"), classes="hint")
+            yield Static("enter save · esc cancel", classes="hint")
 
     def on_mount(self) -> None:
         self.query_one(Input).focus()
@@ -107,7 +106,7 @@ class InputDialog(ModalScreen[str | None]):
     def _submit(self) -> None:
         value = self.query_one(Input).value.strip()
         if not value:
-            self.query_one("#error", Static).update(_("Vyplň hodnotu."))
+            self.query_one("#error", Static).update("Fill in a value.")
             return
         self.dismiss(value)
 
@@ -127,7 +126,7 @@ class InputDialog(ModalScreen[str | None]):
         self.dismiss(None)
 
 
-# (id akce v keymap.py, volba) – pořadí v dialogu skrytí nálezu (#257)
+# (action id in keymap.py, choice) – order in the dialog for hiding a finding (#257)
 ALLOW_CHOICES: tuple[tuple[str, str], ...] = (
     ("allow_false_positive", "false_positive"),
     ("allow_accepted_risk", "accepted_risk"),
@@ -137,13 +136,13 @@ ALLOW_CHOICES: tuple[tuple[str, str], ...] = (
 
 
 class AllowReasonDialog(ModalScreen[str | None]):
-    """Proč skrýt nález (#257): druh důvodu jednou klávesou, `custom` = vlastní text.
+    """Why hide a finding (#257): the kind of reason with one key, `custom` = own text.
 
-    Vrací druh (`false_positive`, `accepted_risk`, `test_data`), `custom`, nebo None (zrušeno).
+    Returns the kind (`false_positive`, `accepted_risk`, `test_data`), `custom`, or None (cancelled).
     """
 
-    BINDINGS = [Binding("escape", "cancel", _("zrušit"), key_display="esc"), *bindings("allow")]
-    # výchozí tlačítko je Zrušit: enter nic neskryje, důvod se volí klávesou nebo myší
+    BINDINGS = [Binding("escape", "cancel", "cancel", key_display="esc"), *bindings("allow")]
+    # the default button is Cancel: enter hides nothing, the reason is chosen by key or mouse
     AUTO_FOCUS = "#cancel"
 
     def __init__(self, check_id: str) -> None:
@@ -153,12 +152,8 @@ class AllowReasonDialog(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         keymap = getattr(self.app, "keymap_ids", None)
         with Vertical(classes="dialog", id="allow-reason") as box:
-            box.border_title = " {title} ".format(title=_("Skrýt nález"))
-            yield Static(
-                _("Proč skrýt nález {check_id}? (uloží se do config.toml)").format(
-                    check_id=self.check_id
-                )
-            )
+            box.border_title = " {title} ".format(title="Hide finding")
+            yield Static(f"Why hide finding {self.check_id}? (saved to config.toml)")
             with Vertical(id="allow-choices"):
                 for action_id, choice in ALLOW_CHOICES:
                     key = key_label(action_id, keymap)
@@ -168,8 +163,8 @@ class AllowReasonDialog(ModalScreen[str | None]):
                         compact=True,
                     )
             with Horizontal(classes="buttons"):
-                yield Button(_("Zrušit"), id="cancel")
-            yield Static(_("klávesa = zvolit důvod · esc zrušit"), classes="hint")
+                yield Button("Cancel", id="cancel")
+            yield Static("key = choose the reason · esc cancel", classes="hint")
 
     @on(Button.Pressed)
     def _pressed(self, event: Button.Pressed) -> None:

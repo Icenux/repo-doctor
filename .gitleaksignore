@@ -1,5 +1,5 @@
-# Testovací data v historii, která gitleaks považuje za tajemství (vymyšlené hodnoty z testů a CHANGELOGu).
-# V aktuálních souborech se už skládají až za běhu; historie se kvůli nim nepřepisuje.
+# Test data in history that gitleaks treats as secrets (made-up values from tests and the CHANGELOG).
+# Current files build them at runtime; history is not rewritten because of them.
 167bdfd5e1ad74bffa150cb559613cd0858d1da5:tests/test_review_regressions.py:generic-api-key:31
 873f257327deb709debe5334348bd03f3fbb3993:tests/test_secrets.py:generic-api-key:96
 873f257327deb709debe5334348bd03f3fbb3993:tests/test_secrets.py:generic-api-key:97

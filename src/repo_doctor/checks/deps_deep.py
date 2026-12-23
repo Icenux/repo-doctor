@@ -1,8 +1,8 @@
-"""Závislosti do hloubky: rozjetý lockfile, nepřipnuté verze, instalační skripty a balíčky,
-které autor opustil nebo označil jako zastaralé (to jediné používá data registrů ze skeneru).
+"""Dependencies in depth: out-of-sync lockfile, unpinned versions, install scripts and packages
+their author abandoned or marked as deprecated (only this uses registry data from the scanner).
 
-Manifesty a lockfily jsou cizí vstup: čtou se jen jako text/JSON/TOML, hodnoty se typově
-ověřují a nepovedený parser znamená „tento soubor přeskočit“, nikdy pád kontroly.
+Manifests and lockfiles are untrusted input: they are read only as text/JSON/TOML, values are
+type-checked and a failed parse means "skip this file", never a crash of the check.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from packaging.requirements import InvalidRequirement, Requirement
 
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.deps import _require_network
-from repo_doctor.czech import count, plural
 from repo_doctor.deps import (
     _norm_py,
     cargo_direct,
@@ -32,11 +31,11 @@ from repo_doctor.deps import (
     pubspec_info,
     pyproject_direct,
 )
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
+from repo_doctor.words import count, plural
 
-ABANDONED_YEARS = 3  # PyPI: poslední vydání starší než tohle = opuštěný balíček
-MAX_NAMES = 8  # kolik jmen se vypíše ve zprávě (celý seznam je v `data`)
+ABANDONED_YEARS = 3  # PyPI: last release older than this = abandoned package
+MAX_NAMES = 8  # how many names are listed in the message (the full list is in `data`)
 MAX_DEPTH = 3
 _SKIP_DIRS = frozenset({"fixtures", "testdata", "__fixtures__", "node_modules", "vendor"})
 
@@ -56,7 +55,7 @@ def _dir(path: str) -> str:
 
 
 def _files(repo: RepoContext, *names: str) -> list[str]:
-    """Sledované soubory daných názvů do hloubky 3, mimo fixtury, `node_modules` a `vendor`."""
+    """Tracked files with the given names up to depth 3, excluding fixtures, `node_modules` and `vendor`."""
     return [
         f
         for f in repo.tracked_files
@@ -92,7 +91,7 @@ def _names(names: list[str] | set[str]) -> str:
     return ", ".join(shown) + (f" (+{more})" if more > 0 else "")
 
 
-# --------------------------------------------------------------------------- rozjetý lock
+# --------------------------------------------------------------------------- out-of-sync lock
 
 
 def _npm_lock_names(name: str, text: str) -> set[str] | None:
@@ -133,7 +132,7 @@ _DRIFT_MANIFESTS = (
 def _other_drift(
     repo: RepoContext, name: str, folder: str, text: str
 ) -> tuple[str, set[str]] | None:
-    """Pipfile, composer.json, Gemfile a pubspec.yaml proti jejich lockfilu."""
+    """Pipfile, composer.json, Gemfile and pubspec.yaml against their lockfile."""
     lock = {
         "Pipfile": "Pipfile.lock",
         "composer.json": "composer.lock",
@@ -149,7 +148,9 @@ def _other_drift(
         if "default" not in data:
             return None
         locked = {_norm_py(str(n)) for key in ("default", "develop") for n in _section(data, key)}
-        return path, pipfile_direct(text)[0] - locked  # i git/editable balíčky bez verze
+        return path, pipfile_direct(text)[
+            0
+        ] - locked  # including git/editable packages without a version
     if name == "composer.json":
         packages = [
             p
@@ -157,11 +158,13 @@ def _other_drift(
             for p in _json(lock_text).get(key) or []
             if isinstance(p, dict)
         ]
-        locked = {str(p.get("name", "")).lower() for p in packages}  # i dev-* a balíčky z path
+        locked = {
+            str(p.get("name", "")).lower() for p in packages
+        }  # including dev-* and path packages
         return path, composer_direct(text)[0] - locked
     if name == "Gemfile":
         locked = {d.name for d in parse_gemfile_lock(lock_text, path)}
-        locked |= gemfile_lock_direct(lock_text)  # gemy z GIT/PATH jsou jen v DEPENDENCIES
+        locked |= gemfile_lock_direct(lock_text)  # gems from GIT/PATH are only in DEPENDENCIES
         return path, gemfile_direct(text) - locked
     if "packages:" not in lock_text:
         return None
@@ -169,14 +172,14 @@ def _other_drift(
         line.strip().split(":", 1)[0]
         for line in lock_text.splitlines()
         if line.startswith("  ") and not line.startswith("   ")
-    }  # všechny zdroje (hosted, git, path, sdk)
+    }  # all sources (hosted, git, path, sdk)
     return path, pubspec_info(text)[0] - locked
 
 
 @register
 class DepsLockDrift(Check):
     id = "deps-lock-drift"
-    title = N_("Lockfile nesedí s manifestem")
+    title = "Lockfile out of sync with the manifest"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -189,14 +192,7 @@ class DepsLockDrift(Check):
             lock, names = missing
             findings.append(
                 self.finding(
-                    _(
-                        "{manifest} deklaruje {names}, ale v {lock} nejsou: lockfile je zastaralý "
-                        "a instalace z něj tyto balíčky nezíská."
-                    ).format(
-                        manifest=manifest,
-                        names=_names(names),
-                        lock=lock,
-                    ),
+                    f"{manifest} declares {_names(names)}, but they are missing from {lock}: the lockfile is stale and installing from it will not get these packages.",
                     path=manifest,
                     key=manifest,
                     lockfile=lock,
@@ -206,7 +202,7 @@ class DepsLockDrift(Check):
         return findings
 
     def _missing(self, repo: RepoContext, manifest: str) -> tuple[str, set[str]] | None:
-        """(lockfile, deklarované závislosti, které v něm chybí); None, když nelze porovnat."""
+        """(lockfile, declared dependencies missing from it); None when they cannot be compared."""
         name, folder = PurePosixPath(manifest).name, _dir(manifest)
         text = repo.read_text(manifest)
         if text is None:
@@ -214,7 +210,7 @@ class DepsLockDrift(Check):
         if name == "package.json":
             data = _json(text)
             if "workspaces" in data or f"{folder}pnpm-workspace.yaml" in repo.tracked_set:
-                return None  # členové workspace mají lock v kořeni a vlastní jména
+                return None  # workspace members have the lock at the root and their own names
             declared = _declared_npm(data)
             for lock in _NPM_LOCKS:
                 if f"{folder}{lock}" in repo.tracked_set:
@@ -251,7 +247,7 @@ class DepsLockDrift(Check):
         return f"{folder}Cargo.lock", cargo_direct(text) - locked
 
 
-# --------------------------------------------------------------------------- nepřipnuté verze
+# --------------------------------------------------------------------------- unpinned versions
 
 _FLOATING = frozenset({"", "*", "x", "X", "latest"})
 _GIT_PREFIX = ("git+", "git:", "github:", "gitlab:", "bitbucket:")
@@ -260,7 +256,7 @@ _REQ_BARE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}(\[[^\]]{0,200}\])?\s*
 
 
 def _git_without_ref(url: str) -> bool:
-    """Git URL bez `@ref` v cestě (uživatel v `git@host` se nepočítá, `#egg=` také ne)."""
+    """Git URL without `@ref` in the path (the user in `git@host` does not count, nor does `#egg=`)."""
     path = url.split("#", 1)[0].split("://", 1)[-1].split("/", 1)[-1]
     return "@" not in path
 
@@ -328,7 +324,7 @@ def _unpinned_cargo(text: str) -> set[str]:
 @register
 class DepsUnpinned(Check):
     id = "deps-unpinned"
-    title = N_("Nepřipnuté verze závislostí")
+    title = "Unpinned dependency versions"
     severity = Severity.LOW
     category = Category.MAINTENANCE
 
@@ -359,11 +355,8 @@ class DepsUnpinned(Check):
                 continue
             findings.append(
                 self.finding(
-                    _(
-                        "{count} bez pevné verze ({names}): při každé instalaci se může stáhnout "
-                        "jiný kód."
-                    ).format(
-                        count=count(len(loose), _("závislost"), _("závislosti"), _("závislostí")),
+                    "{count} without a fixed version ({names}): a different code may be downloaded on every install.".format(
+                        count=count(len(loose), "dependency", "dependencies"),
                         names=_names(loose),
                     ),
                     path=path,
@@ -374,7 +367,7 @@ class DepsUnpinned(Check):
         return findings
 
 
-# --------------------------------------------------------------------------- instalační skripty
+# --------------------------------------------------------------------------- install scripts
 
 _IGNORE_SCRIPTS = re.compile(r"^\s*ignore-scripts\s*=\s*true\b", re.MULTILINE | re.IGNORECASE)
 
@@ -382,7 +375,7 @@ _IGNORE_SCRIPTS = re.compile(r"^\s*ignore-scripts\s*=\s*true\b", re.MULTILINE | 
 @register
 class DepsInstallScripts(Check):
     id = "deps-install-scripts"
-    title = N_("Závislosti spouštějící skripty při instalaci")
+    title = "Dependencies running install scripts"
     severity = Severity.LOW
     category = Category.SECURITY
 
@@ -397,7 +390,7 @@ class DepsInstallScripts(Check):
             ):
                 continue
             packages = _section(_json(repo.read_text(lock)), "packages")
-            scripted: dict[str, str] = {}  # balíček → popisek do zprávy
+            scripted: dict[str, str] = {}  # package → label for the message
             for key, info in packages.items():
                 if not (
                     key
@@ -415,21 +408,8 @@ class DepsInstallScripts(Check):
                 self.finding(
                     plural(
                         n,
-                        _(
-                            "{n} závislost spouští při instalaci vlastní skripty ({names}). "
-                            "Zkompromitovaný balíček tak získá kód na tvém stroji už při "
-                            "npm install."
-                        ),
-                        _(
-                            "{n} závislosti spouštějí při instalaci vlastní skripty ({names}). "
-                            "Zkompromitovaný balíček tak získá kód na tvém stroji už při "
-                            "npm install."
-                        ),
-                        _(
-                            "{n} závislostí spouští při instalaci vlastní skripty ({names}). "
-                            "Zkompromitovaný balíček tak získá kód na tvém stroji už při "
-                            "npm install."
-                        ),
+                        "{n} dependency runs its own scripts on install ({names}). A compromised package thus gets code execution on your machine already at npm install.",
+                        "{n} dependencies run their own scripts on install ({names}). A compromised package thus gets code execution on your machine already at npm install.",
                     ).format(n=n, names=_names(set(scripted.values()))),
                     path=lock,
                     key=lock,
@@ -440,24 +420,24 @@ class DepsInstallScripts(Check):
 
 
 def _platform_label(name: str, info: dict[str, Any]) -> str:
-    """`fsevents (jen darwin)` u volitelného balíčku jen pro některé systémy (#285).
+    """`fsevents (darwin only)` for an optional package limited to some systems (#285).
 
-    Počítá se dál – na tom systému skript opravdu běží –, ale ze zprávy je vidět, že jinde ne."""
+    It still counts – the script really runs on that system – but the message shows it does not elsewhere."""
     systems = info.get("os")
     if info.get("optional") is True and isinstance(systems, list) and systems:
-        return _("{name} (jen {systems})").format(
+        return "{name} ({systems} only)".format(
             name=name, systems=", ".join(str(s) for s in systems)
         )
     return name
 
 
-# --------------------------------------------------------------------------- opuštěné balíčky
+# --------------------------------------------------------------------------- abandoned packages
 
 
 @register
 class DepsUnmaintained(Check):
     id = "deps-unmaintained"
-    title = N_("Opuštěné nebo zastaralé balíčky")
+    title = "Abandoned or deprecated packages"
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
     network = True
@@ -471,11 +451,9 @@ class DepsUnmaintained(Check):
             label = f"{dep.name} {dep.version} ({dep.ecosystem})"
             if info.deprecated:
                 text = (
-                    _("projekt je na PyPI označený jako neaktivní (Development Status: Inactive).")
+                    "the project is marked inactive on PyPI (Development Status: Inactive)."
                     if dep.ecosystem == "PyPI"
-                    else _("balíček je označený jako deprecated: {note}").format(
-                        note=info.deprecated
-                    )
+                    else f"the package is marked as deprecated: {info.deprecated}"
                 )
                 findings.append(
                     self.finding(
@@ -490,7 +468,7 @@ class DepsUnmaintained(Check):
                 if years >= ABANDONED_YEARS:
                     findings.append(
                         self.finding(
-                            _("{label}: poslední vydání je {date}, tedy před {years} lety.").format(
+                            "{label}: the latest release is from {date}, {years} years ago.".format(
                                 label=label, date=f"{info.last_release:%Y-%m-%d}", years=years
                             ),
                             severity=Severity.LOW,

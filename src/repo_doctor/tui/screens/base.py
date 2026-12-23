@@ -1,4 +1,4 @@
-"""Společný základ obrazovek: pohyb j/k/g/G/Ctrl+D/U přeposlaný na zaměřený widget."""
+"""Common base of screens: j/k/g/G/Ctrl+D/U movement forwarded to the focused widget."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from textual.types import NoActiveAppError
 from textual.widget import Widget
 from textual.widgets import DataTable, OptionList, SelectionList, Tree
 
-from repo_doctor.i18n import _
 from repo_doctor.tui.bindings import bindings
 
 
@@ -31,8 +30,8 @@ def _call(widget: Widget | None, *names: str) -> bool:
 
 
 def _jump(widget: Widget | None, delta: int | None, *, to_end: bool = False) -> None:
-    """Posun kurzoru o `delta` řádků, případně na začátek (delta=None) / konec."""
-    if isinstance(widget, OptionList):  # včetně SelectionList
+    """Move the cursor by `delta` lines, or to the start (delta=None) / end."""
+    if isinstance(widget, OptionList):  # including SelectionList
         count = widget.option_count
         if not count:
             return
@@ -66,16 +65,16 @@ def _jump(widget: Widget | None, delta: int | None, *, to_end: bool = False) -> 
 
 
 class ThreadWorkMixin:
-    """Obrazovka s prací ve vlákně: výsledky předává jen přes `deliver` (#260).
+    """Screen with work in a thread: it passes results only through `deliver` (#260).
 
-    Vlákno pracovníka nemá kontext aplikace a `self.app` ji hledá přes rodiče v DOM – na
-    zavřené obrazovce by tedy selhalo (NoActiveAppError) a pád shodil aplikaci. Obrazovka si
-    proto aplikaci zapamatuje při spuštění práce (to je vždy v hlavním vlákně) a `app` ji
-    vrátí, když ji kontext ani DOM nenajdou. Jen veřejné API Textualu (#277)."""
+    The worker thread has no application context and `self.app` looks it up through the parents in the DOM – on
+    a closed screen that would fail (NoActiveAppError) and the crash would bring down the application. The screen
+    therefore remembers the application when starting the work (always in the main thread) and `app`
+    returns it when neither the context nor the DOM finds it. Only the public Textual API (#277)."""
 
     _bound_app: App[Any] | None = None
 
-    if not TYPE_CHECKING:  # pro typy zůstává `app` z Textualu (tam je to deskriptor)
+    if not TYPE_CHECKING:  # for typing `app` stays the one from Textual (a descriptor there)
 
         @property
         def app(self) -> App[Any]:
@@ -98,13 +97,13 @@ def deliver(
     closed: Callable[..., object] | None = None,
     **kwargs: Any,
 ) -> None:
-    """Předá výsledek z pracovního vlákna obrazovce (#260) – jediná cesta pro obrazovky.
+    """Passes a result from the worker thread to the screen (#260) – the only path for screens.
 
-    Volá se z vlákna. V hlavním vlákně zavolá `fn(*args, **kwargs)`, jen když je obrazovka
-    (widget) pořád v aplikaci. Když se mezitím zavřela, její widgety už nejsou: `fn` se
-    nezavolá a místo ní `closed` se stejnými argumenty (např. jen zapamatovat stav nebo
-    oznámit výsledek), pokud je zadaná. Na otevřené obrazovce chyba (i chybějící widget)
-    projde dál jako dřív."""
+    Called from the thread. In the main thread it calls `fn(*args, **kwargs)` only when the screen
+    (widget) is still in the application. When it closed in the meantime, its widgets are gone: `fn` is
+    not called and `closed` is called with the same arguments instead (e.g. just remember the state or
+    announce the result), if given. On an open screen an error (even a missing widget)
+    passes through as before."""
     later = None if closed is None else partial(closed, *args, **kwargs)
     node.app.call_from_thread(_land, node, partial(fn, *args, **kwargs), later)
 
@@ -117,7 +116,7 @@ def _land(node: DOMNode, call: Callable[[], object], closed: Callable[[], object
 
 
 def notify_from_thread(node: Widget, message: str, **kwargs: Any) -> None:
-    """Hláška z pracovního vlákna – dojde i po zavření obrazovky (`notify` patří aplikaci)."""
+    """Message from the worker thread – arrives even after the screen is closed (`notify` belongs to the application)."""
     node.app.call_from_thread(partial(node.notify, message, **kwargs))
 
 
@@ -156,10 +155,10 @@ class NavMixin:
         _jump(self.focused, -self._half())
 
     async def action_legacy_key(self, action_id: str, old: str) -> None:
-        """Stará klávesa (#219): akci provede a ukáže novou klávesu.
+        """Old key (#219): runs the action and shows the new key.
 
-        Upozornění jde do stavového řádku; když tam akce napsala vlastní hlášku
-        (nebo otevřela dialog), ukáže se jako vyskakovací, aby se nepřepsaly."""
+        The notice goes to the status line; when the action wrote its own message there
+        (or opened a dialog), it is shown as a pop-up so they do not overwrite each other."""
         from textual.app import App
 
         from repo_doctor.keymap import BY_ID
@@ -167,21 +166,23 @@ class NavMixin:
         app = cast(Any, self).app
         before = len(app.status_log)
         await cast(Any, self).run_action(BY_ID[action_id].action)
-        text = _(
-            "{desc}: klávesa {old} je teď {new}, stará přestane fungovat v příštím vydání."
-        ).format(old=old, new=app.key(action_id), desc=BY_ID[action_id].description.split(":")[0])
+        text = (
+            "{desc}: key {old} is now {new}; the old key stops working in the next release.".format(
+                old=old, new=app.key(action_id), desc=BY_ID[action_id].description.split(":")[0]
+            )
+        )
         if len(app.status_log) > before:
             App.notify(app, text, severity="warning", markup=False)
         else:
             app.notify(text, severity="warning", markup=False)
 
 
-# obrazovky, které mají vlastní záložku v horní liště; ostatní (karta repa…) patří pod Přehled
+# screens that have their own tab in the top bar; the others (repo card…) belong under Overview
 TAB_SCREENS = {"folders", "forges", "remote", "cleanup", "sync", "export", "settings", "tools"}
 
 
 class ChromeMixin:
-    """Co ukáže společná kostra (#214): aktivní záložka, drobečky a pravá část pod lištou."""
+    """What the shared frame shows (#214): the active tab, breadcrumbs and the right part below the bar."""
 
     help_context: str = "global"
 
@@ -211,11 +212,11 @@ class ChromeMixin:
 
 
 class RepoChromeMixin(ChromeMixin):
-    """Obrazovka jednoho repa: drobečky `Dashboard › repo › …` a vpravo postup repa."""
+    """Screen of a single repo: breadcrumbs `Dashboard › repo › …` and the repo progress on the right."""
 
     path: str
-    crumb_label: str = ""  # poslední drobeček (Léčba, Odeslání oprav); karta repa nemá
-    progress_status: Any = None  # PublishStatus po načtení
+    crumb_label: str = ""  # last breadcrumb (Treatment, Publishing fixes); the repo card has none
+    progress_status: Any = None  # PublishStatus once loaded
     progress_loaded: bool = False
 
     def crumbs(self) -> list[str]:
@@ -223,7 +224,7 @@ class RepoChromeMixin(ChromeMixin):
 
         repo = self._app.repo(self.path)
         name = repo.name if repo is not None else self.path.rstrip("/").rsplit("/", 1)[-1]
-        return [tab_label("dashboard"), name, *([_(self.crumb_label)] if self.crumb_label else [])]
+        return [tab_label("dashboard"), name, *([self.crumb_label] if self.crumb_label else [])]
 
     def chrome_right(self, width: int) -> Text | None:
         from repo_doctor.tui.progress import repo_progress
@@ -244,7 +245,7 @@ class RepoChromeMixin(ChromeMixin):
         self._app.refresh_chrome()
 
     def load_progress(self) -> None:
-        """Místní stav opravné větve (bez hostingu) pro postup v řádku s drobečky."""
+        """Local state of the fix branch (without hosting) for the progress in the breadcrumb line."""
         from pathlib import Path
 
         from repo_doctor import publish
@@ -263,11 +264,11 @@ class RepoChromeMixin(ChromeMixin):
 
 
 class BaseScreen(ChromeMixin, NavMixin, ThreadWorkMixin, Screen[Any]):
-    """Obrazovka, kterou jde zavřít Esc (a globálně `q`)."""
+    """A screen that can be closed with Esc (and globally `q`)."""
 
     BINDINGS = [
         *bindings("nav"),
-        Binding("escape", "close", _("zpět"), key_display="esc"),
+        Binding("escape", "close", "back", key_display="esc"),
     ]
 
     def action_close(self) -> None:
@@ -275,7 +276,7 @@ class BaseScreen(ChromeMixin, NavMixin, ThreadWorkMixin, Screen[Any]):
 
 
 class BaseModal(NavMixin, ThreadWorkMixin, ModalScreen[Any]):
-    BINDINGS = [*bindings("nav"), Binding("escape", "cancel", _("zrušit"), key_display="esc")]
+    BINDINGS = [*bindings("nav"), Binding("escape", "cancel", "cancel", key_display="esc")]
 
     def action_cancel(self) -> None:
         self.dismiss(None)

@@ -1,4 +1,4 @@
-"""Závislosti: zranitelnosti (OSV.dev), zastaralé verze (PyPI, npm), chybějící lockfile."""
+"""Dependencies: vulnerabilities (OSV.dev), outdated versions (PyPI, npm), missing lockfile."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from repo_doctor import lockfiles
 from repo_doctor.checks.base import Check, RepoContext, SkipCheck, register
 from repo_doctor.deps import ACTIONS_ECOSYSTEM, fixed_in
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
 if TYPE_CHECKING:
@@ -15,24 +14,24 @@ if TYPE_CHECKING:
 
 
 RELATION_TEXT = {
-    "direct": N_("přímá"),
-    "transitive": N_("tranzitivní"),
-    "unknown": N_("nezjištěno, zda přímá"),
+    "direct": "direct",
+    "transitive": "transitive",
+    "unknown": "unknown if direct",
 }
 SCOPE_TEXT = {
-    "runtime": N_("běhová"),
-    "dev": N_("vývojová"),
-    "unknown": N_("nezjištěno, zda vývojová"),
+    "runtime": "runtime",
+    "dev": "development",
+    "unknown": "unknown if development",
 }
 LOWER = {Severity.HIGH: Severity.MEDIUM, Severity.MEDIUM: Severity.LOW, Severity.LOW: Severity.LOW}
 
 
 def vuln_severity(dep: Dependency, vulns: list[Vuln], worst: Severity) -> tuple[Severity, bool]:
-    """Závažnost nálezu a jestli se snížila (#254).
+    """Severity of the finding and whether it was lowered (#254).
 
-    Jen vývojová závislost je o stupeň níž než v OSV. Tranzitivní běhová (nebo s nezjištěným
-    použitím) si závažnost nechává – díra v knihovně, která běží v produkci, je zneužitelná,
-    ať do projektu přišla přímo, nebo přes jiný balíček. Škodlivý balíček (`MAL-…`) je vždy HIGH.
+    Only a dev dependency is one level lower than in OSV. A transitive runtime one (or one with unknown
+    usage) keeps its severity – a hole in a library that runs in production is exploitable,
+    whether it came into the project directly or through another package. A malicious package (`MAL-…`) is always HIGH.
     """
     if any(v.id.startswith("MAL-") for v in vulns):
         return Severity.HIGH, False
@@ -44,20 +43,20 @@ def vuln_severity(dep: Dependency, vulns: list[Vuln], worst: Severity) -> tuple[
 
 def _require_network(repo: RepoContext) -> DepsData:
     if repo.offline:
-        raise SkipCheck(_("offline režim"))
+        raise SkipCheck("offline mode")
     if repo.deps is None or not repo.deps.network_done:
-        raise SkipCheck(repo.deps_status or _("síťová data nejsou k dispozici"))
+        raise SkipCheck(repo.deps_status or "network data is not available")
     return repo.deps
 
 
 @register
 class DepsVulnerable(Check):
     id = "deps-vulnerable"
-    title = N_("Zranitelné závislosti")
+    title = "Vulnerable dependencies"
     severity = Severity.HIGH
     category = Category.SECURITY
     network = True
-    fixable = True  # jen nálezy s opravenou verzí v podporovaném lockfilu (viz `can_fix`)
+    fixable = True  # only findings with a fixed version in a supported lockfile (see `can_fix`)
 
     def run(self, repo: RepoContext) -> list[Finding]:
         deps = _require_network(repo)
@@ -71,15 +70,9 @@ class DepsVulnerable(Check):
             what = (
                 dep.ecosystem
                 if dep.ecosystem == ACTIONS_ECOSYSTEM
-                else ", ".join(
-                    [dep.ecosystem, _(RELATION_TEXT[dep.relation]), _(SCOPE_TEXT[dep.scope])]
-                )
+                else ", ".join([dep.ecosystem, RELATION_TEXT[dep.relation], SCOPE_TEXT[dep.scope]])
             )
-            note = (
-                _(" – závažnost o stupeň nižší ({severity} v OSV)").format(severity=worst.short)
-                if lowered
-                else ""
-            )
+            note = f" – severity one level lower ({worst.short} in OSV)" if lowered else ""
             fixed = fixed_in(dep, vulns)
             can_fix = (
                 fixed is not None
@@ -105,7 +98,7 @@ class DepsVulnerable(Check):
         return findings
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """Přepíše verze zranitelných závislostí v lockfilech (čistě v Pythonu, bez dalších nástrojů)."""
+        """Rewrite the versions of vulnerable dependencies in lockfiles (pure Python, no other tools)."""
         head = repo.git.head_sha()
         if head is None:
             return None
@@ -131,18 +124,12 @@ class DepsVulnerable(Check):
         for lock, targets in sorted(grouped.items()):
             update = lockfiles.update_lock(repo.git, head, lock, targets)
             if update.error:
-                notes.append(
-                    _("{lock}: aktualizace se nepovedla ({error})").format(
-                        lock=lock, error=update.error
-                    )
-                )
+                notes.append(f"{lock}: the update failed ({update.error})")
                 continue
             for name, (old, new) in sorted(update.upgraded.items()):
                 upgraded.append(f"{name} {old}→{new}")
             notes.extend(
-                _("{lock}: {dep} zůstává na zranitelné verzi ({reason}) – uprav ručně").format(
-                    lock=lock, dep=dep, reason=reason
-                )
+                f"{lock}: {dep} stays on a vulnerable version ({reason}) – update it manually"
                 for dep, reason in update.unresolved
             )
             if update.content is not None:
@@ -150,21 +137,21 @@ class DepsVulnerable(Check):
                     FileChange(path=lock, action="replace", content=update.content, old=update.old)
                 )
         if not changes:
-            # bez změn jen nosič důvodu – léčba ho ukáže u nálezu místo prázdné obrazovky (#201)
+            # with no changes, only a carrier of the reason – the fix shows it with the finding instead of an empty screen (#201)
             return (
                 Patch(
                     check_id=self.id,
-                    title=_("Aktualizovat zranitelné závislosti"),
+                    title="Update vulnerable dependencies",
                     summary="",
                     notes=notes,
                 )
                 if notes
                 else None
             )
-        notes.append(_("Po mergi spusť testy projektu – aktualizace mohou změnit chování."))
+        notes.append("Run the project's tests after merging – updates can change behaviour.")
         return Patch(
             check_id=self.id,
-            title=_("Aktualizovat zranitelné závislosti"),
+            title="Update vulnerable dependencies",
             summary=", ".join(upgraded),
             changes=changes,
             notes=notes,
@@ -174,7 +161,7 @@ class DepsVulnerable(Check):
 @register
 class DepsOutdated(Check):
     id = "deps-outdated"
-    title = N_("Zastaralé závislosti")
+    title = "Outdated dependencies"
     severity = Severity.LOW
     category = Category.MAINTENANCE
     network = True
@@ -191,11 +178,11 @@ class DepsOutdated(Check):
             if not items:
                 continue
             listing = ", ".join(f"{o.dep.name} {o.dep.version}→{o.latest}" for o in items[:8])
-            more = _(" a {count} další").format(count=len(items) - 8) if len(items) > 8 else ""
+            more = f" and {len(items) - 8} more" if len(items) > 8 else ""
             findings.append(
                 self.finding(
                     f"{len(items)}× {level}: {listing}{more}",
-                    title=_("Zastaralé závislosti ({level})").format(level=level),
+                    title=f"Outdated dependencies ({level})",
                     severity=sev,
                     key=level,
                     packages=[f"{o.dep.name}=={o.dep.version}->{o.latest}" for o in items],
@@ -207,7 +194,7 @@ class DepsOutdated(Check):
 @register
 class DepsLockfileMissing(Check):
     id = "deps-lockfile-missing"
-    title = N_("Chybí lockfile")
+    title = "No lockfile"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -218,12 +205,10 @@ class DepsLockfileMissing(Check):
         findings = []
         for manifest, lock in data.missing_locks:
             if manifest in data.library_manifests:
-                # knihovna: lockfile se do balíčku nedostane, uživatelé si verze řeší sami (#253)
+                # library: the lockfile does not end up in the package, users resolve versions themselves (#253)
                 findings.append(
                     self.finding(
-                        _(
-                            "{manifest} popisuje publikovanou knihovnu bez {lock} – uživatelům knihovny lockfile nic nepřipne, ale vývoj a CI se bez něj nedají zopakovat se stejnými verzemi"
-                        ).format(manifest=manifest, lock=lock),
+                        f"{manifest} describes a published library without {lock} – a lockfile pins nothing for the library's users, but development and CI cannot be repeated with the same versions without it",
                         severity=Severity.LOW,
                         path=manifest,
                         key=manifest,
@@ -233,9 +218,7 @@ class DepsLockfileMissing(Check):
                 continue
             findings.append(
                 self.finding(
-                    _(
-                        "{manifest} deklaruje závislosti, ale chybí {lock} – verze nejsou připnuté a zranitelnosti nejde ověřit"
-                    ).format(manifest=manifest, lock=lock),
+                    f"{manifest} declares dependencies, but {lock} is missing – versions are not pinned and vulnerabilities cannot be checked",
                     path=manifest,
                     key=manifest,
                 )

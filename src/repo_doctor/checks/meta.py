@@ -1,18 +1,17 @@
-"""Pseudo-kontroly, které nálezy negenerují samy (existují kvůli dokumentaci a `explain`)."""
+"""Pseudo-checks that do not produce findings themselves (they exist for the docs and `explain`)."""
 
 from __future__ import annotations
 
 import shlex
 
 from repo_doctor.checks.base import INCOMPLETE_ID, UNSAFE_OWNERSHIP_ID, Check, RepoContext, register
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
 
 
 @register
 class ScanIncomplete(Check):
     id = INCOMPLETE_ID
-    title = N_("Nekompletní sken")
+    title = "Incomplete scan"
     severity = Severity.LOW
     category = Category.MAINTENANCE
 
@@ -22,10 +21,10 @@ class ScanIncomplete(Check):
 
 @register
 class UnsafeOwnership(Check):
-    """Nález vytváří scanner, když git repo odmítne kvůli `safe.directory`."""
+    """The finding is created by the scanner when git refuses the repo because of `safe.directory`."""
 
     id = UNSAFE_OWNERSHIP_ID
-    title = N_("Nedůvěryhodný vlastník")
+    title = "Untrusted owner"
     severity = Severity.LOW
     category = Category.GIT
 
@@ -34,8 +33,6 @@ class UnsafeOwnership(Check):
 
     def for_path(self, path: str) -> Finding:
         return self.finding(
-            _(
-                "Git repo odmítl, protože patří jinému uživateli (safe.directory). Pokud mu věříš, povol ho: git config --global --add safe.directory {quote} – repo-doctor to sám nikdy nedělá. Do té doby repo nejde zkontrolovat."
-            ).format(quote=shlex.quote(path)),
+            f"Git refused the repo because it belongs to another user (safe.directory). If you trust it, allow it: git config --global --add safe.directory {shlex.quote(path)} – repo-doctor never does this on its own. Until then the repo cannot be checked.",
             key="safe.directory",
         )

@@ -1,4 +1,4 @@
-"""Hostingy: připojené účty GitHub, Gitea/Forgejo a GitLab. Token se nikdy nezobrazí."""
+"""Hostings: connected GitHub, Gitea/Forgejo and GitLab accounts. The token is never shown."""
 
 from __future__ import annotations
 
@@ -12,9 +12,8 @@ from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
-from repo_doctor import netpolicy
+from repo_doctor import netpolicy, words
 from repo_doctor.config import ConfigError, ForgeConfig
-from repo_doctor.czech import plural
 from repo_doctor.forges import HTTP_NOTE, build_forge, insecure_reason
 from repo_doctor.forges.base import ConnectionReport
 from repo_doctor.forges.tokens import (
@@ -24,7 +23,6 @@ from repo_doctor.forges.tokens import (
     resolve_token,
     store_forge_token,
 )
-from repo_doctor.i18n import _
 from repo_doctor.masking import redact
 from repo_doctor.sshhelp import forge_ssh_warning
 from repo_doctor.tui.bindings import bindings
@@ -33,16 +31,17 @@ from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.screens.forms import ForgeDialog, ForgeFormResult
 from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
+from repo_doctor.words import plural
 
 if TYPE_CHECKING:
     from repo_doctor.tui.app import RepoDoctorApp
 
 SOURCE_LABELS = {
-    "keyring": _("klíčenka"),
-    "file": _("soubor"),
-    "env": _("proměnná"),
-    "cmd": _("příkaz"),
-    "none": _("bez tokenu"),
+    "keyring": "keyring",
+    "file": "file",
+    "env": "variable",
+    "cmd": "command",
+    "none": "no token",
 }
 
 
@@ -51,7 +50,7 @@ async def test_forge(
     transport: httpx.AsyncBaseTransport | None = None,
     settings_key: str | None = None,
 ) -> ConnectionReport:
-    """Otestuje připojení (token se řeší ve vlákně, protože může spouštět příkaz)."""
+    """Tests the connection (the token is resolved in a thread because it may run a command)."""
     import asyncio
 
     if reason := insecure_reason(config, settings_key):
@@ -90,7 +89,7 @@ class ForgesScreen(BaseScreen):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Vertical(classes="page panel") as page:
-            page.border_title = _(" hostingy ")
+            page.border_title = " hostings "
             yield Static(id="forges-note", classes="page-header")
             yield DataTable(id="forges", cursor_type="row")
             yield Static(id="forge-detail", classes="page-header")
@@ -106,49 +105,45 @@ class ForgesScreen(BaseScreen):
     def refresh_table(self) -> None:
         p = self.rd.palette
         note = Text(
-            _(
-                "Připojení je volitelné. Sken z hostingu jen čte, zapisuje se jen PR/MR a merge z Odeslání oprav po potvrzení."
-            ),
+            "Connecting is optional. The scan only reads from the host; only a PR/MR and a merge from Publishing fixes write to it, after your confirmation.",
             style=Style(color=p.muted),
         )
         self.query_one("#forges-note", Static).update(note)
         table = self.query_one(DataTable)
         row = table.cursor_row
         table.clear(columns=True)
-        table.add_columns(
-            _("název"), _("připojení"), _("typ"), "TLS", "token", "URL", _("uživatel / org")
-        )
+        table.add_columns("name", "connection", "type", "TLS", "token", "URL", "user / org")
         for i, f in enumerate(self.rd.config.forges):
-            tls = Text(_("ověřeno"), style=Style(color=p.ok))
+            tls = Text("verified", style=Style(color=p.ok))
             if f.ca_bundle:
-                tls = Text(_("vlastní CA"), style=Style(color=p.ok))
+                tls = Text("custom CA", style=Style(color=p.ok))
             elif not f.verify_tls:
-                tls = Text(_("⚠ vypnuto"), style=Style(color=p.high))
+                tls = Text("⚠ off", style=Style(color=p.high))
             if netpolicy.is_http(f.base_url):
                 tls = (
-                    Text(_("⚠ http (povoleno)"), style=Style(color=p.med))
+                    Text("⚠ http (allowed)", style=Style(color=p.med))
                     if insecure_reason(f) is None
-                    else Text(_("✗ http"), style=Style(color=p.high))
+                    else Text("✗ http", style=Style(color=p.high))
                 )
             rep = self.reports.get(f.name, None)
             if f.name in self.reports and rep is None:
-                status = Text(_("testuji…"), style=Style(color=p.muted))
+                status = Text("testing…", style=Style(color=p.muted))
             elif rep is None:
                 status = self._scan_status(f.name)
             elif rep.ok:
                 status = Text(
-                    _("✓ {v} · {repo_count} rep").format(
-                        v=rep.user or "", repo_count=rep.repo_count
+                    "✓ {v} · {repos}".format(
+                        v=rep.user or "", repos=words.repos(rep.repo_count or 0)
                     ),
                     style=Style(color=p.ok),
                 )
             else:
-                status = Text(_("✗ chyba"), style=Style(color=p.high))
+                status = Text("✗ error", style=Style(color=p.high))
             if issues := self.rd.result.hosting_issues.get(f.name):
                 status.append(
-                    _(" · ⚠ {count} {word} při skenu").format(
+                    " · ⚠ {count} {word} during the scan".format(
                         count=len(issues),
-                        word=plural(len(issues), _("problém"), _("problémy"), _("problémů")),
+                        word=plural(len(issues), "problem", "problems"),
                     ),
                     style=Style(color=p.high),
                 )
@@ -166,7 +161,7 @@ class ForgesScreen(BaseScreen):
         if not self.rd.config.forges:
             table.add_row(
                 "—",
-                Text(_("žádný hosting – n přidá (volitelné)"), style=Style(color=p.muted)),
+                Text("no hosting – n adds one (optional)", style=Style(color=p.muted)),
                 "",
                 "",
                 "",
@@ -178,10 +173,10 @@ class ForgesScreen(BaseScreen):
         self._detail()
 
     def _scan_status(self, name: str) -> Text:
-        """Stav hostingu z posledního skenu (#285), dokud ho uživatel neotestuje (T).
+        """Hosting state from the last scan (#285), until the user tests it (T).
 
-        Sken z hostingu četl, když u některého repa načetl údaje z API (výchozí větev),
-        nebo z jeho seznamu rep stáhl repo jen na hostingu."""
+        The scan read from the hosting when it loaded API data for some repo (default branch),
+        or downloaded a hosting-only repo from its repo list."""
         p = self.rd.palette
         result = self.rd.result
         when = result.finished_at
@@ -191,12 +186,12 @@ class ForgesScreen(BaseScreen):
             if r.forge == name and (r.hosting_only or "default_branch" in r.forge_info)
         )
         if when is None or result.offline or (not read and name not in result.hosting_issues):
-            return Text(_("neotestováno (T)"), style=Style(color=p.dim))
+            return Text("not tested (T)", style=Style(color=p.dim))
         at = f"{when.astimezone():%Y-%m-%d %H:%M}"
         if not read:
-            return Text(_("✗ sken {at}").format(at=at), style=Style(color=p.high))
+            return Text(f"✗ scan {at}", style=Style(color=p.high))
         return Text(
-            _("✓ sken {at} · {repo_count} rep").format(at=at, repo_count=read),
+            f"✓ scan {at} · {words.repos(read)}",
             style=Style(color=p.ok),
         )
 
@@ -209,7 +204,7 @@ class ForgesScreen(BaseScreen):
             if netpolicy.is_http(f.base_url):
                 reason = insecure_reason(f, self.rd.key("screen_settings"))
                 text.append(
-                    f"! {_(HTTP_NOTE)}\n" if reason is None else f"✗ {reason}\n",
+                    f"! {HTTP_NOTE}\n" if reason is None else f"✗ {reason}\n",
                     style=Style(color=p.med if reason is None else p.high),
                 )
             rep = self.reports.get(f.name)
@@ -222,9 +217,7 @@ class ForgesScreen(BaseScreen):
                     text.append(f"! {w}\n", style=Style(color=p.med))
             issues = self.rd.result.hosting_issues.get(f.name, [])
             if issues:
-                text.append(
-                    _("Problémy z posledního skenu:\n"), style=Style(color=p.high, bold=True)
-                )
+                text.append("Problems from the last scan:\n", style=Style(color=p.high, bold=True))
                 for issue in issues:
                     text.append(f"✗ {issue}\n", style=Style(color=p.high))
         self.query_one("#forge-detail", Static).update(text)
@@ -246,7 +239,7 @@ class ForgesScreen(BaseScreen):
             except TokenError as err:
                 self.notify(str(err), severity="error", timeout=10)
         try:
-            if result.allow_http_host:  # potvrzeno v dialogu (#68), stejně jako v průvodci
+            if result.allow_http_host:  # confirmed in the dialog (#68), same as in the wizard
                 current = list(self.rd.store.config.allow_http_hosts)
                 if result.allow_http_host not in current:
                     self.rd.store.set_top("allow_http_hosts", [*current, result.allow_http_host])
@@ -258,9 +251,7 @@ class ForgesScreen(BaseScreen):
             self.notify(notice, severity="warning", timeout=10)
         self.reports.pop(result.config.name, None)
         self.rd.config_changed(config)
-        self.notify(
-            _("Hosting {name} uložen. T otestuje připojení.").format(name=result.config.name)
-        )
+        self.notify(f"Hosting {result.config.name} saved. T tests the connection.")
 
     def action_forge_add(self) -> None:
         names = {f.name for f in self.rd.config.forges}
@@ -304,19 +295,17 @@ class ForgesScreen(BaseScreen):
             elif forge.token_source == "file":
                 delete_token_file(forge.name)
             self.rd.config_changed(config)
-            self.notify(_("Hosting {name} odebrán.").format(name=forge.name))
+            self.notify(f"Hosting {forge.name} removed.")
 
         extra = {
-            "keyring": _("\nToken v systémové klíčence se také smaže."),
-            "file": _("\nSoubor s tokenem se také smaže."),
+            "keyring": "\nThe token in the system keyring is deleted too.",
+            "file": "\nThe token file is deleted as well.",
         }.get(forge.token_source or "", "")
         self.app.push_screen(
             ConfirmDialog(
-                _("Odebrat hosting"),
-                _(
-                    "\nOdebrat hosting {name} ({type})?\nNa hostingu se nic nezmění.{extra}\n"
-                ).format(name=forge.name, type=forge.type, extra=extra),
-                confirm_label=_("Odebrat"),
+                "Remove hosting",
+                f"\nRemove hosting {forge.name} ({forge.type})?\nNothing changes on the hosting.{extra}\n",
+                confirm_label="Remove",
                 danger=True,
             ),
             done,
@@ -338,14 +327,12 @@ class ForgesScreen(BaseScreen):
         self.refresh_table()
         if report.ok:
             self.notify(
-                _("{name}: připojeno jako {user}, vidí {repo_count} repozitářů.").format(
-                    name=forge.name, user=report.user, repo_count=report.repo_count
-                )
+                f"{forge.name}: connected as {report.user}, sees {words.repositories(report.repo_count or 0)}."
             )
             for w in report.warnings:
                 if w.startswith("SSH: "):
                     self.notify(f"{forge.name}: {w}", severity="warning", timeout=15)
         else:
             self.notify(
-                f"{forge.name}: {redact(report.error or _('chyba'))}", severity="error", timeout=10
+                f"{forge.name}: {redact(report.error or 'error')}", severity="error", timeout=10
             )

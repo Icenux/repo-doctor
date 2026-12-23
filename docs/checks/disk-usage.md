@@ -1,17 +1,17 @@
-# disk-usage – Velké regenerovatelné složky v neaktivním repu
+# disk-usage – Large regenerable folders in an inactive repo
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne (obrazovka Úklid / `repo-doctor clean`)
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no (Cleanup screen / `repo-doctor clean`)
 
-## Co kontrola hledá
+## What the check looks for
 
-U repozitářů bez commitu déle než `cleanup.inactive_days` (výchozí 60 dní) sečte velikost typických regenerovatelných složek – `node_modules`, `.venv`/`venv`, `target`, `dist`, `build`, `.next`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.gradle`, `.terraform` (seznam `cleanup.dirs`). Počítají se jen složky, které git ignoruje (`git check-ignore`) a které neobsahují žádný sledovaný soubor; symlinky se nenásledují. Nález vznikne, když součet přesáhne `cleanup.min_mb` (výchozí 200 MB).
+For repositories without a commit for longer than `cleanup.inactive_days` (default 60 days) it adds up the size of typical regenerable folders – `node_modules`, `.venv`/`venv`, `target`, `dist`, `build`, `.next`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.gradle`, `.terraform` (the `cleanup.dirs` list). Only folders ignored by git (`git check-ignore`) that contain no tracked file count; symlinks are not followed. A finding is reported when the total exceeds `cleanup.min_mb` (default 200 MB).
 
-## Proč to vadí
+## Why it matters
 
-Závislosti a build výstupy starých projektů zabírají často desítky GB, přitom je jde kdykoli znovu vytvořit (`npm ci`, `uv sync`, `cargo build`).
+Dependencies and build output of old projects often take tens of GB, yet they can be recreated at any time (`npm ci`, `uv sync`, `cargo build`).
 
-## Postup
+## Steps
 
-1. Otevři obrazovku **Úklid** (`6`): tabulka rep s místem k uvolnění, předvybraná jsou neaktivní repa bez změn. Mezerníkem upravíš výběr, Enter po potvrzení přesune složky **do koše** (freedesktop Trash – jde je obnovit). Trvalé smazání (`X`) chce dvě potvrzení.
-2. Nebo z příkazové řádky: `repo-doctor clean` (jen náhled) a `repo-doctor clean --apply` (do koše). `--all` přidá i aktivní repa, `--include-dirty` repa s necommitnutými změnami, `--duplicates` celé duplicitní klony bez změn.
-3. repo-doctor nikdy nesmaže nic sledovaného gitem, nic mimo repozitář, složku, ve které běží proces (Linux `/proc`), ani nic v repu cizího vlastníka. Před smazáním vše znovu ověří.
+1. Open the **Cleanup** screen (`6`): a table of repos with space to free; inactive repos without changes are preselected. Adjust the selection with Space; Enter moves the folders **to the trash** after confirmation (freedesktop Trash – they can be restored). Permanent deletion (`X`) needs two confirmations.
+2. Or from the command line: `repo-doctor clean` (preview only) and `repo-doctor clean --apply` (to the trash). `--all` adds active repos, `--include-dirty` repos with uncommitted changes, `--duplicates` whole duplicate clones without changes.
+3. repo-doctor never deletes anything tracked by git, anything outside the repository, a folder a running process uses (Linux `/proc`), or anything in a repo owned by someone else. It checks everything again right before deleting.

@@ -1,17 +1,17 @@
-# deps-install-scripts – Závislosti spouštějící skripty při instalaci
+# deps-install-scripts – Dependencies running install scripts
 
-**Kategorie:** Bezpečnost · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Security · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-V `package-lock.json` a `npm-shrinkwrap.json` spočítá balíčky s příznakem `hasInstallScript` (spouštějí `preinstall`, `install` nebo `postinstall`). Přeskočí se, když `.npmrc` (ve složce lockfilu nebo v kořeni repa) obsahuje `ignore-scripts=true`. Informativní: část balíčků (esbuild, sharp…) skripty opravdu potřebuje. Volitelný balíček jen pro některé systémy (`optional` a `os` v lockfilu, např. `fsevents` pro macOS) se počítá taky – na tom systému skript běží –, ve zprávě je ale označený `(jen darwin)`.
+In `package-lock.json` and `npm-shrinkwrap.json` it counts packages flagged `hasInstallScript` (they run `preinstall`, `install` or `postinstall`). Skipped when `.npmrc` (in the lockfile's folder or the repo root) contains `ignore-scripts=true`. Informational: some packages (esbuild, sharp...) really need scripts. An optional package for some systems only (`optional` and `os` in the lockfile, e.g. `fsevents` for macOS) counts too – its script runs on that system –, but the message marks it `(darwin only)`.
 
-## Proč to vadí
+## Why it matters
 
-Instalační skript běží s oprávněními uživatele hned při `npm install`, dřív než cokoli zkontroluješ. Zkompromitovaný balíček tak získá kód na vývojářském stroji i v CI (kde bývají tajemství).
+An install script runs with the user's privileges right at `npm install`, before you review anything. A compromised package thus gets code execution on a developer machine and in CI (where secrets usually live).
 
-## Postup
+## Steps
 
-1. Instaluj s `--ignore-scripts` nebo dej do `.npmrc` `ignore-scripts=true` a skripty spouštěj jen pro balíčky, které je potřebují.
-2. pnpm 10+ skripty blokuje sám, povolení je v `pnpm.onlyBuiltDependencies`.
-3. Prohlédni uvedené balíčky a odstraň ty, které nepotřebuješ.
+1. Install with `--ignore-scripts` or put `ignore-scripts=true` in `.npmrc` and run scripts only for packages that need them.
+2. pnpm 10+ blocks scripts on its own; allow them in `pnpm.onlyBuiltDependencies`.
+3. Review the listed packages and drop the ones you do not need.

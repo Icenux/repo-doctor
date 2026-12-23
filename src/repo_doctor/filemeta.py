@@ -1,7 +1,7 @@
-"""Osobní údaje v metadatech souborů: GPS v EXIF obrázků, autor v PDF a dokumentech Office.
+"""Personal data in file metadata: GPS in image EXIF, author in PDF and Office documents.
 
-Jen čtení a jen standardní knihovna (žádný cizí parser). Každý formát má limit velikosti,
-poškozený nebo podvržený soubor vrátí „nic nenalezeno“, nikdy výjimku.
+Read-only and standard library only (no third-party parser). Each format has a size limit;
+a damaged or forged file returns "nothing found", never an exception.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
-MAX_IMAGE_BYTES = 256 * 1024  # EXIF je na začátku souboru (APP1 má nejvýš 64 kB)
+MAX_IMAGE_BYTES = 256 * 1024  # EXIF is at the start of the file (APP1 is at most 64 kB)
 MAX_PDF_BYTES = 16 * 1024 * 1024
 MAX_PDF_STREAMS = 200
 MAX_INFLATED = 1024 * 1024
@@ -23,7 +23,7 @@ IMAGE_EXT = frozenset({".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"})
 OFFICE_EXT = frozenset({".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"})
 PDF_EXT = frozenset({".pdf"})
 
-# Výchozí hodnoty programů, ne skutečné jméno.
+# Default values set by programs, not a real name.
 GENERIC_AUTHORS = frozenset(
     {
         "",
@@ -59,7 +59,7 @@ def _read_head(path: Path, limit: int) -> bytes:
 
 # ---------------------------------------------------------------- EXIF / GPS
 def _tiff_has_gps(data: bytes) -> bool:
-    """TIFF struktura (obsah EXIF): má IFD s GPS a nenulovou šířkou i délkou?"""
+    """TIFF structure (EXIF content): is there a GPS IFD with non-zero latitude and longitude?"""
     if len(data) < 8 or data[:2] not in (b"II", b"MM"):
         return False
     end = "<" if data[:2] == b"II" else ">"
@@ -100,7 +100,10 @@ def _tiff_has_gps(data: bytes) -> bool:
             raw = data[value_pos : value_pos + size]
             if len(raw) != size:
                 return False
-            if typ in (5, 10):  # zlomky: rozhoduje čitatel (jmenovatel bývá 1 i u nuly)
+            if typ in (
+                5,
+                10,
+            ):  # rationals: the numerator decides (denominator is often 1 even for 0)
                 return any(raw[i : i + 4] != b"\0\0\0\0" for i in range(0, size, 8))
             return any(raw)
 
@@ -117,7 +120,7 @@ def _jpeg_exif(data: bytes) -> bytes | None:
         if data[pos] != 0xFF:
             return None
         marker = data[pos + 1]
-        if marker in (0xD9, 0xDA):  # konec / začátek obrazových dat
+        if marker in (0xD9, 0xDA):  # end / start of image data
             return None
         length = int.from_bytes(data[pos + 2 : pos + 4], "big")
         segment = data[pos + 4 : pos + 2 + length]
@@ -227,7 +230,7 @@ def _pdf_author_in(data: bytes) -> str | None:
 
 
 def pdf_author(path: Path) -> str | None:
-    """Autor z /Info nebo XMP; projde i komprimované proudy objektů (PDF 1.5+)."""
+    """Author from /Info or XMP; also walks compressed object streams (PDF 1.5+)."""
     try:
         if path.stat().st_size > MAX_PDF_BYTES:
             return None
@@ -263,7 +266,7 @@ _ODF_FIELDS = re.compile(r"<(meta:initial-creator|dc:creator)>([^<]{1,512})</\1>
 
 
 def office_authors(path: Path) -> list[str]:
-    """Autoři z `docProps/core.xml` (docx/xlsx/pptx) nebo `meta.xml` (odt/ods/odp)."""
+    """Authors from `docProps/core.xml` (docx/xlsx/pptx) or `meta.xml` (odt/ods/odp)."""
     try:
         with zipfile.ZipFile(path) as zf:
             names = set(zf.namelist())
@@ -285,8 +288,8 @@ def office_authors(path: Path) -> list[str]:
         struct.error,
         KeyError,
         IndexError,
-        NotImplementedError,  # nepodporovaná komprese (např. LZMA bez modulu, Deflate64)
-        RuntimeError,  # šifrovaný člen
+        NotImplementedError,  # unsupported compression (e.g. LZMA without the module, Deflate64)
+        RuntimeError,  # encrypted member
         ValueError,
     ):
         return []
@@ -303,7 +306,7 @@ def is_generic_author(value: str) -> bool:
 
 
 def file_authors(path: Path) -> list[str]:
-    """Skutečná jména autorů v metadatech PDF nebo dokumentu Office (bez výchozích hodnot)."""
+    """Real author names in PDF or Office document metadata (without default values)."""
     suffix = path.suffix.lower()
     if suffix in PDF_EXT:
         author = pdf_author(path)

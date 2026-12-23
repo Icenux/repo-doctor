@@ -1,4 +1,4 @@
-"""Sloučení identit v historii (#285): jeden člověk pod víc jmény a adresami, roboti."""
+"""Merging identities in history (#285): one person under several names and addresses, bots."""
 
 from __future__ import annotations
 
@@ -30,26 +30,26 @@ def _commit(rb: RepoBuilder, name: str, email: str, msg: str) -> None:
 def test_merge_people_by_email_name_and_noreply_login() -> None:
     rows = [
         ("User Test", "user@user.abc"),
-        ("User Test", "user@firma.example"),  # stejné jméno, jiná adresa
-        ("usér-test", "user@user.abc"),  # varianta jména, stejná adresa
-        ("ja", "7+ja@users.noreply.github.com"),  # login z noreply
-        ("ja", "ja@vlastni.example"),
-        ("Ja Bez Loginu", "8+ja@users.noreply.github.com"),  # jiné jméno, stejný login
+        ("User Test", "user@company.example"),  # same name, different address
+        ("usér-test", "user@user.abc"),  # name variant, same address
+        ("me", "7+me@users.noreply.github.com"),  # login from noreply
+        ("me", "me@own.example"),
+        ("Me Without Login", "8+me@users.noreply.github.com"),  # different name, same login
         ("dependabot[bot]", "49699333+dependabot[bot]@users.noreply.github.com"),
         ("Renovate Bot", "bot@renovateapp.com"),
-        ("Kolega", "kolega@firma.example"),
+        ("Colleague", "colleague@company.example"),
     ]
     people = merge_people(rows)
-    assert people == [("ja", 3), ("User Test", 3), ("Kolega", 1)]
+    assert people == [("me", 3), ("User Test", 3), ("Colleague", 1)]
 
 
 def test_helpers() -> None:
-    assert noreply_login("7+Ja@users.noreply.github.com") == "ja"
-    assert noreply_login("ja@users.noreply.github.com") == "ja"
-    assert noreply_login("7-ja@users.noreply.gitlab.com") == "ja"
-    assert noreply_login("ja@noreply.git.example.ts.net") == "ja"
-    assert noreply_login("ja@user.abc") is None
-    assert norm_name("Jan Novák") == norm_name("jan-novak") == "jannovak"
+    assert noreply_login("7+Me@users.noreply.github.com") == "me"
+    assert noreply_login("me@users.noreply.github.com") == "me"
+    assert noreply_login("7-me@users.noreply.gitlab.com") == "me"
+    assert noreply_login("me@noreply.git.example.ts.net") == "me"
+    assert noreply_login("me@user.abc") is None
+    assert norm_name("Zoë Müller") == norm_name("zoe-muller") == "zoemuller"
     assert is_bot("dependabot[bot]", "x@user.abc")
     assert is_bot("github-actions", "41898282+github-actions[bot]@users.noreply.github.com")
     assert is_bot("Someone", "support@dependabot.com")
@@ -58,7 +58,7 @@ def test_helpers() -> None:
 
 @pytest.fixture
 def one_person(tmp_path: Path) -> RepoBuilder:
-    """Jeden člověk pod třemi variantami jména a adresy + Dependabot (případ z #285)."""
+    """One person under three variants of name and address + Dependabot (the case from #285)."""
     rb = RepoBuilder.create(tmp_path / "r")
     _commit(rb, "User Test", "user@user.abc", "a")
     _commit(rb, "usertest", "7+usertest@users.noreply.github.com", "b")
@@ -78,9 +78,9 @@ def test_contributing_counts_people_not_name_variants(one_person: RepoBuilder) -
 
 
 def test_mailmap_is_respected(one_person: RepoBuilder) -> None:
-    _commit(one_person, "Úplně Jiné Jméno", "jina@adresa.example", "e")
-    _commit(one_person, "Kolega", "kolega@firma.example", "f")
+    _commit(one_person, "Completely Other Name", "other@address.example", "e")
+    _commit(one_person, "Colleague", "colleague@company.example", "f")
     assert len(Git(one_person.path).authors()) == 3
-    # git čte .mailmap z pracovního stromu, commitovat ho není potřeba
-    one_person.write(".mailmap", "User Test <user@user.abc> <jina@adresa.example>\n")
-    assert Git(one_person.path).authors() == [("User Test", 4), ("Kolega", 1)]
+    # git reads .mailmap from the working tree, it does not need to be committed
+    one_person.write(".mailmap", "User Test <user@user.abc> <other@address.example>\n")
+    assert Git(one_person.path).authors() == [("User Test", 4), ("Colleague", 1)]

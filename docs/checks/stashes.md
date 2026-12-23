@@ -1,16 +1,16 @@
-# stashes – Zapomenuté stashe
+# stashes – Forgotten stashes
 
-**Kategorie:** Stav gitu · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Git state · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Hlásí stashe starší než `limits.stash_days` (výchozí 30).
+Reports stashes older than `limits.stash_days` (default 30).
 
-## Proč to vadí
+## Why it matters
 
-Zapomenutý stash je práce, o které nikdo neví.
+A forgotten stash is work nobody knows about.
 
-## Postup
+## Steps
 
-1. Prohlédni: `git stash show -p stash@{N}`.
-2. Použij (`git stash pop`) nebo zahoď (`git stash drop stash@{N}`).
+1. Inspect it: `git stash show -p stash@{N}`.
+2. Apply it (`git stash pop`) or drop it (`git stash drop stash@{N}`).

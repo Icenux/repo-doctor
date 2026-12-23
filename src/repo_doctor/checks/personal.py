@@ -1,4 +1,4 @@
-"""Vlastní osobní údaje v souborech, historii a metadatech (`personal-data`)."""
+"""Your own personal data in files, history and metadata (`personal-data`)."""
 
 from __future__ import annotations
 
@@ -9,16 +9,15 @@ from pathlib import Path, PurePosixPath
 from repo_doctor import filemeta
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.gitwrap import GitError, GitTimeout
-from repo_doctor.i18n import N_, _
 from repo_doctor.masking import mask_term
 from repo_doctor.models import Category, Finding, Severity
 
 MAX_FINDINGS = 50
 MIN_TERM = 3
 HOME_ROOTS = ("/home/", "/Users/")
-OWN_HOME_ID = "home"  # id vlastní domovské složky v klíči nálezu historie
+OWN_HOME_ID = "home"  # id of your own home folder in the history finding key
 METADATA_EXT = filemeta.IMAGE_EXT | filemeta.PDF_EXT | filemeta.OFFICE_EXT
-# Jména z ukázek, návodů a CI – neprozrazují nikoho konkrétního.
+# Names from examples, tutorials and CI – they do not reveal anyone in particular.
 PLACEHOLDER_USERS = frozenset(
     {
         "user",
@@ -88,12 +87,12 @@ PLACEHOLDER_USERS = frozenset(
         "tester",
     }
 )
-# číslované varianty vzorových jmen (`user1`, `test2`, `foo3`)
+# numbered variants of sample names (`user1`, `test2`, `foo3`)
 _NUMBERED_PLACEHOLDER = re.compile(r"(?:user|test|demo|foo|bar)\d{1,3}", re.IGNORECASE)
 
 
 def is_placeholder_user(name: str) -> bool:
-    """Jméno z ukázek a testů (domovská složka `user`, `foobar`), ne skutečný účet."""
+    """A name from examples and tests (home folder `user`, `foobar`), not a real account."""
     return name.casefold() in PLACEHOLDER_USERS or bool(_NUMBERED_PLACEHOLDER.fullmatch(name))
 
 
@@ -107,9 +106,9 @@ def _severity(repo: RepoContext) -> Severity:
 
 
 def _terms(repo: RepoContext) -> dict[str, str]:
-    """Výraz → jeho id v klíči nálezu (pořadí v `my_terms`, nikdy hodnota ani její hash).
+    """Term → its id in the finding key (position in `my_terms`, never the value or its hash).
 
-    Klíč jde do reportů a do otisku pro allowlist; hash jména by šel uhodnout slovníkem.
+    The key goes into reports and the allowlist fingerprint; a hash of a name could be guessed with a dictionary.
     """
     ids: dict[str, str] = {}
     for index, term in enumerate(repo.config.my_terms):
@@ -120,7 +119,7 @@ def _terms(repo: RepoContext) -> dict[str, str]:
 
 
 def _term_id(ids: dict[str, str], value: str) -> str:
-    """Id výrazu pro nalezený text (shoda bez ohledu na velikost písmen)."""
+    """Term id for the found text (case-insensitive match)."""
     folded = value.casefold()
     for term, term_id in ids.items():
         if term.casefold() == folded or term.lower() == value.lower():
@@ -137,16 +136,16 @@ def _term_pattern(terms: Iterable[str]) -> re.Pattern[str] | None:
 
 
 def _ere_escape(term: str) -> str:
-    """Escapování pro POSIX ERE (`git log -G`)."""
+    """Escaping for POSIX ERE (`git log -G`)."""
     return re.sub(r"([.\[\]()*+?{}|^$\\])", r"\\\1", term)
 
 
 def _ere_term(term: str) -> str:
-    """Výraz pro `git log -G` bez ohledu na velikost písmen i mimo ASCII (#266).
+    """Pattern for `git log -G` that ignores case even outside ASCII (#266).
 
-    `--regexp-ignore-case` gitu porovnává bajty, takže `Á` a `á` (dva bajty UTF-8) pro něj
-    nejsou stejné písmeno. Písmena mimo ASCII proto dostanou výslovnou alternativu `(á|Á)`;
-    přesnou shodu pak ověří Python (`re.IGNORECASE`).
+    Git's `--regexp-ignore-case` compares bytes, so `Ü` and `ü` (two UTF-8 bytes) are not
+    the same letter for it. Non-ASCII letters therefore get an explicit alternative `(ü|Ü)`;
+    Python then verifies the exact match (`re.IGNORECASE`).
     """
     out = []
     for char in term:
@@ -159,7 +158,7 @@ def _ere_term(term: str) -> str:
 
 
 def home_users(text: str) -> Iterator[tuple[int, str]]:
-    """(řádek, uživatel) pro absolutní cesty do domovské složky, kromě vzorových jmen."""
+    """(line, user) for absolute paths into a home folder, except sample names."""
     for lineno, line in enumerate(text.splitlines(), 1):
         if "/home" not in line and "Users" not in line:
             continue
@@ -170,7 +169,7 @@ def home_users(text: str) -> Iterator[tuple[int, str]]:
 
 
 def _own_home_term() -> str | None:
-    """Domovská složka uživatele (`/home/<login>`), pokud prozrazuje skutečné jméno."""
+    """User's home folder (`/home/<login>`) if it reveals a real name."""
     home = str(Path.home())
     for root in HOME_ROOTS:
         if home.startswith(root):
@@ -181,7 +180,7 @@ def _own_home_term() -> str | None:
 
 
 def _added_lines(lines: Iterable[str]) -> Iterator[tuple[str, str, int, str]]:
-    """(commit, cesta, řádek, text) přidaných řádků z `git log -p -U0`."""
+    """(commit, path, line, text) of added lines from `git log -p -U0`."""
     commit = ""
     path: str | None = None
     lineno = 0
@@ -213,14 +212,14 @@ def _added_lines(lines: Iterable[str]) -> Iterator[tuple[str, str, int, str]]:
 @register
 class PersonalData(Check):
     id = "personal-data"
-    title = N_("Osobní údaje v souborech a historii")
+    title = "Personal data in files and history"
     severity = Severity.LOW
     category = Category.SECURITY
 
     def run(self, repo: RepoContext) -> list[Finding]:
         severity = _severity(repo)
         findings: list[Finding] = []
-        reported: set[tuple[str, str]] = set()  # (id výrazu, cesta)
+        reported: set[tuple[str, str]] = set()  # (term id, path)
         terms = _terms(repo)
         pattern = _term_pattern(terms)
         own_home = _own_home_term()
@@ -247,16 +246,14 @@ class PersonalData(Check):
                     if (fp, rel) in reported:
                         continue
                     reported.add((fp, rel))
-                    msg = _("{path}:{line} obsahuje tvůj výraz {term}").format(
-                        path=rel, line=lineno, term=mask_term(m.group(0))
-                    )
+                    msg = f"{rel}:{lineno} contains your term {mask_term(m.group(0))}"
                     finding = self.finding(
                         msg, severity=severity, path=rel, line=lineno, key=f"term:{fp}:{rel}"
                     )
                     if add(finding):
                         return findings
-            # různí uživatelé se stejným počátečním písmenem jsou samostatné nálezy (#266);
-            # klíč nese jen masku a pořadí v souboru, ne jméno ani jeho hash
+            # different users with the same initial letter are separate findings (#266);
+            # the key carries only the mask and the position in the file, not the name or its hash
             homes: dict[str, list[str]] = {}
             for lineno, name in home_users(text):
                 masked_name = mask_term(name)
@@ -265,12 +262,10 @@ class PersonalData(Check):
                     continue
                 same_mask.append(name)
                 if own_name is not None and name == own_name:
-                    reported.add((OWN_HOME_ID, rel))  # historie ji pak nehlásí podruhé
+                    reported.add((OWN_HOME_ID, rel))  # history then does not report it again
                 order = "" if len(same_mask) == 1 else f"#{len(same_mask)}"
                 masked = "/…/" + masked_name + "/"
-                msg = _("{path}:{line} obsahuje cestu do domovské složky {home}").format(
-                    path=rel, line=lineno, home=masked
-                )
+                msg = f"{rel}:{lineno} contains a path into a home folder {masked}"
                 finding = self.finding(
                     msg,
                     severity=severity,
@@ -299,7 +294,7 @@ class PersonalData(Check):
         target = repo.path / rel
         if not target.is_file() or target.is_symlink():
             return False
-        # rozbitý nebo podvržený soubor nesmí shodit celou kontrolu
+        # a broken or tampered file must not crash the whole check
         try:
             if suffix in filemeta.IMAGE_EXT:
                 gps = filemeta.image_has_gps(target)
@@ -309,12 +304,10 @@ class PersonalData(Check):
         except Exception:
             return False
         if gps:
-            msg = _("obrázek {path} obsahuje GPS souřadnice místa pořízení").format(path=rel)
+            msg = f"image {rel} contains the GPS coordinates of where it was taken"
             return add(self.finding(msg, severity=severity, path=rel, key=f"gps:{rel}"))
         for n, author in enumerate(authors):
-            msg = _("metadata souboru {path} obsahují autora {author}").format(
-                path=rel, author=mask_term(author)
-            )
+            msg = f"the metadata of {rel} contain the author {mask_term(author)}"
             if add(self.finding(msg, severity=severity, path=rel, key=f"author:{n}:{rel}")):
                 return True
         return False
@@ -334,7 +327,7 @@ class PersonalData(Check):
         ere = "|".join(_ere_term(t) for t in terms)
         findings: list[Finding] = []
         complete = True
-        # log jde od nejnovějšího: poslední výskyt = commit, který výraz přidal
+        # the log goes newest first: the last occurrence = the commit that added the term
         first: dict[tuple[str, str], tuple[str, str, int]] = {}
         try:
             lines = repo.git.stream_lines(
@@ -353,7 +346,7 @@ class PersonalData(Check):
             )
             for commit, path, lineno, text in _added_lines(lines):
                 if PurePosixPath(path).suffix.lower() in METADATA_EXT:
-                    continue  # binární formáty: metadata se čtou ze stromu
+                    continue  # binary formats: metadata are read from the tree
                 for m in pattern.finditer(text):
                     value = m.group(0)
                     fp = _term_id(terms, value)
@@ -368,13 +361,9 @@ class PersonalData(Check):
             if len(findings) >= budget:
                 break
             if fp == OWN_HOME_ID:
-                msg = _("commit {commit} přidal cestu do tvé domovské složky · {path}").format(
-                    commit=commit[:7], path=path
-                )
+                msg = f"commit {commit[:7]} added a path into your home folder · {path}"
             else:
-                msg = _("commit {commit} přidal tvůj výraz {term} · {path}").format(
-                    commit=commit[:7], term=mask_term(value), path=path
-                )
+                msg = f"commit {commit[:7]} added your term {mask_term(value)} · {path}"
             findings.append(
                 self.finding(
                     msg,
@@ -387,8 +376,6 @@ class PersonalData(Check):
             )
         if not complete:
             findings.append(
-                self.incomplete(
-                    _("historie neprošla celá za {timeout:g} s").format(timeout=timeout)
-                )
+                self.incomplete(f"the history was not fully scanned within {timeout:g} s")
             )
         return findings

@@ -1,33 +1,33 @@
-# compose-risks – Rizikové nastavení Docker Compose
+# compose-risks – Risky Docker Compose settings
 
-**Kategorie:** Bezpečnost · **Severity:** MED · **Automatická oprava:** jen port databáze na `127.0.0.1` (krátký zápis)
+**Category:** Security · **Severity:** MED · **Automatic fix:** database port on `127.0.0.1` only (short form)
 
-## Co kontrola hledá
+## What the check looks for
 
-Parsuje soubory `docker-compose*.yml`, `compose*.yaml` (`yaml.safe_load`) a u každé služby hledá: `privileged: true`, připojený `docker.sock`, `network_mode: host`, `cap_add: ALL` nebo `SYS_ADMIN` a port databáze či cache (3306, 5432, 6379, 27017, 9200, 11211…) zveřejněný na všech rozhraních, tedy bez `127.0.0.1:`. Dále `pid: host`, `security_opt` s `seccomp:unconfined` nebo `apparmor:unconfined`, připojený kořen hostitele (`/`), heslo nebo token natvrdo v `environment:` (HIGH; odkazy `${…}`, cesty a `*_FILE` se nehlásí) a image bez tagu nebo s `:latest` (LOW; služby s `build:` se nehlásí). Dockerfile řeší kontrola `docker-hygiene`.
+Parses `docker-compose*.yml` and `compose*.yaml` files (`yaml.safe_load`) and, for each service, looks for: `privileged: true`, a mounted `docker.sock`, `network_mode: host`, `cap_add: ALL` or `SYS_ADMIN`, and a database or cache port (3306, 5432, 6379, 27017, 9200, 11211...) published on all interfaces, i.e. without `127.0.0.1:`. It also reports `pid: host`, `security_opt` with `seccomp:unconfined` or `apparmor:unconfined`, a mounted host root (`/`), a password or token hard-coded in `environment:` (HIGH; `${...}` references, paths and `*_FILE` are not reported) and an image without a tag or with `:latest` (LOW; services with `build:` are not reported). Dockerfiles are covered by the `docker-hygiene` check.
 
-Soubor Compose, který není platný YAML (konfliktní značky, chybné odsazení), se ohlásí jako `scan-incomplete` se seznamem souborů, aby repo nevypadalo prověřené. Šablony s `{{ … }}` se přeskakují.
+A Compose file that is not valid YAML (conflict markers, wrong indentation) is reported as `scan-incomplete` with the list of files, so the repo does not look checked. Templates with `{{ … }}` are skipped.
 
-Každý nález nese pravidlo (`kind`, stejný název jako v klíči nálezu, např. `db-exposed`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+Each finding carries its rule (`kind`, the same name as in the finding key, e.g. `db-exposed`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
 
-## Proč to vadí
+## Why it matters
 
-Privilegovaný kontejner nebo `docker.sock` dávají kontejneru v praxi root na hostiteli; kdo prolomí aplikaci, ovládne celý stroj. Databáze otevřená na všech rozhraních je na veřejném serveru dostupná celému internetu. `pid: host`, vypnutý seccomp a připojený kořen disku ruší izolaci kontejneru stejně jako `privileged`. Heslo v `environment:` je v repu v čistém textu a `docker inspect` ho ukáže každému.
+A privileged container or `docker.sock` effectively gives the container root on the host; whoever breaks the application controls the whole machine. A database open on all interfaces is reachable from the whole internet on a public server. `pid: host`, disabled seccomp and a mounted root disk break container isolation just like `privileged`. A password in `environment:` is in the repository in plain text and `docker inspect` shows it to anyone.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Přepíše krátký zápis portu databáze (`- "5432:5432"`) na `"127.0.0.1:5432:5432"`.
-2. Nový soubor znovu načte a ověří, že databázi ven nezveřejňuje a služby zůstaly stejné.
+1. Rewrites the short form of a database port (`- "5432:5432"`) to `"127.0.0.1:5432:5432"`.
+2. It parses the new file again and checks that no database is published and the services stayed the same.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Dlouhý zápis portu, porty z proměnných a ostatní pravidla (privileged, docker.sock, síť hostitele) uprav ručně.
+1. Change the long port form, ports from variables and the other rules (privileged, docker.sock, host network) by hand.
 
-## Postup
+## Steps
 
-1. Odeber `privileged`; potřebuje-li služba jedno právo, dej jen konkrétní `cap_add`.
-2. Port databáze zveřejni jen na loopbacku: `"127.0.0.1:5432:5432"`, nebo ho nezveřejňuj a připoj služby do společné sítě.
-3. `docker.sock` připojuj jen tam, kde je to nezbytné (a raději přes socket-proxy).
-4. Hesla přesuň do `.env` (mimo git) a odkazuj na ně přes `${PROMENNA}`, nebo použij `secrets:`.
-5. Image připni na verzi (`postgres:16`, ideálně s digestem).
-6. Léčba (`f`, `repo-doctor fix`) přepíše krátký zápis portu databáze (`- "5432:5432"`) na `"127.0.0.1:5432:5432"` a ověří, že nový soubor databázi ven nezveřejňuje. Opravitelné jsou jen služby, u kterých to jde; ostatní služby ve stejném souboru opravu neblokují a náhled u nich napíše proč. Dlouhý zápis (`host_ip: 127.0.0.1`) a seznam portů na jednom řádku (`ports: ["3306:3306"]`) zůstávají ruční; ostatní pravidla mění chování služby, proto je oprava nenabízí.
+1. Remove `privileged`; if a service needs one capability, add just that `cap_add`.
+2. Publish a database port on loopback only: `"127.0.0.1:5432:5432"`, or do not publish it and put the services on a shared network.
+3. Mount `docker.sock` only where unavoidable (preferably through a socket proxy).
+4. Move passwords to `.env` (outside git) and reference them as `${VARIABLE}`, or use `secrets:`.
+5. Pin the image to a version (`postgres:16`, ideally with a digest).
+6. The fix (`f`, `repo-doctor fix`) rewrites the short form of a database port (`- "5432:5432"`) to `"127.0.0.1:5432:5432"` and checks that the new file no longer publishes the database. Only services where this works are marked fixable; other services in the same file do not block the fix and the preview says why. The long form (`host_ip: 127.0.0.1`) and a port list on one line (`ports: ["3306:3306"]`) stay manual; the other rules change how the service behaves, so no fix is offered for them.

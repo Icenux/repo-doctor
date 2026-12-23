@@ -1,4 +1,4 @@
-"""Nápověda: záložka k aktuální obrazovce a záložka „Vše“ (texty z `helptext`, zkratky z registru)."""
+"""Help: a tab for the current screen and an "All" tab (texts from `helptext`, shortcuts from the registry)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
-from repo_doctor.i18n import _
 from repo_doctor.keymap import CONTEXTS, grouped
 from repo_doctor.tui.helptext import GENERAL, PAGES
 from repo_doctor.tui.screens.base import NavMixin
@@ -28,8 +27,8 @@ Tab = Literal["screen", "all"]
 
 class HelpScreen(NavMixin, ModalScreen[Any]):
     BINDINGS = [
-        Binding("escape,question_mark,q", "dismiss_help", _("zavřít"), key_display="esc"),
-        Binding("tab,shift+tab,left,right", "switch_tab", _("přepnout záložku"), show=False),
+        Binding("escape,question_mark,q", "dismiss_help", "close", key_display="esc"),
+        Binding("tab,shift+tab,left,right", "switch_tab", "switch tab", show=False),
         Binding("j,down", "scroll_down", show=False),
         Binding("k,up", "scroll_up", show=False),
     ]
@@ -37,7 +36,7 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
     def __init__(self, context: str = "global", tab: Tab = "screen") -> None:
         super().__init__()
         self.context = context if context in CONTEXTS else "global"
-        # obrazovka bez vlastní nápovědy (globální kontext) rovnou ukáže „Vše“
+        # a screen without its own help (global context) shows "All" right away
         self.tab: Tab = "all" if self.context == "global" else tab
 
     @property
@@ -49,10 +48,10 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
             yield Static(id="help-body")
 
     def on_mount(self) -> None:
-        # modální obrazovka nepouští aplikační zkratky, tak je přidáme (včetně přemapovaných)
+        # a modal screen does not let application shortcuts through, so we add them (including remapped ones)
         keys = self.rd.keymap_ids
-        self._bindings.bind(keys["help_all"], "show_all", _("úplná nápověda (vše)"), show=False)
-        self._bindings.bind(keys["help"], "dismiss_help", _("zavřít"), show=False)
+        self._bindings.bind(keys["help_all"], "show_all", "full help (everything)", show=False)
+        self._bindings.bind(keys["help"], "dismiss_help", "close", show=False)
         self.show(self.tab)
 
     # ------------------------------------------------------------------ obsah
@@ -61,9 +60,9 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
         scroll = self.query_one(VerticalScroll)
         mark = {"screen": "○", "all": "○"}
         mark[tab] = "◉"
-        screen_tab = f"{mark['screen']} {_('Tato obrazovka')}"
-        scroll.border_title = f" {_('nápověda')} · {screen_tab}  {mark['all']} {_('Vše')} "
-        scroll.border_subtitle = _(" tab přepíná · esc zavře ")
+        screen_tab = f"{mark['screen']} {'This screen'}"
+        scroll.border_title = f" {'help'} · {screen_tab}  {mark['all']} {'All'} "
+        scroll.border_subtitle = " tab switches · esc closes "
         body = self._all() if tab == "all" else self._screen()
         self.query_one("#help-body", Static).update(body)
         scroll.scroll_home(animate=False)
@@ -73,8 +72,8 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
     ) -> RenderableType:
         p = self.rd.palette
         table = Table.grid(padding=(0, 2))
-        # klávesy zarovnané doprava ručně: rich při zarovnání doprava zahodí koncovou mezeru
-        # a klávesa by se lepila na pravý okraj svého zvýrazněného pole (#285)
+        # keys right-aligned by hand: rich drops the trailing space when right-aligning
+        # and the key would stick to the right edge of its highlighted field (#285)
         table.add_column(no_wrap=True)
         table.add_column(style=Style(color=p.text))
         cap = Style(color=p.background, bgcolor=p.accent, bold=True)
@@ -95,7 +94,7 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
         return table
 
     def _bullet(self, text: str) -> RenderableType:
-        """Odrážka, jejíž zalomený řádek pokračuje pod textem, ne u levého okraje (#285)."""
+        """Bullet whose wrapped line continues below the text, not at the left edge (#285)."""
         style = Style(color=self.rd.palette.text)
         grid = Table.grid()
         grid.add_column(no_wrap=True)
@@ -111,16 +110,14 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
         page = PAGES.get(self.context)
         parts: list[RenderableType] = [self._heading(CONTEXTS[self.context])]
         if page is not None:
-            parts.append(Text(_(page.intro), style=Style(color=p.text)))
+            parts.append(Text(page.intro, style=Style(color=p.text)))
             for point in page.points:
-                parts.append(self._bullet(_(point)))
+                parts.append(self._bullet(point))
         contexts = tuple(dict.fromkeys((self.context, "nav", "global")))
         parts.append(self._shortcuts(contexts, first_heading=False))
         parts.append(
             Text(
-                _("\n{key} otevře úplnou nápovědu (záložka Vše).").format(
-                    key=self.rd.key("help_all")
-                ),
+                "\n{key} opens the full help (the All tab).".format(key=self.rd.key("help_all")),
                 style=Style(color=p.muted),
             )
         )
@@ -131,12 +128,12 @@ class HelpScreen(NavMixin, ModalScreen[Any]):
         parts: list[RenderableType] = []
         for title, paragraphs in GENERAL:
             parts.append(Text(""))
-            parts.append(self._heading(_(title)))
-            parts.extend(Text(_(para), style=Style(color=p.text)) for para in paragraphs)
+            parts.append(self._heading(title))
+            parts.extend(Text(para, style=Style(color=p.text)) for para in paragraphs)
         parts.append(self._shortcuts(tuple(CONTEXTS)))
         parts.append(
             Text(
-                _("\nEsc nebo ? zavře nápovědu."),
+                "\nEsc or ? closes the help.",
                 style=Style(color=p.muted),
             )
         )

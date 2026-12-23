@@ -52,8 +52,8 @@ async def test_scan_offline_end_to_end(tmp_path: Path) -> None:
     assert {f.check_id for f in names["healthy"].findings} == {"no-remote"}
     assert any(f.check_id == "secrets-history" for f in names["leaky"].findings)
     assert (names["leaky"].score or 0) < (names["healthy"].score or 0)
-    assert names["noreadme"].skipped["deps-vulnerable"] == "offline režim"
-    # detaily repa se sbírají i offline
+    assert names["noreadme"].skipped["deps-vulnerable"] == "offline mode"
+    # repo details are collected offline too
     healthy = names["healthy"].details
     assert healthy.files and healthy.first_commit is not None and healthy.authors
     assert "forge-ci-failing" in names["noreadme"].skipped
@@ -67,7 +67,7 @@ async def test_scan_offline_end_to_end(tmp_path: Path) -> None:
 
 async def test_state_and_remote(tmp_path: Path) -> None:
     rb, _ = with_remote(tmp_path, ahead=2)
-    rb.git("remote", "set-url", "origin", "https://user:hunter2hunter2@github.com/nekdo/proj.git")
+    rb.git("remote", "set-url", "origin", "https://user:hunter2hunter2@github.com/someone/proj.git")
     rb.write("dirty.txt", "x")
     cfg = Config(roots=[RootConfig(path=str(rb.path))])
     res = (
@@ -76,9 +76,9 @@ async def test_state_and_remote(tmp_path: Path) -> None:
     assert res.state.unpushed == 2
     assert res.state.uncommitted == 1
     assert res.state.branch == "main"
-    assert res.remotes[0].url == "https://…@github.com/nekdo/proj.git"
+    assert res.remotes[0].url == "https://…@github.com/someone/proj.git"
     assert "hunter2hunter2" not in res.model_dump_json()
-    assert res.web_url == "https://github.com/nekdo/proj"
+    assert res.web_url == "https://github.com/someone/proj"
     assert res.forge == "GitHub"
 
 
@@ -90,7 +90,7 @@ async def test_allowlist_and_disabled(tmp_path: Path) -> None:
     target = next(f for f in leaky.findings if f.check_id == "secrets-history")
     cfg2 = Config(
         roots=cfg.roots,
-        allowlist=[AllowEntry(hash=target.fingerprint("leaky"), reason="testovací klíč")],
+        allowlist=[AllowEntry(hash=target.fingerprint("leaky"), reason="test key")],
         checks=ChecksConfig(disabled=["readme-missing"]),
     )
     second = await Scanner(cfg2, ScanOptions(offline=True, now=NOW), ssh_config=SshConfig()).run()
@@ -145,7 +145,7 @@ async def test_check_errors_are_contained(tmp_path: Path, monkeypatch: pytest.Mo
     from repo_doctor.checks.hygiene import ReadmeMissing
 
     def boom(self: object, repo: object) -> list[object]:
-        raise OSError("disk hoří")
+        raise OSError("disk on fire")
 
     monkeypatch.setattr(ReadmeMissing, "run", boom)
     res = await Scanner(
@@ -153,7 +153,7 @@ async def test_check_errors_are_contained(tmp_path: Path, monkeypatch: pytest.Mo
         ScanOptions(offline=True),
         ssh_config=SshConfig(),
     ).run()
-    assert "disk hoří" in res.repos[0].errors["readme-missing"]
+    assert "disk on fire" in res.repos[0].errors["readme-missing"]
 
 
 async def test_warnings_for_missing_root(tmp_path: Path) -> None:
@@ -162,7 +162,7 @@ async def test_warnings_for_missing_root(tmp_path: Path) -> None:
         ScanOptions(offline=True),
         ssh_config=SshConfig(),
     ).run()
-    assert res.repos == [] and "neexistuje" in res.warnings[0]
+    assert res.repos == [] and "does not exist" in res.warnings[0]
 
 
 @respx.mock
@@ -171,17 +171,17 @@ async def test_network_enrichment_with_forge(
 ) -> None:
     monkeypatch.setenv("GH_TOKEN_TEST", "ghp_" + "t" * 36)
     rb, _ = with_remote(tmp_path)
-    rb.git("remote", "set-url", "origin", "git@github.com:nekdo/proj.git")
+    rb.git("remote", "set-url", "origin", "git@github.com:someone/proj.git")
     rb.write("requirements.txt", "requests==2.19.0\n").commit()
     sha = rb.head()
     api = "https://api.github.com"
-    respx.get(f"{api}/repos/nekdo/proj").respond(
+    respx.get(f"{api}/repos/someone/proj").respond(
         json={
-            "full_name": "nekdo/proj",
+            "full_name": "someone/proj",
             "default_branch": "main",
             "private": False,
-            "html_url": "https://github.com/nekdo/proj",
-            "description": "Ukázkový projekt",
+            "html_url": "https://github.com/someone/proj",
+            "description": "Sample project",
             "stargazers_count": 4,
             "forks_count": 1,
             "open_issues_count": 3,
@@ -189,25 +189,25 @@ async def test_network_enrichment_with_forge(
             "created_at": "2025-01-01T00:00:00Z",
         }
     )
-    respx.get(f"{api}/repos/nekdo/proj/branches/main").respond(
+    respx.get(f"{api}/repos/someone/proj/branches/main").respond(
         json={"commit": {"sha": sha}, "protected": False}
     )
-    respx.get(f"{api}/repos/nekdo/proj/actions/runs").respond(
+    respx.get(f"{api}/repos/someone/proj/actions/runs").respond(
         json={
             "workflow_runs": [
                 {"status": "completed", "conclusion": "failure", "run_number": 142, "html_url": "u"}
             ]
         }
     )
-    respx.get(f"{api}/repos/nekdo/proj/dependabot/alerts").respond(json=[{"n": 1}])
-    respx.get(f"{api}/repos/nekdo/proj/secret-scanning/alerts").respond(404)
-    respx.get(f"{api}/repos/nekdo/proj/code-scanning/alerts").respond(404)
-    # bezpečnostní nastavení: token bez práv správce vidí jen rulesets
-    respx.get(f"{api}/repos/nekdo/proj/rules/branches/main").respond(json=[])
-    respx.get(f"{api}/repos/nekdo/proj/rulesets").respond(json=[])
-    respx.get(f"{api}/repos/nekdo/proj/issues").respond(json=[])
-    respx.get(f"{api}/user").respond(json={"id": 7, "login": "nekdo"})  # noreply adresa
-    respx.get(f"{api}/user/repos").respond(json=[])  # žádná repa jen na hostingu
+    respx.get(f"{api}/repos/someone/proj/dependabot/alerts").respond(json=[{"n": 1}])
+    respx.get(f"{api}/repos/someone/proj/secret-scanning/alerts").respond(404)
+    respx.get(f"{api}/repos/someone/proj/code-scanning/alerts").respond(404)
+    # security settings: a token without admin rights sees only rulesets
+    respx.get(f"{api}/repos/someone/proj/rules/branches/main").respond(json=[])
+    respx.get(f"{api}/repos/someone/proj/rulesets").respond(json=[])
+    respx.get(f"{api}/repos/someone/proj/issues").respond(json=[])
+    respx.get(f"{api}/user").respond(json={"id": 7, "login": "someone"})  # noreply address
+    respx.get(f"{api}/user/repos").respond(json=[])  # no hosting-only repos
     respx.post("https://api.osv.dev/v1/querybatch").respond(
         json={"results": [{"vulns": [{"id": "GHSA-x"}]}]}
     )
@@ -237,11 +237,11 @@ async def test_network_enrichment_with_forge(
     assert ids["forge-security-alerts"].data["count"] == 1
     assert ids["deps-vulnerable"].severity is Severity.HIGH
     assert "deps-outdated" in ids
-    assert "Inactive" in ids["deps-unmaintained"].message  # data z registru bez dalšího dotazu
+    assert "Inactive" in ids["deps-unmaintained"].message  # registry data without another request
     assert res.forge_info["ci"] == "failure"
     assert "forge-mirror-drift" not in ids
     d = res.details
-    assert d.forge_description == "Ukázkový projekt" and d.forge_topics == ["demo"]
+    assert d.forge_description == "Sample project" and d.forge_topics == ["demo"]
     assert (d.forge_stars, d.forge_forks, d.forge_open_issues) == (4, 1, 3)
     assert d.ecosystems[0].name == "python" and d.ecosystems[0].managers == ["pip"]
 
@@ -265,7 +265,7 @@ async def test_forge_unavailable_does_not_block(
         cfg, ScanOptions(now=NOW), net=NetServices.create(cfg), ssh_config=SshConfig()
     ).run()
     res = result.repos[0]
-    assert "nedostupný" in res.skipped["forge-ci-failing"]
+    assert "unavailable" in res.skipped["forge-ci-failing"]
     assert any("broken" in w for w in result.warnings)
 
 
@@ -280,7 +280,7 @@ async def test_no_forges_option(tmp_path: Path) -> None:
         ssh_config=SshConfig(),
     ).run()
     await net.aclose()
-    assert result.repos[0].skipped["forge-ci-failing"] == "hostingy vypnuté (--no-forges)"
+    assert result.repos[0].skipped["forge-ci-failing"] == "hostings turned off (--no-forges)"
 
 
 def test_history(tmp_path: Path) -> None:
@@ -309,7 +309,7 @@ def test_history(tmp_path: Path) -> None:
 
 @pytest.mark.benchmark
 async def test_benchmark_50_repos(tmp_path: Path) -> None:
-    """Syntetická sada 50 repozitářů musí projít offline do 60 s."""
+    """A synthetic set of 50 repositories must pass offline within 60 s."""
     root = tmp_path / "bench"
     for i in range(50):
         rb = RepoBuilder.create(root / f"g{i % 5}" / f"repo{i:02d}")
@@ -323,7 +323,7 @@ async def test_benchmark_50_repos(tmp_path: Path) -> None:
     result = await Scanner(cfg, ScanOptions(offline=True), ssh_config=SshConfig()).run()
     elapsed = time.monotonic() - start
     assert len(result.repos) == 50
-    assert elapsed < 60, f"sken 50 repozitářů trval {elapsed:.1f} s"
+    assert elapsed < 60, f"scanning 50 repositories took {elapsed:.1f} s"
 
 
 async def test_concurrency_respects_jobs(tmp_path: Path) -> None:
@@ -352,7 +352,7 @@ async def test_concurrency_respects_jobs(tmp_path: Path) -> None:
 async def test_scan_connects_forges_off_event_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#134: token z klíčenky / token_cmd se získává při startu skenu – nesmí blokovat event loop (UI)."""
+    """#134: the token from the keyring / token_cmd is fetched at scan start – it must not block the event loop (UI)."""
     import threading
 
     main = threading.get_ident()

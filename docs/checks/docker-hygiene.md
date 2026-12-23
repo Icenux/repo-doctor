@@ -1,32 +1,32 @@
-# docker-hygiene – Hygiena Dockerfile
+# docker-hygiene – Dockerfile hygiene
 
-**Kategorie:** Bezpečnost · **Severity:** MED (tajemství v ENV/ARG HIGH) · **Automatická oprava:** `.dockerignore` a `USER` ve finální fázi
+**Category:** Security · **Severity:** MED (secrets in ENV/ARG HIGH) · **Automatic fix:** `.dockerignore` and `USER` in the final stage
 
-## Co kontrola hledá
+## What the check looks for
 
-Kontroluje Dockerfile: `FROM` bez tagu nebo s `:latest`, `FROM` s tagem bez digestu (LOW), základní image bez podpory (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster`, `alpine:3.18`, `centos:7` … podle přibalené tabulky `data/eol.json`, i s digestem, MED), `RUN curl … | sh`, běh pod rootem (ve finální fázi chybí `USER`), tajemství v `ENV`/`ARG`, `ADD` z URL, `chmod 777` (LOW), stahování bez ověření certifikátu v `RUN` (`curl -k` i ve shluku voleb `-fsSLk` a za `sudo`/`env`, `--insecure`, `wget --no-check-certificate`; hodnota jiné volby jako `-okernel.tgz` nebo `-dkey=1` se nepočítá), `EXPOSE 22` (LOW, každý výskyt zvlášť) a chybějící `.dockerignore`.
+Checks Dockerfiles for: `FROM` without a tag or with `:latest`, `FROM` with a tag but no digest (LOW), base images without support (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster`, `alpine:3.18`, `centos:7` … per the bundled table `data/eol.json`, also with a digest, MED), `RUN curl … | sh`, running as root (no `USER` in the final stage), secrets in `ENV`/`ARG`, `ADD` from a URL, `chmod 777` (LOW), downloads without certificate verification in `RUN` (`curl -k`, also in an option cluster `-fsSLk` and after `sudo`/`env`, `--insecure`, `wget --no-check-certificate`; the value of another option such as `-okernel.tgz` or `-dkey=1` does not count), `EXPOSE 22` (LOW, each occurrence separately) and a missing `.dockerignore`.
 
-Každý nález nese pravidlo (`kind`: `dockerignore`, `image-eol`, `image-digest`, `image-unpinned`, `env-secret`, `chmod-777`, `insecure-download`, `pipe-to-shell`, `expose-22`, `add-url`, `root-user`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+Each finding carries its rule (`kind`: `dockerignore`, `image-eol`, `image-digest`, `image-unpinned`, `env-secret`, `chmod-777`, `insecure-download`, `pipe-to-shell`, `expose-22`, `add-url`, `root-user`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
 
-## Proč to vadí
+## Why it matters
 
-Plovoucí tagy rozbijí reprodukovatelnost a tag může autor image kdykoli přesunout na jiný obsah, image bez podpory už nedostává bezpečnostní opravy, root v kontejneru zvětšuje dopad průniku, `ENV` s heslem zůstane ve vrstvách image a bez `.dockerignore` se do build contextu dostane `.git` i `.env`. Soubory s právy 777 může přepsat kterýkoli proces v kontejneru, stažení bez ověření certifikátu jde na cestě podvrhnout a SSH server v kontejneru je zbytečný vstup navíc.
+Floating tags break reproducibility and the image author can move a tag to different content at any time, an unsupported image no longer gets security fixes, root in a container widens the impact of a break-in, an `ENV` with a password stays in the image layers and without `.dockerignore` both `.git` and `.env` end up in the build context. Files with mode 777 can be overwritten by any process in the container, a download without certificate verification can be tampered with on the way, and an SSH server in a container is an unnecessary extra way in.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Přidá `.dockerignore` s obvyklými položkami (`.git`, `.env`, artefakty).
-2. Do finální fáze vloží `USER 65534:65534` (uživatel nobody) před první `CMD`/`ENTRYPOINT` (je-li za ním ještě jiné `USER`, třeba `USER root`, přidá ho na konec souboru, aby platil).
+1. Adds a `.dockerignore` with the usual entries (`.git`, `.env`, artifacts).
+2. Puts `USER 65534:65534` (the nobody user) into the final stage before the first `CMD`/`ENTRYPOINT` (when another `USER`, such as `USER root`, follows it, the line goes to the end of the file so that it takes effect).
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Ověř, že aplikace nepotřebuje port pod 1024 ani zápis mimo vlastní adresáře.
-2. Tagy, digest a `ADD` z URL uprav ručně – oprava by potřebovala síť.
+1. Check that the application needs no port below 1024 and no writes outside its own directories.
+2. Change tags, digests and `ADD` from a URL by hand – the fix would need the network.
 
-## Postup
+## Steps
 
-1. Připni verzi image (`python:3.12-slim`) i digest: `FROM python:3.12-slim@sha256:…` (digest zjistíš přes `docker buildx imagetools inspect python:3.12-slim`); aktualizace digestu pak hlídá Dependabot / Renovate. Image bez podpory nahraď podporovanou řadou.
-2. Přidej neprivilegovaného uživatele (`RUN useradd -r app` + `USER app`).
-3. Tajemství předávej za běhu nebo přes `RUN --mount=type=secret`.
-4. `ADD https://…` a `RUN curl … | sh` nahraď stažením do souboru s ověřením kontrolního součtu (`sha256sum -c`); `-k` a `--no-check-certificate` odeber (vlastní certifikační autoritu přidej do image).
-5. Místo `chmod 777` nastav vlastníka (`COPY --chown=app`) a jen nutná práva; místo SSH použij `docker exec`.
-6. Oprava (`f`, `repo-doctor fix`) přidá `.dockerignore` a do finální fáze `USER 65534:65534` (uživatel nobody) před první `CMD`/`ENTRYPOINT` (je-li za ním ještě jiné `USER`, třeba `USER root`, přidá ho na konec souboru, aby platil). Ověř, že aplikace nepotřebuje port pod 1024 ani zápis mimo vlastní adresáře. Tagy, digest, `ADD` z URL a tajemství zůstávají ruční: oprava by potřebovala síť (digest, kontrolní součet) nebo znalost aplikace.
+1. Pin the image version (`python:3.12-slim`) and its digest: `FROM python:3.12-slim@sha256:…` (get the digest with `docker buildx imagetools inspect python:3.12-slim`); Dependabot / Renovate then keep the digest up to date. Replace an unsupported image with a supported series.
+2. Add an unprivileged user (`RUN useradd -r app` + `USER app`).
+3. Pass secrets at runtime or via `RUN --mount=type=secret`.
+4. Replace `ADD https://…` and `RUN curl … | sh` with a download to a file and a checksum check (`sha256sum -c`); remove `-k` and `--no-check-certificate` (add your own certificate authority to the image).
+5. Instead of `chmod 777`, set the owner (`COPY --chown=app`) and only the permissions needed; use `docker exec` instead of SSH.
+6. The fix (`f`, `repo-doctor fix`) adds `.dockerignore` and `USER 65534:65534` (user nobody) to the final stage before the first `CMD`/`ENTRYPOINT` (when another `USER`, such as `USER root`, follows it, the line goes to the end of the file so that it takes effect). Check that the app needs no port below 1024 and no writes outside its own directories. Tags, digests, `ADD` from a URL and secrets stay manual: fixing them would need the network (digest, checksum) or knowledge of the app.

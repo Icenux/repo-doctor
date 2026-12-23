@@ -11,7 +11,6 @@ from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import Button, Input, Label, RadioButton, RadioSet, Static
 
-from repo_doctor.i18n import _
 from repo_doctor.paths import expand_path
 from repo_doctor.reports import FORMATS, ReportFormat, render
 from repo_doctor.tui.bindings import bindings
@@ -24,9 +23,9 @@ if TYPE_CHECKING:
     from repo_doctor.tui.app import RepoDoctorApp
 
 LABELS = {
-    "md": _("Markdown (.md) – do issue nebo poznámek"),
-    "json": _("JSON (.json) – stabilní schéma pro skripty"),
-    "html": _("HTML (.html) – samostatná stránka s filtry"),
+    "md": "Markdown (.md) – for issues or notes",
+    "json": "JSON (.json) – stable schema for scripts",
+    "html": "HTML (.html) – standalone page with filters",
 }
 
 
@@ -49,15 +48,15 @@ class ExportScreen(BaseScreen):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Vertical(classes="page panel form") as page:
-            page.border_title = _(" export reportu ")
-            yield Label(_("Formát"))
+            page.border_title = " export report "
+            yield Label("Format")
             with RadioSet(id="format"):
                 for fmt in FORMATS:
                     yield RadioButton(LABELS[fmt], value=fmt == "md", name=fmt)
-            yield Label(_("Cesta"))
+            yield Label("Path")
             yield Input(compact=True, id="path")
-            yield Static(_("Tajemství jsou v reportu vždy maskovaná."), classes="hint")
-            yield Button(_("Exportovat"), id="do-export", variant="primary")
+            yield Static("Secrets are always masked in the report.", classes="hint")
+            yield Button("Export", id="do-export", variant="primary")
             yield Static(id="export-result")
         yield KeyBar(["export"])
 
@@ -92,9 +91,9 @@ class ExportScreen(BaseScreen):
 
             self.app.push_screen(
                 ConfirmDialog(
-                    _("Přepsat soubor"),
-                    _("\nSoubor {target} už existuje. Přepsat?\n").format(target=target),
-                    confirm_label=_("Přepsat"),
+                    "Overwrite file",
+                    f"\nFile {target} already exists. Overwrite?\n",
+                    confirm_label="Overwrite",
                 ),
                 done,
             )
@@ -106,7 +105,7 @@ class ExportScreen(BaseScreen):
         raw = self.query_one("#path", Input).value.strip()
         out = self.query_one("#export-result", Static)
         if not raw:
-            out.update(Text(_("Zadej cestu."), style=Style(color=p.high)))
+            out.update(Text("Enter a path.", style=Style(color=p.high)))
             return
         target = expand_path(raw)
         if target.is_dir():
@@ -114,7 +113,7 @@ class ExportScreen(BaseScreen):
         if not self.rd.result.repos:
             out.update(
                 Text(
-                    _("Zatím nejsou žádné výsledky – nejdřív spusť sken ({key}).").format(
+                    "No results yet – run a scan first ({key}).".format(
                         key=self.rd.key("scan_all")
                     ),
                     style=Style(color=p.med),
@@ -130,15 +129,13 @@ class ExportScreen(BaseScreen):
         except OSError as err:
             out.update(
                 Text(
-                    _("Nelze zapsat {target}: {strerror}").format(
-                        target=target, strerror=err.strerror
-                    ),
+                    f"Cannot write {target}: {err.strerror}",
                     style=Style(color=p.high),
                 )
             )
             return
-        out.update(Text(_("✓ Uloženo: {target}").format(target=target), style=Style(color=p.ok)))
-        # hotovo: fokus pryč z pole cesty, jinak by číslice záložek (4 Nastavení…) psaly do
-        # cesty a obrazovka by se nepřepnula (#285)
+        out.update(Text(f"✓ Saved: {target}", style=Style(color=p.ok)))
+        # done: focus away from the path field, otherwise the tab digits (4 Settings…) would type into
+        # the path and the screen would not switch (#285)
         self.query_one(RadioSet).focus()
-        self.notify(_("Report uložen: {target}").format(target=target))
+        self.notify(f"Report saved: {target}")

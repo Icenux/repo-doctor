@@ -1,357 +1,210 @@
-"""Texty nápovědy v TUI: stránka pro každou obrazovku (klíče = `keymap.CONTEXTS`) a obecná část.
+"""Help texts in the TUI: a page for each screen (keys = `keymap.CONTEXTS`) and a general part.
 
-Zkratky se do nápovědy berou z `keymap` (jediný zdroj pravdy), tady jsou jen vysvětlující
-texty. Překládají se až při zobrazení (`_()` nad hodnotami z `N_()`).
+Shortcuts in the help are taken from `keymap` (single source of truth); only the explanatory
+texts are here.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from repo_doctor.i18n import N_
-
 
 @dataclass(frozen=True)
 class Page:
-    """Nápověda jedné obrazovky: k čemu slouží a jak se s ní pracuje."""
+    """Help for one screen: what it is for and how to work with it."""
 
     intro: str
     points: tuple[str, ...] = ()
 
 
-# Obsah záložky „Vše“: (nadpis, odstavce)
+# Content of the "All" tab: (heading, paragraphs)
 GENERAL: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
-        N_("Co je repo-doctor"),
+        "What repo-doctor is",
         (
-            N_(
-                "repo-doctor projde tvoje git repozitáře, najde bezpečnostní a hygienické "
-                "problémy a umí bezpečně připravit opravy. Ovládá se jen z klávesnice, "
-                "myš je volitelná."
-            ),
+            "repo-doctor goes through your git repositories, finds security and hygiene problems and can safely prepare fixes. It is fully keyboard-driven; the mouse is optional.",
         ),
     ),
     (
-        N_("Typický postup"),
+        "Typical workflow",
         (
-            N_("1. Sken (R) projde všechna repa ve sledovaných složkách (1)."),
-            N_(
-                "2. Dashboard seřadí repa podle závažnosti nálezů; ⏎ otevře kartu repa "
-                "s vysvětlením a postupem u každého nálezu."
-            ),
-            N_("3. Léčba (f) připraví opravy do nové větve; nic se neposílá ven."),
-            N_(
-                "4. Na kartě repa pošleš opravnou větev (push), založíš PR/MR a po zelené CI "
-                "ho mergneš – každý krok zvlášť a po potvrzení."
-            ),
-            N_("5. Úklid (6) a synchronizace (7) se starají o místo na disku a o aktuální repa."),
+            "1. A scan (R) goes through all repos in the watched folders (1).",
+            "2. The Dashboard sorts repos by finding severity; ⏎ opens the repo card with an explanation and steps for each finding.",
+            "3. Healing (f) prepares fixes in a new branch; nothing is sent out.",
+            "4. On the repo card you push the fix branch, open a PR/MR and merge it once CI is green – each step separately and after confirmation.",
+            "5. Cleanup (6) and synchronization (7) take care of disk space and up-to-date repos.",
         ),
     ),
     (
-        N_("Obrazovky"),
+        "Screens",
         (
-            N_(
-                "Horní lišta ukazuje záložky s čísly: 0 dashboard · 1 složky · 2 hostingy · "
-                "3 vzdálená repa · 6 úklid · 7 synchronizace · 5 export · 4 nastavení · "
-                "8 nástroje. Aktivní je zvýrazněná, vpravo je stav připojení a čas skenu."
-            ),
-            N_(
-                "Pod ní jsou drobečky (Dashboard › repo › Léčba) a u repa jeho postup "
-                "sken → léčba → push → PR → CI → merge; na Dashboardu místo postupu řádek "
-                "„Co teď“."
-            ),
-            N_(
-                "Nad klávesami je stavový řádek s výsledkem poslední akce a průběhem skenu; "
-                "vyskakovací hláška zůstává jen u chyb. Vlevo dole jsou akce obrazovky "
-                "(hlavní zvýrazněná), vpravo vždy esc zpět, ? nápověda a ctrl+p příkazy."
-            ),
-            N_(
-                "Dashboard (triáž) je domovská obrazovka, kam se vrátíš přes 0, q nebo Esc. "
-                "Na každé obrazovce ukáže ? nápovědu jen k ní."
-            ),
-            N_(
-                "Do 130 sloupců ukáže sloupec Další krok jen klávesu a první slovo a seznam "
-                "schová nejdřív Aktivitu, pak Hosting a nakonec Viditelnost. Zhruba pod 110 "
-                "sloupců se záložky zkrátí, pod 100 zůstanou jen jejich čísla, zmizí levý panel "
-                "a náhled ukazuje jen Co s tím; pod 80 sloupců repo-doctor požádá o širší okno."
-            ),
+            "The top bar shows numbered tabs: 0 dashboard · 1 folders · 2 hostings · 3 remote repos · 6 cleanup · 7 sync · 5 export · 4 settings · 8 tools. The active one is highlighted; on the right are the connection state and the scan time.",
+            "Below it are breadcrumbs (Dashboard › repo › Treatment) and, for a repo, its progress scan → treatment → push → PR → CI → merge; the Dashboard shows a “What now” line instead.",
+            "Above the keys is a status line with the result of the last action and the scan progress; pop-up messages are kept only for errors. At the bottom left are the screen's actions (the main one highlighted), on the right always esc back, ? help and ctrl+p commands.",
+            "The Dashboard (triage) is the home screen; 0, q or Esc take you back to it. On every screen, ? shows help for that screen only.",
+            "Up to 130 columns the Next step column shows only the key and the first word, and the list hides Activity first, then Hosting and last Visibility. Below about 110 columns the tabs get shorter, below 100 only their numbers remain, the left panel disappears and the preview shows only What to do; below 80 columns a message asks for a wider window.",
         ),
     ),
     (
-        N_("Pojmy"),
+        "Terms",
         (
-            N_("▲ HIGH / ◆ MED / ● LOW – závažnost nálezu; skóre repa je z nich odvozené."),
-            N_(
-                "Jistota nálezu – jistý / pravděpodobný / odhad; odhad (např. ukázkový klíč "
-                "v návodu) strhne body, ale repo do pásma HIGH (1–39) nedá."
-            ),
-            N_(
-                "Allowlist (a na kartě) skryje nález, který bereš jako záměr; "
-                "odebrat ho jde v Nastavení (4)."
-            ),
-            N_(
-                "Offline režim (O) vypne síťové kontroly (OSV, registry, API hostingů); "
-                "nový sken spustí R."
-            ),
-            N_("Koš – úklid (6) přesouvá do koše, trvale maže jen výslovné D po potvrzení."),
-            N_("Synchronizace (7) dohání jen fast-forward, nikdy nepřepisuje lokální práci."),
+            "▲ HIGH / ◆ MED / ● LOW – finding severity; the repo score is derived from them.",
+            "Finding confidence – certain / likely / guess; a guess (e.g. an example key in the docs) deducts points but does not put the repo into the HIGH band (1–39).",
+            "The allowlist (a on the card) hides a finding you accept as intended; you can remove it in Settings (4).",
+            "Offline mode (O) turns off network checks (OSV, registries, hosting APIs); R starts a new scan.",
+            "Trash – cleanup (6) moves things to the trash; only an explicit X after confirmation deletes permanently.",
+            "Synchronization (7) only fast-forwards and never overwrites local work.",
         ),
     ),
     (
-        N_("Bezpečnost"),
+        "Security",
         (
-            N_(
-                "Skenování jen čte. Co mění soubory, repa nebo hosting, má náhled "
-                "a potvrzení s výchozí volbou „Zrušit“. Push nikdy nejde silou "
-                "(force), merge na hostingu jen po zelené CI."
-            ),
+            "Scanning only reads. Anything that changes files, repos or hosting has a preview and a confirmation that defaults to “Cancel”. Push is never forced, and merging on the hosting service happens only once CI is green.",
         ),
     ),
     (
-        N_("Nastavení a tipy"),
+        "Settings and tips",
         (
-            N_(
-                "Zkratky jdou přemapovat v config.toml, sekce [keys] "
-                '(akce = "klávesa"); Ctrl+P otevře příkazovou paletu '
-                "se všemi akcemi a hledáním repa podle názvu."
-            ),
-            N_(
-                "Esc = zpět / zavřít dialog · ⏎ = otevřít nebo potvrdit · ctrl+s = uložit formulář."
-            ),
+            'Shortcuts can be remapped in config.toml, section [keys] (action = "key"); Ctrl+P opens the command palette with all actions and repo search by name.',
+            "Esc = back / close dialog · ⏎ = open or confirm · ctrl+s = save the form.",
         ),
     ),
 )
 
 PAGES: dict[str, Page] = {
     "dashboard": Page(
-        N_(
-            "Dashboard: všechny repozitáře seřazené podle závažnosti nálezů (triáž). "
-            "Odtud se začíná i končí práce."
-        ),
+        "Dashboard: all repositories sorted by finding severity (triage). Work starts and ends here.",
         (
-            N_("R spustí sken všech repozitářů, r jen vybraného; x běžící sken zruší."),
-            N_(
-                "⏎ otevře kartu repa s nálezy, f rovnou léčbu (opravy), p odeslání oprav "
-                "vybraného repa."
-            ),
-            N_(
-                "Sloupec Další krok říká, co repo posune nejvíc: léčbu a kolik oprav udělá sama, "
-                "tajemství k ruční výměně, větev čekající na push nebo PR čekající na CI."
-            ),
-            N_(
-                "Náhled dole ukazuje vlevo, proč má repo takové skóre (nálezy se značkou ✓ léčba "
-                "nebo ručně), vpravo co s tím a postup repa sken → léčba → push → PR → CI → merge. "
-                "v náhled skryje (seznam dostane jeho řádky) a znovu ukáže; volba se pamatuje."
-            ),
-            N_(
-                "/ hledá repo podle názvu, P nechá jen problémová repa, alt+1/2/3 filtruje "
-                "závažnost; kolik rep filtr schoval, je napsané pod seznamem."
-            ),
-            N_(
-                "Kurzor přeskakuje hlavičky skupin; z sbalí skupinu vybraného repa, na sbalené "
-                "hlavičce ji z nebo ⏎ rozbalí. alt+g přepíná seskupení (triáž / složka / hosting)."
-            ),
-            N_("S řadí podle sloupce, s obrátí řazení."),
-            N_(
-                "Skupiny HIGH / MED / LOW / BEZ NÁLEZŮ třídí repa podle nejzávažnějšího nálezu; "
-                "uvnitř skupiny jdou repa podle skóre. HIGH nález s jistotou odhad se počítá "
-                "jako MED: repo je ve skupině MED a ve sloupci ▲ má otazník (1?). Filtr ▲ HIGH "
-                "v levém panelu počítá stejně, ukáže tedy stejná repa jako skupina HIGH."
-            ),
-            N_(
-                "i ignoruje vybrané repo: zešedne a v triáži je ve skupině Ignorovaná pod "
-                "Bez nálezů. Jde jen o vzhled, repo se dál skenuje; znovu i ignorování zruší."
-            ),
-            N_(
-                "Blok Běží a čeká nahoře v levém panelu ukazuje běžící opravy, selhaná CI, "
-                "větve a PR čekající na další krok a nepřečtené výsledky léčby; ⏎ otevře "
-                "Odeslání oprav daného repa, N označí vše jako přečtené. V užším terminálu "
-                "je vpravo ve stavovém řádku."
-            ),
+            "R scans all repositories, r only the selected one; x cancels a running scan.",
+            "⏎ opens the repo card with findings, f goes straight to treatment (fixes), p to publishing fixes of the selected repo.",
+            "The Next step column says what moves the repo forward most: treatment and how many fixes it does by itself, secrets to replace by hand, a branch waiting for push or a PR waiting for CI.",
+            "The preview at the bottom shows on the left why the repo has its score (findings marked ✓ treat or manual), on the right what to do and the repo's progress scan → treatment → push → PR → CI → merge. v hides the preview (the list gets its rows) and shows it again; the choice is remembered.",
+            "/ searches repos by name, P keeps only problem repos, alt+1/2/3 filter by severity; how many repos the filter hid is written under the list.",
+            "The cursor skips group headers; z collapses the group of the selected repo, z or ⏎ on a collapsed header expands it. alt+g switches the grouping (triage / folder / hosting).",
+            "S sorts by column, s reverses the order.",
+            "The HIGH / MED / LOW / NO FINDINGS groups sort repos by their most severe finding; inside a group repos go by score. A HIGH finding with the confidence guess counts as MED: the repo is in the MED group and has a question mark in the ▲ column (1?). The ▲ HIGH filter in the left panel counts the same way, so it shows the same repos as the HIGH group.",
+            "i ignores the selected repo: it turns grey and moves to the Ignored group below No findings in triage. Display only – the repo is still scanned; i again undoes it.",
+            "The Running and waiting block at the top of the left panel shows running fixes, failed CI, branches and PRs waiting for the next step and unread treatment results; ⏎ opens Publishing fixes of that repo, N marks everything as read. In a narrower terminal it is on the right of the status line.",
         ),
     ),
     "detail": Page(
-        N_("Karta repa: vlevo nálezy podle toho, co s nimi, vpravo diagnóza vybraného nálezu."),
+        "Repo card: findings by what to do with them on the left, the diagnosis of the selected finding on the right.",
         (
-            N_(
-                "Hlavička: skóre a za co body ubyly, větev, remote a viditelnost; CI, ochrana "
-                "větve, alerty a otevřené PR z hostingu."
-            ),
-            N_(
-                "Nálezy jsou ve skupinách Opraví léčba (f), Ručně (o otevře soubor), Nastavení "
-                "hostingu (w otevře web) a K posouzení (a skryje); alt+g je seskupí podle kategorií."
-            ),
-            N_("j/k vybírají nález; vpravo je proč to vadí, co udělá léčba a co zbývá na tobě."),
-            N_(
-                "a skryje nález do allowlistu, o otevře soubor v editoru, w repo na webu, y zkopíruje cestu."
-            ),
-            N_(
-                "Skryté nálezy jsou šedě ve sbalené skupině Skryté (allowlist) na konci seznamu; "
-                "a vybraný skrytý nález vrátí mezi nálezy."
-            ),
-            N_("p otevře stránku Odeslání oprav: push, PR/MR, merge a stav CI opravné větve."),
+            "Header: the score and what it lost points for, branch, remote and visibility; CI, branch protection, alerts and open PRs from the hosting.",
+            "Findings are in the groups Treatment fixes (f), By hand (o opens the file), Hosting settings (w opens the web) and To review (a hides); alt+g groups them by category.",
+            "j/k select a finding; on the right is why it matters, what the treatment does and what is left to you.",
+            "a hides the finding in the allowlist, o opens the file in an editor, w opens the repo on the web, y copies the path.",
+            "Hidden findings are greyed out in the collapsed Hidden (allowlist) group at the end of the list; a restores the selected hidden finding.",
+            "p opens the Publishing fixes page: push, PR/MR, merge and CI state of the fix branch.",
         ),
     ),
     "publish": Page(
-        N_(
-            "Odeslání oprav: kde je opravná větev na cestě ven – push, PR/MR, CI a merge na jednom místě."
-        ),
+        "Publishing fixes: where the fix branch is on its way out – push, PR/MR, CI and merge in one place.",
         (
-            N_(
-                "Nahoře je cesta větve jako pět karet: Push, PR, CI, Merge a Sync. Každá má stav, "
-                "podrobnosti a klávesu, aktuální krok je zvýrazněný."
-            ),
-            N_(
-                "Vpravo je Další krok (co udělat teď, co při selhání CI a jak nečekat) a časová osa "
-                "Co se už stalo."
-            ),
-            N_(
-                "P pošle větev, C vytvoří PR/MR, M ho mergne – každý krok zvlášť a s potvrzením (výchozí Zrušit)."
-            ),
-            N_(
-                "Po merge na hostingu stáhne výchozí větev Synchronizace (7); obnoví i soubory, "
-                "které oprava přestala verzovat."
-            ),
-            N_(
-                "Merge jde jen po doběhnuté zelené CI; dokud běží, stránka se sama obnovuje, ctrl+r načte stav hned."
-            ),
-            N_("L posune výchozí větev lokálně (jen fast-forward), U ji pak pošle na remote."),
-            N_(
-                "v přepne tabulku kontrol na průběh CI: graf jobů jako na GitHub Actions "
-                "(✓ prošel, ✗ selhal, točící se kolečko běží, ○ čeká, ⊘ přeskočen)."
-            ),
-            N_(
-                "V průběhu šipky nebo j/k vybírají job, ⏎ rozbalí jeho kroky, w otevře job na webu; "
-                "v tabulce ⏎ rozbalí kroky jobu přímo pod ním."
-            ),
-            N_("w mimo průběh otevře PR/MR na webu."),
-            N_(
-                "D dotáhne větev na pozadí: chybějící push a PR, čekání na CI a po zelené CI merge. "
-                "Při chybě CI se zastaví a upozorní v bloku Běží a čeká."
-            ),
+            "At the top is the branch path as five cards: Push, PR, CI, Merge and Sync. Each has a state, details and a key; the current step is highlighted.",
+            "On the right is Next step (what to do now, what happens if CI fails and how not to wait) and the timeline What has happened.",
+            "P pushes the branch, C creates the PR/MR, M merges it – each step separately and with confirmation (default Cancel).",
+            "After the merge on the hosting, Sync (7) pulls the default branch; it also restores files the fix stopped tracking.",
+            "Merging is only possible once CI has finished green; while it runs the page refreshes itself, ctrl+r reloads the state right away.",
+            "L moves the default branch locally (fast-forward only), U then pushes it to the remote.",
+            "v switches the table of checks to the CI progress: a job graph like GitHub Actions (✓ passed, ✗ failed, spinning circle running, ○ waiting, ⊘ skipped).",
+            "In the progress view arrows or j/k select a job, ⏎ expands its steps, w opens the job on the web; in the table ⏎ expands the job steps right below it.",
+            "w outside the progress view opens the PR/MR on the web.",
+            "D carries the branch through in the background: the missing push and PR, waiting for CI and, after green CI, the merge. If CI fails it stops and tells you in Running and waiting.",
         ),
     ),
     "fix": Page(
-        N_("Léčba: výběr oprav a náhled změn dřív, než se cokoli stane."),
+        "Healing: pick fixes and preview the changes before anything happens.",
         (
-            N_(
-                "space vybere nebo zruší opravu, A vybere vše nebo nic; vpravo je náhled změn (diff)."
-            ),
-            N_(
-                "U každé opravy je, co udělá, kolik commitů a souborů a co zbývá ručně; opravy "
-                "stejného souboru se složí do jednoho. v přepne na jinou variantu opravy."
-            ),
-            N_(
-                "Pod předpisem je „Nejde opravit automaticky“ s důvodem a blok „Co se stane“: "
-                "větev, commity, soubory a dvě cesty dál."
-            ),
-            N_("⏎ provede vybrané až po potvrzení. Změny vzniknou jen v nové větvi."),
-            N_("Nic se nepushuje – odeslání je samostatný krok na kartě repa."),
-            N_(
-                "D vyléčí vybrané a na pozadí dotáhne push, PR, čekání na CI a po zelené CI merge; "
-                "průběh je v bloku Běží a čeká na Dashboardu."
-            ),
+            "space selects or deselects a fix, A selects all or none; the change preview (diff) is on the right.",
+            "Each fix shows what it does, how many commits and files, and what is left by hand; fixes of the same file are merged into one. v switches to another fix variant.",
+            "Below the prescription is “Cannot be fixed automatically” with the reason and the “What happens” block: branch, commits, files and two ways on.",
+            "⏎ applies the selected fixes only after confirmation. Changes are made only in a new branch.",
+            "Nothing is pushed – sending is a separate step on the repo card.",
+            "D heals the selected fixes and carries them through in the background: push, PR, waiting for CI and, after green CI, merge; progress is in Running and waiting on the Dashboard.",
         ),
     ),
     "folders": Page(
-        N_("Složky, ve kterých repo-doctor hledá repozitáře."),
+        "Folders where repo-doctor looks for repositories.",
         (
-            N_("n přidá složku, e ji upraví, d odebere (soubory na disku se nemažou)."),
-            N_("space složku dočasně vypne nebo zapne; po změně spusť nový sken (R)."),
+            "n adds a folder, e edits it, d removes it (files on disk are not deleted).",
+            "space turns a folder off or on temporarily; start a new scan (R) after changing it.",
         ),
     ),
     "forges": Page(
-        N_(
-            "Hostingy (GitHub, GitLab, Codeberg, Forgejo…), ze kterých se čtou data o CI, PR a alertech."
-        ),
+        "Hosting services (GitHub, GitLab, Codeberg, Forgejo…) that CI, PR and alert data is read from.",
         (
-            N_("n přidá hosting, e ho upraví, d odebere."),
-            N_(
-                "T otestuje připojení; výpadek hostingu nic neblokuje, kontroly se označí jako nedostupné."
-            ),
-            N_(
-                "Token se ukládá podle zvoleného zdroje (proměnná, příkaz, keyring), nikdy do reportů."
-            ),
+            "n adds a hosting service, e edits it, d removes it.",
+            "T tests the connection; a hosting outage blocks nothing, the checks are just marked unavailable.",
+            "The token is stored according to the chosen source (variable, command, keyring), never in reports.",
         ),
     ),
     "remote": Page(
-        N_("Repozitáře na hostingu, které nemáš lokálně, a naopak."),
+        "Repositories on the hosting service that you do not have locally, and the other way round.",
         (
-            N_("v přepíná pohled „chybí lokálně“ ↔ „jen lokálně“."),
-            N_(
-                "c naklonuje vybrané repo po potvrzení do vybrané složky; existující složku nikdy nepřepíše."
-            ),
-            N_("ctrl+r načte seznam znovu."),
+            "v switches the view “missing locally” ↔ “local only”.",
+            "c clones the selected repo into the chosen folder after confirmation; an existing folder is never overwritten.",
+            "ctrl+r reloads the list.",
         ),
     ),
     "settings": Page(
-        N_("Nastavení aplikace; změny se ukládají okamžitě."),
+        "Application settings; changes are saved immediately.",
         (
-            N_("Plánovaný sken (denně / týdně) a test upozornění."),
-            N_("Sken po spuštění a jazyk aplikace."),
-            N_(
-                "MCP server: co smí AI asistent (rozsah, síť, jednotlivé zápisy) a hotové připojení pro Claude."
-            ),
-            N_("Seznam skrytých nálezů (allowlist): d vybranou položku odebere."),
+            "Scheduled scan (daily / weekly) and a notification test.",
+            "Scan on start.",
+            "MCP server: what the AI assistant may do (scope, network, individual writes) and a ready-made connection for Claude.",
+            "List of hidden findings (allowlist): d removes the selected item.",
         ),
     ),
     "tools": Page(
-        N_("Volitelné externí nástroje (např. gitleaks), které kontroly umí využít."),
+        "Optional external tools (e.g. gitleaks) that the checks can use.",
         (
-            N_("i nainstaluje vybraný nástroj, I všechny chybějící."),
-            N_("u aktualizuje stažené nástroje, d vybraný odebere."),
+            "i installs the selected tool, I all missing ones.",
+            "u updates downloaded tools, d removes the selected one.",
         ),
     ),
     "export": Page(
-        N_("Export výsledku skenu do souboru."),
+        "Export the scan result to a file.",
         (
-            N_("Vyber formát (Markdown, JSON, HTML) a cestu, e report uloží."),
-            N_("JSON má stabilní, verzované schéma pro skripty a CI."),
+            "Choose a format (Markdown, JSON, HTML) and a path; e saves the report.",
+            "JSON has a stable, versioned schema for scripts and CI.",
         ),
     ),
     "cleanup": Page(
-        N_("Úklid místa: regenerovatelné složky (node_modules, .venv, target…) v repech."),
+        "Disk cleanup: regenerable folders (node_modules, .venv, target…) in repos.",
         (
-            N_("space vybere repo, A vybere vše nebo nic; vidíš, kolik místa se uvolní."),
-            N_("⏎ přesune vybrané do koše po potvrzení (jde vrátit)."),
-            N_("D smaže trvale – jen po výslovném potvrzení."),
+            "space selects a repo, A selects all or none; you see how much space will be freed.",
+            "⏎ moves the selection to the trash after confirmation (recoverable).",
+            "X deletes permanently – only after explicit confirmation.",
         ),
     ),
     "sync": Page(
-        N_("Synchronizace: dohnání repozitářů za jejich remote."),
+        "Synchronization: catching repositories up with their remote.",
         (
-            N_("f stáhne novinky (fetch) a ukáže, která repa jsou pozadu."),
-            N_("space vybere repo, ⏎ dožene vybraná po potvrzení."),
-            N_(
-                "Dohání se jen fast-forward; repa s lokálními změnami nebo rozcházející se větví se přeskočí."
-            ),
+            "f fetches updates and shows which repos are behind.",
+            "space selects a repo, ⏎ catches up the selected ones after confirmation.",
+            "Only fast-forward is used; repos with local changes or a diverged branch are skipped.",
         ),
     ),
     "wizard": Page(
-        N_("Průvodce prvním spuštěním: výběr složek a případně hostingu."),
+        "First-run wizard: choose folders and optionally a hosting service.",
         (
-            N_("Vybrané složky se uloží do konfigurace a hned se naskenují."),
-            N_("ctrl+s uloží a spustí sken, ctrl+n přidá hosting, Esc průvodce přeskočí."),
+            "The chosen folders are saved to the configuration and scanned right away.",
+            "ctrl+s saves and starts a scan, ctrl+n adds a hosting service, Esc skips the wizard.",
         ),
     ),
     "dialog": Page(
-        N_("Formulářový dialog (složka, hosting, klon)."),
+        "Form dialog (folder, hosting service, clone).",
         (
-            N_("tab přechází mezi poli; v poli cesty přijme návrh."),
-            N_("ctrl+s formulář uloží, Esc ho zavře bez uložení."),
+            "tab moves between fields; in a path field it accepts the suggestion.",
+            "ctrl+s saves the form, Esc closes it without saving.",
         ),
     ),
     "allow": Page(
-        N_("Skrytí nálezu (a na kartě repa): proč nález skrýváš, zvolíš jednou klávesou."),
+        "Hiding a finding (a on the repo card): choose why you hide it with one key.",
         (
-            N_(
-                "Druh důvodu se uloží u výjimky v config.toml; vlastní důvod napíšeš textem, "
-                "Esc nic neskryje."
-            ),
-            N_(
-                "Nastavení (4) a příkaz repo-doctor config allowlist ukážou, které kontroly "
-                "skrýváš nejčastěji jako plané – jen z config.toml, nic se neodesílá."
-            ),
+            "The reason type is stored with the exception in config.toml; an own reason is typed as text, Esc hides nothing.",
+            "Settings (4) and the repo-doctor config allowlist command show which checks you hide most often as false positives – from config.toml only, nothing is sent.",
         ),
     ),
 }

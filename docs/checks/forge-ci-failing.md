@@ -1,15 +1,15 @@
-# forge-ci-failing – CI na výchozí branchi selhává
+# forge-ci-failing – CI fails on the default branch
 
-**Kategorie:** Hosting · **Severity:** MED · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** MED · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Poslední běh CI na výchozí branchi skončil chybou (GitHub Actions, Gitea/Forgejo Actions přes commit status, GitLab pipelines).
+The last CI run on the default branch failed (GitHub Actions, Gitea/Forgejo Actions via commit status, GitLab pipelines).
 
-## Proč to vadí
+## Why it matters
 
-Rozbitá hlavní větev blokuje ostatní a skrývá nové chyby.
+A broken main branch blocks others and hides new bugs.
 
-## Postup
+## Steps
 
-1. Otevři běh na webu (`w` v kartě repa) a oprav příčinu.
+1. Open the run on the web (`w` on the repo card) and fix the cause.

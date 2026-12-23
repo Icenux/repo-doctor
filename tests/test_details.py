@@ -22,7 +22,7 @@ def test_language_of_and_exclusions() -> None:
     assert details.language_of("src/app.py") == "Python"
     assert details.language_of("web/App.TSX") == "TypeScript"
     assert details.language_of("deploy/Dockerfile") == "Dockerfile"
-    assert details.language_of("README.md") is None  # prostý text se nepočítá
+    assert details.language_of("README.md") is None  # plain text does not count
     assert details.language_of("data.json") is None
     assert details.language_of("node_modules/x/index.js") is None
     assert details.language_of("static/app.min.js") is None
@@ -48,7 +48,7 @@ def test_ecosystems_managers_and_counts() -> None:
         dependencies=[
             Dependency("PyPI", "httpx", "1", "uv.lock", direct=True),
             Dependency("PyPI", "anyio", "1", "uv.lock"),
-            Dependency("PyPI", "anyio", "1", "uv.lock"),  # duplicita se počítá jednou
+            Dependency("PyPI", "anyio", "1", "uv.lock"),  # a duplicate counts once
             Dependency("npm", "react", "18", "web/pnpm-lock.yaml", direct=True),
         ]
     )
@@ -106,12 +106,12 @@ def test_forge_repo_fields() -> None:
 
 
 def test_layout_wraps_or_truncates() -> None:
-    items = [Text(f"položka-{i}") for i in range(6)]
-    wrapped = layout_items("HISTORIE", items, 40, wrap=True, p=p)
+    items = [Text(f"item-{i}") for i in range(6)]
+    wrapped = layout_items("HISTORY", items, 40, wrap=True, p=p)
     assert len(wrapped) > 1 and all(line.cell_len <= 40 for line in wrapped)
     assert wrapped[1].plain.startswith(" " * LABEL_W)
-    assert "položka-5" in "".join(line.plain for line in wrapped)
-    cut = layout_items("HISTORIE", items, 40, wrap=False, p=p)
+    assert "item-5" in "".join(line.plain for line in wrapped)
+    cut = layout_items("HISTORY", items, 40, wrap=False, p=p)
     assert len(cut) == 1 and cut[0].plain.endswith("…")
 
 
@@ -124,9 +124,9 @@ async def test_card_shows_details(tmp_path: Path) -> None:
         app.open_detail(infra.path)
         await pilot.pause()
         text = screen_text(app)
-        for needle in ("KÓD", "HCL", "64 %", "python (uv)", "HISTORIE", "tag v2.3.0", "★ 3"):
+        for needle in ("CODE", "HCL", "64 %", "python (uv)", "HISTORY", "tag v2.3.0", "★ 3"):
             assert needle in text, needle
         labels = [label for label, _ in detail_items(infra, app)]
-        assert labels == ["KÓD", "ZÁVISLOSTI", "HISTORIE", "NA HOSTINGU"]
-        bare = result.repos[1]  # bez detailů ze skenu zbude jen počet commitů ze stavu
-        assert [label for label, _ in detail_items(bare, app)] == ["HISTORIE"]
+        assert labels == ["CODE", "DEPENDENCIES", "HISTORY", "ON HOSTING"]
+        bare = result.repos[1]  # without scan details only the commit count from the status remains
+        assert [label for label, _ in detail_items(bare, app)] == ["HISTORY"]

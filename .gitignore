@@ -16,16 +16,16 @@ coverage.xml
 .ruff_cache/
 snapshot_report.html
 
-# lokální hlídač soukromí (nepatří do repa)
+# local privacy guard (does not belong in the repo)
 /privacy_guard.py
 /.privacy-guard.txt
 
-# vývojové dokumenty (jen lokálně, do repa nepatří)
+# development documents (local only, not in the repo)
 /CLAUDE.md
 /docs/DECISIONS.md
 /docs/REVIEW.md
 /docs/design/
 /docs/pr-screenshots/
 
-# pracovní složky asistenta (worktree, lokální nastavení)
+# assistant working folders (worktrees, local settings)
 /.claude/

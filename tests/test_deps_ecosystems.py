@@ -1,4 +1,4 @@
-"""Další ekosystémy závislostí (#166): Composer, Gradle/Maven, Ruby, NuGet, Pipfile, pdm, bun, Pub."""
+"""More dependency ecosystems (#166): Composer, Gradle/Maven, Ruby, NuGet, Pipfile, pdm, bun, Pub."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from tests.helpers import run
 from tests.timing import cpu_budget
 
 COMPOSER_JSON = """{
-  "name": "nekdo/proj",
+  "name": "someone/proj",
   "type": "project",
   "require": {"php": ">=8.1", "ext-json": "*", "guzzlehttp/guzzle": "^7.4"},
   "require-dev": {"phpunit/phpunit": "^10"}
@@ -25,18 +25,16 @@ COMPOSER_JSON = """{
 COMPOSER_LOCK = """{
   "packages": [
     {"name": "guzzlehttp/guzzle", "version": "7.4.0"},
-    {"name": "nekdo/lokalni", "version": "dev-main"}
+    {"name": "someone/local", "version": "dev-main"}
   ],
   "packages-dev": [{"name": "phpunit/phpunit", "version": "v10.5.1"}]
 }"""
-GEMFILE = (
-    'source "https://rubygems.org"\ngem "rails", "~> 7.1"\ngem "vlastni", path: "../vlastni"\n'
-)
+GEMFILE = 'source "https://rubygems.org"\ngem "rails", "~> 7.1"\ngem "custom", path: "../custom"\n'
 GEMFILE_LOCK = """\
 PATH
-  remote: ../vlastni
+  remote: ../custom
   specs:
-    vlastni (0.1.0)
+    custom (0.1.0)
 
 GEM
   remote: https://rubygems.org/
@@ -51,7 +49,7 @@ PLATFORMS
 
 DEPENDENCIES
   rails (~> 7.1)
-  vlastni!
+  custom!
 """
 NUGET_LOCK = """{
   "version": 1,
@@ -63,18 +61,18 @@ NUGET_LOCK = """{
     }
   }
 }"""
-PIPFILE = '[packages]\nrequests = "*"\nvlastni = {git = "https://example.com/x.git"}\n\n[dev-packages]\npytest = "*"\n'
+PIPFILE = '[packages]\nrequests = "*"\ncustom = {git = "https://example.com/x.git"}\n\n[dev-packages]\npytest = "*"\n'
 PIPFILE_LOCK = """{
   "_meta": {},
   "default": {
     "requests": {"version": "==2.19.0"},
-    "vlastni": {"git": "https://example.com/x.git", "ref": "abc"}
+    "custom": {"git": "https://example.com/x.git", "ref": "abc"}
   },
   "develop": {"pytest": {"version": "==8.0.0"}}
 }"""
 PDM_LOCK = '[[package]]\nname = "Flask"\nversion = "2.0.0"\n'
 BUN_LOCK = """{
-  // komentář
+  // comment
   "lockfileVersion": 1,
   "workspaces": {"": {"name": "proj", "dependencies": {"lodash": "^4.17.0"}}},
   "packages": {
@@ -83,7 +81,7 @@ BUN_LOCK = """{
     "proj-ui": ["proj-ui@workspace:packages/ui"],
   },
 }"""
-PACKAGE_JSON = '{"name": "proj", "dependencies": {"lodash": "^4.17.0", "chybi": "^1.0.0"}}'
+PACKAGE_JSON = '{"name": "proj", "dependencies": {"lodash": "^4.17.0", "missing-pkg": "^1.0.0"}}'
 PUBSPEC = "name: app\npublish_to: none\ndependencies:\n  flutter:\n    sdk: flutter\n  http: ^0.13.0\ndev_dependencies:\n  lints: ^3.0.0\n"
 PUBSPEC_LOCK = """\
 packages:
@@ -100,7 +98,7 @@ packages:
     dependency: "direct main"
     source: sdk
     version: "0.0.0"
-  vlastni:
+  custom:
     dependency: transitive
     source: git
     version: "1.0.0"
@@ -121,20 +119,20 @@ range = "[1.0,2.0)"
 [libraries]
 log4j-core = { module = "org.apache.logging.log4j:log4j-core", version.ref = "log4j" }
 okhttp = "com.squareup.okhttp3:okhttp:4.9.0"
-rozsah = { module = "org.example:rozsah", version.ref = "range" }
-bez = { group = "org.example", name = "bez-verze" }
+ranged = { module = "org.example:ranged", version.ref = "range" }
+noversion = { group = "org.example", name = "no-version" }
 """
 POM = """<project>
   <properties><jackson.version>2.9.8</jackson.version></properties>
   <dependencies>
-    <!-- <dependency><groupId>x</groupId><artifactId>komentar</artifactId><version>1.0</version></dependency> -->
+    <!-- <dependency><groupId>x</groupId><artifactId>commented</artifactId><version>1.0</version></dependency> -->
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
       <version>${jackson.version}</version>
     </dependency>
     <dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>[4.0,5.0)</version></dependency>
-    <dependency><groupId>org.example</groupId><artifactId>bez</artifactId></dependency>
+    <dependency><groupId>org.example</groupId><artifactId>noversion</artifactId></dependency>
   </dependencies>
 </project>"""
 
@@ -185,7 +183,7 @@ def test_parsers_and_direct() -> None:
         ("Maven", "com.fasterxml.jackson.core:jackson-databind", "2.9.8", True),
     }
     assert data.missing_locks == []
-    # jen vývojové: licence se u nich nekontroluje
+    # dev-only: their license is not checked
     assert {("Packagist", "phpunit/phpunit"), ("PyPI", "pytest"), ("Pub", "lints")} <= data.dev_only
 
 
@@ -195,7 +193,7 @@ def test_missing_locks_only_for_applications() -> None:
         "lib/composer.json": COMPOSER_JSON.replace('"type": "project",', ""),
         "b/Gemfile": GEMFILE,
         "gem/Gemfile": GEMFILE,
-        "gem/vlastni.gemspec": "",
+        "gem/custom.gemspec": "",
         "c/Pipfile": PIPFILE,
         "d/pubspec.yaml": PUBSPEC,
         "pkg/pubspec.yaml": PUBSPEC.replace("publish_to: none\n", ""),
@@ -254,7 +252,7 @@ def test_details_ecosystems() -> None:
 
 @respx.mock
 async def test_enrich_new_ecosystems_only_osv() -> None:
-    """Registry a licence nové ekosystémy neznají – žádný dotaz mimo OSV, žádná chyba."""
+    """Registries and licenses don't know the new ecosystems – no query besides OSV, no error."""
     respx.post(D.OSV_BATCH_URL).respond(json={"results": [{"vulns": [{"id": "GHSA-1"}]}, {}]})
     respx.get("https://api.osv.dev/v1/vulns/GHSA-1").respond(json={"summary": "x"})
     data = D.DepsData(
@@ -299,7 +297,7 @@ def test_lock_drift_new_ecosystems(tmp_path: Path) -> None:
         "composer.json": ["monolog/monolog"],
         "Gemfile": ["puma"],
         "Pipfile": ["black"],
-        "js/package.json": ["chybi"],
+        "js/package.json": ["missing-pkg"],
     }
 
 
@@ -313,12 +311,12 @@ def test_dependency_bot_new_manifests(tmp_path: Path) -> None:
     for name in ("composer.json", "Gemfile", "pom.xml", "build.gradle.kts", "app/App.csproj"):
         rb = RepoBuilder.create(tmp_path / name.replace("/", "_"))
         rb.write(name, "x").commit("x")
-        rb.remote("origin", "https://example.com/nekdo/proj.git")
+        rb.remote("origin", "https://example.com/someone/proj.git")
         assert run(DependencyBotMissing.id, rb.path), name
 
 
 def test_jsonc_trailing_comma_is_linear() -> None:
-    """Mnoho čárek a komentářů za sebou nesmí zpomalit čtení (žádný zpětný regex)."""
+    """Many commas and comments in a row must not slow down reading (no backtracking regex)."""
     import contextlib
     import time
 
@@ -331,7 +329,7 @@ def test_jsonc_trailing_comma_is_linear() -> None:
 
 
 def test_pubspec_yaml_aliases_are_not_expanded() -> None:
-    """Aliasy YAML (billion laughs) se nikdy nepřevádějí na řetězec."""
+    """YAML aliases (billion laughs) are never converted to a string."""
     bomb = "a: &a [x, x, x, x, x, x, x, x, x]\n"
     for i in range(1, 9):
         prev = chr(ord("a") + i - 1)

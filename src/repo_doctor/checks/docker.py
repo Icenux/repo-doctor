@@ -1,4 +1,4 @@
-"""Hygiena Dockerfile. Automaticky opravitelné je chybějící .dockerignore a USER ve finální fázi."""
+"""Dockerfile hygiene. A missing .dockerignore and USER in the final stage are fixable automatically."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from repo_doctor import templates
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.ci_platforms import pipe_to_shell
 from repo_doctor.eol import image_eol
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 from repo_doctor.secrets_scan import _looks_placeholder, entropy
 
@@ -19,7 +18,7 @@ SECRET_NAME = re.compile(r"(?i)(pass(word)?|secret|token|api[_-]?key|private[_-]
 
 
 def looks_secret(name: str, value: str) -> bool:
-    """Vypadá dvojice jméno=hodnota jako natvrdo zapsané tajemství (ne odkaz, cesta, URL)?"""
+    """Does the name=value pair look like a hard-coded secret (not a reference, path, URL)?"""
     return bool(
         SECRET_NAME.search(name)
         and not NOT_SECRET_SUFFIX.search(name)
@@ -33,14 +32,14 @@ def looks_secret(name: str, value: str) -> bool:
 
 _CHMOD_777 = re.compile(r"\bchmod\s+(-[A-Za-z]+\s+)*(0?777|a\+rwx)\b")
 _INSECURE_FLAGS = ("--no-check-certificate", "--insecure")
-# krátké volby curl, za kterými následuje hodnota (`-okernel.tgz`, `-d key=1`, `-u user:x`)
+# short curl options followed by a value (`-okernel.tgz`, `-d key=1`, `-u user:x`)
 _CURL_ARG_OPTS = frozenset("oduHAbcCeEFKmrTwxXyYzPQtU")
-# příkazy, které spouští další příkaz (`sudo curl -k`, `env X=1 curl -k`)
+# commands that run another command (`sudo curl -k`, `env X=1 curl -k`)
 _WRAPPERS = frozenset({"sudo", "doas", "env", "command", "exec", "time", "nohup", "nice"})
 
 
 def _curl_insecure(args: list[str]) -> bool:
-    """Má curl mezi krátkými volbami `-k`? Hodnota volby (`-okernel.tgz`) se nepočítá."""
+    """Does curl have `-k` among its short options? An option value (`-okernel.tgz`) does not count."""
     skip = False
     for arg in args:
         if skip:
@@ -54,13 +53,13 @@ def _curl_insecure(args: list[str]) -> bool:
             if flag == "k":
                 return True
             if flag in _CURL_ARG_OPTS:
-                skip = i == len(arg) - 1  # hodnota je až další slovo
+                skip = i == len(arg) - 1  # the value is the next word
                 break
     return False
 
 
 def _insecure_download(command: str) -> bool:
-    """`curl -k`, `wget --no-check-certificate` apod. – podle tokenů, bez regexu na celý řádek."""
+    """`curl -k`, `wget --no-check-certificate` etc. – by tokens, without a regex over the whole line."""
     for part in re.split(r"&&|\|\||[;|]", command):
         tokens = part.split()
         if not tokens:
@@ -112,11 +111,11 @@ _USER_INSTR = re.compile(r"^\s*USER\b", re.IGNORECASE)
 
 
 def add_user(text: str) -> str:
-    """Vloží `USER 65534:65534` před první CMD/ENTRYPOINT finální fáze (jinak na konec).
+    """Insert `USER 65534:65534` before the first CMD/ENTRYPOINT of the final stage (otherwise at the end).
 
-    Je-li ve finální fázi za CMD/ENTRYPOINT ještě jiné `USER` (např. `USER root`), platilo by
-    to pozdější – pak se nový řádek přidá na konec souboru (#259).
-    Řádek, který je pokračováním předchozího (`\\` na konci), se za začátek instrukce nebere."""
+    If the final stage has another `USER` after CMD/ENTRYPOINT (e.g. `USER root`), the later one
+    would win – then the new line is added at the end of the file (#259).
+    A line that continues the previous one (`\\` at the end) is not taken as an instruction start."""
     lines = text.splitlines(keepends=True)
     last_from, target = -1, -1
     user_after = False
@@ -143,7 +142,7 @@ def add_user(text: str) -> str:
 @register
 class DockerHygiene(Check):
     id = "docker-hygiene"
-    title = N_("Hygiena Dockerfile")
+    title = "Dockerfile hygiene"
     severity = Severity.MEDIUM
     category = Category.SECURITY
     fixable = True
@@ -160,7 +159,7 @@ class DockerHygiene(Check):
         if not repo.exists(".dockerignore"):
             findings.append(
                 self.finding(
-                    _("chybí .dockerignore – do build contextu se dostane .git, .env a další"),
+                    "no .dockerignore – .git, .env and more end up in the build context",
                     severity=Severity.LOW,
                     path=".dockerignore",
                     key="dockerignore",
@@ -171,9 +170,9 @@ class DockerHygiene(Check):
         return findings
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """.dockerignore a neprivilegovaný uživatel ve finální fázi (`USER 65534:65534`, #196)
-        v jednom patchi. Tagy, ADD z URL a ENV zůstávají návrhem (oprava by potřebovala síť
-        nebo znalost aplikace)."""
+        """.dockerignore and an unprivileged user in the final stage (`USER 65534:65534`, #196)
+        in one patch. Tags, ADD from a URL and ENV stay suggestions (fixing them would need the
+        network or knowledge of the application)."""
         changes: list[FileChange] = []
         parts: list[str] = []
         notes: list[str] = []
@@ -189,7 +188,7 @@ class DockerHygiene(Check):
                     old=repo.read_text(".dockerignore"),
                 )
             )
-            parts.append(_(".dockerignore (.git, .env, build výstupy)"))
+            parts.append(".dockerignore (.git, .env, build outputs)")
         users = sorted(
             {f.location.path for f in findings if f.key.endswith(":user") and f.location.path}
         )
@@ -199,25 +198,23 @@ class DockerHygiene(Check):
                 changes.append(
                     FileChange(path=path, action="replace", content=add_user(old), old=old)
                 )
-                parts.append(_("USER 65534:65534 v {path}").format(path=path))
+                parts.append(f"USER 65534:65534 in {path}")
         if not changes:
             return None
         if users:
             notes.append(
-                _(
-                    "Ověř build a běh: aplikace pod uživatelem nobody nesmí potřebovat port pod 1024 ani zápis mimo vlastní adresáře (jinak jim nastav vlastníka přes COPY --chown)."
-                )
+                "Check the build and the run: under the user nobody the app must not need a port below 1024 or writes outside its own directories (otherwise set their owner with COPY --chown)."
             )
         notes.append(
-            _("Úpravy Dockerfile (tagy, ADD z URL, ENV) jsou jen návrh – proveď je ručně.")
+            "Dockerfile changes (tags, ADD from a URL, ENV) are only suggestions – make them by hand."
         )
         return Patch(
             check_id=self.id,
-            title=_("Hygiena Dockerfile: .dockerignore a USER")
+            title="Dockerfile hygiene: .dockerignore and USER"
             if users and len(parts) > len(users)
-            else _("Spouštět kontejner bez roota (USER)")
+            else "Run the container without root (USER)"
             if users
-            else _("Přidat .dockerignore"),
+            else "Add .dockerignore",
             summary=", ".join(parts),
             changes=changes,
             notes=notes,
@@ -249,10 +246,8 @@ class DockerHygiene(Check):
                 if eol := image_eol(image, today):
                     findings.append(
                         self.finding(
-                            _(
-                                "FROM {image} – {series} nemá od {date} bezpečnostní aktualizace"
-                            ).format(image=image, series=eol[0], date=eol[1].isoformat()),
-                            title=_("Základní image bez podpory"),
+                            f"FROM {image} – {eol[0]} has had no security updates since {eol[1].isoformat()}",
+                            title="Unsupported base image",
                             path=path,
                             line=lineno,
                             key=f"{path}:eol:{eol[0]}",
@@ -264,10 +259,8 @@ class DockerHygiene(Check):
                 if tag is not None and tag != "latest":
                     findings.append(
                         self.finding(
-                            _(
-                                "FROM {image} není připnutý na digest – tag může autor image kdykoli přesunout"
-                            ).format(image=image),
-                            title=_("Základní image bez digestu"),
+                            f"FROM {image} is not pinned to a digest – the image author can move the tag at any time",
+                            title="Base image without a digest",
                             severity=Severity.LOW,
                             path=path,
                             line=lineno,
@@ -278,8 +271,8 @@ class DockerHygiene(Check):
                 elif tag is None or tag == "latest":
                     findings.append(
                         self.finding(
-                            _("FROM {image} – {tag}, build není reprodukovatelný").format(
-                                image=image, tag=_("tag :latest") if tag else _("bez tagu")
+                            "FROM {image} – {tag}, the build is not reproducible".format(
+                                image=image, tag="tag :latest" if tag else "no tag"
                             ),
                             path=path,
                             line=lineno,
@@ -294,9 +287,7 @@ class DockerHygiene(Check):
                     if looks_secret(name, value):
                         findings.append(
                             self.finding(
-                                _(
-                                    "{instr} {name} obsahuje tajemství – zůstane ve vrstvách image"
-                                ).format(instr=instr, name=name),
+                                f"{instr} {name} contains a secret – it stays in the image layers",
                                 severity=Severity.HIGH,
                                 path=path,
                                 line=lineno,
@@ -308,7 +299,7 @@ class DockerHygiene(Check):
                 if _CHMOD_777.search(rest):
                     findings.append(
                         self.finding(
-                            _("chmod 777 – soubory může měnit kdokoli v kontejneru"),
+                            "chmod 777 – anyone in the container can change the files",
                             severity=Severity.LOW,
                             path=path,
                             line=lineno,
@@ -319,10 +310,7 @@ class DockerHygiene(Check):
                 if _insecure_download(rest):
                     findings.append(
                         self.finding(
-                            _(
-                                "stahování bez ověření certifikátu (curl -k, "
-                                "--no-check-certificate) – obsah jde podvrhnout"
-                            ),
+                            "download without certificate verification (curl -k, --no-check-certificate) – the content can be tampered with",
                             path=path,
                             line=lineno,
                             key=f"{path}:insecure-download:{lineno}",
@@ -332,10 +320,8 @@ class DockerHygiene(Check):
                 if pipe := pipe_to_shell(rest):
                     findings.append(
                         self.finding(
-                            _("RUN stahuje skript a rovnou ho spouští ({cmd})").format(
-                                cmd=pipe[:80]
-                            ),
-                            title=_("curl | sh v Dockerfile"),
+                            f"RUN downloads a script and runs it right away ({pipe[:80]})",
+                            title="curl | sh in a Dockerfile",
                             path=path,
                             line=lineno,
                             key=f"{path}:pipe:{lineno}",
@@ -343,11 +329,11 @@ class DockerHygiene(Check):
                         )
                     )
             elif instr == "EXPOSE" and any(p.split("/")[0] == "22" for p in rest.split()):
-                # první výskyt má původní klíč (allowlist), další v souboru pořadové číslo
+                # the first occurrence keeps the original key (allowlist), later ones in the file get a sequence number
                 exposes += 1
                 findings.append(
                     self.finding(
-                        _("EXPOSE 22 – SSH server v kontejneru; na ladění použij docker exec"),
+                        "EXPOSE 22 – an SSH server in the container; use docker exec for debugging",
                         severity=Severity.LOW,
                         path=path,
                         line=lineno,
@@ -358,7 +344,7 @@ class DockerHygiene(Check):
             elif instr == "ADD" and re.search(r"\bhttps?://", rest):
                 findings.append(
                     self.finding(
-                        _("ADD z URL – použij RUN curl s ověřením kontrolního součtu"),
+                        "ADD from a URL – use RUN curl with a checksum check",
                         path=path,
                         line=lineno,
                         key=f"{path}:add:{lineno}",
@@ -368,19 +354,19 @@ class DockerHygiene(Check):
         if has_from and (final_user is None or final_user.split(":")[0] in {"root", "0"}):
             findings.append(
                 self.finding(
-                    _("kontejner běží pod rootem (ve finální fázi chybí USER)"),
+                    "the container runs as root (no USER in the final stage)",
                     path=path,
                     key=f"{path}:user",
                     kind="root-user",
                 )
             )
-        # z úprav Dockerfile je automatická jen USER (#196); tagy, ADD z URL a ENV jsou návrh
+        # of the Dockerfile changes only USER is automatic (#196); tags, ADD from URL and ENV are suggestions
         return [f.model_copy(update={"fixable": f.key == f"{path}:user"}) for f in findings]
 
 
 def _assignments(rest: str) -> list[tuple[str, str]]:
     if "=" not in rest.split(" ", 1)[0]:
-        # ENV KEY value (starší syntaxe)
+        # ENV KEY value (older syntax)
         parts = rest.split(None, 1)
         return [(parts[0], parts[1].strip("\"'") if len(parts) > 1 else "")] if parts else []
     result = []

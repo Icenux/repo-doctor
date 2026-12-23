@@ -1,16 +1,16 @@
-# forge-mirror-drift – Lokální výchozí branche se liší od hostingu
+# forge-mirror-drift – Local default branch differs from the hosting
 
-**Kategorie:** Hosting · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Porovná název výchozí branche a její poslední commit lokálně a na hostingu (jen přes API, bez fetch). Lokální náskok hlásí `unpushed`. Když je lokální větev jen pozadu za staženým upstreamem (`origin/main`) a ten odpovídá hostingu, chybí jen pull – to hlásí jednou `default-branch-behind`. Tady zůstává rozdíl názvu, hosting napřed před tím, co znají lokální refs (chybí fetch), a rozjeté větve (lokálně napřed i pozadu).
+Compares the default branch name and its last commit locally and on the hosting (API only, no fetch). Being ahead locally is reported by `unpushed`. When the local branch is only behind its fetched upstream (`origin/main`) and that matches the hosting, only a pull is missing – `default-branch-behind` reports that once. This check keeps a different name, a hosting ahead of what the local refs know (fetch missing) and diverged branches (ahead and behind locally).
 
-## Proč to vadí
+## Why it matters
 
-Pracuješ nad jiným stavem, než je na hostingu (typicky přejmenované `master` → `main`).
+You are working on a different state than the hosting has (typically `master` renamed to `main`).
 
-## Postup
+## Steps
 
-1. `git fetch` a `git pull --ff-only`.
-2. Při přejmenování: `git branch -m master main && git branch -u origin/main main && git remote set-head origin -a`.
+1. `git fetch` and `git pull --ff-only`.
+2. After a rename: `git branch -m master main && git branch -u origin/main main && git remote set-head origin -a`.

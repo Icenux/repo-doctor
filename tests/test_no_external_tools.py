@@ -1,11 +1,12 @@
-"""Ochrana principu „repo-doctor funguje hned po instalaci“ (#71).
+"""Guard for the principle "repo-doctor works right after installation" (#71).
 
-Aplikace se instaluje z balíčku a po instalaci musí fungovat bez dalších programů – stačí `git`.
-Nic, co by uživatel musel doinstalovat (`uv`, `npm`, `pip`, `cargo`, `go`…), se nesmí stát
-podmínkou funkce, a repo-doctor je nesmí spouštět místo uživatele. Volitelné programy (`gitleaks`,
-`notify-send`, `xdg-open`, `wl-copy`, `gpg`, `systemctl`, `sendmail`) mají záložní chování
-a zapisují se sem výslovně. Přidáváš-li další, zapiš ho do `OPTIONAL_PROGRAMS` s důvodem
-a ujisti se, že bez něj aplikace funguje dál (jen s vypnutou funkcí).
+The app is installed from a package and must work after installation without other programs –
+`git` is enough. Nothing the user would have to install (`uv`, `npm`, `pip`, `cargo`, `go`…) may
+become a requirement for a feature, and repo-doctor must not run them on the user's behalf.
+Optional programs (`gitleaks`, `notify-send`, `xdg-open`, `wl-copy`, `gpg`, `systemctl`,
+`sendmail`) have a fallback and are listed here explicitly. If you add another one, put it in
+`OPTIONAL_PROGRAMS` with a reason and make sure the app keeps working without it (only with the
+feature turned off).
 """
 
 from __future__ import annotations
@@ -15,17 +16,17 @@ from pathlib import Path
 
 SRC = Path(__file__).parent.parent / "src" / "repo_doctor"
 
-# moduly, které smějí spouštět programy (git je vždy povinný, ostatní jsou volitelné)
+# modules that may run programs (git is always required, the others are optional)
 PROCESS_MODULES = {
-    "gitwrap.py",  # git – jediný povinný program
-    "tools.py",  # volitelné nástroje: instalace přes správce balíčků distribuce
-    "update.py",  # ověření podpisu aktualizace (gpg, volitelně)
+    "gitwrap.py",  # git – the only required program
+    "tools.py",  # optional tools: installation via the distribution's package manager
+    "update.py",  # update signature verification (gpg, optional)
     "notify.py",  # notify-send, sendmail
     "schedule.py",  # systemctl --user
-    "forges/tokens.py",  # pomocník pro tokeny hostingu
+    "forges/tokens.py",  # helper for hosting tokens
     "tui/util.py",  # xdg-open, wl-copy, editor
-    "tui/screens/detail.py",  # otevření v editoru
-    "checks/secrets.py",  # gitleaks (volitelný, záloha je vlastní skener)
+    "tui/screens/detail.py",  # opening in an editor
+    "checks/secrets.py",  # gitleaks (optional, the built-in scanner is the fallback)
 }
 OPTIONAL_PROGRAMS = {
     "gpg",
@@ -39,7 +40,7 @@ OPTIONAL_PROGRAMS = {
     "sudo",
     "gitleaks",
 }
-# správci balíčků a jazykové nástroje, které se nesmí spouštět ani vyžadovat
+# package managers and language tools that must not be run or required
 FORBIDDEN = {
     "uv",
     "uvx",
@@ -94,9 +95,9 @@ def test_only_known_modules_start_processes() -> None:
         if "subprocess" in imports and rel not in PROCESS_MODULES:
             offenders.append(rel)
     assert not offenders, (
-        f"{offenders} spouští programy. repo-doctor musí fungovat po instalaci bez dalších nástrojů "
-        "(stačí git) – řešení napiš v Pythonu, viz repo_doctor/lockfiles. Je-li program opravdu "
-        "volitelný, přidej modul do PROCESS_MODULES v tests/test_no_external_tools.py."
+        f"{offenders} run programs. repo-doctor must work after installation without other tools "
+        "(git is enough) – write the solution in Python, see repo_doctor/lockfiles. If the program "
+        "is really optional, add the module to PROCESS_MODULES in tests/test_no_external_tools.py."
     )
 
 
@@ -113,12 +114,12 @@ def test_no_package_manager_is_looked_up_or_run() -> None:
                 if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
                     first = node.elts[0]
                     if isinstance(first, ast.Constant) and first.value in FORBIDDEN:
-                        offenders.append(f"{rel}:{node.lineno}: příkaz {first.value!r}")
+                        offenders.append(f"{rel}:{node.lineno}: command {first.value!r}")
     assert not offenders, offenders
 
 
 def test_lockfile_fix_needs_no_program() -> None:
-    """Oprava lockfilů je čistý Python: balíček `lockfiles` ani kontrola závislostí nic nespouští."""
+    """Fixing lockfiles is pure Python: neither the `lockfiles` package nor the dependency check runs anything."""
     for rel in [
         *(p.relative_to(SRC).as_posix() for p in (SRC / "lockfiles").glob("*.py")),
         "checks/deps.py",

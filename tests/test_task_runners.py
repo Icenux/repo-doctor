@@ -1,4 +1,4 @@
-"""Testy spouštěné nepřímo přes make, npm/pnpm/yarn, just (#253) – kontrola `tests-not-in-ci`."""
+"""Tests run indirectly via make, npm/pnpm/yarn, just (#253) – the `tests-not-in-ci` check."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def test_make_target_running_tests_is_recognized(tmp_path: Path) -> None:
 
 
 def test_make_build_only_is_still_reported(tmp_path: Path) -> None:
-    """Makefile s testy nestačí – CI musí cíl s testy opravdu volat."""
+    """A Makefile with tests is not enough – CI must actually call the target with the tests."""
     ci = "jobs:\n  b:\n    steps:\n      - run: make build\n      - run: make fmt\n"
     rb = _repo(tmp_path, ci, {"Makefile": MAKEFILE})
     (f,) = run("tests-not-in-ci", rb.path)
@@ -60,7 +60,7 @@ def test_make_build_only_is_still_reported(tmp_path: Path) -> None:
 
 def test_make_prerequisites_default_and_recursion() -> None:
     r = _resolver({"Makefile": MAKEFILE})
-    assert r.runs_tests("make")  # výchozí cíl all → test → go test
+    assert r.runs_tests("make")  # default target all → test → go test
     assert _resolver({"Makefile": MAKEFILE}).runs_tests("make -j4 all")
     sub = {
         "Makefile": "ci: lint\n\t$(MAKE) -C sub unit\nlint:\n\techo lint\n",
@@ -77,14 +77,14 @@ def test_make_cycles_and_limits_terminate() -> None:
     loop = {"Makefile": "a: b\n\t$(MAKE) b\nb: a\n\t$(MAKE) a\n"}
     assert not _resolver(loop).runs_tests("make a")
     deep = "".join(f"t{i}:\n\t$(MAKE) t{i + 1}\n" for i in range(20)) + "t20:\n\tpytest\n"
-    assert not _resolver({"Makefile": deep}).runs_tests("make t0")  # hlouběji než MAX_DEPTH
+    assert not _resolver({"Makefile": deep}).runs_tests("make t0")  # deeper than MAX_DEPTH
     assert _resolver({"Makefile": deep}).runs_tests("make t17")
 
 
 def test_make_does_not_leave_repo_or_take_yaml_keys() -> None:
     files = {"Makefile": "test:\n\tpytest\n"}
     assert not _resolver(files).runs_tests("make -C ../other test")
-    assert not _resolver(files).runs_tests("make: true\n")  # klíč v YAML, ne volání
+    assert not _resolver(files).runs_tests("make: true\n")  # a YAML key, not a call
     assert not _resolver(files).runs_tests("cmake --build .\n")
 
 
@@ -99,7 +99,9 @@ def test_npm_scripts() -> None:
     assert _resolver(files).runs_tests("pnpm unit")
     assert _resolver(files).runs_tests("yarn run --silent ci")
     assert not _resolver(files).runs_tests("npm run build")
-    assert not _resolver(files).runs_tests("npm test")  # výchozí zástupný skript npm init
+    assert not _resolver(files).runs_tests(
+        "npm test"
+    )  # the default placeholder script from npm init
     assert not _resolver(files).runs_tests("yarn install")
     web = {"web/package.json": '{"scripts": {"check": "jest"}}'}
     assert _resolver(web).runs_tests("npm --prefix web run check")
@@ -121,7 +123,7 @@ def test_just_recipes() -> None:
     files = {"justfile": justfile}
     assert _resolver(files).runs_tests("just ci")
     assert _resolver(files).runs_tests("just t")
-    assert not _resolver(files).runs_tests("just")  # první recept je jen lint
+    assert not _resolver(files).runs_tests("just")  # the first recipe is only lint
     assert not _resolver(files).runs_tests("just lint")
 
 
@@ -137,13 +139,13 @@ def test_unreadable_or_huge_runner_files_are_ignored(tmp_path: Path) -> None:
     big = "unit:\n\tgo test ./...\n" + "# x\n" * (task_runners.MAX_KB * 300)
     rb = _repo(tmp_path, "steps:\n  - run: make unit\n", {"Makefile": big})
     assert len(run("tests-not-in-ci", rb.path)) == 1
-    assert not _resolver({"package.json": "{nejde"}).runs_tests("npm run x")
+    assert not _resolver({"package.json": "{invalid"}).runs_tests("npm run x")
     assert not _resolver({}).runs_tests("make test-all && just ci && npm run t")
 
 
-# Vyrobené řádky pro výrazy nad obsahem souborů (#265): mezery, opakované ` x`, dlouhé seznamy
-# cílů, řádky bez dvojtečky. Původní `_MAKE_RULE` / `_JUST_RECIPE` na nich běžely kvadraticky
-# až kubicky (řádek o pár tisících mezer = sekundy až minuty), opravené lineárně.
+# Crafted lines for the patterns over file content (#265): spaces, repeated ` x`, long target
+# lists, lines without a colon. The original `_MAKE_RULE` / `_JUST_RECIPE` ran on them quadratically
+# or even cubically (a line of a few thousand spaces = seconds to minutes), the fixed ones linearly.
 def _hostile_lines(n: int) -> list[str]:
     half = n // 2
     bodies = [" " * n, "\t" * n, " x" * half, "a " * half, "a-" * half, "a:" * half]
@@ -169,13 +171,13 @@ _LINE_PATTERNS = {
 
 
 def test_every_line_regex_is_linear_on_crafted_lines() -> None:
-    """Každý výraz modulu na vyrobených řádcích délky MAX_LINE skončí hned (#265).
+    """Every pattern of the module finishes immediately on crafted lines of length MAX_LINE (#265).
 
-    Měří se čas procesoru, ne hodin – na vytíženém stroji test nezačne padat. Mez je štědrá:
-    neopravené výrazy potřebují na stejném vstupu minuty.
+    CPU time is measured, not wall-clock time – the test will not start failing on a busy machine. The limit is generous:
+    the unfixed patterns need minutes on the same input.
     """
     names = {n for n, v in vars(task_runners).items() if isinstance(v, re.Pattern)}
-    assert names == set(_LINE_PATTERNS)  # nový výraz v modulu → doplnit sem
+    assert names == set(_LINE_PATTERNS)  # a new pattern in the module → add it here
     lines = _hostile_lines(task_runners.MAX_LINE)
     started = time.process_time()
     for name, mode in _LINE_PATTERNS.items():
@@ -191,11 +193,11 @@ def test_every_line_regex_is_linear_on_crafted_lines() -> None:
 
 
 def test_crafted_makefile_and_justfile_stay_fast(tmp_path: Path) -> None:
-    """Celý průchod přes vyrobený Makefile a justfile i kontrolou `tests-not-in-ci` (#265)."""
-    long_targets = " ".join(f"t{i}" for i in range(5000))  # nad MAX_LINE → přeskočí se
-    hostile = "\n".join(_hostile_lines(400)) + "\n"  # soubor pod MAX_KB
+    """A full pass over a crafted Makefile and justfile and through the `tests-not-in-ci` check (#265)."""
+    long_targets = " ".join(f"t{i}" for i in range(5000))  # over MAX_LINE → skipped
+    hostile = "\n".join(_hostile_lines(400)) + "\n"  # a file under MAX_KB
     makefile = "a" + " " * 20000 + "\n" + hostile + long_targets + ": x\nunit:\n\tgo test\n"
-    makefile += "x: \\\n" + " \\\n" * 5000 + "y\n"  # pokračování řádku spojená do jednoho
+    makefile += "x: \\\n" + " \\\n" * 5000 + "y\n"  # line continuations joined into one
     justfile = "a" + " x" * 10000 + "\n" + hostile + "ci:\n    pytest\n"
     files = {"Makefile": makefile, "justfile": justfile}
     started = time.process_time()
@@ -216,12 +218,12 @@ def test_long_lines_are_skipped_but_rules_around_them_work() -> None:
         "Makefile": "unit:\n" + long_recipe + "\tgo test\n" + big_rule,
         "justfile": "ci:\n    echo " + "x" * task_runners.MAX_LINE + "\n    pytest\n",
     }
-    assert _resolver(files).runs_tests("make unit")  # dlouhý řádek receptu nevadí zbytku
-    assert not _resolver(files).runs_tests("make big")  # dlouhé pravidlo se nečte
+    assert _resolver(files).runs_tests("make unit")  # a long recipe line does not affect the rest
+    assert not _resolver(files).runs_tests("make big")  # a long rule is not read
     assert _resolver(files).runs_tests("just ci")
 
 
-# Původní výrazy z #253 (kvadratické / kubické) – jen jako vzor chování pro krátké řádky.
+# The original patterns from #253 (quadratic / cubic) – only as a reference behaviour for short lines.
 _OLD_MAKE_RULE = re.compile(r"^([^\t#\s=:][^=:#]*?)\s*::?(?!=)\s*(.*)$")
 _OLD_MAKE_INCLUDE = re.compile(r"^-?s?include\s+(.+)$")
 _OLD_JUST_RECIPE = re.compile(r"^@?([A-Za-z_][\w-]*)(?:\s+[^:=]*?)?\s*:(?!=)\s*(.*)$")
@@ -263,7 +265,7 @@ def _norm(m: re.Match[str] | None) -> tuple[list[str], list[str]] | None:
 
 
 def test_rewritten_rule_regexes_behave_like_the_old_ones() -> None:
-    """Přepsané výrazy (#265) dávají na běžných řádcích totéž co původní (až na mezery)."""
+    """The rewritten patterns (#265) give the same as the original ones on ordinary lines (except for spaces)."""
     pairs = [
         (_OLD_MAKE_RULE, task_runners._MAKE_RULE),
         (_OLD_JUST_RECIPE, task_runners._JUST_RECIPE),

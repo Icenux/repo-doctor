@@ -39,35 +39,35 @@ async def test_github_full(caplog: pytest.LogCaptureFixture) -> None:
     install_log_redaction()
     api = "https://api.github.com"
     repo_json = {
-        "full_name": "nekdo/x",
+        "full_name": "someone/x",
         "default_branch": "main",
         "private": True,
         "archived": False,
-        "html_url": "https://github.com/nekdo/x",
-        "ssh_url": "git@github.com:nekdo/x.git",
-        "clone_url": "https://github.com/nekdo/x.git",
+        "html_url": "https://github.com/someone/x",
+        "ssh_url": "git@github.com:someone/x.git",
+        "clone_url": "https://github.com/someone/x.git",
         "pushed_at": "2026-09-01T10:00:00Z",
     }
     user_route = respx.get(f"{api}/user").respond(
-        json={"login": "nekdo"}, headers={"X-OAuth-Scopes": "repo, read:org"}
+        json={"login": "someone"}, headers={"X-OAuth-Scopes": "repo, read:org"}
     )
     respx.get(f"{api}/user/repos", params={"page": "2"}).respond(
-        json=[{**repo_json, "full_name": "nekdo/y"}]
+        json=[{**repo_json, "full_name": "someone/y"}]
     )
     respx.get(f"{api}/user/repos").respond(
         json=[repo_json], headers={"Link": f'<{api}/user/repos?page=2>; rel="next"'}
     )
-    respx.get(f"{api}/repos/nekdo/x").respond(json=repo_json)
-    respx.get(f"{api}/repos/nekdo/x/branches/main").respond(
+    respx.get(f"{api}/repos/someone/x").respond(json=repo_json)
+    respx.get(f"{api}/repos/someone/x/branches/main").respond(
         json={"commit": {"sha": "abc"}, "protected": True}
     )
-    respx.get(f"{api}/repos/nekdo/x/actions/runs").respond(
+    respx.get(f"{api}/repos/someone/x/actions/runs").respond(
         json={"workflow_runs": [{"status": "in_progress"}]}
     )
-    respx.get(f"{api}/repos/nekdo/x/dependabot/alerts").respond(403)
-    respx.get(f"{api}/repos/nekdo/x/secret-scanning/alerts").respond(json=[{}, {}])
-    respx.get(f"{api}/repos/nekdo/x/code-scanning/alerts").respond(404)
-    respx.get(f"{api}/repos/nekdo/x/issues").respond(
+    respx.get(f"{api}/repos/someone/x/dependabot/alerts").respond(403)
+    respx.get(f"{api}/repos/someone/x/secret-scanning/alerts").respond(json=[{}, {}])
+    respx.get(f"{api}/repos/someone/x/code-scanning/alerts").respond(404)
+    respx.get(f"{api}/repos/someone/x/issues").respond(
         json=[
             {"number": 1, "title": "t", "updated_at": "2026-01-01T00:00:00Z", "pull_request": {}},
             {"number": 2, "title": "i"},
@@ -76,10 +76,10 @@ async def test_github_full(caplog: pytest.LogCaptureFixture) -> None:
     forge = build_forge(gh(), token=TOKEN)
     with caplog.at_level(logging.DEBUG):
         report = await forge.test_connection()
-        snap = await forge.snapshot("nekdo/x")
+        snap = await forge.snapshot("someone/x")
     await forge.client.aclose()
-    assert report.ok and report.user == "nekdo" and report.repo_count == 2
-    assert any("široká práva" in w for w in report.warnings)
+    assert report.ok and report.user == "someone" and report.repo_count == 2
+    assert any("broad permissions" in w for w in report.warnings)
     assert user_route.calls[0].request.headers["authorization"] == f"Bearer {TOKEN}"
     assert (
         snap.repo
@@ -105,7 +105,7 @@ async def test_github_ci_states_and_missing() -> None:
         ([{"status": "completed", "conclusion": "success"}], "success"),
         ([{"status": "completed", "conclusion": "timed_out"}], "failure"),
         ([{"status": "completed", "conclusion": "cancelled"}], "none"),
-        # běh, který pouští sám GitHub (graf závislostí), není CI projektu (#285)
+        # a run started by GitHub itself (dependency graph) is not project CI (#285)
         (
             [
                 {"status": "completed", "conclusion": "failure", "event": "dynamic"},
@@ -124,14 +124,14 @@ async def test_github_ci_states_and_missing() -> None:
     respx.get(f"{api}/repos/o/gone").respond(404)
     respx.get(f"{api}/repos/o/secret").respond(403)
     snap = await forge.snapshot("o/gone")
-    assert snap.repo is None and "nezná" in (snap.missing_reason or "")
+    assert snap.repo is None and "does not know" in (snap.missing_reason or "")
     snap = await forge.snapshot("o/secret")
-    assert "přístup" in (snap.missing_reason or "")
-    # #144: důvod odmítnutí od hostingu (politika organizace) se uživateli ukáže
+    assert "no access" in (snap.missing_reason or "")
+    # #144: the reason for the hosting refusal (organization policy) is shown to the user
     policy = "The 'o' organization forbids access via a fine-grained personal access tokens"
     respx.get(f"{api}/repos/o/policy").respond(403, json={"message": policy})
     snap = await forge.snapshot("o/policy")
-    assert "přístup" in (snap.missing_reason or "") and policy in (snap.missing_reason or "")
+    assert "no access" in (snap.missing_reason or "") and policy in (snap.missing_reason or "")
     respx.get(f"{api}/repos/o/r").respond(json={"full_name": "o/r", "default_branch": "main"})
     respx.get(f"{api}/repos/o/r/branches/main").respond(500)
     respx.get(f"{api}/repos/o/r/dependabot/alerts").respond(404)
@@ -161,23 +161,25 @@ async def test_github_invalid_token_and_rate_limit() -> None:
     )
     forge.client.cache._mem.clear()
     report = await forge.test_connection()
-    assert not report.ok and "rate-limit" in (report.error or "")
+    assert not report.ok and "rate limit exhausted" in (report.error or "")
     await forge.client.aclose()
 
 
 @respx.mock
 async def test_github_unauthenticated() -> None:
     api = "https://api.github.com"
-    respx.get(f"{api}/users/nekdo").respond(json={"login": "nekdo"})
-    respx.get(f"{api}/users/nekdo/repos").respond(json=[])
-    respx.get(f"{api}/repos/nekdo/pub").respond(json={"full_name": "nekdo/pub", "private": False})
-    respx.get(f"{api}/repos/nekdo/priv").respond(404)
-    forge = build_forge(gh(user="nekdo"), token=None)
+    respx.get(f"{api}/users/someone").respond(json={"login": "someone"})
+    respx.get(f"{api}/users/someone/repos").respond(json=[])
+    respx.get(f"{api}/repos/someone/pub").respond(
+        json={"full_name": "someone/pub", "private": False}
+    )
+    respx.get(f"{api}/repos/someone/priv").respond(404)
+    forge = build_forge(gh(user="someone"), token=None)
     report = await forge.test_connection()
     assert report.ok and any("60" in w for w in report.warnings)
     assert "authorization" not in {k.lower() for k in forge.client._client.headers}
-    assert await forge.public_visibility("nekdo/pub") == "public"  # type: ignore[attr-defined]
-    assert await forge.public_visibility("nekdo/priv") == "unknown"  # type: ignore[attr-defined]
+    assert await forge.public_visibility("someone/pub") == "public"  # type: ignore[attr-defined]
+    assert await forge.public_visibility("someone/priv") == "unknown"  # type: ignore[attr-defined]
     assert not (await build_forge(gh(), token=None).test_connection()).ok
     assert await build_forge(gh(), token=None).list_repos() == []
     await forge.client.aclose()
@@ -228,7 +230,9 @@ async def test_forgejo_full() -> None:
             {"number": 5, "title": "PR", "pull_request": {}, "updated_at": "2025-01-01T00:00:00Z"}
         ]
     )
-    gitea_token = "gitea-" + "token-123456"  # skládáno za běhu, aby to skener nehlásil
+    gitea_token = (
+        "gitea-" + "token-123456"
+    )  # assembled at runtime so the scanner does not report it
     forge = build_forge(fj(token_source="none", verify_tls=False), token=gitea_token)
     report = await forge.test_connection()
     assert report.ok and report.repo_count == 1
@@ -282,7 +286,7 @@ async def test_forgejo_unreachable() -> None:
     respx.route(host="git.home.ts.net").mock(side_effect=httpx.ConnectError("no route to host"))
     forge = build_forge(fj(), token="tok-123456")
     report = await forge.test_connection()
-    assert not report.ok and "nedostupné" in (report.error or "")
+    assert not report.ok and "unavailable" in (report.error or "")
     await forge.client.aclose()
 
 
@@ -357,7 +361,7 @@ async def test_gitlab_variants() -> None:
         ForgeConfig(name="g", type="gitlab", url="https://gl.self.example"), token="t" * 20
     )
     rep = await tok.test_connection()
-    assert rep.ok and any("nejde ověřit" in w for w in rep.warnings)
+    assert rep.ok and any("cannot be verified" in w for w in rep.warnings)
     none = build_forge(
         ForgeConfig(name="g", type="gitlab", url="https://gl.self.example"), token=None
     )
@@ -366,7 +370,7 @@ async def test_gitlab_variants() -> None:
         await f.client.aclose()
 
 
-# ----------------------------------------------------------------------------- tokeny
+# ----------------------------------------------------------------------------- tokens
 def test_token_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MY_TOK", " abcdef123456 \n")
     assert resolve_token(gh(token_env="MY_TOK")).reveal() == "abcdef123456"  # type: ignore[union-attr]
@@ -376,7 +380,7 @@ def test_token_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     assert resolve_token(gh()) is None
     tok = resolve_token(gh(token_source="keyring"), keyring_get=lambda n: "kr-token-123456")
     assert tok is not None and tok.reveal() == "kr-token-123456"
-    with pytest.raises(TokenError, match="klíčence"):
+    with pytest.raises(TokenError, match="in the keyring"):
         resolve_token(gh(token_source="keyring"), keyring_get=lambda n: None)
     tok = resolve_token(gh(token_cmd="pass show x"), cmd_runner=lambda c, t: "cmd-token-123456")
     assert tok is not None and tok.reveal() == "cmd-token-123456"
@@ -389,22 +393,22 @@ def test_token_cmd_runner_never_leaks(tmp_path: Path) -> None:
     with pytest.raises(TokenError) as exc:
         _run_cmd(f"{py} -c \"import sys; print('{secret}'); sys.exit(3)\"", 5)
     assert secret not in str(exc.value) and "3" in str(exc.value)
-    with pytest.raises(TokenError, match="nalezen"):
+    with pytest.raises(TokenError, match="was not found"):
         _run_cmd("/nonexistent/prog", 5)
-    with pytest.raises(TokenError, match="žádný výstup"):
+    with pytest.raises(TokenError, match="no output"):
         _run_cmd(f"{py} -c pass", 5)
-    with pytest.raises(TokenError, match="nedoběhl"):
+    with pytest.raises(TokenError, match="did not finish"):
         _run_cmd(f'{py} -c "import time; time.sleep(3)"', 0.2)
-    with pytest.raises(TokenError, match="prázdný"):
+    with pytest.raises(TokenError, match="is empty"):
         _run_cmd("", 5)
-    # potomek na pozadí drží stdout otevřený – timeout musí platit i tak (dřív to viselo)
+    # a background child keeps stdout open – the timeout must still apply (it used to hang)
     import time
 
     start = time.monotonic()
-    with pytest.raises(TokenError, match="nedoběhl"):
+    with pytest.raises(TokenError, match="did not finish"):
         _run_cmd("sh -c 'sleep 30 & echo tok-123456; wait'", 0.5)
     assert time.monotonic() - start < 5
-    with pytest.raises(TokenError, match="rozparsovat"):
+    with pytest.raises(TokenError, match="cannot be parsed"):
         _run_cmd('"unclosed', 5)
 
 
@@ -434,7 +438,7 @@ def test_keyring_functions(monkeypatch: pytest.MonkeyPatch) -> None:
     tok = resolve_token(ForgeConfig(name="gh", type="github", token_source="keyring"))
     assert tok is not None and tok.reveal() == "stored-token-1234"
     tokens.delete_from_keyring("gh")
-    tokens.delete_from_keyring("gh")  # neexistující – bez chyby
+    tokens.delete_from_keyring("gh")  # nonexistent – no error
     assert tokens._keyring_get("gh") is None
 
     class Broken(Mem):
@@ -445,9 +449,9 @@ def test_keyring_functions(monkeypatch: pytest.MonkeyPatch) -> None:
             raise RuntimeError("dbus")
 
     keyring.set_keyring(Broken())
-    with pytest.raises(TokenError, match="není dostupná"):
+    with pytest.raises(TokenError, match="is not available"):
         tokens._keyring_get("gh")
-    with pytest.raises(TokenError, match="nelze uložit"):
+    with pytest.raises(TokenError, match="cannot be stored"):
         tokens.store_in_keyring("gh", "x" * 10)
 
 
@@ -478,7 +482,7 @@ def test_parse_time() -> None:
     assert parse_time("2026-01-01T00:00:00") == datetime(2026, 1, 1, tzinfo=UTC)
 
 
-# ----------------------------------------------------------------------------- kontroly hostingu
+# ----------------------------------------------------------------------------- hosting checks
 def snap_for(**kw: Any) -> ForgeSnapshot:
     base: dict[str, Any] = {"forge": "github", "kind": "github", "owner_path": "o/r"}
     base.update(kw)
@@ -491,11 +495,11 @@ def test_forge_checks(tmp_path: Path) -> None:
     repo = ForgeRepo("o/r", "main", False)
     from repo_doctor.checks import SkipCheck
 
-    with pytest.raises(SkipCheck, match="nepatří"):
+    with pytest.raises(SkipCheck, match="does not belong"):
         run("forge-ci-failing", rb.path)
-    unknown = snap_for(missing_reason="hosting repo nezná")
+    unknown = snap_for(missing_reason="the hosting does not know the repo")
     (f,) = run("forge-unknown-remote", rb.path, forge_snapshot=unknown)
-    assert "nezná" in f.message
+    assert "does not know" in f.message
     with pytest.raises(SkipCheck):
         run("forge-ci-failing", rb.path, forge_snapshot=unknown)
     assert run("forge-unknown-remote", rb.path, forge_snapshot=snap_for(repo=repo)) == []
@@ -528,14 +532,14 @@ def test_forge_checks(tmp_path: Path) -> None:
         ],
     )
     drift = run("forge-mirror-drift", rb.path, forge_snapshot=bad)
-    assert any("lokálně main, na hostingu master" in f.message for f in drift)
+    assert any("main locally, master on the hosting" in f.message for f in drift)
     (ci,) = run("forge-ci-failing", rb.path, forge_snapshot=bad)
     assert "(#142)" in ci.message
     assert len(run("forge-no-branch-protection", rb.path, forge_snapshot=bad)) == 1
     alerts = {f.key: f for f in run("forge-security-alerts", rb.path, forge_snapshot=bad)}
     assert set(alerts) == {"dependabot", "secret_scanning"}
     (stale,) = run("forge-stale-prs", rb.path, forge_snapshot=bad)
-    assert "1 otevřený PR a 1 issue" in stale.message
+    assert "1 open PR and 1 issue" in stale.message
     with pytest.raises(SkipCheck):
         run("forge-security-alerts", rb.path, forge_snapshot=snap_for(repo=repo))
     with pytest.raises(SkipCheck):
@@ -549,7 +553,7 @@ def test_mirror_drift_variants(tmp_path: Path) -> None:
     old = rb.head()
     rb.write("n.txt", "n").commit()
     repo = ForgeRepo("o/r", "main", False)
-    # lokálně napřed – to hlásí `unpushed`, ne drift
+    # ahead locally – reported by `unpushed`, not drift
     assert (
         run(
             "forge-mirror-drift",
@@ -569,14 +573,14 @@ def test_mirror_drift_variants(tmp_path: Path) -> None:
 
 
 def test_mirror_drift_behind_fetched_upstream_is_reported_once(tmp_path: Path) -> None:
-    """Lokální main jen pozadu za staženým origin/main = hosting: hlásí jen default-branch-behind
-    (#285). Když hosting ukazuje jinam, než ví lokální refs, drift zůstává."""
+    """Local main only behind the fetched origin/main = hosting: only default-branch-behind reports
+    it (#285). When the hosting points elsewhere than the local refs know, the drift stays."""
     rb, bare = with_remote(tmp_path)
-    other = tmp_path / "jinde"
+    other = tmp_path / "elsewhere"
     git(tmp_path, "clone", "-q", str(bare), str(other))
     git(other, "config", "user.name", "Test Tester")
     git(other, "config", "user.email", "test@example.invalid")
-    pushed = RepoBuilder(other).write("x.txt", "x").commit("nový")
+    pushed = RepoBuilder(other).write("x.txt", "x").commit("new")
     git(other, "push", "-q", "origin", "main")
     rb.git("fetch", "-q", "origin")
     repo = ForgeRepo("o/r", "main", False)
@@ -584,13 +588,13 @@ def test_mirror_drift_behind_fetched_upstream_is_reported_once(tmp_path: Path) -
     assert run("forge-mirror-drift", rb.path, forge_snapshot=same) == []
     (behind,) = run("default-branch-behind", rb.path)
     assert behind.data["count"] == 1
-    # hosting má novější stav, než zná origin/main – skutečný rozdíl, hlásí se
-    newer = RepoBuilder(other).write("y.txt", "y").commit("ještě novější")
+    # the hosting is newer than origin/main knows – a real difference, reported
+    newer = RepoBuilder(other).write("y.txt", "y").commit("even newer")
     git(other, "push", "-q", "origin", "main")
     (f,) = run(
         "forge-mirror-drift", rb.path, forge_snapshot=snap_for(repo=repo, default_branch_sha=newer)
     )
-    assert "chybí fetch" in f.message
+    assert "fetch needed" in f.message
     rb.git("fetch", "-q", "origin")
     assert (
         run(
@@ -600,8 +604,8 @@ def test_mirror_drift_behind_fetched_upstream_is_reported_once(tmp_path: Path) -
         )
         == []
     )
-    # lokálně rozjeté (napřed i pozadu) – drift zůstává
-    rb.write("l.txt", "l").commit("lokální")
+    # diverged locally (ahead and behind) – the drift stays
+    rb.write("l.txt", "l").commit("local")
     (f,) = run(
         "forge-mirror-drift", rb.path, forge_snapshot=snap_for(repo=repo, default_branch_sha=newer)
     )
@@ -613,7 +617,7 @@ def test_archived_active(tmp_path: Path) -> None:
     rb.write("a", "a").commit(ts=int(NOW.timestamp()))
     repo = ForgeRepo("o/r", "main", False, archived=True, pushed_at=NOW - timedelta(days=10))
     (f,) = run("forge-archived-active", rb.path, forge_snapshot=snap_for(repo=repo))
-    assert "archivované" in f.message
+    assert "archived" in f.message
     repo2 = ForgeRepo("o/r", "main", False, archived=True, pushed_at=NOW + timedelta(days=1))
     assert run("forge-archived-active", rb.path, forge_snapshot=snap_for(repo=repo2)) == []
     assert (
@@ -638,11 +642,11 @@ async def test_invalid_owner_path_not_queried() -> None:
         gh(), token=TOKEN, transport=httpx.MockTransport(lambda r: httpx.Response(500))
     )
     snap = await forge.snapshot("a/../user?x")
-    assert snap.repo is None and "neplatná" in (snap.missing_reason or "")
+    assert snap.repo is None and "invalid" in (snap.missing_reason or "")
     await forge.client.aclose()
 
 
-# ----------------------------------------------------------------------------- joby CI (graf průběhu)
+# ----------------------------------------------------------------------------- CI jobs (progress chart)
 def pr_info(sha: str = "abc", branch: str = "fix") -> Any:
     from repo_doctor.forges.base import PullRequestInfo
 
@@ -762,7 +766,7 @@ async def test_gitea_pr_ci_jobs_are_a_flat_list_per_workflow() -> None:
             "statuses": [
                 {"context": "CI / test (push)", "status": "success", "target_url": "u1"},
                 {"context": "CI / lint (push)", "status": "failure", "target_url": "u2"},
-                {"context": "externí", "status": "pending", "target_url": ""},
+                {"context": "external", "status": "pending", "target_url": ""},
             ],
         }
     )
@@ -771,7 +775,7 @@ async def test_gitea_pr_ci_jobs_are_a_flat_list_per_workflow() -> None:
     assert [(j.workflow, j.name, j.state) for j in ci.jobs] == [
         ("CI", "test (push)", "success"),
         ("CI", "lint (push)", "failure"),
-        ("", "externí", "running"),
+        ("", "external", "running"),
     ]
     await forge.client.aclose()
 
@@ -779,7 +783,7 @@ async def test_gitea_pr_ci_jobs_are_a_flat_list_per_workflow() -> None:
 def test_token_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     forge = ForgeConfig(name="gh", type="github", token_source="file")
-    with pytest.raises(TokenError, match="neexistuje"):
+    with pytest.raises(TokenError, match="does not exist"):
         resolve_token(forge)
     assert tokens.store_forge_token(forge, " file-token-123456 ") is None
     path = tokens.token_file_path("gh")
@@ -788,10 +792,10 @@ def test_token_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tok = resolve_token(forge)
     assert tok is not None and tok.reveal() == "file-token-123456"
     path.chmod(0o644)
-    with pytest.raises(TokenError, match="práva"):
+    with pytest.raises(TokenError, match="too broad permissions"):
         resolve_token(forge)
     tokens.delete_token_file("gh")
-    tokens.delete_token_file("gh")  # neexistující – bez chyby
+    tokens.delete_token_file("gh")  # nonexistent – no error
     assert not path.exists()
 
 
@@ -801,11 +805,11 @@ def test_store_forge_token_falls_back_to_file(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
 
     def broken(name: str, value: str) -> None:
-        raise TokenError("bez klíčenky")
+        raise TokenError("no keyring")
 
     monkeypatch.setattr(tokens, "store_in_keyring", broken)
     forge = ForgeConfig(name="gh", type="github", token_source="keyring")
     notice = tokens.store_forge_token(forge, "fallback-token-1234")
     assert forge.token_source == "file"
-    assert notice and "souboru" in notice
+    assert notice and "to a file" in notice
     assert tokens.token_file_path("gh").read_text().strip() == "fallback-token-1234"

@@ -1,7 +1,7 @@
-"""Společné rozhraní git hostingů.
+"""Common interface of git hosts.
 
-Čtecí operace slouží skenu. Zápisové (`create_pr`, `merge_pr`) volá jen odeslání oprav
-(`repo_doctor.publish`), vždy až po náhledu a potvrzení; neposílají se přes cache.
+Read operations serve the scan. Write operations (`create_pr`, `merge_pr`) are called only by publishing fixes
+(`repo_doctor.publish`), always after a preview and confirmation; they never go through the cache.
 """
 
 from __future__ import annotations
@@ -15,14 +15,13 @@ from urllib.parse import urlsplit
 
 from repo_doctor.config import ForgeConfig
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
-from repo_doctor.i18n import _
 
 CIState = Literal["success", "failure", "pending", "none", "unknown"]
 
 
 @dataclass
 class SecurityFeatures:
-    """Bezpečnostní funkce hostingu (GitHub); None = neznámo (token nemá práva správce)."""
+    """Host security features (GitHub); None = unknown (the token has no admin rights)."""
 
     secret_scanning: bool | None = None
     push_protection: bool | None = None
@@ -31,23 +30,23 @@ class SecurityFeatures:
 
 @dataclass
 class BranchRules:
-    """Podrobná ochrana výchozí větve (klasická ochrana i rulesets dohromady); None = neznámo."""
+    """Detailed protection of the default branch (classic protection and rulesets combined); None = unknown."""
 
-    required_reviews: int | None = None  # počet povinných schválení (0 = PR bez schválení)
+    required_reviews: int | None = None  # number of required approvals (0 = PR without approval)
     required_checks: bool | None = None
     force_push_blocked: bool | None = None
     deletion_blocked: bool | None = None
-    admins_enforced: bool | None = None  # False = správci pravidla obejdou
+    admins_enforced: bool | None = None  # False = admins bypass the rules
     signatures_required: bool | None = None
 
 
 @dataclass
 class ActionsSettings:
-    """Nastavení CI hostingu (GitHub Actions)."""
+    """Host CI settings (GitHub Actions)."""
 
-    default_write: bool | None = None  # výchozí práva GITHUB_TOKEN na zápis
-    can_approve_prs: bool | None = None  # workflow smí schvalovat PR
-    fork_approval: str | None = None  # politika schvalování běhů z forků (veřejná repa)
+    default_write: bool | None = None  # default GITHUB_TOKEN write permission
+    can_approve_prs: bool | None = None  # workflows may approve PRs
+    fork_approval: str | None = None  # approval policy for runs from forks (public repos)
 
 
 @dataclass
@@ -58,12 +57,12 @@ class DeployKey:
 
 @dataclass
 class Webhook:
-    """Webhook repa – jen schéma a host (cesta a query můžou obsahovat tajemství)."""
+    """Repo webhook – only scheme and host (the path and query may contain secrets)."""
 
     scheme: str
     host: str
     ssl_verify: bool | None = None
-    has_secret: bool | None = None  # None = hosting to neprozradí
+    has_secret: bool | None = None  # None = the host does not reveal it
     active: bool = True
 
 
@@ -75,7 +74,7 @@ class Collaborator:
 
 @dataclass
 class SecuritySettings:
-    """Bezpečnostní nastavení repa na hostingu. `skipped`: část → důvod, proč chybí."""
+    """Repo security settings on the host. `skipped`: part → reason why it is missing."""
 
     rules: BranchRules | None = None
     tags_protected: bool | None = None
@@ -83,11 +82,11 @@ class SecuritySettings:
     actions: ActionsSettings | None = None
     deploy_keys: list[DeployKey] | None = None
     webhooks: list[Webhook] | None = None
-    collaborators: list[Collaborator] | None = None  # externí spolupracovníci s právem zápisu
+    collaborators: list[Collaborator] | None = None  # outside collaborators with write permission
     skipped: dict[str, str] = field(default_factory=dict)
 
 
-# části SecuritySettings (klíče `skipped`)
+# parts of SecuritySettings (`skipped` keys)
 PART_RULES = "rules"
 PART_TAGS = "tags"
 PART_FEATURES = "features"
@@ -98,15 +97,15 @@ PART_COLLABORATORS = "collaborators"
 
 
 def no_admin_reason() -> str:
-    return _("token nemá práva správce repa (nastavení vidí jen správce)")
+    return "the token has no repo admin rights (only admins can see the settings)"
 
 
 def unsupported_reason(kind: str) -> str:
-    return _("API hostingu {kind} tohle nastavení neposkytuje").format(kind=kind)
+    return f"the {kind} hosting API does not provide this setting"
 
 
 def webhook_from_url(url: object, **kw: Any) -> Webhook | None:
-    """Webhook z URL – uloží se jen schéma a host, nic z cesty ani query."""
+    """Webhook from a URL – only the scheme and host are stored, nothing from the path or query."""
     if not isinstance(url, str) or "://" not in url:
         return None
     parts = urlsplit(url)
@@ -125,17 +124,17 @@ class ForgeRepo:
     pushed_at: datetime | None = None
     fork: bool = False
     description: str = ""
-    id: str = ""  # interní ID (GitLab)
+    id: str = ""  # internal ID (GitLab)
     stars: int | None = None
     forks: int | None = None
-    open_issues: int | None = None  # u GitHubu včetně PR – scanner je odečte
+    open_issues: int | None = None  # on GitHub including PRs – the scanner subtracts them
     topics: tuple[str, ...] = ()
     created_at: datetime | None = None
-    merge_methods: tuple[str, ...] = ()  # povolené metody merge (merge, squash, rebase)
-    size_kb: int | None = None  # velikost repa podle hostingu (KB), None = neznámá
-    # přihlášený uživatel je správce repa (GitHub/Gitea admin, GitLab maintainer+); None = neznámo
+    merge_methods: tuple[str, ...] = ()  # allowed merge methods (merge, squash, rebase)
+    size_kb: int | None = None  # repo size according to the host (KB), None = unknown
+    # the signed-in user administers the repo (GitHub/Gitea admin, GitLab maintainer+); None = unknown
     admin: bool | None = None
-    # GitHub `security_and_analysis` (jen pro správce), GitLab „merge jen po zelené pipeline“
+    # GitHub `security_and_analysis` (admins only), GitLab "merge only after a green pipeline"
     features: SecurityFeatures | None = None
     pipeline_required: bool | None = None
 
@@ -150,7 +149,7 @@ class ForgeRepo:
 
 @dataclass
 class CICheck:
-    """Jedna kontrola CI (job, check run nebo commit status) – jen pro zobrazení."""
+    """One CI check (job, check run or commit status) – for display only."""
 
     name: str
     state: CIState
@@ -162,7 +161,7 @@ JobState = Literal["success", "failure", "running", "queued", "skipped", "cancel
 
 @dataclass
 class CIStep:
-    """Krok jobu CI (jen GitHub Actions) – pro rozbalený job v pohledu Průběh."""
+    """CI job step (GitHub Actions only) – for an expanded job in the CI progress view."""
 
     name: str
     state: JobState
@@ -172,13 +171,13 @@ class CIStep:
 
 @dataclass
 class CIJob:
-    """Job CI pro graf průběhu: stav, čas, kroky a závislosti (`needs`, podle názvů jobů)."""
+    """CI job for the progress graph: state, time, steps and dependencies (`needs`, by job name)."""
 
     name: str
     state: JobState
     url: str = ""
-    workflow: str = ""  # skupina jobů: workflow (GitHub, Gitea), pipeline (GitLab)
-    workflow_path: str = ""  # GitHub: soubor workflow v repu, ze kterého se čtou `needs`
+    workflow: str = ""  # job group: workflow (GitHub, Gitea), pipeline (GitLab)
+    workflow_path: str = ""  # GitHub: workflow file in the repo from which `needs` are read
     stage: str = ""  # GitLab: stage = sloupec grafu
     needs: list[str] = field(default_factory=list)
     steps: list[CIStep] = field(default_factory=list)
@@ -192,9 +191,9 @@ class CIStatus:
     ref: str = ""
     number: str = ""
     url: str = ""
-    checks: list[CICheck] = field(default_factory=list)  # vyplňuje jen `pr_ci`
-    jobs: list[CIJob] = field(default_factory=list)  # vyplňuje jen `pr_ci` (graf průběhu)
-    note: str = ""  # odkud stav je / proč chybí (např. check-runs bez práva → běhy Actions)
+    checks: list[CICheck] = field(default_factory=list)  # filled only by `pr_ci`
+    jobs: list[CIJob] = field(default_factory=list)  # filled only by `pr_ci` (progress graph)
+    note: str = ""  # where the state comes from / why it is missing (e.g. check-runs without permission → Actions runs)
 
 
 @dataclass
@@ -210,7 +209,7 @@ PRState = Literal["open", "merged", "closed"]
 
 @dataclass
 class PullRequestInfo:
-    """Pull/merge request vytvořený z opravné větve (stav se čte vždy čerstvě)."""
+    """Pull/merge request created from a fix branch (the state is always read fresh)."""
 
     number: int
     url: str
@@ -219,7 +218,7 @@ class PullRequestInfo:
     head_branch: str = ""
     base_branch: str = ""
     head_sha: str = ""
-    mergeable: bool | None = None  # None = hosting to ještě počítá
+    mergeable: bool | None = None  # None = the host is still computing it
 
 
 @dataclass
@@ -234,7 +233,7 @@ class ConnectionReport:
 
 @dataclass
 class ForgeSnapshot:
-    """Data z hostingu o jednom repozitáři (předem načtená, kontroly už síť nevolají)."""
+    """Host data about one repository (loaded up front, checks no longer call the network)."""
 
     forge: str
     kind: str
@@ -245,10 +244,10 @@ class ForgeSnapshot:
     ci: CIStatus | None = None
     protected: bool | None = None
     alerts: dict[str, int] | None = None
-    # druhy alertů, které API hlásí jako vypnuté v repu („Dependabot alerts are disabled…“)
+    # alert kinds the API reports as disabled in the repo ("Dependabot alerts are disabled…")
     alerts_off: set[str] = field(default_factory=set)
     open_items: list[PullRequest] = field(default_factory=list)
-    security: SecuritySettings | None = None  # jen s `deep=True` (zapnuté kontroly nastavení)
+    security: SecuritySettings | None = None  # only with `deep=True` (settings checks enabled)
     errors: list[str] = field(default_factory=list)
 
 
@@ -256,7 +255,7 @@ _OWNER_PATH = re.compile(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+")
 
 
 def valid_owner_path(owner_path: str) -> bool:
-    """`owner/repo` (GitLab i s podskupinami). Brání posílání dotazů na libovolné cesty API."""
+    """`owner/repo` (on GitLab also with subgroups). Prevents sending requests to arbitrary API paths."""
     return bool(_OWNER_PATH.fullmatch(owner_path)) and not any(
         part in {".", ".."} for part in owner_path.split("/")
     )
@@ -267,7 +266,7 @@ def opt_int(value: object) -> int | None:
 
 
 def sub_dict(value: object, key: str) -> dict[str, Any]:
-    """Vnořený objekt z JSON odpovědi (`{}`, pokud chybí nebo není objekt)."""
+    """Nested object from a JSON response (`{}` if missing or not an object)."""
     inner = value.get(key) if isinstance(value, dict) else None
     return inner if isinstance(inner, dict) else {}
 
@@ -292,10 +291,10 @@ def parse_time(value: object) -> datetime | None:
 
 
 class Forge(abc.ABC):
-    """Základ implementace hostingu. `client` má nastavenou base URL API a autorizaci."""
+    """Base of a host implementation. `client` has the API base URL and authorization set."""
 
     kind: str = ""
-    authenticated: bool = True  # False = bez tokenu (zápis nejde)
+    authenticated: bool = True  # False = no token (writing is not possible)
 
     def __init__(self, config: ForgeConfig, client: HttpClient) -> None:
         self.config = config
@@ -316,7 +315,7 @@ class Forge(abc.ABC):
 
     @abc.abstractmethod
     async def branch_head(self, repo: ForgeRepo, branch: str) -> tuple[str | None, bool | None]:
-        """(SHA posledního commitu, je chráněná?)"""
+        """(SHA of the last commit, is it protected?)"""
 
     @abc.abstractmethod
     async def latest_ci_status(self, repo: ForgeRepo, branch: str, sha: str | None) -> CIStatus: ...
@@ -327,12 +326,12 @@ class Forge(abc.ABC):
     async def security_alerts(
         self, repo: ForgeRepo, off: set[str] | None = None
     ) -> dict[str, int] | None:
-        """Počty otevřených alertů podle druhu; druhy, které jsou v repu vypnuté, přidá do `off`."""
-        return None  # hosting je neumí zjistit
+        """Open alert counts by kind; kinds disabled in the repo are added to `off`."""
+        return None  # the host cannot determine them
 
     async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
-        """Bezpečnostní nastavení repa (ochrana větve, klíče, webhooky…). Chybějící práva tokenu
-        se zapíšou do `skipped`, nejsou chyba."""
+        """Repo security settings (branch protection, keys, webhooks…). Missing token permissions
+        are recorded in `skipped`, they are not an error."""
         reason = unsupported_reason(self.kind)
         parts = (PART_RULES, PART_TAGS, PART_FEATURES, PART_ACTIONS, PART_KEYS, PART_HOOKS)
         return SecuritySettings(skipped=dict.fromkeys((*parts, PART_COLLABORATORS), reason))
@@ -342,7 +341,7 @@ class Forge(abc.ABC):
 
     @abc.abstractmethod
     async def find_pr(self, repo: ForgeRepo, head: str) -> PullRequestInfo | None:
-        """Nejnovější PR/MR z větve `head` (otevřený, mergnutý i zavřený), jinak None."""
+        """Newest PR/MR from the branch `head` (open, merged or closed), otherwise None."""
 
     @abc.abstractmethod
     async def get_pr(self, repo: ForgeRepo, number: int) -> PullRequestInfo: ...
@@ -354,20 +353,20 @@ class Forge(abc.ABC):
 
     @abc.abstractmethod
     async def pr_ci(self, repo: ForgeRepo, pr: PullRequestInfo) -> CIStatus:
-        """Stav CI pro poslední commit PR (ne pro výchozí větev)."""
+        """CI state for the last commit of the PR (not for the default branch)."""
 
     @abc.abstractmethod
     async def merge_pr(self, repo: ForgeRepo, pr: PullRequestInfo, method: str | None) -> None:
-        """Mergne PR; `method` je merge/squash/rebase, None = výchozí metoda hostingu.
+        """Merges the PR; `method` is merge/squash/rebase, None = the host's default method.
 
-        Hosting dostane SHA hlavičky PR, takže merge selže, pokud se větev mezitím změnila.
+        The host gets the PR head SHA, so the merge fails if the branch changed in the meantime.
         """
 
     @abc.abstractmethod
     async def test_connection(self) -> ConnectionReport: ...
 
     async def noreply_email(self) -> str | None:
-        """`noreply` adresa přihlášeného uživatele pro commity (cachovaná), nebo None."""
+        """`noreply` address of the signed-in user for commits (cached), or None."""
         if not hasattr(self, "_noreply"):
             try:
                 self._noreply: str | None = await self._fetch_noreply()
@@ -379,23 +378,25 @@ class Forge(abc.ABC):
         return None
 
     async def snapshot(self, owner_path: str, *, deep: bool = False) -> ForgeSnapshot:
-        """Načte vše potřebné pro kontroly hostingu. Chyby jednotlivých částí jen zaznamená.
+        """Loads everything the host checks need. Errors of individual parts are only recorded.
 
-        `deep` načte i bezpečnostní nastavení repa (víc dotazů na API) – jen když jsou zapnuté
-        kontroly, které je potřebují, a ne u archivovaných rep."""
+        `deep` also loads the repo security settings (more API requests) – only when the checks
+        that need them are enabled, and not for archived repos."""
         snap = ForgeSnapshot(forge=self.name, kind=self.kind, owner_path=owner_path)
         if not valid_owner_path(owner_path):
-            snap.missing_reason = _("neplatná cesta repa v URL remote")
+            snap.missing_reason = "invalid repo path in the remote URL"
             return snap
         try:
             snap.repo = await self.get_repo(owner_path)
         except NotFoundError:
-            snap.missing_reason = _("hosting repo nezná (smazané, přejmenované nebo bez přístupu)")
+            snap.missing_reason = (
+                "the hosting does not know the repo (deleted, renamed or no access)"
+            )
             return snap
         except ForbiddenError as err:
-            snap.missing_reason = _("k repu nemá token přístup")
-            if err.detail:  # např. organizace odmítá fine-grained token s dlouhou platností
-                snap.missing_reason += _(" (hosting: {detail})").format(detail=err.detail)
+            snap.missing_reason = "the token has no access to the repo"
+            if err.detail:  # e.g. the organization rejects a long-lived fine-grained token
+                snap.missing_reason += f" (hosting: {err.detail})"
             return snap
         repo = snap.repo
         branch = repo.default_branch
@@ -427,10 +428,10 @@ class Forge(abc.ABC):
 
 
 def _features_from_alerts(snap: ForgeSnapshot) -> None:
-    """Doplní neznámé bezpečnostní funkce z odpovědí API alertů (#285).
+    """Fills in unknown security features from the alert API responses (#285).
 
-    `security_and_analysis` i `vulnerability-alerts` vidí jen správce; seznam alertů ale
-    odpoví i bez nich – buď alerty vrátí (funkce je zapnutá), nebo řekne, že je vypnutá."""
+    Only admins see `security_and_analysis` and `vulnerability-alerts`; the alert list
+    answers without them too – it either returns alerts (the feature is on) or says it is off."""
     sec = snap.security
     if sec is None:
         return
@@ -454,10 +455,10 @@ MERGE_PREFERENCE = ("merge", "squash", "rebase")
 
 
 def pick_merge_method(repo: ForgeRepo, wanted: str) -> str | None:
-    """Metoda merge podle nastavení (`auto` = první povolená v pořadí merge → squash → rebase).
+    """Merge method according to the settings (`auto` = the first allowed in the order merge → squash → rebase).
 
-    None znamená „neposílej metodu“ (hosting použije vlastní výchozí). Výslovně zvolenou,
-    ale v repu zakázanou metodu vrací beze změny – hosting ji odmítne srozumitelnou chybou.
+    None means "do not send a method" (the host uses its own default). An explicitly chosen
+    method that is disabled in the repo is returned unchanged – the host rejects it with a clear error.
     """
     if wanted != "auto":
         return wanted

@@ -1,4 +1,4 @@
-"""České hlášky pro typické SSH chyby gitu (klon, test připojení, --fetch, CLI)."""
+"""Clear messages for typical git SSH errors (clone, connection test, --fetch, CLI)."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from repo_doctor.sshhelp import (
 from tests.factory import RepoBuilder
 from tests.tui_helpers import settle
 
-PORT_URL = "ssh://git@git.example.ts.net:2222/ja/repo.git"
-SCP_URL = "git@git.example.ts.net:ja/repo.git"
+PORT_URL = "ssh://git@git.example.ts.net:2222/me/repo.git"
+SCP_URL = "git@git.example.ts.net:me/repo.git"
 
 
 @pytest.mark.parametrize(
@@ -35,8 +35,8 @@ SCP_URL = "git@git.example.ts.net:ja/repo.git"
 def test_unknown_host_key_custom_port(stderr: str) -> None:
     msg = explain_ssh_error(stderr, PORT_URL)
     assert msg == (
-        "Server zatím neznáš. Připoj se k němu jednou ručně: "
-        "`ssh -p 2222 git@git.example.ts.net` a potvrď otisk klíče. Pak to zkus znovu."
+        "You do not know this server yet. Connect to it once by hand: "
+        "`ssh -p 2222 git@git.example.ts.net` and confirm the key fingerprint. Then try again."
     )
 
 
@@ -65,17 +65,17 @@ def test_unreachable(stderr: str) -> None:
 
 
 def test_other_errors_stay_unchanged() -> None:
-    err = "fatal: repository 'ja/repo' not found"
+    err = "fatal: repository 'me/repo' not found"
     assert explain_ssh_error(err, PORT_URL) is None
     assert friendly_git_error(err, PORT_URL) == err
 
 
 def test_no_password_or_token_in_message() -> None:
-    secret = "tajneHeslo" + "123"
+    secret = "secretPass" + "123"
     for url in (
-        f"ssh://ja:{secret}@git.example.ts.net:2222/ja/repo.git",
-        f"https://x-access-token:{secret}@github.com/ja/repo.git",
-        f"https://{secret}@github.com/ja/repo.git",
+        f"ssh://me:{secret}@git.example.ts.net:2222/me/repo.git",
+        f"https://x-access-token:{secret}@github.com/me/repo.git",
+        f"https://{secret}@github.com/me/repo.git",
     ):
         for err in ("Host key verification failed.", "Permission denied (publickey)."):
             msg = explain_ssh_error(err, url)
@@ -93,7 +93,7 @@ def test_without_url() -> None:
 
 
 def _fake_ssh(tmp_path: Path, message: str) -> str:
-    """Falešné `ssh`, které vypíše danou chybu – nic nejde do sítě."""
+    """Fake `ssh` that prints the given error – nothing goes to the network."""
     d = tmp_path / "fakebin"
     d.mkdir(exist_ok=True)
     script = d / "ssh"
@@ -107,15 +107,15 @@ def test_fetch_error_is_translated_in_cli(
 ) -> None:
     monkeypatch.setenv("GIT_SSH_COMMAND", _fake_ssh(tmp_path, "Host key verification failed."))
     reset_ssh_cache()
-    rb = RepoBuilder.create(tmp_path / "projekty" / "app")
+    rb = RepoBuilder.create(tmp_path / "projects" / "app")
     rb.write("a", "a").commit()
     rb.remote("origin", PORT_URL)
-    code = cli.main(["scan", str(tmp_path / "projekty"), "--fetch", "--report", "json"])
+    code = cli.main(["scan", str(tmp_path / "projects"), "--fetch", "--report", "json"])
     captured = capsys.readouterr()
     assert code in (0, 1)
-    assert "fetch app: Server zatím neznáš" in captured.err
+    assert "fetch app: You do not know this server yet" in captured.err
     assert "ssh -p 2222 git@git.example.ts.net" in captured.err
-    # původní text zůstává v detailu
+    # the original text stays in the detail
     assert "Host key verification failed" in captured.out
 
 
@@ -153,21 +153,21 @@ def test_forges_test_reports_ssh_problem(
     monkeypatch.setattr(sshhelp, "run_probe", failing)
     paths.config_file().parent.mkdir(parents=True, exist_ok=True)
     paths.config_file().write_text(
-        '[[forges]]\nname="home"\ntype="forgejo"\nurl="https://git.example.ts.net"\nuser="ja"\n'
+        '[[forges]]\nname="home"\ntype="forgejo"\nurl="https://git.example.ts.net"\nuser="me"\n'
     )
     api = "https://git.example.ts.net/api/v1"
     respx.get(f"{api}/version").respond(json={"version": "9.0.0+gitea-1.22"})
-    respx.get(f"{api}/users/ja").respond(json={"login": "ja"})
-    respx.get(f"{api}/users/ja/repos").respond(
-        json=[{"full_name": "ja/repo", "private": False, "ssh_url": PORT_URL}]
+    respx.get(f"{api}/users/me").respond(json={"login": "me"})
+    respx.get(f"{api}/users/me/repos").respond(
+        json=[{"full_name": "me/repo", "private": False, "ssh_url": PORT_URL}]
     )
     cli.main(["forges", "test", "home"])
     out = capsys.readouterr().out
-    assert "! SSH: Server zatím neznáš" in out, out
+    assert "! SSH: You do not know this server yet" in out, out
     assert "ssh -p 2222 git@git.example.ts.net" in out
 
 
-async def test_tui_clone_shows_czech_message(
+async def test_tui_clone_shows_clear_message(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from repo_doctor.forges.base import ForgeRepo
@@ -186,17 +186,17 @@ async def test_tui_clone_shows_czech_message(
         assert isinstance(screen, RemoteScreen)
         messages: list[str] = []
         monkeypatch.setattr(screen, "notify", lambda msg, **kw: messages.append(msg))
-        repo = ForgeRepo("ja/repo", "main", private=True, clone_ssh=PORT_URL)
-        screen.do_clone(CloneRequest(PORT_URL, tmp_path / "klon"), "home", repo)
+        repo = ForgeRepo("me/repo", "main", private=True, clone_ssh=PORT_URL)
+        screen.do_clone(CloneRequest(PORT_URL, tmp_path / "clone"), "home", repo)
         await app.workers.wait_for_complete()
         await pilot.pause()
-    failed = [m for m in messages if m.startswith("Klon selhal")]
+    failed = [m for m in messages if m.startswith("Clone failed")]
     assert failed and PUBLICKEY_MSG in failed[0]
     assert "(git: " in failed[0] and "Permission denied" in failed[0]
 
 
 class _Forge:
-    """Náhrada hostingu jen s `list_repos` (sonda nepotřebuje nic dalšího)."""
+    """Hosting stand-in with only `list_repos` (the probe needs nothing else)."""
 
     def __init__(self, repos: list[object] | None = None, error: bool = False) -> None:
         self.repos = repos or []
@@ -228,7 +228,7 @@ def probes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 async def test_forge_ssh_warning_skipped_for_https(probes: list[str]) -> None:
     from repo_doctor.forges.base import ForgeRepo
 
-    forge = _Forge([ForgeRepo("ja/repo", "main", private=False, clone_ssh=PORT_URL)])
+    forge = _Forge([ForgeRepo("me/repo", "main", private=False, clone_ssh=PORT_URL)])
     assert await sshhelp.forge_ssh_warning(forge, _fc("https")) is None  # type: ignore[arg-type]
     assert forge.calls == 0 and probes == []
 
@@ -242,7 +242,7 @@ async def test_forge_ssh_warning_api_error(probes: list[str]) -> None:
 async def test_forge_ssh_warning_without_ssh_url(probes: list[str]) -> None:
     from repo_doctor.forges.base import ForgeRepo
 
-    forge = _Forge([ForgeRepo("ja/repo", "main", private=False)])
+    forge = _Forge([ForgeRepo("me/repo", "main", private=False)])
     assert await sshhelp.forge_ssh_warning(forge, _fc()) is None  # type: ignore[arg-type]
     assert probes == []
 
@@ -252,12 +252,12 @@ async def test_forge_ssh_warning_success(probes: list[str]) -> None:
 
     forge = _Forge(
         [
-            ForgeRepo("ja/bez-ssh", "main", private=False),
-            ForgeRepo("ja/repo", "main", private=False, clone_ssh=PORT_URL),
+            ForgeRepo("me/no-ssh", "main", private=False),
+            ForgeRepo("me/repo", "main", private=False, clone_ssh=PORT_URL),
         ]
     )
     assert await sshhelp.forge_ssh_warning(forge, _fc()) is None  # type: ignore[arg-type]
-    assert probes == [PORT_URL]  # první repo s SSH URL
+    assert probes == [PORT_URL]  # the first repo with an SSH URL
 
 
 @respx.mock
@@ -278,12 +278,12 @@ async def test_tui_forge_test_notifies_ssh_problem(
 
     monkeypatch.setattr(ForgesScreen, "notify", capture)
     api = "https://git.example.ts.net/api/v1"
-    respx.get(f"{api}/users/ja").respond(json={"login": "ja"})
+    respx.get(f"{api}/users/me").respond(json={"login": "me"})
     respx.get(f"{api}/version").respond(json={"version": "9.0.0+gitea-1.22"})
-    respx.get(f"{api}/users/ja/repos").respond(
-        json=[{"full_name": "ja/repo", "private": False, "ssh_url": PORT_URL}]
+    respx.get(f"{api}/users/me/repos").respond(
+        json=[{"full_name": "me/repo", "private": False, "ssh_url": PORT_URL}]
     )
-    cfg = '[[forges]]\nname = "home"\ntype = "forgejo"\nurl = "https://git.example.ts.net"\nuser = "ja"\n'
+    cfg = '[[forges]]\nname = "home"\ntype = "forgejo"\nurl = "https://git.example.ts.net"\nuser = "me"\n'
     app = make_app(tmp_path, config=cfg)
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
@@ -294,21 +294,21 @@ async def test_tui_forge_test_notifies_ssh_problem(
     ssh = [(m, s) for m, s in messages if "SSH:" in m]
     assert ssh == [
         (
-            "home: SSH: Server zatím neznáš. Připoj se k němu jednou ručně: "
-            "`ssh -p 2222 git@git.example.ts.net` a potvrď otisk klíče. Pak to zkus znovu.",
+            "home: SSH: You do not know this server yet. Connect to it once by hand: "
+            "`ssh -p 2222 git@git.example.ts.net` and confirm the key fingerprint. Then try again.",
             "warning",
         )
     ]
 
 
 async def test_tui_scan_with_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`F` spustí sken s fetch; selhání se ohlásí notifikací, offline se odmítne."""
+    """`F` starts a scan with fetch; a failure is reported by a notification, offline refuses it."""
     from repo_doctor.scanner import ScanOptions
     from tests.sample import sample_result
     from tests.tui_helpers import FakeScanner, make_app
 
     repos = sample_result().repos[:2]
-    repos[0].errors = {"fetch": "Server není dostupný (síť, VPN/Tailscale, port)."}
+    repos[0].errors = {"fetch": "The server is not reachable (network, VPN/Tailscale, port)."}
     seen: list[ScanOptions] = []
 
     def factory(config: Any, options: ScanOptions, on_event: Any) -> FakeScanner:
@@ -325,12 +325,12 @@ async def test_tui_scan_with_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         app.offline = True
         await pilot.press("F")
         await pilot.pause()
-        assert seen == [] and "Fetch potřebuje síť" in messages[-1][0]
+        assert seen == [] and "Fetch needs the network" in messages[-1][0]
         app.offline = False
         await pilot.press("F")
         await settle(app, pilot)
     assert [o.fetch for o in seen] == [True]
     assert (
-        f"Fetch selhal u 1 rep ({repos[0].name}) – důvod je v kartě repa.",
+        f"Fetch failed for 1 repo ({repos[0].name}) – the reason is in the repo card.",
         "warning",
     ) in messages

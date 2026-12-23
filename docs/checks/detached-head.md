@@ -1,15 +1,15 @@
 # detached-head – Detached HEAD
 
-**Kategorie:** Stav gitu · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Git state · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-HEAD neukazuje na branch, ale přímo na commit.
+HEAD points directly at a commit instead of a branch.
 
-## Proč to vadí
+## Why it matters
 
-Nové commity v tomto stavu snadno ztratíš při přepnutí jinam.
+New commits made in this state are easily lost when you switch elsewhere.
 
-## Postup
+## Steps
 
-1. Vrať se na branch (`git switch main`) nebo vytvoř novou (`git switch -c <nazev>`).
+1. Go back to a branch (`git switch main`) or create a new one (`git switch -c <name>`).

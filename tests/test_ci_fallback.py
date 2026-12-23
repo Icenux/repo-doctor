@@ -1,4 +1,4 @@
-"""Stav CI na GitHubu s tokenem, který nesmí číst check-runs (#200)."""
+"""CI status on GitHub with a token that may not read check-runs (#200)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from repo_doctor.config import ForgeConfig
 from repo_doctor.forges import build_forge
 from repo_doctor.forges.base import Forge, ForgeRepo, PullRequestInfo
 
-API = "https://api.github.com/repos/nekdo/proj"
+API = "https://api.github.com/repos/someone/proj"
 TOKEN = "github_pat_" + "x" * 30
 FORBIDDEN = {"message": "Resource not accessible by personal access token"}
 
@@ -20,11 +20,11 @@ def _forge() -> Forge:
 
 def _pr() -> PullRequestInfo:
     return PullRequestInfo(
-        3, "https://github.com/nekdo/proj/pull/3", "open", "t", "fix", "main", "abc"
+        3, "https://github.com/someone/proj/pull/3", "open", "t", "fix", "main", "abc"
     )
 
 
-REPO = ForgeRepo("nekdo/proj", "main", True, html_url="u")
+REPO = ForgeRepo("someone/proj", "main", True, html_url="u")
 
 
 @respx.mock
@@ -35,7 +35,7 @@ async def test_ci_state_from_actions_when_check_runs_forbidden() -> None:
         json={
             "workflow_runs": [
                 {"id": 7, "name": "CI", "status": "completed", "conclusion": "success",
-                 "html_url": "https://github.com/nekdo/proj/actions/runs/7"},
+                 "html_url": "https://github.com/someone/proj/actions/runs/7"},
             ]
         }
     )  # fmt: skip
@@ -46,9 +46,9 @@ async def test_ci_state_from_actions_when_check_runs_forbidden() -> None:
     ci = await forge.pr_ci(REPO, _pr())
     assert ci.state == "success"
     assert [c.name for c in ci.checks] == ["CI"]
-    assert [j.name for j in ci.jobs] == ["test"]  # graf průběhu z Actions
-    assert "běhů Actions" in ci.note
-    assert publish._ci_blocker(ci) is None  # merge se nabídne
+    assert [j.name for j in ci.jobs] == ["test"]  # progress chart from Actions
+    assert "Actions runs" in ci.note
+    assert publish._ci_blocker(ci) is None  # merge is offered
     await forge.client.aclose()
 
 
@@ -80,31 +80,31 @@ async def test_everything_forbidden_means_unknown_and_no_merge() -> None:
     assert ci.state == "unknown" and ci.jobs == []
     assert "Actions" in ci.note and "Commit statuses" in ci.note
     blocker = publish._ci_blocker(ci)
-    assert blocker is not None and "Commit statuses" in blocker  # říká, co chybí
+    assert blocker is not None and "Commit statuses" in blocker  # says what is missing
     await forge.client.aclose()
 
 
 @respx.mock
 async def test_forges_test_warns_when_token_cannot_read_ci() -> None:
     gh = "https://api.github.com"
-    respx.get(f"{gh}/user").respond(json={"login": "nekdo"})
+    respx.get(f"{gh}/user").respond(json={"login": "someone"})
     respx.get(f"{gh}/user/repos").respond(
-        json=[{"full_name": "nekdo/proj", "private": True, "default_branch": "main"}]
+        json=[{"full_name": "someone/proj", "private": True, "default_branch": "main"}]
     )
     respx.get(f"{API}/actions/runs").respond(403, json=FORBIDDEN)
     forge = _forge()
     report = await forge.test_connection()
     assert report.ok
-    assert any("běhy Actions" in w and "nekdo/proj" in w for w in report.warnings)
+    assert any("Actions runs" in w and "someone/proj" in w for w in report.warnings)
     await forge.client.aclose()
 
 
 @respx.mock
 async def test_forges_test_quiet_when_actions_readable() -> None:
     gh = "https://api.github.com"
-    respx.get(f"{gh}/user").respond(json={"login": "nekdo"})
+    respx.get(f"{gh}/user").respond(json={"login": "someone"})
     respx.get(f"{gh}/user/repos").respond(
-        json=[{"full_name": "nekdo/proj", "private": True, "default_branch": "main"}]
+        json=[{"full_name": "someone/proj", "private": True, "default_branch": "main"}]
     )
     respx.get(f"{API}/actions/runs").respond(json={"workflow_runs": []})
     forge = _forge()

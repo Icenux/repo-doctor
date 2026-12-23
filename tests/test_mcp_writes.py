@@ -1,4 +1,4 @@
-"""MCP: omezení na sledované složky a zápisové nástroje (vypnuté ve výchozím stavu, náhled)."""
+"""MCP: restriction to watched folders and write tools (disabled by default, preview)."""
 
 from __future__ import annotations
 
@@ -55,57 +55,57 @@ def scanned(tools: RepoDoctorTools) -> RepoDoctorTools:
     return tools
 
 
-def env_repo(root: Path, name: str = "pokus") -> fx.RepoBuilder:
-    """Repo s committnutým `.env` (oprava `env-committed` existuje) a čistým pracovním stromem."""
+def env_repo(root: Path, name: str = "trial") -> fx.RepoBuilder:
+    """Repo with a committed `.env` (the `env-committed` fix exists) and a clean working tree."""
     rb = fx.RepoBuilder.create(root / name)
     rb.write("main.py", "print(1)\n").write(".env", "DEBUG=1\n").commit("init")
     return rb
 
 
-# ----------------------------------------------------------------- rozsah (restrict_to_roots)
+# ----------------------------------------------------------------- scope (restrict_to_roots)
 def test_scan_outside_roots_is_refused_by_default(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
-    env_repo(root, "uvnitr")
-    outside = env_repo(tmp_path / "jinde", "venku")
+    root = tmp_path / "projects"
+    env_repo(root, "inside")
+    outside = env_repo(tmp_path / "elsewhere", "outside")
     tools = scanned(make_tools(root))
     with pytest.raises(ValueError, match="outside the watched folders"):
         asyncio.run(tools.scan(str(outside.path)))
-    assert [r.name for r in tools.list_repos().repos] == ["uvnitr"]
+    assert [r.name for r in tools.list_repos().repos] == ["inside"]
 
 
 def test_scan_outside_roots_allowed_when_restriction_is_off(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
-    env_repo(root, "uvnitr")
-    outside = env_repo(tmp_path / "jinde", "venku")
+    root = tmp_path / "projects"
+    env_repo(root, "inside")
+    outside = env_repo(tmp_path / "elsewhere", "outside")
     tools = scanned(make_tools(root, restrict=False))
     asyncio.run(tools.scan(str(outside.path)))
-    assert {r.name for r in tools.list_repos().repos} == {"uvnitr", "venku"}
+    assert {r.name for r in tools.list_repos().repos} == {"inside", "outside"}
 
 
 def test_cached_repos_outside_roots_are_hidden(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
-    env_repo(root, "uvnitr")
-    outside = env_repo(tmp_path / "jinde", "venku")
+    root = tmp_path / "projects"
+    env_repo(root, "inside")
+    outside = env_repo(tmp_path / "elsewhere", "outside")
     open_tools = scanned(make_tools(root, restrict=False))
     asyncio.run(open_tools.scan(str(outside.path)))
     strict = make_tools(root)
     strict._result = open_tools._result
-    assert [r.name for r in strict.list_repos().repos] == ["uvnitr"]
-    assert strict.search_findings(text="venku").page.total == 0
+    assert [r.name for r in strict.list_repos().repos] == ["inside"]
+    assert strict.search_findings(text="outside").page.total == 0
     with pytest.raises(ValueError, match="Unknown repository"):
-        strict.repo_status("venku")
+        strict.repo_status("outside")
 
 
-# ----------------------------------------------------------------- vypnuté zápisy
+# ----------------------------------------------------------------- disabled writes
 def test_writes_are_disabled_by_default(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     env_repo(root)
     tools = scanned(make_tools(root))
     for call in (
-        lambda: tools.fix_branch("pokus"),
-        lambda: tools.allowlist_add("pokus", "0" * 16, "x"),
-        lambda: tools.sync_ff("pokus"),
-        lambda: asyncio.run(tools.publish_fix("pokus")),
+        lambda: tools.fix_branch("trial"),
+        lambda: tools.allowlist_add("trial", "0" * 16, "x"),
+        lambda: tools.sync_ff("trial"),
+        lambda: asyncio.run(tools.publish_fix("trial")),
     ):
         with pytest.raises(ValueError, match="disabled"):
             call()
@@ -114,7 +114,7 @@ def test_writes_are_disabled_by_default(tmp_path: Path) -> None:
 async def test_only_enabled_write_tools_are_registered(tmp_path: Path) -> None:
     from mcp import Client
 
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     env_repo(root)
     for writes in ([], ["sync"], ["fix_branch", "allowlist", "sync", "publish"]):
         server = build_server(make_tools(root, writes=writes))
@@ -130,17 +130,17 @@ async def test_only_enabled_write_tools_are_registered(tmp_path: Path) -> None:
 
 # ----------------------------------------------------------------- fix_branch
 def test_fix_branch_previews_then_creates_only_a_branch(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     rb = env_repo(root)
     tools = scanned(make_tools(root, writes=["fix_branch"]))
     before = rb.snapshot()
 
-    preview = tools.fix_branch("pokus", ["env-committed"])
+    preview = tools.fix_branch("trial", ["env-committed"])
     assert preview.applied is False and "env-committed" in preview.summary
     assert ".env" in preview.preview
     assert rb.snapshot() == before
 
-    done = tools.fix_branch("pokus", ["env-committed"], confirm=True)
+    done = tools.fix_branch("trial", ["env-committed"], confirm=True)
     assert done.applied is True and done.branch and done.branch.startswith("repo-doctor/fixes-")
     assert "Nothing was pushed" in done.summary
     after = rb.snapshot()
@@ -149,27 +149,27 @@ def test_fix_branch_previews_then_creates_only_a_branch(tmp_path: Path) -> None:
 
 
 def test_fix_branch_refuses_dirty_repo_and_unknown_check(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     rb = env_repo(root)
     tools = scanned(make_tools(root, writes=["fix_branch"]))
     with pytest.raises(ValueError, match="No automatically fixable"):
-        tools.fix_branch("pokus", ["neexistuje"])
-    rb.write("rozdelane.txt", "x")
-    rb.git("add", "rozdelane.txt")
-    with pytest.raises(ValueError, match="necommitnuté změny"):
-        tools.fix_branch("pokus", ["env-committed"], confirm=True)
+        tools.fix_branch("trial", ["missing"])
+    rb.write("wip.txt", "x")
+    rb.git("add", "wip.txt")
+    with pytest.raises(ValueError, match="uncommitted changes"):
+        tools.fix_branch("trial", ["env-committed"], confirm=True)
     assert "repo-doctor/fixes-" not in fx.git(rb.path, "branch", "--list")
 
 
 def test_writes_never_touch_repos_outside_roots(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
-    env_repo(root, "uvnitr")
-    outside = env_repo(tmp_path / "jinde", "venku")
+    root = tmp_path / "projects"
+    env_repo(root, "inside")
+    outside = env_repo(tmp_path / "elsewhere", "outside")
     tools = scanned(make_tools(root, writes=["fix_branch"], restrict=False))
-    asyncio.run(tools.scan(str(outside.path)))  # čtení mimo složky je povolené
+    asyncio.run(tools.scan(str(outside.path)))  # reading outside the folders is allowed
     before = outside.snapshot()
     with pytest.raises(ValueError, match="outside the watched folders"):
-        tools.fix_branch("venku", ["env-committed"], confirm=True)
+        tools.fix_branch("outside", ["env-committed"], confirm=True)
     assert outside.snapshot() == before
 
 
@@ -184,62 +184,62 @@ def allowlist_tools(tmp_path: Path, root: Path, writes: str = '["allowlist"]') -
 
 
 def test_allowlist_add_previews_then_writes_config(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     env_repo(root)
     tools = allowlist_tools(tmp_path, root)
     store = tools._store
     assert store is not None
-    finding = next(f for f in tools.repo_findings("pokus").findings if f.check_id == "ci-missing")
+    finding = next(f for f in tools.repo_findings("trial").findings if f.check_id == "ci-missing")
     assert len(finding.fingerprint) == 16
     before = store.path.read_text("utf-8")
 
-    preview = tools.allowlist_add("pokus", finding.fingerprint, "testovací hodnota")
+    preview = tools.allowlist_add("trial", finding.fingerprint, "test value")
     assert preview.applied is False and store.path.read_text("utf-8") == before
 
-    done = tools.allowlist_add("pokus", finding.fingerprint, "testovací hodnota", confirm=True)
+    done = tools.allowlist_add("trial", finding.fingerprint, "test value", confirm=True)
     assert done.applied is True
     text = store.path.read_text("utf-8")
-    assert finding.fingerprint in text and "testovací hodnota" in text and "writes" in text
+    assert finding.fingerprint in text and "test value" in text and "writes" in text
     assert [a.hash for a in tools.config.allowlist] == [finding.fingerprint]
-    assert all(f.check_id != "ci-missing" for f in tools.repo_findings("pokus").findings)
+    assert all(f.check_id != "ci-missing" for f in tools.repo_findings("trial").findings)
 
 
 def test_allowlist_add_validates_input(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     env_repo(root)
     tools = allowlist_tools(tmp_path, root)
     with pytest.raises(ValueError, match="Unknown fingerprint"):
-        tools.allowlist_add("pokus", "0" * 16, "x", confirm=True)
-    fp = next(f for f in tools.repo_findings("pokus").findings if f.category == "maintenance")
+        tools.allowlist_add("trial", "0" * 16, "x", confirm=True)
+    fp = next(f for f in tools.repo_findings("trial").findings if f.category == "maintenance")
     with pytest.raises(ValueError, match="reason is required"):
-        tools.allowlist_add("pokus", fp.fingerprint, "   ", confirm=True)
+        tools.allowlist_add("trial", fp.fingerprint, "   ", confirm=True)
 
 
 def test_allowlist_add_refuses_security_findings(tmp_path: Path) -> None:
-    """Jinak by šel řetěz allowlist → publish_fix obejít pre-push hlídače tajemství."""
-    root = tmp_path / "projekty"
+    """Otherwise the chain allowlist → publish_fix could bypass the pre-push secret guard."""
+    root = tmp_path / "projects"
     env_repo(root)
     tools = allowlist_tools(tmp_path, root)
-    secret = next(f for f in tools.repo_findings("pokus").findings if f.category == "security")
+    secret = next(f for f in tools.repo_findings("trial").findings if f.category == "security")
     with pytest.raises(ValueError, match="Security findings"):
-        tools.allowlist_add("pokus", secret.fingerprint, "ať to zmizí", confirm=True)
+        tools.allowlist_add("trial", secret.fingerprint, "make it go away", confirm=True)
     assert tools.config.allowlist == []
 
 
 def test_allowlist_add_rereads_config_and_respects_disabled_write(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     env_repo(root)
     tools = allowlist_tools(tmp_path, root)
     store = tools._store
     assert store is not None
-    fp = next(f for f in tools.repo_findings("pokus").findings if f.check_id == "ci-missing")
-    # uživatel mezitím v Nastavení zápis vypnul a přidal jinou volbu
+    fp = next(f for f in tools.repo_findings("trial").findings if f.check_id == "ci-missing")
+    # meanwhile the user turned the write off in Settings and added another option
     store.path.write_text('[ui]\neditor = "nvim"\n', "utf-8")
     with pytest.raises(ValueError, match="disabled in the meantime"):
-        tools.allowlist_add("pokus", fp.fingerprint, "x", confirm=True)
-    # a když zůstal zapnutý, zápis nepřepíše změny z disku
+        tools.allowlist_add("trial", fp.fingerprint, "x", confirm=True)
+    # and when it stayed on, the write does not overwrite the changes on disk
     store.path.write_text('[mcp]\nwrites = ["allowlist"]\n[ui]\neditor = "nvim"\n', "utf-8")
-    tools.allowlist_add("pokus", fp.fingerprint, "x", confirm=True)
+    tools.allowlist_add("trial", fp.fingerprint, "x", confirm=True)
     assert 'editor = "nvim"' in store.path.read_text("utf-8")
 
 
@@ -254,7 +254,7 @@ def test_preview_diff_hides_secret_looking_lines() -> None:
     out = _safe_diff(diff)
     assert secret not in out and "possible secret" in out
     assert "+USER app" in out and "--- a/Dockerfile" in out
-    # odstraněný řádek `-- KEY=…` v diffu začíná `---`, ale hlavička to není
+    # a removed line `-- KEY=…` starts with `---` in the diff, but it is not a header
     sneaky = f"--- a/x.sql\n+++ b/x.sql\n@@ -1 +1 @@\n--- AWS_KEY={secret}\n+++ ok\n"
     assert secret not in _safe_diff(sneaky)
 
@@ -263,20 +263,20 @@ def test_preview_diff_hides_secret_looking_lines() -> None:
 def test_sync_ff_previews_then_fast_forwards(tmp_path: Path) -> None:
     from tests.test_sync import _setup
 
-    local, other = _setup(tmp_path)
-    root = tmp_path / "projekty"
+    local, other = _setup(tmp_path, "behind")
+    root = local.path.parent
     tools = scanned(make_tools(root, writes=["sync"]))
     local.git("fetch", "-q", "origin")
     before = local.head()
 
-    preview = tools.sync_ff("obet")
+    preview = tools.sync_ff("behind")
     assert preview.applied is False and local.head() == before
     assert "b.txt" in preview.preview
 
-    done = tools.sync_ff("obet", confirm=True)
+    done = tools.sync_ff("behind", confirm=True)
     assert done.applied is True and local.head() == other.head()
-    with pytest.raises(ValueError):  # už není co dohánět
-        tools.sync_ff("obet", confirm=True)
+    with pytest.raises(ValueError):  # nothing left to catch up
+        tools.sync_ff("behind", confirm=True)
 
 
 # ----------------------------------------------------------------- publish_fix
@@ -287,13 +287,13 @@ def fix_repo_in(root: Path, tmp_path: Path) -> tuple[fx.RepoBuilder, Path]:
     rb.path.rename(moved)
     rb = fx.RepoBuilder(moved)
     rb.git("checkout", "-q", "-b", "repo-doctor/fixes-2026-10-27")
-    rb.write(".gitignore", ".env\n").commit("chore(repo-doctor): gitignore-env\n\nPřidá .env.")
+    rb.write(".gitignore", ".env\n").commit("chore(repo-doctor): gitignore-env\n\nAdds .env.")
     rb.git("checkout", "-q", "main")
     return rb, bare
 
 
 def test_publish_fix_previews_then_pushes_and_reports_missing_pr(tmp_path: Path) -> None:
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     rb, bare = fix_repo_in(root, tmp_path)
     tools = scanned(make_tools(root, writes=["publish"]))
     branch = "repo-doctor/fixes-2026-10-27"
@@ -303,29 +303,29 @@ def test_publish_fix_previews_then_pushes_and_reports_missing_pr(tmp_path: Path)
     assert branch not in fx.git(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads")
 
     done = asyncio.run(tools.publish_fix("proj", confirm=True))
-    # lokální remote není hosting → větev se pošle, PR se nevytvoří a je to řečeno otevřeně
+    # a local remote is not a hosting → the branch is pushed, no PR is created and that is said openly
     assert done.applied is True and done.pull_request is None
     assert "PR was not created" in done.summary
     assert branch in fx.git(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads")
-    assert rb.head()  # HEAD i main beze změny
+    assert rb.head()  # HEAD and main unchanged
 
 
 @respx.mock
 def test_publish_fix_creates_pr_on_hosting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RD_TEST_TOKEN", "tok-test-123")
-    root = tmp_path / "projekty"
+    root = tmp_path / "projects"
     rb, bare = fix_repo_in(root, tmp_path)
     branch = "repo-doctor/fixes-2026-10-27"
-    # „GitHub“ = lokální bare remote, ale API se zeptá na github.com (push jde přes pushurl)
-    rb.git("remote", "set-url", "origin", "https://github.com/nekdo/proj.git")
+    # "GitHub" = local bare remote, but the API asks github.com (the push goes via pushurl)
+    rb.git("remote", "set-url", "origin", "https://github.com/someone/proj.git")
     rb.git("remote", "set-url", "--push", "origin", str(bare))
-    api = "https://api.github.com/repos/nekdo/proj"
+    api = "https://api.github.com/repos/someone/proj"
     respx.get(api).respond(
         json={
-            "full_name": "nekdo/proj",
+            "full_name": "someone/proj",
             "default_branch": "main",
             "private": True,
-            "html_url": "https://github.com/nekdo/proj",
+            "html_url": "https://github.com/someone/proj",
         }
     )
     respx.get(f"{api}/pulls").respond(json=[])
@@ -333,7 +333,7 @@ def test_publish_fix_creates_pr_on_hosting(tmp_path: Path, monkeypatch: pytest.M
         201,
         json={
             "number": 7,
-            "html_url": "https://github.com/nekdo/proj/pull/7",
+            "html_url": "https://github.com/someone/proj/pull/7",
             "state": "open",
             "title": "t",
             "head": {"ref": branch, "sha": "a" * 40},
@@ -343,7 +343,7 @@ def test_publish_fix_creates_pr_on_hosting(tmp_path: Path, monkeypatch: pytest.M
     forges = [ForgeConfig(name="github", type="github", token_env="RD_TEST_TOKEN")]
     tools = scanned(make_tools(root, writes=["publish"], forges=forges))
     done = asyncio.run(tools.publish_fix("proj", confirm=True))
-    assert done.applied and done.pull_request == "https://github.com/nekdo/proj/pull/7"
+    assert done.applied and done.pull_request == "https://github.com/someone/proj/pull/7"
     assert "Nothing was merged" in done.summary
     assert created.call_count == 1
     assert "tok-test-123" not in done.model_dump_json()

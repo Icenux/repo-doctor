@@ -1,4 +1,4 @@
-"""Slepá místa skeneru tajemství (#163): fixtury, notebooky, HAR, zprávy, tagy, reflog, stash."""
+"""Blind spots of the secret scanner (#163): fixtures, notebooks, HAR, messages, tags, reflog, stash."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from tests.factory import RepoBuilder
 from tests.helpers import run
 
 
-# ------------------------------------------------------------------ fixtury
+# ------------------------------------------------------------------ fixtures
 @pytest.mark.parametrize(
     "path", ["tests/fixtures/data.txt", "pkg/testdata/x.yml", "a/__snapshots__/b.ambr", "a.snap"]
 )
@@ -38,7 +38,7 @@ def test_fixtures_keep_unambiguous_formats(path: str) -> None:
 )
 def test_fixtures_skip_generic_rules(line: str) -> None:
     assert scan_text(line, "tests/fixtures/app.env") == []
-    assert scan_text(line, "config/app.env")  # mimo fixtury se hlásí
+    assert scan_text(line, "config/app.env")  # reported outside fixtures
 
 
 def test_lockfiles_stay_skipped() -> None:
@@ -130,7 +130,7 @@ def test_har_headers_and_cookies() -> None:
     token, cookie = fx.fake_generic_secret(31), fx.fake_generic_secret(32)
     found = scan_text(_har("Bearer " + token, cookie), "session.har")
     har = [m for m in found if m.rule == "har-credential"]
-    assert len(har) == 2  # token a cookie, každý jednou
+    assert len(har) == 2  # token and cookie, each once
     assert {m.fingerprint for m in har} == {
         secrets_scan.fingerprint(token),
         secrets_scan.fingerprint(cookie),
@@ -162,7 +162,7 @@ def test_har_in_history_split_lines() -> None:
     assert [m.rule for m in parse_log_patch(lines2)] == ["har-credential"]
 
 
-# ------------------------------------------------------------------ historie mimo větve
+# ------------------------------------------------------------------ history outside branches
 def _history(rb: RepoBuilder, *, hosting_only: bool = False) -> list[Finding]:
     found = run("secrets-history", rb.path, hosting_only=hosting_only)
     return [f for f in found if f.check_id == "secrets-history"]
@@ -175,7 +175,7 @@ def test_commit_message_and_tag(tmp_path: Path) -> None:
     rb.git("tag", "light")
     found = {f.data.get("source"): f for f in _history(rb)}
     assert set(found) == {"message", "tag"}
-    assert "ve zprávě commitu" in found["message"].message
+    assert "in the message of commit" in found["message"].message
     assert found["message"].location.commit and found["message"].location.path is None
     assert "v1" in found["tag"].message
     assert found["tag"].location.commit is None
@@ -186,15 +186,17 @@ def test_amended_and_dropped_commits(tmp_path: Path) -> None:
     rb.write("a.txt", "x").commit()
     rb.write("cfg.env", f"AWS={fx.fake_aws_key()}\n").commit("wip")
     rb.write("cfg.env", "AWS=\n")
-    rb.git("commit", "-q", "-a", "--amend", "-m", "cfg")  # tajemství zůstane v reflogu
+    rb.git("commit", "-q", "-a", "--amend", "-m", "cfg")  # the secret stays in the reflog
     rb.branch("tmp").checkout("tmp")
     rb.write("b.env", f"GH={fx.fake_github_token(9)}\n").commit("tmp")
     rb.checkout("main").git("branch", "-D", "tmp")
-    rb.git("reflog", "expire", "--expire=now", "--all")  # zahozená větev už ani v reflogu
+    rb.git(
+        "reflog", "expire", "--expire=now", "--all"
+    )  # the dropped branch is not even in the reflog
     found = _history(rb)
     assert sorted(f.location.path or "" for f in found) == ["b.env", "cfg.env"]
     assert all(f.data["source"] == "unreachable" for f in found)
-    assert all("mimo větve" in f.message for f in found)
+    assert all("outside branches" in f.message for f in found)
 
 
 def test_branch_history_wins_over_reflog(tmp_path: Path) -> None:
@@ -239,7 +241,7 @@ def test_history_timeout_in_extra_step(tmp_path: Path, monkeypatch: pytest.Monke
 
     def remaining(deadline: float) -> float:
         calls["n"] += 1
-        if calls["n"] > 1:  # první log projde, další krok narazí na limit
+        if calls["n"] > 1:  # the first log passes, the next step hits the limit
             return orig(0.0)
         return orig(deadline)
 
@@ -248,26 +250,26 @@ def test_history_timeout_in_extra_step(tmp_path: Path, monkeypatch: pytest.Monke
     assert sorted(f.check_id for f in found) == ["scan-incomplete", "secrets-history"]
 
 
-# ------------------------------------------------------------------ archivy a velké soubory
+# ------------------------------------------------------------------ archives and large files
 def test_archives_and_large_files_are_reported(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     for i in range(7):
         rb.write(f"dist/pkg{i}.zip", b"PK\x03\x04\0\0")
     rb.write("big.txt", "x" * 3000)
-    rb.write("packaging/kind.deb", "deb\n")  # textový soubor s příponou balíčku
+    rb.write("packaging/kind.deb", "deb\n")  # a text file with a package extension
     rb.write("img.png", b"\x89PNG\0" * 1000)
     rb.commit()
     found = run("secrets-tree", rb.path, Config(limits=LimitsConfig(max_file_kb=1)))
     by_key = {f.key: f for f in found}
     assert set(by_key) == {"secrets-tree:archives", "secrets-tree:too-large"}
     assert "(7)" in by_key["secrets-tree:archives"].message
-    assert "a 2 další" in by_key["secrets-tree:archives"].message
+    assert "and 2 more" in by_key["secrets-tree:archives"].message
     assert "big.txt" in by_key["secrets-tree:too-large"].message
     assert all(f.check_id == "scan-incomplete" for f in found)
 
 
 def test_wrapper_jars_do_not_make_scan_incomplete(tmp_path: Path) -> None:
-    """Jar Gradle/Maven wrapperu (i v podsložce) není „neprohledaný archiv“ (#253)."""
+    """A Gradle/Maven wrapper jar (even in a subfolder) is not an "unscanned archive" (#253)."""
     rb = RepoBuilder.create(tmp_path / "r")
     for jar in (
         "gradle/wrapper/gradle-wrapper.jar",
@@ -285,7 +287,7 @@ def test_wrapper_jars_do_not_make_scan_incomplete(tmp_path: Path) -> None:
 
 
 def test_wrapper_jar_without_properties_makes_scan_incomplete(tmp_path: Path) -> None:
-    """Jar jen se jménem a cestou wrapperu, bez `*-wrapper.properties` vedle, se hlásí (#265)."""
+    """A jar with only the name and path of a wrapper, without `*-wrapper.properties` next to it, is reported (#265)."""
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("gradle/wrapper/gradle-wrapper.jar", b"PK\x03\x04\0\0")
     rb.write("svc/.mvn/wrapper/maven-wrapper.jar", b"PK\x03\x04\0\0").commit()
@@ -343,7 +345,7 @@ def test_broken_notebook_and_har_fall_back_to_raw_lines() -> None:
     assert list(secrets_scan.notebook_text(deep)) == []
     har = json.dumps({"log": {"entries": [{"request": {"headers": "x", "cookies": {"a": 1}}}]}})
     assert secrets_scan.scan_har(har, "x.har") == []
-    # neplatný JSON notebooku – tajemství se najde aspoň v surových řádcích
+    # invalid notebook JSON – the secret is still found in the raw lines
     broken = '{"cells": [ {"source": ["t = \\"' + token + '\\""]'
     assert any(m.rule == "github-token" for m in secrets_scan.scan_text(broken, "n.ipynb"))
 

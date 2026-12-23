@@ -1,5 +1,5 @@
-"""Kontroly. Každý modul v tomto balíčku se načte automaticky; nová kontrola = nový soubor
-s třídou odvozenou od `Check` a dekorátorem `@register`."""
+"""Checks. Every module in this package is loaded automatically; a new check = a new file
+with a class derived from `Check` and the `@register` decorator."""
 
 from repo_doctor.checks.base import (
     REGISTRY,

@@ -1,11 +1,11 @@
-"""Úklid místa: regenerovatelné složky v repech (node_modules, .venv, target…) a koš.
+"""Freeing space: regenerable folders in repos (node_modules, .venv, target…) and the trash.
 
-Pravidla bezpečnosti:
-- jen složky ignorované gitem (`git check-ignore`) a bez jediného sledovaného souboru,
-- nikdy nic mimo repozitář, symlinky se nenásledují ani nemažou,
-- složky, ve kterých běží proces (Linux `/proc`), se přeskočí,
-- mazání přes koš (freedesktop Trash), trvalé smazání jen na výslovnou žádost,
-- repo cizího vlastníka se nikdy nemění.
+Safety rules:
+- only folders ignored by git (`git check-ignore`) and without a single tracked file,
+- never anything outside the repository; symlinks are neither followed nor deleted,
+- folders in which a process is running (Linux `/proc`) are skipped,
+- deletion goes through the trash (freedesktop Trash), permanent deletion only on explicit request,
+- a repo owned by another user is never changed.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.i18n import _
 from repo_doctor.models import ScanResult
 
 DEFAULT_DIRS = (
@@ -46,10 +45,10 @@ MB = 1024 * 1024
 @dataclass
 class Candidate:
     repo: Path
-    path: Path  # absolutní cesta složky
+    path: Path  # absolute path of the folder
     size: int
-    kind: str = "dir"  # "dir" (regenerovatelná složka) | "clone" (celý duplicitní klon)
-    busy: bool = False  # běží v ní proces
+    kind: str = "dir"  # "dir" (regenerable folder) | "clone" (whole duplicate clone)
+    busy: bool = False  # a process is running in it
 
     @property
     def rel(self) -> str:
@@ -77,7 +76,7 @@ def human(size: int) -> str:
 
 
 def dir_size(path: Path) -> int:
-    """Velikost složky bez následování symlinků (symlink se počítá jen jako odkaz)."""
+    """Folder size without following symlinks (a symlink counts only as the link itself)."""
     total = 0
     for root, dirs, files in os.walk(path, followlinks=False):
         for name in files + [d for d in dirs if Path(root, d).is_symlink()]:
@@ -89,7 +88,7 @@ def dir_size(path: Path) -> int:
 
 
 def _busy_paths() -> list[str]:
-    """Cesty, které mají otevřené běžící procesy (cwd a soubory), jen Linux /proc."""
+    """Paths held open by running processes (cwd and files), Linux /proc only."""
     proc = Path("/proc")
     if not proc.is_dir():
         return []
@@ -123,7 +122,7 @@ def mark_busy(candidates: Iterable[Candidate], busy: list[str] | None = None) ->
 def find_candidates(
     repo: Path, names: Iterable[str] = DEFAULT_DIRS, git: Git | None = None
 ) -> list[Candidate]:
-    """Regenerovatelné složky v repu: ignorované gitem, bez sledovaných souborů, bez symlinků."""
+    """Regenerable folders in a repo: ignored by git, no tracked files, no symlinks."""
     repo = repo.resolve()
     wanted = set(names)
     git = git or Git(repo)
@@ -158,7 +157,7 @@ def inspect_repo(path: Path, names: Iterable[str] = DEFAULT_DIRS) -> RepoCleanup
     git = Git(repo)
     info = RepoCleanup(repo)
     if git.dubious_ownership():
-        info.error = _("repo patří jinému uživateli – nic se nemění")
+        info.error = "the repository belongs to another user – nothing is changed"
         return info
     try:
         info.dirty = git.status().dirty
@@ -170,7 +169,7 @@ def inspect_repo(path: Path, names: Iterable[str] = DEFAULT_DIRS) -> RepoCleanup
     return info
 
 
-# ---------------------------------------------------------------------- koš
+# ---------------------------------------------------------------------- trash
 def _xdg_data_home() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
 
@@ -183,11 +182,11 @@ def _mount_point(path: Path) -> Path:
 
 
 def trash_dir_for(path: Path) -> Path:
-    """Koš podle specifikace freedesktop: domovský, nebo `$topdir/.Trash-$uid` na jiném svazku."""
+    """Trash per the freedesktop spec: the home trash, or `$topdir/.Trash-$uid` on another volume."""
     home_trash = _xdg_data_home() / "Trash"
     anchor = home_trash
     while not anchor.exists() and anchor.parent != anchor:
-        anchor = anchor.parent  # koš ani ~/.local/share ještě nemusí existovat
+        anchor = anchor.parent  # neither the trash nor ~/.local/share may exist yet
     home_dev = anchor.stat().st_dev
     if path.lstat().st_dev == home_dev:
         return home_trash
@@ -206,26 +205,26 @@ def trash_dir_for(path: Path) -> Path:
 
 
 def _check_own_dir(d: Path) -> None:
-    """Koš na sdíleném svazku si mohl připravit někdo jiný (symlink, cizí vlastník)."""
+    """A trash on a shared volume may have been prepared by someone else (symlink, other owner)."""
     st = d.lstat()
     if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-        raise OSError(_("koš {d} není obyčejná složka – nepoužiju ho").format(d=d))
+        raise OSError(f"trash {d} is not a regular folder – will not use it")
     if st.st_uid != os.getuid():
-        raise OSError(_("koš {d} patří jinému uživateli – nepoužiju ho").format(d=d))
+        raise OSError(f"trash {d} belongs to another user – will not use it")
     if d.name.startswith(".Trash-") and st.st_mode & 0o077:
-        raise OSError(_("koš {d} je přístupný ostatním – nepoužiju ho").format(d=d))
+        raise OSError(f"trash {d} is accessible to others – will not use it")
 
 
 def move_to_trash(path: Path) -> Path:
-    """Přesune složku do koše (rename na stejném svazku) a zapíše `.trashinfo`."""
+    """Move a folder to the trash (rename on the same volume) and write `.trashinfo`."""
     if path.is_symlink():
-        raise OSError(_("{path} je symlink – nemažu").format(path=path))
+        raise OSError(f"{path} is a symlink – not deleting")
     trash = trash_dir_for(path)
     files, info = trash / "files", trash / "info"
     if not trash.is_symlink():
         trash.parent.mkdir(parents=True, exist_ok=True)
         trash.mkdir(exist_ok=True, mode=0o700)
-    _check_own_dir(trash)  # dřív, než se v něm cokoli vytvoří
+    _check_own_dir(trash)  # before anything is created in it
     for d in (files, info):
         d.mkdir(exist_ok=True, mode=0o700)
         _check_own_dir(d)
@@ -250,12 +249,12 @@ def move_to_trash(path: Path) -> Path:
             info_file.unlink(missing_ok=True)
             raise
         return target
-    raise OSError(_("v koši už je příliš mnoho stejně pojmenovaných položek"))
+    raise OSError("the trash already has too many items with the same name")
 
 
 def delete_permanently(path: Path) -> None:
     if path.is_symlink():
-        raise OSError(_("{path} je symlink – nemažu").format(path=path))
+        raise OSError(f"{path} is a symlink – not deleting")
     shutil.rmtree(path)
 
 
@@ -275,7 +274,7 @@ def apply_cleanup(
     permanent: bool = False,
     remover: Callable[[Path], object] | None = None,
 ) -> CleanResult:
-    """Smaže vybrané kandidáty (výchozí přes koš). Těsně před smazáním vše znovu ověří."""
+    """Delete the selected candidates (via the trash by default), re-checking each just before."""
     result = CleanResult()
     items = list(candidates)
     mark_busy(items)
@@ -300,35 +299,35 @@ def apply_cleanup(
 
 def _verify(c: Candidate) -> str | None:
     if c.busy:
-        return _("běží v ní proces")
+        return "a process is running in it"
     if c.path.is_symlink() or not c.path.is_dir():
-        return _("už neexistuje nebo je to symlink")
+        return "it no longer exists or it is a symlink"
     repo = c.repo.resolve()
     real = c.path.resolve()
     if c.kind == "clone":
         if real != repo:
-            return _("neplatná cesta klonu")
+            return "invalid clone path"
         if (repo / ".git").is_file():
-            return _("je to pracovní strom (git worktree), ne samostatný klon")
+            return "it is a working tree (git worktree), not a standalone clone"
         git = Git(repo)
         if git.dubious_ownership():
-            return _("repo patří jinému uživateli")
+            return "the repository belongs to another user"
         if not git.worktree_is_path():
-            return _("pracovní strom repa je jinde (core.worktree)")
+            return "the repository working tree is elsewhere (core.worktree)"
         if not git.remotes():
-            return _("klon nemá remote – nepushnuté commity nejde ověřit")
+            return "the clone has no remote – unpushed commits cannot be verified"
         if git.run("worktree", "list", "--porcelain", check=False).count("worktree ") > 1:
-            return _("klon má další pracovní stromy (git worktree)")
+            return "the clone has additional working trees (git worktree)"
         if git.status().dirty:
-            return _("klon má necommitnuté změny")
+            return "the clone has uncommitted changes"
         for b in git.branches():
             pending = (
                 b.ahead if b.upstream and not b.upstream_gone else git.count_not_on_remotes(b.name)
             )
             if pending:
-                return _("klon má nepushnuté commity")
+                return "the clone has unpushed commits"
         if git.run("stash", "list", check=False).strip():
-            return _("klon má uložené stashe")
+            return "the clone has stashes"
         skip = [f":(exclude,glob)**/{d}/**" for d in DEFAULT_DIRS]
         ignored = git.run(
             "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ".", *skip,
@@ -340,22 +339,22 @@ def _verify(c: Candidate) -> str | None:
             if p and not regenerable & set(PurePosixPath(p).parts)
         ]  # fmt: skip
         if own:
-            return _("klon má ignorované soubory, které jinde nejsou: {files}").format(
+            return "the clone has ignored files that exist nowhere else: {files}".format(
                 files=", ".join(own[:3])
             )
         return None
     if real == repo or repo not in real.parents:
-        return _("mimo repozitář")
+        return "outside the repository"
     git = Git(repo)
     if git.dubious_ownership():
-        return _("repo patří jinému uživateli")
+        return "the repository belongs to another user"
     if not git.worktree_is_path():
-        return _("pracovní strom repa je jinde (core.worktree)")
+        return "the repository working tree is elsewhere (core.worktree)"
     rel = str(real.relative_to(repo))
     if not git.ok("check-ignore", "-q", "--", rel + "/") or git.run(
         "ls-files", "-z", "--", rel, check=False
     ):
-        return _("obsahuje sledované soubory")
+        return "contains tracked files"
     return None
 
 
@@ -366,7 +365,7 @@ def is_inactive(info: RepoCleanup, days: int, now: datetime | None = None) -> bo
 
 
 def duplicate_candidates(result: ScanResult | None) -> list[Candidate]:
-    """Celé duplicitní klony z posledního skenu, které jdou bezpečně smazat (ověří se znovu)."""
+    """Whole duplicate clones from the last scan that can be safely deleted (re-checked later)."""
     if result is None:
         return []
     out: list[Candidate] = []

@@ -1,8 +1,8 @@
-"""Minimální npm semver: ověří, že verze splňuje rozsah z `package.json` / lockfilu.
+"""Minimal npm semver: checks that a version satisfies a range from `package.json` / the lockfile.
 
-Umí běžné zápisy (`1.2.3`, `^`, `~`, `>=`, `x`, `*`, `a - b`, `||`, mezery jako AND).
-Cokoli jiného (tagy, `npm:`, git, URL, předvydání v rozsahu) vyhodí `Unsupported` –
-volající pak raději neaktualizuje, než aby hádal.
+Handles common forms (`1.2.3`, `^`, `~`, `>=`, `x`, `*`, `a - b`, `||`, spaces as AND).
+Anything else (tags, `npm:`, git, URLs, prereleases in a range) raises `Unsupported` –
+the caller then prefers not to upgrade rather than guess.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ Version = tuple[int, int, int]
 
 
 class Unsupported(Exception):
-    """Zápis rozsahu (nebo verze), kterému nerozumíme."""
+    """A range (or version) we do not understand."""
 
 
 _PARTIAL = re.compile(r"^[vV=]?\s*(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?$")
@@ -21,7 +21,7 @@ _RELEASE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z.-]+)?$")
 
 
 def parse_release(text: str) -> Version | None:
-    """`1.2.3` → (1, 2, 3); předvydání a nesmysly → None."""
+    """`1.2.3` → (1, 2, 3); prereleases and garbage → None."""
     m = _RELEASE.match(text.strip())
     return (int(m[1]), int(m[2]), int(m[3])) if m else None
 
@@ -36,7 +36,7 @@ def _partial(text: str) -> list[int | None]:
             parts.append(None)
         else:
             parts.append(int(g))
-    # za první zástupnou hodnotou je vše zástupné
+    # everything after the first wildcard is a wildcard
     for i, p in enumerate(parts):
         if p is None:
             parts[i:] = [None] * (3 - i)
@@ -61,11 +61,11 @@ def _specified(parts: list[int | None]) -> int:
 
 
 def _comparator(token: str) -> tuple[Version | None, Version | None]:
-    """Vrací [dolní, horní) hranici; `None` = bez omezení."""
+    """Return the [lower, upper) bound; `None` = unbounded."""
     m = re.match(r"^(\^|~>?|>=|<=|>|<|=)?\s*(.*)$", token)
     op, rest = (m.group(1) or "", m.group(2)) if m else ("", token)
     if "-" in rest.split("+")[0]:
-        raise Unsupported(token)  # předvydání v rozsahu
+        raise Unsupported(token)  # prerelease in a range
     parts = _partial(rest)
     n = _specified(parts)
     if n == 0:
@@ -88,7 +88,7 @@ def _comparator(token: str) -> tuple[Version | None, Version | None]:
 
 
 def _never(op: str) -> tuple[Version | None, Version | None]:
-    # `>*` a `<*` nesplní žádná verze
+    # no version satisfies `>*` or `<*`
     return (1 << 60, 0, 0), (0, 0, 0)
 
 
@@ -105,7 +105,7 @@ def _alternative(text: str) -> list[tuple[Version | None, Version | None]]:
 
 
 def satisfies(version: str, spec: str) -> bool:
-    """Splňuje (nepředvydaná) verze rozsah? `Unsupported`, pokud rozsahu nerozumíme."""
+    """Does the (non-prerelease) version satisfy the range? `Unsupported` if we do not understand the range."""
     v = parse_release(version)
     if v is None:
         raise Unsupported(version)

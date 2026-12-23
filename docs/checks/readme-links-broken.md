@@ -1,17 +1,17 @@
-# readme-links-broken – Rozbité odkazy v README
+# readme-links-broken – Broken links in README
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Prochází Markdown odkazy a obrázky v `README.md` (mimo bloky kódu) a ověřuje, že relativní odkazy vedou na soubor nebo adresář, který je v repu (sledovaný nebo nesledovaný a neignorovaný). URL, kotvy, `mailto:` a odkazy mimo repo se přeskakují. Kontroluje se jen seznam souborů, na disk se nesahá. Nálezy jsou omezené na 25.
+Walks the Markdown links and images in `README.md` (outside code blocks) and checks that relative links point to a file or directory that is in the repository (tracked, or untracked and not ignored). URLs, anchors, `mailto:` and links leaving the repository are skipped. Only the file list is checked, the disk is not touched. Findings are capped at 25.
 
-## Proč to vadí
+## Why it matters
 
-Rozbitý odkaz v README je první věc, na kterou čtenář narazí: chybějící dokumentace, rozbitý obrázek nebo odkaz na přejmenovaný soubor. Působí to jako opuštěný projekt.
+A broken README link is the first thing a reader hits: missing documentation, a broken image or a link to a renamed file. It makes the project look abandoned.
 
-## Postup
+## Steps
 
-1. Oprav cestu, nebo cíl vrať (`git mv` přejmenování často rozbije odkazy).
-2. Pokud odkaz míří na vygenerovaný soubor, který v repu není, vygeneruj ho nebo odkaz odeber.
-3. Odkazy s velkými a malými písmeny kontroluj opatrně: Linux je rozlišuje, GitHub také.
+1. Fix the path or restore the target (a `git mv` rename often breaks links).
+2. If the link points to a generated file that is not in the repository, generate it or drop the link.
+3. Be careful with letter case in links: Linux and GitHub are case-sensitive.

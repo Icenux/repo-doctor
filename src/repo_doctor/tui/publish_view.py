@@ -1,5 +1,5 @@
-"""Stránka Odeslání oprav jako cesta větve (#218): karty kroků, tabulka CI, další krok a
-časová osa. Čisté funkce nad `PublishStatus` – nic nevolají a nic nemění; kreslí je
+"""The Publishing fixes page as the path of a branch (#218): step cards, CI table, next step and
+timeline. Pure functions over `PublishStatus` – they call nothing and change nothing; they are drawn by
 `screens/publish.py`.
 """
 
@@ -10,33 +10,32 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from repo_doctor import czech
+from repo_doctor import words
 from repo_doctor.forges.base import CIJob, CIState, JobState
-from repo_doctor.i18n import N_, _
 from repo_doctor.publish import PublishStatus
 from repo_doctor.tui.widgets.pipeline import elapsed
 
 State = Literal["done", "current", "todo", "fail", "off"]
 MARKS: dict[State, str] = {"done": "✓", "current": "◌", "todo": "○", "fail": "✗", "off": "–"}
-STEP_TITLES = (N_("PUSH"), N_("PR"), N_("CI"), N_("MERGE"), N_("SYNC"))
+STEP_TITLES = ("PUSH", "PR", "CI", "MERGE", "SYNC")
 
-Key = Callable[[str], str]  # id akce → klávesa (podle uživatelské keymapy)
+Key = Callable[[str], str]  # action id → key (per the user's keymap)
 
 
 @dataclass(frozen=True)
 class Card:
-    """Jeden krok cesty větve: stav, dva řádky podrobností a akce s klávesou."""
+    """One step on the branch's path: state, two lines of details and an action with a key."""
 
     title: str
     state: State
     detail: str
     detail2: str = ""
-    action: str = ""  # id akce v keymapě
+    action: str = ""  # action id in the keymap
     action_label: str = ""
 
 
 def _ci_counts(st: PublishStatus) -> tuple[int, int, int, int]:
-    """(hotové, běží, selhalo, celkem) – z jobů, a nejsou-li, z kontrol."""
+    """(done, running, failed, total) – from jobs, and if there are none, from checks."""
     ci = st.ci
     if ci is None:
         return 0, 0, 0, 0
@@ -53,150 +52,149 @@ def _ci_counts(st: PublishStatus) -> tuple[int, int, int, int]:
 
 
 def _local_cards(st: PublishStatus) -> list[Card]:
-    """Repo bez remote (#230): push, PR, CI ani sync nejdou, na řadě je jen lokální merge."""
-    push_t, pr_t, ci_t, merge_t, sync_t = (_(t) for t in STEP_TITLES)
+    """Repo without a remote (#230): push, PR, CI and sync are not possible, only a local merge is next."""
+    push_t, pr_t, ci_t, merge_t, sync_t = (t for t in STEP_TITLES)
     default = st.default or "main"
     if st.can_merge_local:
         merge = Card(
             merge_t,
             "current",
-            _("lokálně do {default}").format(default=default),
-            _("fast-forward, bez hostingu"),
+            f"locally into {default}",
+            "fast-forward, no hosting",
             "publish_merge_local",
-            _("lokální merge"),
+            "local merge",
         )
     else:
         merge = Card(
-            merge_t, "fail", _("lokální merge teď nejde"), st.merge_local_note or _("viz vpravo")
+            merge_t,
+            "fail",
+            "local merge not possible now",
+            st.merge_local_note or "see on the right",
         )
     return [
-        Card(push_t, "off", _("repo nemá remote – push nejde")),
-        Card(pr_t, "off", _("bez remote není PR/MR")),
-        Card(ci_t, "off", _("bez PR/MR není co sledovat")),
+        Card(push_t, "off", "the repo has no remote – push is not possible"),
+        Card(pr_t, "off", "no PR/MR without a remote"),
+        Card(ci_t, "off", "nothing to watch without a PR/MR"),
         merge,
-        Card(sync_t, "off", _("bez remote není co stahovat")),
+        Card(sync_t, "off", "nothing to pull without a remote"),
     ]
 
 
 def cards(st: PublishStatus) -> list[Card]:
-    """Pět kroků: Push, PR, CI, Merge, Sync."""
+    """Five steps: Push, PR, CI, Merge, Sync."""
     if st.local_only:
         return _local_cards(st)
-    push_t, pr_t, ci_t, merge_t, sync_t = (_(t) for t in STEP_TITLES)
+    push_t, pr_t, ci_t, merge_t, sync_t = (t for t in STEP_TITLES)
     default = st.default or "main"
     pr, ci = st.pr, st.ci
     merged = pr is not None and pr.state == "merged"
 
     if st.pushed is None:
-        push = Card(push_t, "off", _("repo nemá remote – push nejde"))
+        push = Card(push_t, "off", "the repo has no remote – push is not possible")
     elif st.pushed or merged:
-        push = Card(
-            push_t, "done", _("poslána na {remote}").format(remote=st.remote), _("bez force")
-        )
+        push = Card(push_t, "done", f"pushed to {st.remote}", "no force")
     else:
         push = Card(
             push_t,
             "current",
-            _("na {remote} zatím není").format(remote=st.remote),
-            _("s kontrolou tajemství"),
+            f"not on {st.remote} yet",
+            "with a secrets check",
             "publish_push",
-            _("push"),
+            "push",
         )
 
     if pr is None:
         if st.hosting_note and st.pushed:
-            pr_card = Card(pr_t, "off", _("stav hostingu není znám"))
+            pr_card = Card(pr_t, "off", "hosting state is unknown")
         elif not st.pushed:
-            pr_card = Card(pr_t, "todo", _("nejdřív pošli větev (push)"))
+            pr_card = Card(pr_t, "todo", "push the branch first")
         else:
-            pr_card = Card(
-                pr_t, "current", _("žádný PR/MR zatím není"), "", "publish_pr", _("vytvořit")
-            )
+            pr_card = Card(pr_t, "current", "no PR/MR yet", "", "publish_pr", "create")
     else:
-        label = {"open": _("otevřený"), "merged": _("mergnutý"), "closed": _("zavřený")}[pr.state]
+        label = {"open": "open", "merged": "merged", "closed": "closed"}[pr.state]
         pr_card = Card(
             pr_t,
             "fail" if pr.state == "closed" else "done",
             f"#{pr.number} {label}",
             f"{pr.base_branch or default} ← {pr.head_branch or st.branch or ''}",
             "publish_open_web",
-            _("web"),
+            "web",
         )
 
     done, running, bad, total = _ci_counts(st)
     ci_state: CIState | None = ci.state if ci is not None else None
     if ci is None:
-        ci_card = Card(ci_t, "todo", _("bez PR/MR není co sledovat"))
+        ci_card = Card(ci_t, "todo", "nothing to watch without a PR/MR")
     elif ci_state == "success":
         ci_card = Card(
             ci_t,
             "done",
-            _("prošla ({n})").format(n=czech.checks(total)) if total else _("prošla"),
+            f"passed ({words.checks(total)})" if total else "passed",
             "",
             "publish_view",
-            _("graf jobů"),
+            "job graph",
         )
     elif ci_state == "failure":
         ci_card = Card(
             ci_t,
             "fail",
-            _("selhala {bad} z {n} kontrol").format(bad=bad, n=total) if total else _("selhala"),
+            f"failed {bad} of {total} checks" if total else "failed",
             "",
             "publish_view",
-            _("graf jobů"),
+            "job graph",
         )
     elif ci_state == "pending":
         ci_card = Card(
             ci_t,
             "current",
-            _("běží {running} z {n} kontrol").format(running=running, n=total)
-            if total
-            else _("běží"),
-            _("hotové {done} z {n}").format(done=done, n=total) if total else "",
+            f"{running} of {total} checks running" if total else "running",
+            f"{done} of {total} done" if total else "",
             "publish_view",
-            _("graf jobů"),
+            "job graph",
         )
     elif ci_state == "none":
-        ci_card = Card(ci_t, "off", _("žádná CI se nespustila"))
+        ci_card = Card(ci_t, "off", "no CI has run")
     else:
         ci_card = Card(
             ci_t,
             "off",
-            _("stav nejde zjistit: {why}").format(why=ci.note or _("token nemá právo ho číst")),
+            "status cannot be determined: {why}".format(
+                why=ci.note or "the token is not allowed to read it"
+            ),
         )
 
     if pr is None:
-        merge = Card(merge_t, "todo", _("nejdřív PR/MR a zelená CI"))
+        merge = Card(merge_t, "todo", "first a PR/MR and green CI")
     elif merged:
-        merge = Card(merge_t, "done", _("hotovo – PR je mergnutý"))
+        merge = Card(merge_t, "done", "done – the PR is merged")
     elif pr.state == "closed":
-        merge = Card(merge_t, "fail", _("PR/MR je zavřený"))
+        merge = Card(merge_t, "fail", "The PR/MR is closed")
     elif st.can_merge:
         merge = Card(
             merge_t,
             "current",
-            _("jde mergnout, CI je zelená"),
-            _("nikdy force"),
+            "can be merged, CI is green",
+            "never force",
             "publish_merge",
-            _("merge"),
+            "merge",
         )
     else:
-        why = st.blockers[0] if st.blockers else _("čeká na zelenou CI")
-        merge = Card(merge_t, "todo", _("zatím nejde mergnout:"), why, "publish_merge", _("merge"))
+        why = st.blockers[0] if st.blockers else "waiting for green CI"
+        merge = Card(merge_t, "todo", "cannot be merged yet:", why, "publish_merge", "merge")
 
     sync = Card(
         sync_t,
         "current" if merged else "todo",
-        _("stáhnout {default} po merge").format(default=default),
-        _("obnoví soubory na disku"),
+        f"pull {default} after merge",
+        "restores files on disk",
         "screen_sync",
-        _("sync"),
+        "sync",
     )
     return [push, pr_card, ci_card, merge, sync]
 
 
 def current(items: list[Card]) -> int | None:
-    """Krok, na kterém se teď stojí: selhaný, jinak první „na řadě“."""
+    """The step we are at now: the failed one, otherwise the first "next"."""
     for state in ("fail", "current"):
         for i, card in enumerate(items):
             if card.state == state:
@@ -207,130 +205,126 @@ def current(items: list[Card]) -> int | None:
 # ---------------------------------------------------------------------------- tabulka CI
 
 JOB_LABELS: dict[JobState, tuple[str, str]] = {
-    "success": ("✓", N_("prošlo")),
-    "failure": ("✗", N_("selhalo")),
-    "running": ("◌", N_("běží")),
-    "queued": ("○", N_("čeká")),
-    "skipped": ("⊘", N_("přeskočeno")),
-    "cancelled": ("⊘", N_("zrušeno")),
+    "success": ("✓", "passed"),
+    "failure": ("✗", "failed"),
+    "running": ("◌", "running"),
+    "queued": ("○", "queued"),
+    "skipped": ("⊘", "skipped"),
+    "cancelled": ("⊘", "cancelled"),
 }
 CHECK_LABELS: dict[CIState, tuple[str, str]] = {
-    "success": ("✓", N_("prošlo")),
-    "failure": ("✗", N_("selhalo")),
-    "pending": ("◌", N_("běží")),
-    "none": ("–", N_("nic")),
-    "unknown": ("?", N_("neznámo")),
+    "success": ("✓", "passed"),
+    "failure": ("✗", "failed"),
+    "pending": ("◌", "running"),
+    "none": ("–", "none"),
+    "unknown": ("?", "unknown"),
 }
 
 
 def job_note(job: CIJob) -> str:
-    """Poznámka k jobu: u běžícího a selhaného aktuální krok („krok 4/6 · pytest“)."""
+    """Note for a job: for a running or failed one the current step ("step 4/6 · pytest")."""
     if not job.steps:
         return ""
     want: tuple[JobState, ...] = ("failure",) if job.state == "failure" else ("running", "queued")
     for i, step in enumerate(job.steps, 1):
         if step.state in want:
-            return _("krok {i}/{n} · {name}").format(i=i, n=len(job.steps), name=step.name)
+            return f"step {i}/{len(job.steps)} · {step.name}"
     return ""
 
 
 def ci_title(st: PublishStatus) -> str:
     done, running, bad, _total = _ci_counts(st)
-    return _("KONTROLY CI · {done} hotové · {running} běží · {bad} selhalo").format(
-        done=done, running=running, bad=bad
-    )
+    return f"CI CHECKS · {done} done · {running} running · {bad} failed"
 
 
 def job_duration(job: CIJob, now: datetime) -> str:
     return elapsed(job.started, job.completed, now)
 
 
-# ---------------------------------------------------------------------------- další krok
+# ---------------------------------------------------------------------------- next step
 
 
 def next_step(st: PublishStatus, key: Key) -> list[tuple[str, str]]:
-    """Blok vpravo: [(nadpis, text)] – co teď, co při selhání CI a jak nečekat."""
+    """Block on the right: [(heading, text)] – what now, what to do if CI fails and how not to wait."""
     default = st.default or "main"
     if st.branch is None:
         return [
-            (_("DALŠÍ KROK"), st.local_note or _("Opravná větev zatím není – vytvoří ji léčba."))
+            ("NEXT STEP", st.local_note or "There is no fix branch yet – the treatment creates it.")
         ]
     pr, ci = st.pr, st.ci
     out: list[tuple[str, str]] = []
     if pr is not None and pr.state == "merged":
-        now = _(
-            "Stáhni {default} v Synchronizaci ({key}). Soubory, které oprava přestala verzovat, se při tom obnoví."
-        ).format(default=default, key=key("screen_sync"))
+        now = "Pull {default} in Sync ({key}). Files the fix stopped tracking are restored along the way.".format(
+            default=default, key=key("screen_sync")
+        )
     elif pr is not None and pr.state == "closed":
-        now = _("PR je zavřený – nic se nemergne. Opravná větev zůstává lokálně.")
+        now = "The PR is closed – nothing is merged. The fix branch stays local."
     elif st.pushed is False:
-        now = _(
-            "Pošli větev na {remote} ({key}). Před odesláním se nové commity zkontrolují na tajemství."
-        ).format(remote=st.remote, key=key("publish_push"))
+        now = "Send the branch to {remote} ({key}). New commits are checked for secrets before sending.".format(
+            remote=st.remote, key=key("publish_push")
+        )
     elif st.local_only:
         now = (
-            _("Repo nemá remote. Opravu můžeš jen mergnout lokálně ({key}).").format(
+            "The repo has no remote. You can only merge the fix locally ({key}).".format(
                 key=key("publish_merge_local")
             )
             if st.can_merge_local
-            else _("Repo nemá remote a lokální merge teď nejde: {why}").format(
-                why=st.merge_local_note or _("důvod není znám")
+            else "The repo has no remote and a local merge is not possible right now: {why}".format(
+                why=st.merge_local_note or "reason unknown"
             )
         )
     elif pr is None:
         now = (
-            _("Stav hostingu není znám: {why}").format(why=st.hosting_note)
+            f"The hosting state is unknown: {st.hosting_note}"
             if st.hosting_note
-            else _("Založ PR/MR ({key}). Popis se vyplní z commitů opravy.").format(
+            else "Create the PR/MR ({key}). The description is filled from the fix commits.".format(
                 key=key("publish_pr")
             )
         )
     elif ci is not None and ci.state == "pending":
-        now = _(
-            "Teď nic – čeká se na CI. Až projde, zmáčkni {key}. Hostingu se pošle SHA větve, takže merge selže, kdyby se větev mezitím změnila."
-        ).format(key=key("publish_merge"))
-    elif ci is not None and ci.state == "failure":
-        now = _(
-            "CI selhala. Rozbal kroky jobu (⏎) nebo ho otevři na webu ({key}), oprav chybu v opravné větvi a pošli ji znovu."
-        ).format(key=key("publish_open_web"))
-    elif st.can_merge:
-        now = _(
-            "Mergni PR ({key}). Merge změní {default} na hostingu, vrátit jde jen revert commitem."
-        ).format(key=key("publish_merge"), default=default)
-    else:
-        now = _("Merge zatím nejde: {why}").format(
-            why="; ".join(st.blockers) or _("čeká na zelenou CI")
+        now = "Nothing now – waiting for CI. When it passes, press {key}. The branch SHA is sent to the hosting, so the merge fails if the branch changed in the meantime.".format(
+            key=key("publish_merge")
         )
-    out.append((_("DALŠÍ KROK"), now))
+    elif ci is not None and ci.state == "failure":
+        now = "CI failed. Expand the job steps (⏎) or open it on the web ({key}), fix the error in the fix branch and send it again.".format(
+            key=key("publish_open_web")
+        )
+    elif st.can_merge:
+        now = "Merge the PR ({key}). The merge changes {default} on the hosting; it can only be undone with a revert commit.".format(
+            key=key("publish_merge"), default=default
+        )
+    else:
+        now = "Merge is not possible yet: {why}".format(
+            why="; ".join(st.blockers) or "waiting for green CI"
+        )
+    out.append(("NEXT STEP", now))
     if pr is not None and pr.state == "open":
         out.append(
             (
-                _("KDYŽ CI SELŽE"),
-                _(
-                    "Uvidíš ji červeně tady i v „Běží a čeká“ na Dashboardu. Větev a PR zůstanou, nic se nemergne."
-                ),
+                "IF CI FAILS",
+                "You will see it in red here and in “Running and waiting” on the Dashboard. The branch and PR stay, nothing is merged.",
             )
         )
     if not st.local_only and (pr is None or pr.state == "open"):
         lines = [
-            _("{key} dotáhne push, PR a merge na pozadí po zelené CI").format(
+            "{key} carries push, PR and merge through in the background after green CI".format(
                 key=key("publish_auto")
             )
         ]
         if st.can_merge_local:
             lines.append(
-                _("{key} lokální merge (fast-forward), bez hostingu").format(
+                "{key} local merge (fast-forward), without the hosting".format(
                     key=key("publish_merge_local")
                 )
             )
-        out.append((_("NECHCEŠ ČEKAT"), "\n".join(lines)))
+        out.append(("DON'T WANT TO WAIT", "\n".join(lines)))
     if st.default_ahead and st.remote is not None:
         out.append(
             (
-                _("VÝCHOZÍ VĚTEV"),
-                _("{default} má {commits}, které nejsou na {remote} – pošli ji ({key}).").format(
+                "DEFAULT BRANCH",
+                "{default} has {commits} that are not on {remote} – send it ({key}).".format(
                     default=default,
-                    commits=czech.commits(st.default_ahead),
+                    commits=words.commits(st.default_ahead),
                     remote=st.remote,
                     key=key("publish_push_default"),
                 ),
@@ -340,54 +334,48 @@ def next_step(st: PublishStatus, key: Key) -> list[tuple[str, str]]:
 
 
 def timeline(st: PublishStatus) -> list[tuple[str, State, str]]:
-    """Co se už stalo a co přijde: [(čas, stav, text)]; čas jen tam, kde ho známe."""
+    """What already happened and what comes next: [(time, state, text)]; time only where we know it."""
     if st.branch is None:
         return []
     push, pr, ci, merge, _sync = (c.state for c in cards(st))
     n = len(st.commits)
-    out: list[tuple[str, State, str]] = [
-        ("", "done", _("léčba: větev s {commits}").format(commits=czech.commits(n)))
-    ]
+    out: list[tuple[str, State, str]] = [("", "done", f"treatment: branch with {words.commits(n)}")]
     if st.local_only:
-        out.append(("", "off", _("push – repo nemá remote")))
+        out.append(("", "off", "push – the repo has no remote"))
         out.append(
             (
                 "",
                 "todo" if merge == "current" else merge,
-                _("lokální merge do {default}").format(default=st.default or "main"),
+                "local merge into {default}".format(default=st.default or "main"),
             )
         )
         return out
     out.append(
-        ("", push if push != "current" else "todo", _("push na {remote}").format(remote=st.remote))
+        ("", push if push != "current" else "todo", f"push to {st.remote}")
         if st.remote
-        else ("", "off", _("push – repo nemá remote"))
+        else ("", "off", "push – the repo has no remote")
     )
     out.append(
-        ("", pr, _("PR #{n} založen").format(n=st.pr.number))
-        if st.pr is not None
-        else ("", "todo", _("PR/MR"))
+        ("", pr, f"PR #{st.pr.number} created") if st.pr is not None else ("", "todo", "PR/MR")
     )
     started = [j.started for j in (st.ci.jobs if st.ci else []) if j.started]
     when = min(started).astimezone().strftime("%H:%M") if started else ""
     total = _ci_counts(st)[3]
-    ci_text = _("CI spuštěna · {n}").format(n=czech.checks(total)) if total else _("CI")
+    ci_text = f"CI started · {words.checks(total)}" if total else "CI"
     out.append((when, ci, ci_text))
-    out.append(("", merge if merge != "current" else "todo", _("merge na hostingu")))
+    out.append(("", merge if merge != "current" else "todo", "merge on the hosting"))
     out.append(
         (
             "",
             "todo",
-            _("sync: {default} stažena, soubory obnovené").format(default=st.default or "main"),
+            "sync: {default} pulled, files restored".format(default=st.default or "main"),
         )
     )
     return out
 
 
 def status_text(st: PublishStatus, refresh_seconds: int) -> str:
-    """Stavový řádek: co se právě děje (jen když se čeká na CI)."""
+    """Status line: what is happening right now (only while waiting for CI)."""
     if st.pr is None or st.ci is None or st.ci.state != "pending":
         return ""
-    return _(
-        "Čekám na CI u PR #{n} · obnovuji každých {s} s. Merge se nabídne, až budou všechny kontroly zelené."
-    ).format(n=st.pr.number, s=refresh_seconds)
+    return f"Waiting for CI on PR #{st.pr.number} · refreshing every {refresh_seconds} s. Merge is offered once all checks are green."

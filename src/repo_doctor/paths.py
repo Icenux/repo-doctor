@@ -1,4 +1,4 @@
-"""Cesty podle XDG Base Directory (s fallbacky na ~/.config, ~/.cache, ~/.local/share)."""
+"""Paths per the XDG Base Directory spec (with fallbacks to ~/.config, ~/.cache, ~/.local/share)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ APP_NAME = "repo-doctor"
 
 def _xdg(var: str, fallback: str) -> Path:
     value = os.environ.get(var, "").strip()
-    # Specifikace XDG: relativní cesty se ignorují.
+    # XDG specification: relative paths are ignored.
     if value and os.path.isabs(value):
         return Path(value) / APP_NAME
     return Path.home() / fallback / APP_NAME
@@ -45,29 +45,29 @@ def history_dir() -> Path:
 
 
 def expand_path(raw: str) -> Path:
-    """Rozbalí `~` a proměnné prostředí; výsledek není resolvovaný (symlinky zůstávají)."""
+    """Expand `~` and environment variables; the result is not resolved (symlinks stay)."""
     return Path(os.path.expandvars(os.path.expanduser(raw)))
 
 
 def expand_root(raw: str) -> Path:
-    """Cesta sledované složky z konfigurace: jako `expand_path`, relativní je vůči domovu.
+    """Path of a watched folder from the config: like `expand_path`, relative to the home directory.
 
-    Konfigurace nezávisí na adresáři, odkud se repo-doctor spustí (#144: `path = "projekty"`
-    z jiného adresáře nenašla nic).
+    The config does not depend on the directory repo-doctor is started from (#144: `path = "projects"`
+    found nothing when started from another directory).
     """
     path = expand_path(raw)
     return path if path.is_absolute() else Path.home() / path
 
 
 def absolute_root(raw: str) -> str:
-    """Cesta zadaná uživatelem (formulář, argument) pro uložení do konfigurace: absolutní
-    vůči aktuálnímu adresáři, domov zkrácený na `~`; `~` a proměnné zůstávají, jak byly."""
+    """Path entered by the user (form, argument) to be saved in the config: absolute relative
+    to the current directory, home shortened to `~`; `~` and variables stay as they were."""
     value = raw.strip()
     if value != "/":
         value = value.rstrip("/")
     if expand_path(value).is_absolute():
         return value
-    absolute = os.path.normpath(Path.cwd() / value)  # bez resolve: symlinky zůstávají
+    absolute = os.path.normpath(Path.cwd() / value)  # no resolve: symlinks stay
     home = str(Path.home())
     if absolute == home or absolute.startswith(home + "/"):
         return "~" + absolute[len(home) :]
@@ -75,7 +75,7 @@ def absolute_root(raw: str) -> str:
 
 
 def ensure_private_dir(path: Path) -> Path:
-    """Vytvoří adresář s právy 0700 a případně je zpřísní (obsahuje data o privátních repech)."""
+    """Create the directory with mode 0700 and tighten it if needed (it holds data about private repos)."""
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         if path.stat().st_mode & 0o077:

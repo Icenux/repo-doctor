@@ -1,7 +1,7 @@
-"""Srozumitelné české hlášky pro typické SSH chyby gitu.
+"""Clear messages for typical git SSH errors.
 
-`explain_ssh_error` je čistá funkce nad stderr a URL remote – nic nespouští a do výsledku
-nikdy nedá heslo ani token z URL (jen host, port a bezpečné uživatelské jméno).
+`explain_ssh_error` is a pure function of stderr and the remote URL – it runs nothing and never
+puts a password or token from the URL into the result (only host, port and a safe user name).
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from repo_doctor.forges.urls import parse_remote
-from repo_doctor.i18n import N_, _
 from repo_doctor.masking import redact
 from repo_doctor.netpolicy import http_allow_advice
 
@@ -30,20 +29,17 @@ _PROTOCOL = re.compile(r"transport '([A-Za-z0-9+.-]{1,32})' not allowed")
 _SAFE_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$|^\[[0-9A-Fa-f:.]+\]$")
 _SAFE_USER = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 
-PUBLICKEY_MSG = N_(
-    "Server odmítl SSH klíč. Zkontroluj, že je klíč přidaný v účtu na hostingu, "
-    "případně `core.sshCommand` / `~/.ssh/config`."
-)
-UNREACHABLE_MSG = N_("Server není dostupný (síť, VPN/Tailscale, port).")
+PUBLICKEY_MSG = "The server rejected the SSH key. Check that the key is added to your hosting account, and possibly `core.sshCommand` / `~/.ssh/config`."
+UNREACHABLE_MSG = "The server is not reachable (network, VPN/Tailscale, port)."
 
 
 def _ssh_target(url: str | None) -> str:
-    """`ssh [-p port] user@host` pro ruční první připojení (bez hesel a tokenů)."""
+    """`ssh [-p port] user@host` for a manual first connection (without passwords and tokens)."""
     remote = parse_remote(url) if url else None
     host = remote.host if remote and remote.host else None
     if host is None or not _SAFE_HOST.match(host):
         return "ssh git@<server>"
-    # uživatel jen u SSH URL – u https je v userinfo typicky token
+    # user only for SSH URLs – with https the userinfo typically holds a token
     user = (
         remote.user
         if remote and remote.scheme == "ssh" and remote.user and _SAFE_USER.match(remote.user)
@@ -54,29 +50,25 @@ def _ssh_target(url: str | None) -> str:
 
 
 def explain_ssh_error(stderr: str, url: str | None = None) -> str | None:
-    """Česká hláška s postupem pro známou SSH chybu (nebo zakázaný protokol), jinak None."""
+    """Message with steps for a known SSH error (or a disallowed protocol), otherwise None."""
     if m := _PROTOCOL.search(stderr):
-        msg = _(
-            "Remote používá nepovolený protokol {protocol}, repo-doctor ho z bezpečnostních důvodů nefetchuje (povolené jsou https a ssh)."
-        ).format(protocol=m.group(1))
+        msg = f"The remote uses the disallowed protocol {m.group(1)}; for security reasons repo-doctor does not fetch over it (https and ssh are allowed)."
         if m.group(1) == "http":
             remote = parse_remote(url) if url else None
             host = remote.host if remote and remote.host and _SAFE_HOST.match(remote.host) else None
             msg += " " + http_allow_advice(host)
         return msg
     if _HOST_KEY.search(stderr):
-        return _(
-            "Server zatím neznáš. Připoj se k němu jednou ručně: `{target}` a potvrď otisk klíče. Pak to zkus znovu."
-        ).format(target=_ssh_target(url))
+        return f"You do not know this server yet. Connect to it once by hand: `{_ssh_target(url)}` and confirm the key fingerprint. Then try again."
     if _PUBLICKEY.search(stderr):
-        return _(PUBLICKEY_MSG)
+        return PUBLICKEY_MSG
     if _UNREACHABLE.search(stderr):
-        return _(UNREACHABLE_MSG)
+        return UNREACHABLE_MSG
     return None
 
 
 def friendly_git_error(stderr: str, url: str | None = None) -> str:
-    """Přeložená hláška, nebo původní (redigovaný) text, když chybu neznáme."""
+    """The explained message, or the original (redacted) text when the error is unknown."""
     return explain_ssh_error(stderr, url) or redact(stderr)
 
 
@@ -86,12 +78,12 @@ def _ls_remote(url: str) -> None:
     Git.ls_remote(url)
 
 
-# Sonda SSH pro „test připojení“; testy ji nahrazují, aby nikdy nešly do sítě.
+# SSH probe for the "connection test"; tests replace it so they never touch the network.
 run_probe: Callable[[str], None] = _ls_remote
 
 
 def probe_ssh(url: str) -> str | None:
-    """Zkusí `git ls-remote` přes SSH; vrátí českou hlášku, pokud selže na SSH vrstvě."""
+    """Try `git ls-remote` over SSH; return a message if it fails at the SSH layer."""
     from repo_doctor.gitwrap import GitError
 
     try:
@@ -102,7 +94,7 @@ def probe_ssh(url: str) -> str | None:
 
 
 async def forge_ssh_warning(forge: Forge, config: ForgeConfig) -> str | None:
-    """Při klonování přes SSH ověří i SSH k hostingu (na URL prvního repa)."""
+    """When cloning over SSH, also verify SSH to the hosting (using the first repo's URL)."""
     import asyncio
 
     from repo_doctor.httpclient import HttpError

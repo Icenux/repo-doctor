@@ -74,7 +74,7 @@ def test_tests_not_in_ci(tmp_path: Path) -> None:
     rb = _py_project(tmp_path / "r")
     rb.write("tests/test_a.py", "def test_a(): pass\n")
     rb.commit()
-    assert run("tests-not-in-ci", rb.path) == []  # bez CI není co hlásit
+    assert run("tests-not-in-ci", rb.path) == []  # without CI there is nothing to report
     rb.write(".github/workflows/ci.yml", "jobs:\n  lint:\n    steps:\n      - run: ruff check\n")
     rb.commit()
     (f,) = run("tests-not-in-ci", rb.path)
@@ -83,7 +83,7 @@ def test_tests_not_in_ci(tmp_path: Path) -> None:
     assert run("tests-not-in-ci", rb.path) == []
     rb.write(".github/workflows/ci.yml", "jobs:\n  t:\n    uses: ./.github/workflows/t.yml\n")
     rb.commit()
-    assert run("tests-not-in-ci", rb.path) == []  # znovupoužitelný workflow nehádáme
+    assert run("tests-not-in-ci", rb.path) == []  # we don't guess a reusable workflow
 
 
 def test_lint_config_missing(tmp_path: Path) -> None:
@@ -127,7 +127,9 @@ def test_project_docs(tmp_path: Path) -> None:
     rb.write("README.md", "x").commit("one")
     rb.git("tag", "v1.0.0")
     keys = [f.key for f in run("project-docs-missing", rb.path)]
-    assert keys == ["changelog"]  # security jen u veřejného repa, contributing až od 3 autorů
+    assert keys == [
+        "changelog"
+    ]  # security only for a public repo, contributing only from 3 authors
     rb.write("docs/CHANGELOG.md", "x").commit()
     assert run("project-docs-missing", rb.path) == []
     assert [f.key for f in run("project-docs-missing", rb.path, visibility="public")] == [
@@ -155,7 +157,7 @@ def test_project_docs(tmp_path: Path) -> None:
 def test_dependency_bot(tmp_path: Path) -> None:
     rb = _py_project(tmp_path / "r", files=1)
     rb.commit()
-    assert run("dependency-bot-missing", rb.path) == []  # bez remote nemá bot smysl
+    assert run("dependency-bot-missing", rb.path) == []  # without a remote a bot makes no sense
     rb.remote("origin", "https://example.invalid/x/y.git")
     (f,) = run("dependency-bot-missing", rb.path)
     assert f.key == "bot"
@@ -188,11 +190,11 @@ def test_readme_links_survive_hostile_input(tmp_path: Path) -> None:
 
     rb = RepoBuilder.create(tmp_path / "r")
     hostile = "[" * 100_000 + "\n```\n" * 2000 + "[a](" * 30_000 + "\n" + "[x](" + "y" * 20_000
-    assert len(hostile) < 250 * 1024  # pod limitem, ať se opravdu zpracuje
+    assert len(hostile) < 250 * 1024  # under the limit, so it really gets processed
     rb.write("README.md", hostile).commit()
     started = time.monotonic()
     run("readme-links-broken", rb.path)
     assert time.monotonic() - started < 5
     big = RepoBuilder.create(tmp_path / "big")
     big.write("README.md", "[gone](missing.md)\n" + "x" * (300 * 1024)).commit()
-    assert run("readme-links-broken", big.path) == []  # nad 256 KB se README nečte
+    assert run("readme-links-broken", big.path) == []  # a README over 256 KB is not read

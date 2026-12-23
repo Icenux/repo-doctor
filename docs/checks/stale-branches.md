@@ -1,15 +1,15 @@
-# stale-branches – Zastaralé lokální branche
+# stale-branches – Stale local branches
 
-**Kategorie:** Stav gitu · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Git state · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Hlásí lokální branche, které jsou mergnuté do výchozí branche, nebo nemají commit déle než `limits.stale_branch_days` (výchozí 90). Nic nemaže.
+Reports local branches that are merged into the default branch or have had no commit for longer than `limits.stale_branch_days` (default 90). Deletes nothing.
 
-## Proč to vadí
+## Why it matters
 
-Staré branche zahlcují přehled a matou, co je rozpracované.
+Old branches clutter the overview and blur what is work in progress.
 
-## Postup
+## Steps
 
-1. Zkontroluj je (`git log main..<branch>`) a smaž ručně: `git branch -d <branch>`.
+1. Review them (`git log main..<branch>`) and delete them by hand: `git branch -d <branch>`.

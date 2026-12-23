@@ -1,4 +1,4 @@
-"""Deterministická ukázková data skenu (podle wireframů) pro reporty a snapshoty TUI."""
+"""Deterministic sample scan data (based on the wireframes) for reports and TUI snapshots."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def repo(
     remotes = (
         []
         if forge is None
-        else [RemoteInfo(name="origin", url=f"git@{forge}.example:nekdo/{name}.git", forge=forge)]
+        else [RemoteInfo(name="origin", url=f"git@{forge}.example:someone/{name}.git", forge=forge)]
     )
     r = RepoResult(
         path=f"/home/user/{root}/{name}",
@@ -80,7 +80,7 @@ def repo(
         remotes=remotes,
         forge=forge,
         visibility=visibility,
-        web_url=f"https://{forge}.example/nekdo/{name}" if forge else None,
+        web_url=f"https://{forge}.example/someone/{name}" if forge else None,
         archived=archived,
         state=RepoState(
             branch=None if detached else "main",
@@ -104,44 +104,44 @@ def sample_result() -> ScanResult:
     repos = [
         repo(
             "infra-notes",
-            "projekty",
+            "projects",
             [
                 F(
                     "secrets-history",
-                    "AWS access key v commitu a81f3c2 · config/prod.env",
+                    "AWS access key in commit a81f3c2 · config/prod.env",
                     path="config/prod.env",
                     line=4,
                     commit="a81f3c2d9e",
                     commit_date=datetime(2026, 3, 14, tzinfo=UTC),
-                    snippet="AKIA…(20 znaků)",
+                    snippet="AKIA…(20 characters)",
                     kind="AWS access key",
                 ),
                 F(
                     "public-sensitive",
-                    "veřejné repo obsahuje adresy 100.x (Tailscale) · hosts.yml",
+                    "public repo contains 100.x addresses (Tailscale) · hosts.yml",
                     path="hosts.yml",
                 ),
                 F(
                     "docker-hygiene",
-                    "kontejner běží pod rootem (ve finální fázi chybí USER)",
+                    "the container runs as root (USER missing in the final stage)",
                     path="Dockerfile",
                     fixable=False,
                 ),
-                F("forge-ci-failing", "poslední běh CI na main selhal (#142)"),
-                F("forge-stale-prs", "2 otevřené PR bez aktivity 30+ dní"),
+                F("forge-ci-failing", "the last CI run on main failed (#142)"),
+                F("forge-stale-prs", "2 open PRs without activity for 30+ days"),
                 F(
                     "gitignore-incomplete",
-                    "chybí .env, .venv/",
+                    "missing .env, .venv/",
                     path=".gitignore",
                     data={"missing": [".env", ".venv/"]},
                 ),
-                F("license-missing", "V kořeni repozitáře není LICENSE (ani COPYING)."),
+                F("license-missing", "There is no LICENSE (or COPYING) in the repository root."),
                 F(
                     "precommit-missing",
-                    "Chybí .pre-commit-config.yaml (kontrola tajemství a formátu před commitem).",
+                    "No .pre-commit-config.yaml (secret and format checks before each commit).",
                 ),
-                F("uncommitted", "3 změněných souborů", data={"count": 3}),
-                F("unpushed", "branch main: 2 commitů oproti origin/main", data={"count": 2}),
+                F("uncommitted", "3 changed files", data={"count": 3}),
+                F("unpushed", "branch main: 2 commits ahead of origin/main", data={"count": 2}),
             ],
             visibility="public",
             pulse="▁▂▁▅▇▃▁▁▂▅▃▁",
@@ -150,16 +150,16 @@ def sample_result() -> ScanResult:
         ),
         repo(
             "api-gateway",
-            "projekty",
+            "projects",
             [
                 F(
                     "deps-vulnerable",
                     "jsonwebtoken 8.5.1 (npm): GHSA-8cf7-32gw-wr33",
                     H,
                     path="package-lock.json",
-                    fixable=False,  # bez opravené verze v OSV není co aktualizovat
+                    fixable=False,  # without a fixed version in OSV there is nothing to update to
                 ),
-                F("forge-no-branch-protection", "výchozí branche main nemá ochranu"),
+                F("forge-no-branch-protection", "the default branch main is not protected"),
                 F(
                     "docker-hygiene",
                     "FROM node:latest – tag :latest",
@@ -168,13 +168,13 @@ def sample_result() -> ScanResult:
                 ),
                 F(
                     "gitignore-incomplete",
-                    "chybí .env",
+                    "missing .env",
                     path=".gitignore",
                     data={"missing": [".env"]},
                 ),
-                F("unpushed", "branch main: 5 commitů oproti origin/main", data={"count": 5}),
-                F("stale-branches", "feature/old: bez commitu 120 dní"),
-                F("stashes", "stash@{0} (45 dní): WIP"),
+                F("unpushed", "branch main: 5 commits ahead of origin/main", data={"count": 5}),
+                F("stale-branches", "feature/old: no commit for 120 days"),
+                F("stashes", "stash@{0} (45 days): WIP"),
             ],
             forge="forgejo",
             pulse="▃▅▆▇▅▆▇▇▅▆▇▆",
@@ -182,114 +182,114 @@ def sample_result() -> ScanResult:
         ),
         repo(
             "scraper",
-            "projekty",
+            "projects",
             [
                 F(
                     "secrets-tree",
-                    "OpenAI API klíč v souboru scrape.py",
+                    "OpenAI API key in file scrape.py",
                     path="scrape.py",
                     line=12,
-                    snippet="sk-p…(56 znaků)",
+                    snippet="sk-p…(56 characters)",
                 ),
-                F("large-files", "soubor 48.2 MB v aktuálním stromu", path="data/dump.sqlite"),
+                F("large-files", "file 48.2 MB in the current tree", path="data/dump.sqlite"),
                 F(
                     "deps-lockfile-missing",
-                    "pyproject.toml deklaruje závislosti, ale chybí uv.lock",
+                    "pyproject.toml declares dependencies, but uv.lock is missing",
                     path="pyproject.toml",
                 ),
-                F("readme-missing", "V kořeni repozitáře není README."),
-                F("ci-missing", "Nenalezena konfigurace CI."),
-                F("uncommitted", "12 změněných souborů", data={"count": 12}),
+                F("readme-missing", "There is no README in the repository root."),
+                F("ci-missing", "No CI configuration found."),
+                F("uncommitted", "12 changed files", data={"count": 12}),
                 F("deps-outdated", "3× minor: httpx 0.25.0→0.28.1", L),
             ],
             pulse="▁▁▂▁▃▅▂▁▁▁▂▃",
             uncommitted=12,
         ),
         repo(
-            "cz-tools",
-            "projekty",
+            "dev-tools",
+            "projects",
             [
-                F("gitignore-incomplete", "chybí __pycache__/", M, path=".gitignore"),
-                F("forge-no-branch-protection", "výchozí branche main nemá ochranu"),
-                F("large-files", "binárka 3.1 MB v aktuálním stromu", path="dist/tool.zip"),
-                F("ci-missing", "Nenalezena konfigurace CI."),
-                F("precommit-missing", "Chybí .pre-commit-config.yaml."),
+                F("gitignore-incomplete", "missing __pycache__/", M, path=".gitignore"),
+                F("forge-no-branch-protection", "the default branch main is not protected"),
+                F("large-files", "binary 3.1 MB in the current tree", path="dist/tool.zip"),
+                F("ci-missing", "No CI configuration found."),
+                F("precommit-missing", "No .pre-commit-config.yaml."),
             ],
             visibility="public",
             pulse="▂▃▂▅▃▂▁▂▃▅▆▅",
         ),
         repo(
             "dotfiles",
-            "projekty",
+            "projects",
             [
-                F("public-sensitive", "privátní IP adresy · ssh/config", M, path="ssh/config"),
-                F("unpushed", "branch main: 1 commitů oproti origin/main", data={"count": 1}),
-                F("license-missing", "V kořeni není LICENSE."),
-                F("ci-missing", "Nenalezena konfigurace CI."),
+                F("public-sensitive", "private IP addresses · ssh/config", M, path="ssh/config"),
+                F("unpushed", "branch main: 1 commit ahead of origin/main", data={"count": 1}),
+                F("license-missing", "There is no LICENSE in the root."),
+                F("ci-missing", "No CI configuration found."),
             ],
             pulse="▅▂▃▁▂▅▃▂▁▃▂▅",
             unpushed=1,
         ),
         repo(
             "blog",
-            "git-archiv",
+            "git-archive",
             [
                 F("deps-outdated", "2× major: astro 2.0.0→5.1.0", M),
-                F("gitignore-incomplete", "chybí node_modules/", M, path=".gitignore"),
-                F("stale-branches", "draft: mergnutá do main"),
-                F("precommit-missing", "Chybí .pre-commit-config.yaml."),
+                F("gitignore-incomplete", "missing node_modules/", M, path=".gitignore"),
+                F("stale-branches", "draft: merged into main"),
+                F("precommit-missing", "No .pre-commit-config.yaml."),
             ],
             forge="forgejo",
             pulse="▁▁▂▁▁▁▃▁▁▂▁▁",
         ),
         repo(
             "game-proto",
-            "git-archiv",
+            "git-archive",
             [
-                F("large-files", "binárka 2.5 MB v aktuálním stromu", path="assets/music.mp3"),
-                F("detached-head", "HEAD ukazuje přímo na commit 1b2c3d4, ne na branch."),
-                F("readme-missing", "V kořeni repozitáře není README."),
+                F("large-files", "binary 2.5 MB in the current tree", path="assets/music.mp3"),
+                F("detached-head", "HEAD points directly at commit 1b2c3d4, not at a branch."),
+                F("readme-missing", "There is no README in the repository root."),
             ],
             pulse="▇▆▅▃▂▁▁▁▁▁▁▁",
             detached=True,
         ),
         repo(
             "old-cli",
-            "git-archiv",
+            "git-archive",
             [
                 F(
                     "no-remote",
-                    "Repozitář nemá žádný remote – commity existují jen na tomto disku.",
+                    "The repository has no remote – the commits exist only on this disk.",
                 ),
-                F("ci-missing", "Nenalezena konfigurace CI."),
-                F("readme-missing", "V kořeni repozitáře není README."),
+                F("ci-missing", "No CI configuration found."),
+                F("readme-missing", "There is no README in the repository root."),
             ],
             forge=None,
             last_days=400,
         ),
         repo(
             "thesis-2019",
-            "git-archiv",
+            "git-archive",
             [
-                F("ci-missing", "Nenalezena konfigurace CI."),
-                F("precommit-missing", "Chybí .pre-commit-config.yaml."),
-                F("license-missing", "V kořeni není LICENSE."),
+                F("ci-missing", "No CI configuration found."),
+                F("precommit-missing", "No .pre-commit-config.yaml."),
+                F("license-missing", "There is no LICENSE in the root."),
             ],
             last_days=900,
             archived=True,
         ),
     ]
     extra = {
-        "cz-tools": [F("deps-outdated", "1× major: typer 0.9.0→0.15.1", M)],
-        "dotfiles": [F("gitignore-incomplete", "chybí .env", M, path=".gitignore")],
-        "blog": [F("forge-ci-failing", "poslední běh CI na main selhal (#17)")],
+        "dev-tools": [F("deps-outdated", "1× major: typer 0.9.0→0.15.1", M)],
+        "dotfiles": [F("gitignore-incomplete", "missing .env", M, path=".gitignore")],
+        "blog": [F("forge-ci-failing", "the last CI run on main failed (#17)")],
         "game-proto": [
             F(
                 "deps-lockfile-missing",
-                "package.json deklaruje závislosti, ale chybí package-lock.json",
+                "package.json declares dependencies, but package-lock.json is missing",
                 path="package.json",
             ),
-            F("gitignore-missing", "Repozitář nemá .gitignore (ekosystém: node)."),
+            F("gitignore-missing", "The repository has no .gitignore (ecosystem: node)."),
         ],
     }
     repos[0].forge_info = {
@@ -315,13 +315,13 @@ def sample_result() -> ScanResult:
         commits_year=210,
         authors=2,
         top_authors=[
-            AuthorCount(name="Nekdo", commits=380),
+            AuthorCount(name="Someone", commits=380),
             AuthorCount(name="renovate[bot]", commits=42),
         ],
         branches=4,
         last_tag="v2.3.0",
         last_tag_date=datetime(2026, 8, 20, tzinfo=UTC),
-        forge_description="Inventář a konfigurace domácí sítě",
+        forge_description="Home network inventory and configuration",
         forge_topics=["ansible", "terraform", "homelab"],
         forge_stars=3,
         forge_forks=1,
@@ -337,8 +337,8 @@ def sample_result() -> ScanResult:
         repos.append(
             repo(
                 name,
-                "projekty",
-                [] if i % 2 else [F("stashes", "stash@{0} (40 dní): wip")],
+                "projects",
+                [] if i % 2 else [F("stashes", "stash@{0} (40 days): wip")],
                 last_days=1 + i,
             )
         )
@@ -348,29 +348,29 @@ def sample_result() -> ScanResult:
 def unpinned(
     action: str, line: int, sev: Severity, *, path: str = ".github/workflows/ci.yml"
 ) -> Finding:
-    """Nepřipnutá akce (ci-security, pravidlo „unpinned“) – stejné nálezy pro seskupení (#255)."""
+    """Unpinned action (ci-security, rule "unpinned") – identical findings for grouping (#255)."""
     return F(
         "ci-security",
-        f"akce {action} není připnutá na commit SHA",
+        f"action {action} is not pinned to a commit SHA",
         sev,
         path=path,
         line=line,
         kind="unpinned",
-        title="Akce nepřipnutá na commit",
+        title="Action not pinned to a commit",
         fixable=True,
         data={"action": action},
     )
 
 
 def grouped_result() -> ScanResult:
-    """Ukázka seskupení (#255): infra-notes má navíc pět nepřipnutých akcí (MED i LOW)."""
+    """Grouping sample (#255): infra-notes also has five unpinned actions (MED and LOW)."""
     M, L = Severity.MEDIUM, Severity.LOW
     result = sample_result()
     r = result.repos[0]
     r.findings = [
         *r.findings,
-        unpinned("nekdo/deploy@v2", 18, M),
-        unpinned("nekdo/toolchain@master", 24, M),
+        unpinned("someone/deploy@v2", 18, M),
+        unpinned("someone/toolchain@master", 24, M),
         unpinned("actions/checkout@v4", 9, L),
         unpinned("actions/setup-python@v5", 11, L),
         unpinned("actions/checkout@v4", 7, L, path=".github/workflows/release.yml"),
@@ -385,7 +385,7 @@ def _result(repos: list[RepoResult]) -> ScanResult:
         started_at=NOW - timedelta(seconds=41),
         finished_at=NOW,
         offline=False,
-        roots=["~/projekty", "~/git-archiv"],
+        roots=["~/projects", "~/git-archive"],
         repos=repos,
-        warnings=["Složka ~/sandbox neexistuje – přeskočena."],
+        warnings=["Folder ~/sandbox does not exist – skipped."],
     )

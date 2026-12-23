@@ -1,22 +1,22 @@
-# trojan-source – Skryté Unicode znaky ve zdrojovém kódu
+# trojan-source – Hidden Unicode characters in source code
 
-**Kategorie:** Bezpečnost · **Severity:** MED (neviditelné znaky LOW) · **Automatická oprava:** ne
+**Category:** Security · **Severity:** MED (invisible characters LOW) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Čte zdrojové soubory (`*.py`, `*.js`, `*.ts`, `*.go`, `*.rs`, `*.c`, `*.java`, `*.kt`, `*.rb`, `*.php`, `*.cs`, `*.swift`, `*.sh` a další, včetně testů; bez vendorovaného kódu) a hledá:
+Reads source files (`*.py`, `*.js`, `*.ts`, `*.go`, `*.rs`, `*.c`, `*.java`, `*.kt`, `*.rb`, `*.php`, `*.cs`, `*.swift`, `*.sh` and others, tests included; without vendored code) and looks for:
 
-- **řídicí znaky směru textu** (bidi) U+202A–U+202E a U+2066–U+2069 a značky směru U+200E (LRM), U+200F (RLM) a U+061C (ALM) na řádku, kde není hebrejské ani arabské písmo – MED;
-- **neviditelné znaky** U+200B (mezera nulové šířky), U+2060 (word joiner), U+FEFF jinde než na začátku souboru a výplňové znaky Hangul (U+115F, U+1160, U+3164, U+FFA0) a spojovače ZWNJ/ZWJ (U+200C, U+200D) hned vedle písmene, číslice nebo `_` z ASCII (`admin\u200c`) – LOW.
+- **text direction control characters** (bidi) U+202A–U+202E and U+2066–U+2069, and the direction marks U+200E (LRM), U+200F (RLM) and U+061C (ALM) on a line without Hebrew or Arabic script – MED;
+- **invisible characters** U+200B (zero width space), U+2060 (word joiner), U+FEFF anywhere but at the start of the file and Hangul filler characters (U+115F, U+1160, U+3164, U+FFA0), and the joiners ZWNJ/ZWJ (U+200C, U+200D) right next to an ASCII letter, digit or `_` (`admin\u200c`) – LOW.
 
-Hledá i v komentářích a v řádcích nad 1000 znaků, protože útok se schovává právě tam. Spojovače mezi emoji nebo písmeny perštiny a značky směru v hebrejském či arabském textu se nehlásí – tam patří. Markdown a jiné texty se nečtou. Jeden nález na soubor a pravidlo, s prvním řádkem a počtem výskytů.
+It also looks in comments and in lines over 1000 characters, because that is exactly where the attack hides. Joiners between emoji or Persian letters and direction marks in Hebrew or Arabic text are not reported – that is where they belong. Markdown and other texts are not read. One finding per file and rule, with the first line and the number of occurrences.
 
-## Proč to vadí
+## Why it matters
 
-Útok Trojan Source (CVE-2021-42574) přeskládá pomocí bidi znaků zobrazení kódu: v editoru i v revizi vypadá řádek jako komentář nebo neškodná podmínka, ale překladač ho čte jinak. Neviditelné znaky vytvoří dva identifikátory, které vypadají stejně, nebo řetězec, který se s očekávanou hodnotou nikdy neshoduje.
+The Trojan Source attack (CVE-2021-42574) reorders how code is displayed using bidi characters: in the editor and in review the line looks like a comment or a harmless condition, but the compiler reads it differently. Invisible characters create two identifiers that look the same, or a string that never matches the expected value.
 
-## Postup
+## Steps
 
-1. Otevři řádek v editoru, který řídicí znaky ukazuje (VS Code to dělá sám, `cat -A`, `git diff` s `core.pager = less -U`).
-2. Znak smaž. Potřebuje-li kód text psaný zprava doleva, dej ho do řetězce jako escape (`"‮"`), ne doslova.
-3. Pochází-li znak z cizího příspěvku, považuj změnu za podezřelou a projdi ji celou.
+1. Open the line in an editor that shows control characters (VS Code does it by itself, `cat -A`, `git diff` with `core.pager = less -U`).
+2. Delete the character. If the code needs right-to-left text, put it in a string as an escape (`"‮"`), not literally.
+3. If the character comes from someone else's contribution, treat the change as suspicious and review all of it.

@@ -1,17 +1,17 @@
-# deps-unpinned – Nepřipnuté verze závislostí
+# deps-unpinned – Unpinned dependency versions
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Hledá závislosti, jejichž verzi nic neupevňuje: v `package.json` hodnoty `*`, `latest`, prázdné, git adresy a GitHub zkratky `uživatel/repo` bez `#ref`; v `requirements*.txt` řádky bez verze a `git+` adresy bez `@ref`; v `pyproject.toml` závislosti `jméno @ git+…` bez `@ref`; v `Cargo.toml` verzi `*` a git závislosti bez `rev` nebo `tag`. Obyčejné rozsahy (`^1.2`, `>=2`) se nehlásí, ty řeší lockfile. Platí to záměrně i pro `requirements*.txt`: rozsah `>=` je tam běžný (knihovny, vývojové nástroje) a hlásit ho by u většiny rep znamenalo šum. Je-li `requirements.txt` jediným zdrojem verzí nasazované aplikace, připni verze přes `==` s hashi – soubor bez hashů hlásí kontrola `supply-chain`, chybějící lockfile `deps-lockfile-missing`.
+Looks for dependencies whose version nothing fixes: in `package.json` the values `*`, `latest`, empty, git URLs and GitHub `user/repo` shorthands without `#ref`; in `requirements*.txt` lines without a version and `git+` URLs without `@ref`; in `pyproject.toml` dependencies `name @ git+...` without `@ref`; in `Cargo.toml` the version `*` and git dependencies without `rev` or `tag`. Ordinary ranges (`^1.2`, `>=2`) are not reported; the lockfile handles them. This is deliberate for `requirements*.txt` too: a `>=` range is common there (libraries, development tools) and reporting it would mean noise in most repositories. If `requirements.txt` is the only source of versions of a deployed application, pin versions with `==` and hashes – a file without hashes is reported by the `supply-chain` check, a missing lockfile by `deps-lockfile-missing`.
 
-## Proč to vadí
+## Why it matters
 
-Taková závislost se při každé instalaci může vyřešit na jiný kód, včetně nové a nezkontrolované verze nebo přepsané větve. Sestavení není reprodukovatelné a podvržená verze projde bez povšimnutí.
+Such a dependency can resolve to different code on every install, including a new unreviewed version or a rewritten branch. Builds are not reproducible and a tampered version passes unnoticed.
 
-## Postup
+## Steps
 
-1. Připni verzi: `requests==2.32.3`, `"lib": "1.4.2"` nebo `rev = "…"` v Cargu.
-2. Git závislost připni na commit nebo tag (`#v1.2.0`, `@abc123`).
-3. Rozsahy nech na lockfile a Renovate/Dependabot.
+1. Pin the version: `requests==2.32.3`, `"lib": "1.4.2"` or `rev = "..."` in Cargo.
+2. Pin git dependencies to a commit or tag (`#v1.2.0`, `@abc123`).
+3. Leave ranges to the lockfile and Renovate/Dependabot.

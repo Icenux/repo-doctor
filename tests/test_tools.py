@@ -28,14 +28,14 @@ def tool(tool_id: str) -> tools.Tool:
     return next(t for t in tools.TOOLS if t.id == tool_id)
 
 
-# ---------------------------------------------------------------------- stav
+# ---------------------------------------------------------------------- status
 def test_find_prefers_path_then_tools_dir(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shutil, "which", lambda _b: None)
     assert tools.find("gitleaks") is None
     local = tools.tools_dir() / "gitleaks"
     local.parent.mkdir(parents=True)
     local.write_text("#!/bin/sh\n")
-    assert tools.find("gitleaks") is None  # bez práva spuštění se nepočítá
+    assert tools.find("gitleaks") is None  # does not count without the execute bit
     local.chmod(0o755)
     assert tools.find("gitleaks") == str(local)
     assert tools.tools_dir() == paths.data_dir() / "tools"
@@ -64,19 +64,19 @@ def _downloaded_gitleaks(version: str | None) -> Path:
 
 def test_status_source_version_and_outdated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shutil, "which", lambda b: None if b == "gitleaks" else f"/bin/{b}")
-    assert tools.status()[0].source == "chybí"
+    assert tools.status()[0].source == "missing"
     _downloaded_gitleaks("8.0.0")
     st = tools.tool_status(tool("gitleaks"))
     assert st.downloaded and st.version == "8.0.0" and st.outdated
-    assert st.source == "stažený 8.0.0"
+    assert st.source == "downloaded 8.0.0"
     assert [t.id for t in tools.outdated()] == ["gitleaks"]
     (tools.tools_dir() / "gitleaks.version").write_text(tools.GITLEAKS_VERSION)
     assert not tools.tool_status(tool("gitleaks")).outdated and not tools.outdated()
-    (tools.tools_dir() / "gitleaks.version").unlink()  # stažený dřív, než se verze zapisovala
+    (tools.tools_dir() / "gitleaks.version").unlink()  # downloaded before the version was recorded
     st = tools.tool_status(tool("gitleaks"))
-    assert st.outdated and st.source == "stažený (neznámá verze)"
+    assert st.outdated and st.source == "downloaded (unknown version)"
     xdg = tools.tool_status(tool("xdg-utils"))
-    assert xdg.source == "systém" and not xdg.downloaded and not xdg.outdated
+    assert xdg.source == "system" and not xdg.downloaded and not xdg.outdated
 
 
 def test_update_plan_only_downloads() -> None:
@@ -89,10 +89,10 @@ def test_remove_download(monkeypatch: pytest.MonkeyPatch) -> None:
     local = _downloaded_gitleaks("8.0.0")
     assert tools.remove_download(tool("gitleaks")) == local
     assert not local.exists() and not (local.parent / "gitleaks.version").exists()
-    with pytest.raises(ToolsError, match="správcem balíčků"):
-        tools.remove_download(tool("xdg-utils"))  # ze systému se nemaže
+    with pytest.raises(ToolsError, match="package manager"):
+        tools.remove_download(tool("xdg-utils"))  # system ones are not deleted
     with pytest.raises(ToolsError):
-        tools.remove_download(tool("gitleaks"))  # už není
+        tools.remove_download(tool("gitleaks"))  # already gone
 
 
 def test_gitleaks_download_is_pinned() -> None:
@@ -133,7 +133,7 @@ def test_keyring_status(monkeypatch: pytest.MonkeyPatch) -> None:
     assert tools.keyring_status()[0] is False
 
 
-# ---------------------------------------------------------------------- distribuce
+# ---------------------------------------------------------------------- distributions
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
@@ -205,7 +205,7 @@ def test_has_package_query_failure() -> None:
     assert PackageManager("apt", runner=boom).has_package("x") is False
 
 
-# ---------------------------------------------------------------------- plán
+# ---------------------------------------------------------------------- plan
 def test_plan_downloads_gitleaks_when_distro_lacks_it() -> None:
     apt = PackageManager("apt", runner=runner(0, APT_NONE))
     p = tools.plan([tool("gitleaks"), tool("libnotify")], apt)
@@ -225,7 +225,7 @@ def test_plan_unknown_distro() -> None:
     p = tools.plan([tool("gitleaks"), tool("xdg-utils")], None)
     assert p.command is None and p.downloads == [tools.GITLEAKS]
     assert [t.id for t in p.manual] == ["xdg-utils"]
-    assert any("ručně" in line for line in tools.describe(p))
+    assert any("manually" in line for line in tools.describe(p))
     assert tools.plan([], None).empty
 
 
@@ -252,12 +252,12 @@ def test_run_command_real_process(monkeypatch: pytest.MonkeyPatch) -> None:
     p = InstallPlan(PackageManager("apt"), packages=["x"])
     monkeypatch.setattr(PackageManager, "install_command", lambda _s, _p, **_k: ["true"])
     assert tools.run_command(p) == 0
-    monkeypatch.setattr(PackageManager, "install_command", lambda _s, _p, **_k: ["/neexistuje/x"])
-    with pytest.raises(ToolsError, match="nejde spustit"):
+    monkeypatch.setattr(PackageManager, "install_command", lambda _s, _p, **_k: ["/nonexistent/x"])
+    with pytest.raises(ToolsError, match="Cannot run"):
         tools.run_command(p)
 
 
-# ---------------------------------------------------------------------- stažení
+# ---------------------------------------------------------------------- download
 def _archive(*, member: str = "gitleaks", symlink: bool = False) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
@@ -288,7 +288,7 @@ def test_install_download(tmp_path: Path) -> None:
     respx.get("https://example.invalid/gl.tar.gz").respond(content=blob)
     path = tools.install_download(_dl(blob), target=tmp_path / "tools")
     assert path.read_bytes() == b"#!binary\n" and os.access(path, os.X_OK)
-    # jen binárka a značka verze (archiv ani dočasné soubory nezůstanou)
+    # only the binary and the version marker (neither the archive nor temp files remain)
     assert sorted(p.name for p in path.parent.iterdir()) == ["gitleaks", "gitleaks.version"]
     assert (path.parent / "gitleaks.version").read_text() == "1.0\n"
 
@@ -296,17 +296,17 @@ def test_install_download(tmp_path: Path) -> None:
 @respx.mock
 def test_install_download_bad_checksum(tmp_path: Path) -> None:
     respx.get("https://example.invalid/gl.tar.gz").respond(content=_archive())
-    with pytest.raises(ToolsError, match="součet"):
+    with pytest.raises(ToolsError, match="checksum"):
         tools.install_download(_dl(_archive(), sha="0" * 64), target=tmp_path)
     assert not (tmp_path / "gitleaks").exists()
 
 
 @respx.mock
-@pytest.mark.parametrize("kwargs", [{"member": "jiny"}, {"symlink": True}])
+@pytest.mark.parametrize("kwargs", [{"member": "other"}, {"symlink": True}])
 def test_install_download_unexpected_archive(tmp_path: Path, kwargs: dict[str, object]) -> None:
     blob = _archive(**kwargs)  # type: ignore[arg-type]
     respx.get("https://example.invalid/gl.tar.gz").respond(content=blob)
-    with pytest.raises(ToolsError, match=r"obsah|rozbalit"):
+    with pytest.raises(ToolsError, match=r"expected content|Cannot extract"):
         tools.install_download(_dl(blob), target=tmp_path)
     assert not (tmp_path / "gitleaks").exists()
 
@@ -338,7 +338,7 @@ def test_cli_tools_status(
     _fake_module(monkeypatch, FakeTools(missing=("gitleaks",)))
     assert cli.main(["tools"]) == 0
     out = capsys.readouterr().out
-    assert "✗ gitleaks" in out and "✓ xdg-utils" in out and "klíčenka" in out
+    assert "✗ gitleaks" in out and "✓ xdg-utils" in out and "keyring" in out
     assert "tools --install" in out
 
 
@@ -356,7 +356,7 @@ def test_cli_tools_install(
     fake = FakeTools(missing=("gitleaks", "libnotify"))
     _fake_module(monkeypatch, fake)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    assert cli.main(["tools", "--install"]) == 2  # bez terminálu jen s --yes
+    assert cli.main(["tools", "--install"]) == 2  # without a terminal only with --yes
     assert not fake.commands and not fake.downloads
     assert cli.main(["tools", "--install", "--yes"]) == 0
     assert fake.downloads == ["gitleaks"]
@@ -364,7 +364,7 @@ def test_cli_tools_install(
     fake.code = 100
     fake.missing_ids.add("libnotify")
     assert cli.main(["tools", "--install", "-y"]) == 1
-    assert "kódem 100" in capsys.readouterr().err
+    assert "exited with code 100" in capsys.readouterr().err
 
 
 def test_cli_tools_install_declined(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -383,11 +383,11 @@ def test_cli_tools_install_error(
     _fake_module(monkeypatch, fake)
 
     def fail(_d: Download) -> Path:
-        raise ToolsError("Kontrolní součet gitleaks nesedí")
+        raise ToolsError("The gitleaks checksum does not match")
 
     monkeypatch.setattr(tools, "install_download", fail)
     assert cli.main(["tools", "--install", "--yes"]) == 1
-    assert "nesedí" in capsys.readouterr().err
+    assert "does not match" in capsys.readouterr().err
 
 
 def test_cli_tools_unknown_distro(
@@ -395,7 +395,7 @@ def test_cli_tools_unknown_distro(
 ) -> None:
     _fake_module(monkeypatch, FakeTools(missing=("xdg-utils",), manager=None))
     assert cli.main(["tools", "--install", "--yes"]) == 0
-    assert "ručně" in capsys.readouterr().out
+    assert "manually" in capsys.readouterr().out
 
 
 def test_cli_tools_update(
@@ -405,11 +405,11 @@ def test_cli_tools_update(
     _fake_module(monkeypatch, fake)
     assert cli.main(["tools"]) == 0
     out = capsys.readouterr().out
-    assert "↑ gitleaks" in out and "[stažený 8.0.0]" in out and "tools --update" in out
+    assert "↑ gitleaks" in out and "[downloaded 8.0.0]" in out and "tools --update" in out
     assert cli.main(["tools", "--update", "--yes"]) == 0
     assert fake.downloads == ["gitleaks"]
     assert cli.main(["tools", "--update"]) == 0
-    assert "aktuální" in capsys.readouterr().out
+    assert "up to date" in capsys.readouterr().out
 
 
 def test_cli_tools_remove(
@@ -417,9 +417,9 @@ def test_cli_tools_remove(
 ) -> None:
     fake = FakeTools(downloaded={"gitleaks": "8.0.0"})
     _fake_module(monkeypatch, fake)
-    assert cli.main(["tools", "--remove", "nic"]) == 2
+    assert cli.main(["tools", "--remove", "nothing"]) == 2
     assert cli.main(["tools", "--remove", "xdg-utils"]) == 1
-    assert "správcem balíčků" in capsys.readouterr().err
+    assert "package manager" in capsys.readouterr().err
     assert cli.main(["tools", "--remove", "gitleaks"]) == 0
     assert fake.removed == ["gitleaks"]
 
@@ -440,9 +440,9 @@ async def test_tui_tools_screen_shows_status(tmp_path: Path) -> None:
         await _open_tools(app, pilot)
         assert isinstance(app.screen, ToolsScreen)
         text = screen_text(app)
-        assert "nástroje" in text and "klíčenka" in text
-        assert f"stažený 8.0.0 → {tools.GITLEAKS_VERSION}" in text
-        assert "systém" in text and "chybí" in text
+        assert "tools" in text and "keyring" in text
+        assert f"downloaded 8.0.0 → {tools.GITLEAKS_VERSION}" in text
+        assert "system" in text and "missing" in text
 
 
 async def test_tui_settings_points_to_tools_screen(tmp_path: Path) -> None:
@@ -453,7 +453,7 @@ async def test_tui_settings_points_to_tools_screen(tmp_path: Path) -> None:
         await pilot.press("4")
         await pilot.pause()
         hint = app.screen.query_one("#tools-hint", Static)
-        assert "obrazovce Nástroje (klávesa 8)" in str(hint.render())
+        assert "Tools screen (key 8)" in str(hint.render())
 
 
 async def test_tui_install_all_missing(tmp_path: Path) -> None:
@@ -472,7 +472,7 @@ async def test_tui_install_all_missing(tmp_path: Path) -> None:
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert fake.downloads == ["gitleaks"]
-        # headless terminál pozastavit nejde → příkaz se jen ukáže k ručnímu spuštění
+        # a headless terminal cannot be suspended → the command is only shown to run by hand
         assert any("apt-get install wl-clipboard" in str(n.message) for n in notes(app))
 
 
@@ -483,7 +483,7 @@ async def test_tui_install_only_selected_tool(tmp_path: Path) -> None:
     app = make_app(tmp_path, tools_backend=fake)
     async with app.run_test(size=(120, 40)) as pilot:
         await _open_tools(app, pilot)
-        await pilot.press("j", "i")  # kurzor na wl-clipboard
+        await pilot.press("j", "i")  # cursor on wl-clipboard
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert isinstance(app.screen, ConfirmDialog)
@@ -502,11 +502,11 @@ async def test_tui_install_selected_already_installed(tmp_path: Path) -> None:
     app = make_app(tmp_path, tools_backend=FakeTools(missing=("wl-clipboard",)))
     async with app.run_test(size=(120, 40)) as pilot:
         await _open_tools(app, pilot)
-        await pilot.press("i")  # kurzor na gitleaks, který je nainstalovaný
+        await pilot.press("i")  # cursor on gitleaks, which is installed
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert not isinstance(app.screen, ConfirmDialog)
-        assert any("už je nainstalovaný" in str(n.message) for n in notes(app))
+        assert any("is already installed" in str(n.message) for n in notes(app))
 
 
 async def test_tui_install_nothing_missing(tmp_path: Path) -> None:
@@ -516,7 +516,7 @@ async def test_tui_install_nothing_missing(tmp_path: Path) -> None:
         await pilot.press("I")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        assert any("Všechny" in str(n.message) for n in notes(app))
+        assert any("All optional tools" in str(n.message) for n in notes(app))
 
 
 async def test_tui_install_unknown_distro_only_advises(tmp_path: Path) -> None:
@@ -529,7 +529,7 @@ async def test_tui_install_unknown_distro_only_advises(tmp_path: Path) -> None:
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert not isinstance(app.screen, ConfirmDialog)
-        assert any("ručně" in str(n.message) for n in notes(app))
+        assert any("manually" in str(n.message) for n in notes(app))
 
 
 async def test_tui_update_downloaded_tool(tmp_path: Path) -> None:
@@ -547,9 +547,9 @@ async def test_tui_update_downloaded_tool(tmp_path: Path) -> None:
         await pilot.pause()
         assert fake.downloads == ["gitleaks"]
         assert fake.downloaded["gitleaks"] == tools.GITLEAKS_VERSION
-        await pilot.press("u")  # už aktuální
+        await pilot.press("u")  # already up to date
         await pilot.pause()
-        assert any("aktuální" in str(n.message) for n in notes(app))
+        assert any("up to date" in str(n.message) for n in notes(app))
 
 
 async def test_tui_remove_only_downloaded(tmp_path: Path) -> None:
@@ -559,14 +559,14 @@ async def test_tui_remove_only_downloaded(tmp_path: Path) -> None:
     app = make_app(tmp_path, tools_backend=fake)
     async with app.run_test(size=(140, 40)) as pilot:
         await _open_tools(app, pilot)
-        await pilot.press("j", "d")  # wl-clipboard je ze systému
+        await pilot.press("j", "d")  # wl-clipboard comes from the system
         await pilot.pause()
         assert not isinstance(app.screen, ConfirmDialog)
-        assert any("správcem balíčků" in str(n.message) for n in notes(app))
-        await pilot.press("k", "d")  # gitleaks je stažený
+        assert any("package manager" in str(n.message) for n in notes(app))
+        await pilot.press("k", "d")  # gitleaks is downloaded
         await pilot.pause()
         assert isinstance(app.screen, ConfirmDialog)
-        await pilot.press("enter")  # výchozí je Zrušit
+        await pilot.press("enter")  # the default is Cancel
         await pilot.pause()
         assert fake.removed == []
         await pilot.press("d")
@@ -575,7 +575,7 @@ async def test_tui_remove_only_downloaded(tmp_path: Path) -> None:
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert fake.removed == ["gitleaks"]
-        assert "chybí" in screen_text(app)
+        assert "missing" in screen_text(app)
 
 
 async def test_tui_gitleaks_hint_once(tmp_path: Path) -> None:

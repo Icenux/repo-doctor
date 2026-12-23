@@ -1,4 +1,4 @@
-"""Repo cizího vlastníka (safe.directory): jeden nález, žádné další volání gitu, bez skóre."""
+"""A repo owned by someone else (safe.directory): one finding, no further git calls, no score."""
 
 from __future__ import annotations
 
@@ -24,19 +24,19 @@ from tests.sample import NOW, sample_result
 
 def _repo(tmp_path: Path) -> Path:
     root = tmp_path / "projekty"
-    rb = RepoBuilder.create(root / "cizi")
+    rb = RepoBuilder.create(root / "foreign")
     rb.write("main.py", "print(1)\n").commit()
     return root
 
 
 def _untrusted() -> RepoResult:
     return RepoResult(
-        path="/srv/cizi",
-        name="cizi",
+        path="/srv/foreign",
+        name="foreign",
         root="~/projekty",
         score=None,
         untrusted_owner=True,
-        findings=[UnsafeOwnership().for_path("/srv/cizi")],
+        findings=[UnsafeOwnership().for_path("/srv/foreign")],
     )
 
 
@@ -49,7 +49,7 @@ async def test_scanner_marks_repo_and_runs_nothing_else(
     original = gitwrap.run_process
 
     def spy(args: Any, *a: Any, **kw: Any) -> Any:
-        # jen volání nad repem (globální dotaz na core.sshCommand repo neotevírá)
+        # only calls on the repo (the global core.sshCommand query does not open the repo)
         if isinstance(args, list) and args[:1] == ["git"] and "-C" in args:
             calls.append(args)
         return original(args, *a, **kw)
@@ -61,11 +61,11 @@ async def test_scanner_marks_repo_and_runs_nothing_else(
     assert repo.untrusted_owner and repo.score is None
     assert [f.check_id for f in repo.findings] == ["unsafe-ownership"]
     assert repo.skipped == {} and repo.errors == {}
-    # jediné volání gitu je detekce, žádné další kontroly
+    # the only git call is the detection, no further checks
     assert len(calls) == 1 and calls[0][-2:] == ["rev-parse", "--git-dir"]
     assert not any("safe.directory" in a for a in calls[0])
     msg = repo.findings[0].message
-    assert f"git config --global --add safe.directory {root / 'cizi'}" in msg
+    assert f"git config --global --add safe.directory {root / 'foreign'}" in msg
     assert band(repo) is Band.UNCHECKED
     assert result.summary().health == 100
 
@@ -114,8 +114,8 @@ def test_cli_exit_code_follows_severity(
 def test_markdown_and_helpers_show_dash() -> None:
     result = ScanResult(repos=[_untrusted()])
     text = markdown.render(result, now=NOW)
-    assert "| – ····· | `cizi` | NELZE ZKONTROLOVAT |" in text
-    assert "## cizi – –/100" in text
+    assert "| – ····· | `foreign` | CANNOT BE CHECKED |" in text
+    assert "## foreign – –/100" in text
     assert score_label(None) == "–" and gauge(None) == "·····"
 
 
@@ -124,7 +124,7 @@ def test_triage_puts_unchecked_group_last() -> None:
     result.repos.insert(0, _untrusted())
     groups = build_groups(result, TriageState())
     assert groups[-1].band is Band.UNCHECKED
-    assert [r.name for r in groups[-1].repos] == ["cizi"]
+    assert [r.name for r in groups[-1].repos] == ["foreign"]
     health = result.summary(now=NOW).health
     assert health == sample_result().summary(now=NOW).health
 
@@ -134,15 +134,15 @@ def test_html_report_shows_dash_for_unscored_repo() -> None:
 
     text = html.render(ScanResult(repos=[_untrusted()]), now=NOW)
     assert '<span class="score muted">– ·····</span>' in text
-    assert "NELZE ZKONTROLOVAT" in text
+    assert "CANNOT BE CHECKED" in text
 
 
 def test_markdown_lists_errors_with_fetch_detail() -> None:
     repo = _untrusted()
     repo.untrusted_owner, repo.score, repo.findings = False, 100, []
-    repo.errors = {"fetch": "Server není dostupný.", "fetch_detail": "Connection refused"}
+    repo.errors = {"fetch": "The server is unreachable.", "fetch_detail": "Connection refused"}
     text = markdown.render(ScanResult(repos=[repo]), now=NOW)
-    assert "Chyby: `fetch`: Server není dostupný., `fetch_detail`: Connection refused" in text
+    assert "Errors: `fetch`: The server is unreachable., `fetch_detail`: Connection refused" in text
 
 
 async def test_card_header_variants(tmp_path: Path) -> None:
@@ -152,15 +152,18 @@ async def test_card_header_variants(tmp_path: Path) -> None:
     app = make_app(tmp_path)
     async with app.run_test(size=(100, 30)):
         untrusted = card_header(_untrusted(), app, 100).plain
-        assert untrusted.startswith("SKÓRE –/100 ·····")
-        assert "nelze zkontrolovat" in untrusted and "safe.directory" in untrusted
-        assert "větev" not in untrusted  # žádné zavádějící údaje o stavu gitu
+        assert untrusted.startswith("SCORE –/100 ·····")
+        assert "cannot be checked" in untrusted and "safe.directory" in untrusted
+        assert "branch" not in untrusted  # no misleading data about the git state
 
         repo = sample_result().repos[0]
-        repo.errors = {"fetch": "Server odmítl SSH klíč.", "fetch_detail": "Permission denied"}
+        repo.errors = {
+            "fetch": "The server rejected the SSH key.",
+            "fetch_detail": "Permission denied",
+        }
         text = card_header(repo, app, 100).plain
-        assert "fetch ✗ Server odmítl SSH klíč.  (git: Permission denied)" in text
-        repo.errors = {"fetch": "fatal: něco jiného"}
+        assert "fetch ✗ The server rejected the SSH key.  (git: Permission denied)" in text
+        repo.errors = {"fetch": "fatal: something else"}
         assert "(git:" not in card_header(repo, app, 100).plain
 
 

@@ -1,4 +1,4 @@
-"""Formulářové prvky: našeptávání cest a validátory."""
+"""Form widgets: path suggestions and validators."""
 
 from __future__ import annotations
 
@@ -10,12 +10,11 @@ from textual.suggester import Suggester
 from textual.validation import ValidationResult, Validator
 from textual.widgets import Input
 
-from repo_doctor.i18n import _
 from repo_doctor.paths import expand_path
 
 
 class PathSuggester(Suggester):
-    """Doplňuje adresáře podle toho, co existuje na disku (zachová `~`)."""
+    """Suggests directories based on what exists on disk (keeps `~`)."""
 
     def __init__(self) -> None:
         super().__init__(use_cache=False, case_sensitive=True)
@@ -45,9 +44,9 @@ class PathSuggester(Suggester):
 
 
 class PathInput(Input):
-    """Vstup cesty: Tab přijme návrh (pokud je), jinak přejde na další pole."""
+    """Path input: Tab accepts the suggestion (if any), otherwise moves to the next field."""
 
-    BINDINGS = [Binding("tab", "accept_or_next", _("doplnit"), show=False)]
+    BINDINGS = [Binding("tab", "accept_or_next", "complete", show=False)]
 
     def action_accept_or_next(self) -> None:
         suggestion = getattr(self, "_suggestion", "")
@@ -61,12 +60,12 @@ class PathInput(Input):
 class ExistingDir(Validator):
     def validate(self, value: str) -> ValidationResult:
         if not value.strip():
-            return self.failure(_("zadej cestu"))
+            return self.failure("enter a path")
         path = expand_path(value.strip())
         if not path.exists():
-            return self.failure(_("{path} neexistuje").format(path=path))
+            return self.failure(f"{path} does not exist")
         if not path.is_dir():
-            return self.failure(_("{path} není složka").format(path=path))
+            return self.failure(f"{path} is not a folder")
         return self.success()
 
 
@@ -79,9 +78,9 @@ class IntRange(Validator):
         try:
             n = int(value)
         except ValueError:
-            return self.failure(_("musí být celé číslo"))
+            return self.failure("must be a whole number")
         if not self.low <= n <= self.high:
-            return self.failure(_("rozsah {low}–{high}").format(low=self.low, high=self.high))
+            return self.failure(f"range {self.low}–{self.high}")
         return self.success()
 
 
@@ -90,8 +89,8 @@ class PositiveNumber(Validator):
         try:
             n = float(value)
         except ValueError:
-            return self.failure(_("musí být číslo"))
-        return self.success() if n > 0 else self.failure(_("musí být větší než 0"))
+            return self.failure("must be a number")
+        return self.success() if n > 0 else self.failure("must be greater than 0")
 
 
 def split_list(value: str) -> list[str]:

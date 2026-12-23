@@ -1,7 +1,7 @@
-"""Výsledek z pracovního vlákna, který doběhne až po zavření obrazovky (#260).
+"""A result from a worker thread that finishes only after the screen is closed (#260).
 
-Každá obrazovka s prací ve vlákně předává výsledek přes `screens.base.deliver`: zavřená
-obrazovka ho nekreslí (její widgety už nejsou), otevřená ano – a chyba na ní projde dál.
+Every screen with work in a thread hands over the result via `screens.base.deliver`: a closed
+screen does not draw it (its widgets are gone), an open one does – and an error on it passes on.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def _first_path(app: RepoDoctorApp) -> str:
     return app.result.repos[0].path
 
 
-# obrazovka → (jak ji vytvořit, která práce ve vlákně, s jakými argumenty)
+# screen → (how to create it, which thread work, with which arguments)
 Case = tuple[Callable[[RepoDoctorApp], Screen[Any]], str, Callable[[Path], tuple[Any, ...]]]
 CASES: dict[type[Screen[Any]], Case] = {
     SyncScreen: (lambda app: SyncScreen(), "load", lambda tmp: (False,)),
@@ -74,7 +74,7 @@ CASES: dict[type[Screen[Any]], Case] = {
         lambda tmp: (
             CloneRequest("file:///nekde/proj.git", tmp / "proj"),
             "github",
-            ForgeRepo("nekdo/proj", "main", False),
+            ForgeRepo("someone/proj", "main", False),
         ),
     ),
     RootDialog: (lambda app: RootDialog(), "_probe", lambda tmp: (str(tmp),)),
@@ -95,15 +95,15 @@ def _screens_with_thread_work() -> set[type[Screen[Any]]]:
 
 
 def test_every_screen_with_thread_work_is_covered() -> None:
-    """Nová obrazovka s prací ve vlákně musí přibýt do CASES (a projít testem níže)."""
+    """A new screen with thread work must be added to CASES (and pass the test below)."""
     found = _screens_with_thread_work()
     assert found == set(CASES)
-    # vlákno zná aplikaci i po zavření obrazovky (jinak `self.app` selže NoActiveAppError)
+    # the thread knows the app even after the screen is closed (otherwise `self.app` fails with NoActiveAppError)
     assert [c.__name__ for c in found if not issubclass(c, ThreadWorkMixin)] == []
 
 
 def test_screens_never_call_from_thread_directly() -> None:
-    """Obrazovky a widgety předávají výsledky z vlákna jen přes `deliver` / `notify_from_thread`."""
+    """Screens and widgets hand over thread results only via `deliver` / `notify_from_thread`."""
     allowed = TUI / "screens" / "base.py"
     offenders = [
         f"{path.relative_to(TUI)}:{n}"
@@ -117,7 +117,7 @@ def test_screens_never_call_from_thread_directly() -> None:
 
 
 def test_app_never_imports_private_textual_modules() -> None:
-    """Jen veřejné API Textualu (#277): vnitřní moduly (`textual._context`…) se mění bez ohlášení."""
+    """Only the public Textual API (#277): internal modules (`textual._context`…) change without notice."""
     src = TUI.parent
     offenders = [
         f"{path.relative_to(src)}:{n}: {line.strip()}"
@@ -129,7 +129,7 @@ def test_app_never_imports_private_textual_modules() -> None:
 
 
 async def test_closed_screen_finds_its_app_from_a_thread(tmp_path: Path) -> None:
-    """Vlákno bez kontextu aplikace: zavřená obrazovka vrátí aplikaci zapamatovanou při spuštění."""
+    """A thread without app context: a closed screen returns the app remembered at start."""
     app = make_app(tmp_path)
     async with app.run_test(size=(120, 35)) as pilot:
         await pilot.pause()
@@ -140,16 +140,16 @@ async def test_closed_screen_finds_its_app_from_a_thread(tmp_path: Path) -> None
         seen: list[object] = []
         errors = await run_after_close(app, pilot, screen, lambda s: seen.append(s.app))
         assert errors == [] and seen == [app]
-        assert not screen.is_attached  # zapamatovaná aplikace neznamená, že je obrazovka připojená
+        assert not screen.is_attached  # a remembered app does not mean the screen is attached
 
 
 async def run_after_close(
     app: RepoDoctorApp, pilot: Any, screen: Screen[Any], body: Callable[..., object], *args: Any
 ) -> list[BaseException]:
-    """Práce ve vlákně se spustí na otevřené obrazovce a doběhne až po jejím zavření.
+    """Thread work starts on an open screen and finishes only after the screen is closed.
 
-    Vrátí chyby, které ve vlákně vznikly (jinak by je Textual u zrušeného pracovníka
-    spolkl, u nezrušeného by shodily aplikaci)."""
+    Returns errors raised in the thread (otherwise Textual would swallow them for a cancelled
+    worker and crash the app for a non-cancelled one)."""
     gate, done = threading.Event(), threading.Event()
     errors: list[BaseException] = []
 
@@ -176,7 +176,7 @@ async def run_after_close(
 async def test_result_after_screen_closed_does_not_crash(
     cls: type[Screen[Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Obrazovka se zavře dřív, než práce ve vlákně doběhne: dřív NoMatches a pád aplikace."""
+    """The screen closes before the thread work finishes: previously NoMatches and an app crash."""
     monkeypatch.setattr(Git, "clone", staticmethod(lambda url, dest: None))
     make, worker, args = CASES[cls]
     app = make_app(tmp_path, schedule_backend=FakeSchedule())
@@ -186,7 +186,7 @@ async def test_result_after_screen_closed_does_not_crash(
         app.push_screen(screen)
         await pilot.pause()
         await app.workers.wait_for_complete()
-        body = getattr(type(screen), worker).__wrapped__  # tělo bez @work
+        body = getattr(type(screen), worker).__wrapped__  # body without @work
         errors = await run_after_close(app, pilot, screen, body, *args(tmp_path))
         assert app.is_running
     assert errors == []
@@ -194,7 +194,7 @@ async def test_result_after_screen_closed_does_not_crash(
 
 
 async def test_closed_screen_can_still_keep_the_result(tmp_path: Path) -> None:
-    """`closed=` dostane výsledek, když obrazovka už není (např. stav jen zapamatovat)."""
+    """`closed=` gets the result when the screen is gone (e.g. to just remember the state)."""
     app = make_app(tmp_path)
     kept: list[object] = []
     async with app.run_test(size=(120, 35)) as pilot:
@@ -213,7 +213,7 @@ async def test_closed_screen_can_still_keep_the_result(tmp_path: Path) -> None:
 
 
 async def test_missing_widget_on_open_screen_still_surfaces(tmp_path: Path) -> None:
-    """Otevřená obrazovka bez widgetu je skutečná chyba – `deliver` ji nespolkne."""
+    """An open screen without the widget is a real error – `deliver` does not swallow it."""
     app = make_app(tmp_path)
     raised: list[BaseException] = []
     async with app.run_test(size=(120, 35)) as pilot:
@@ -223,12 +223,12 @@ async def test_missing_widget_on_open_screen_still_surfaces(tmp_path: Path) -> N
         await pilot.pause()
 
         def broken() -> None:
-            screen.query_one("#neni-tu")
+            screen.query_one("#not-here")
 
         def work() -> None:
             try:
                 deliver(screen, broken)
-            except NoMatches as err:  # call_from_thread vrací chybu do vlákna
+            except NoMatches as err:  # call_from_thread returns the error to the thread
                 raised.append(err)
 
         app.run_worker(work, thread=True, exit_on_error=False)
@@ -240,7 +240,7 @@ async def test_missing_widget_on_open_screen_still_surfaces(tmp_path: Path) -> N
 async def test_late_apply_result_is_still_announced(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Úklid doběhne po zavření obrazovky: výsledek se oznámí, tabulka se nekreslí."""
+    """Cleanup finishes after the screen is closed: the result is announced, the table is not drawn."""
     from repo_doctor.cleanup import CleanResult
     from repo_doctor.tui.screens import cleanup as cleanup_screen
 
@@ -255,4 +255,4 @@ async def test_late_apply_result_is_still_announced(
         body = getattr(type(screen).do_apply, "__wrapped__")  # noqa: B009
         assert await run_after_close(app, pilot, screen, body, [], False) == []
         texts = [getattr(n, "text", "") or getattr(n, "message", "") for n in notes(app)]
-    assert any("Přesunuto do koše" in t for t in texts)
+    assert any("Moved to trash" in t for t in texts)

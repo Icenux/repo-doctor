@@ -1,4 +1,4 @@
-"""Lokální smart-HTTP git server pro testy (CGI `git http-backend`, jen 127.0.0.1)."""
+"""Local smart-HTTP git server for tests (CGI `git http-backend`, 127.0.0.1 only)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ class GitHttpServer:
     root: Path
     port: int = 0
     requests: list[str] = field(default_factory=list)
-    redirect_to: str | None = None  # absolutní URL prefix pro přesměrování (302)
+    redirect_to: str | None = None  # absolute URL prefix for a redirect (302)
 
     def url(self, repo: str, host: str = "127.0.0.1") -> str:
         return f"http://{host}:{self.port}/{repo}"
@@ -86,7 +86,7 @@ def _handler(server: GitHttpServer) -> type[http.server.BaseHTTPRequestHandler]:
 
 @contextmanager
 def git_http_server(root: Path) -> Iterator[GitHttpServer]:
-    """Spustí server nad bare repy v `root` (URL `http://127.0.0.1:PORT/<repo>.git`)."""
+    """Start the server over the bare repos in `root` (URL `http://127.0.0.1:PORT/<repo>.git`)."""
     state = GitHttpServer(root)
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _handler(state))
     state.port = httpd.server_address[1]

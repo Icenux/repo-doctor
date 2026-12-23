@@ -1,21 +1,21 @@
-# forge-unknown-remote – Remote ukazuje na neznámé repo
+# forge-unknown-remote – Remote points to an unknown repo
 
-**Kategorie:** Hosting · **Severity:** MED · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** MED · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Remote patří k připojenému hostingu, ale API repo nezná (404) nebo k němu token nemá přístup (403) – smazané, přejmenované nebo převedené repo.
+The remote belongs to a connected hosting, but the API does not know the repo (404) or the token has no access to it (403) – a deleted, renamed or transferred repo.
 
-## Proč to vadí
+## Why it matters
 
-Push i pull selžou a záloha, o které si myslíš, že existuje, neexistuje.
+Both push and pull fail, and the backup you think exists does not.
 
-## Postup
+## Steps
 
-1. Ověř repo na webu hostingu.
-2. Oprav URL: `git remote set-url origin <nová-url>`.
-3. Repo existuje a token k němu nemá přístup (403)? Zpráva nálezu obsahuje důvod od hostingu. Na GitHubu
-   bývá příčinou fine-grained token: patří jen jednomu vlastníkovi (účtu nebo organizaci, viz „Resource
-   owner“) a organizace může fine-grained tokeny omezit, např. odmítnout token s platností delší než
-   366 dní nebo vyžadovat schválení. Vytvoř token s vlastníkem dané organizace a povolenou platností
-   a vlož ho do formuláře hostingu.
+1. Check the repo on the hosting's website.
+2. Fix the URL: `git remote set-url origin <new-url>`.
+3. The repo exists but the token has no access to it (403)? The finding's message includes the reason
+   given by the hosting. On GitHub the cause is often a fine-grained token: it belongs to a single owner
+   (an account or an organization, see “Resource owner”) and an organization can restrict fine-grained
+   tokens, e.g. reject a token with a lifetime over 366 days or require approval. Create a token owned
+   by that organization with an allowed lifetime and enter it in the hosting form.

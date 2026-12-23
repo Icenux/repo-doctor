@@ -1,4 +1,4 @@
-"""Nastavení: kontroly, limity, allowlist, téma, editor… Ukládá se okamžitě, když je hodnota platná."""
+"""Settings: checks, limits, allowlist, theme, editor… Saved immediately when the value is valid."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from repo_doctor import schedule
 from repo_doctor.allowstats import allow_stats, kind_label, noisy_summary
 from repo_doctor.checks import all_checks
 from repo_doctor.config import MCP_WRITES, ConfigError, LimitsConfig
-from repo_doctor.i18n import N_, _
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, deliver, notify_from_thread
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
@@ -33,27 +32,27 @@ EDITOR_AUTO = "__auto__"
 EDITOR_CUSTOM = "__custom__"
 
 LIMIT_LABELS: dict[str, str] = {
-    "large_file_mb": _("velký soubor (MB)"),
-    "binary_file_kb": _("binárka mimo LFS (KB)"),
-    "stale_branch_days": _("stará branch (dní)"),
-    "stash_days": _("zapomenutý stash (dní)"),
-    "no_pulse_days": _("neaktivní repo (dní bez commitu)"),
-    "stale_pr_days": _("neaktivní PR (dní)"),
-    "history_timeout_s": _("limit skenu historie (s)"),
-    "git_timeout_s": _("limit příkazu git (s)"),
-    "history_size": _("historie skenů (počet)"),
-    "http_cache_minutes": _("cache API hostingů (min)"),
-    "registry_cache_hours": _("cache registrů a OSV (h)"),
-    "max_file_kb": _("max. soubor pro sken tajemství (KB)"),
+    "large_file_mb": "large file (MB)",
+    "binary_file_kb": "binary outside LFS (KB)",
+    "stale_branch_days": "stale branch (days)",
+    "stash_days": "forgotten stash (days)",
+    "no_pulse_days": "inactive repo (days without commits)",
+    "stale_pr_days": "inactive PR (days)",
+    "history_timeout_s": "history scan limit (s)",
+    "git_timeout_s": "git command limit (s)",
+    "history_size": "scan history (count)",
+    "http_cache_minutes": "hosting API cache (min)",
+    "registry_cache_hours": "registry and OSV cache (h)",
+    "max_file_kb": "max. file for secret scan (KB)",
 }
 FLOAT_LIMITS = {"large_file_mb", "history_timeout_s", "git_timeout_s"}
 
-# MCP: zápisy, které jde asistentovi povolit (klíče z `config.MCP_WRITES`), a hotová připojení.
+# MCP: writes that can be allowed for the assistant (keys from `config.MCP_WRITES`), and ready-made connections.
 MCP_WRITE_LABELS: dict[str, str] = {
-    "fix_branch": N_("opravná větev (fix_branch) – nic se nepushne"),
-    "allowlist": N_("výjimka do allowlistu (allowlist_add)"),
-    "sync": N_("dohnat repo fast-forwardem (sync_ff)"),
-    "publish": N_("push opravné větve a PR/MR (publish_fix) – použije síť"),
+    "fix_branch": "fix branch (fix_branch) – nothing is pushed",
+    "allowlist": "allowlist exception (allowlist_add)",
+    "sync": "fast-forward a repo (sync_ff)",
+    "publish": "push the fix branch and PR/MR (publish_fix) – uses the network",
 }
 MCP_CLAUDE_CODE = "claude mcp add repo-doctor -- repo-doctor mcp"
 MCP_CLAUDE_DESKTOP = (
@@ -73,55 +72,41 @@ class SettingsScreen(BaseScreen):
         yield TopBar()
         cfg = self.rd.config
         with VerticalScroll(classes="page panel form", id="settings") as page:
-            page.border_title = _(" nastavení ")
+            page.border_title = " settings "
             yield Static(
                 Text(
-                    _("Změny se ukládají okamžitě do {home_path}").format(
-                        home_path=home_path(str(self.rd.store.path))
-                    ),
+                    f"Changes are saved immediately to {home_path(str(self.rd.store.path))}",
                     style=Style(color=self.rd.palette.muted),
                 )
             )
-            yield Label(_("Plánovaný sken"))
-            yield Static(_("zjišťuji stav…"), id="schedule-status", classes="hint")
+            yield Label("Scheduled scan")
+            yield Static("checking status…", id="schedule-status", classes="hint")
             with Horizontal(classes="row"):
                 yield Select(
                     compact=True,
-                    options=[(_("týdně (pondělí)"), "weekly"), (_("denně"), "daily")],
+                    options=[("weekly (Monday)", "weekly"), ("daily", "daily")],
                     value="weekly",
                     allow_blank=False,
                     id="schedule-interval",
                 )
                 yield Input(compact=True, value="08:00", id="schedule-time", classes="short")
             with Horizontal(classes="row"):
-                yield Button(_("Zapnout"), id="schedule-install", compact=True)
-                yield Button(_("Vypnout"), id="schedule-remove", compact=True)
-                yield Button(_("Test upozornění"), id="schedule-test", compact=True)
-            yield Label(_("Sken po spuštění aplikace"))
+                yield Button("Enable", id="schedule-install", compact=True)
+                yield Button("Disable", id="schedule-remove", compact=True)
+                yield Button("Test notification", id="schedule-test", compact=True)
+            yield Label("Scan on application start")
             yield Select(
                 compact=True,
-                options=[(_("vypnutý – ukázat poslední výsledek"), "off"), (_("zapnutý"), "on")],
+                options=[("off – show the last result", "off"), ("on", "on")],
                 value="on" if cfg.ui.scan_on_start else "off",
                 allow_blank=False,
                 id="scan_on_start",
             )
-            yield Label(_("Jazyk / Language"))
-            yield Select(
-                compact=True,
-                options=[
-                    (_("automaticky podle systému"), "auto"),
-                    (_("čeština"), "cs"),
-                    ("English", "en"),
-                ],
-                value=cfg.ui.language,
-                allow_blank=False,
-                id="language",
-            )
-            yield Label(_("Editor"))
+            yield Label("Editor")
             yield Static(
-                _(
-                    "Klávesa {key} v kartě repa otevře soubor nálezu na jeho řádku – na ruční opravu toho, co nejde opravit automaticky."
-                ).format(key=self.rd.key("open_editor")),
+                "Key {key} in the repo card opens the finding's file at its line – for manually fixing what cannot be fixed automatically.".format(
+                    key=self.rd.key("open_editor")
+                ),
                 classes="hint",
             )
             editors = available_editors()
@@ -136,9 +121,9 @@ class SettingsScreen(BaseScreen):
             yield Select(
                 compact=True,
                 options=[
-                    (_("automaticky ($VISUAL / $EDITOR)"), EDITOR_AUTO),
+                    ("automatic ($VISUAL / $EDITOR)", EDITOR_AUTO),
                     *[(label, cmd) for cmd, label in editors],
-                    (_("vlastní příkaz…"), EDITOR_CUSTOM),
+                    ("custom command…", EDITOR_CUSTOM),
                 ],
                 value=choice,
                 allow_blank=False,
@@ -147,13 +132,13 @@ class SettingsScreen(BaseScreen):
             editor_input = Input(
                 compact=True,
                 value=cfg.ui.editor if choice == EDITOR_CUSTOM else "",
-                placeholder=_("např. code --wait nebo /opt/editor/bin/ed"),
+                placeholder="e.g. code --wait or /opt/editor/bin/ed",
                 id="editor",
             )
             editor_input.display = choice == EDITOR_CUSTOM
             yield editor_input
             yield Static(id="editor-info", classes="hint")
-            yield Label(_("Práh pro exit kód CLI (fail-on)"))
+            yield Label("CLI exit code threshold (fail-on)")
             yield Select(
                 compact=True,
                 options=[("▲ HIGH", "high"), ("◆ MEDIUM", "medium"), ("● LOW", "low")],
@@ -161,7 +146,7 @@ class SettingsScreen(BaseScreen):
                 allow_blank=False,
                 id="fail_on",
             )
-            yield Label(_("Licence pro opravu license-missing"))
+            yield Label("License for the license-missing fix")
             yield Select(
                 compact=True,
                 options=[(x, x) for x in ("MIT", "ISC", "BSD-2-Clause", "Unlicense")],
@@ -169,22 +154,22 @@ class SettingsScreen(BaseScreen):
                 allow_blank=False,
                 id="license",
             )
-            yield Label(_("Vlastní šablony oprav (složka, volitelné)"))
+            yield Label("Custom fix templates (folder, optional)")
             yield Input(
                 compact=True,
                 value=cfg.templates_dir or "",
                 placeholder="~/.config/repo-doctor/templates",
                 id="templates_dir",
             )
-            yield Label(_("Aktivní kontroly (space přepne)"))
+            yield Label("Active checks (space toggles)")
             yield SelectionList[str](
                 *[
-                    Selection(f"{c.id}  · {_(c.title)}", c.id, c.id not in cfg.checks.disabled)
+                    Selection(f"{c.id}  · {c.title}", c.id, c.id not in cfg.checks.disabled)
                     for c in all_checks()
                 ],
                 id="checks",
             )
-            yield Label(_("Limity"))
+            yield Label("Limits")
             for key, label in LIMIT_LABELS.items():
                 validator = (
                     PositiveNumber()
@@ -198,21 +183,18 @@ class SettingsScreen(BaseScreen):
                     validators=[validator],
                     id=f"limit-{key}",
                 )
-            yield Label(_("Ignorované cesty v repech (glob, čárkami)"))
+            yield Label("Ignored paths in repos (glob, comma-separated)")
             yield Input(
                 compact=True,
                 value=", ".join(cfg.ignore_paths),
                 placeholder="vendor/**, docs/examples/**",
                 id="ignore_paths",
             )
-            yield Label(_("Ignorované repozitáře (název nebo glob, čárkami)"))
+            yield Label("Ignored repositories (name or glob, comma-separated)")
             yield Input(compact=True, value=", ".join(cfg.ignore_repos), id="ignore_repos")
-            yield Label(_("Hosty s povoleným nešifrovaným http (allow_http_hosts, čárkami)"))
+            yield Label("Hosts with unencrypted http allowed (allow_http_hosts, comma-separated)")
             yield Static(
-                _(
-                    "Jen pro důvěryhodnou síť (Tailscale/VPN) – po http jde i token hostingu. "
-                    "Hostname, *.domena, IP (např. 100.101.102.103) nebo síť CIDR, bez portu a bez http://."
-                ),
+                "Only for a trusted network (Tailscale/VPN) – the hosting token is sent over http too. Hostname, *.domain, IP (e.g. 100.101.102.103) or a CIDR network, without a port and without http://.",
                 classes="hint",
             )
             yield Input(
@@ -221,12 +203,9 @@ class SettingsScreen(BaseScreen):
                 placeholder="git.tailnet-name.ts.net, 100.64.0.0/10",
                 id="allow_http_hosts",
             )
-            yield Label(_("Tvoje výrazy pro kontrolu osobních údajů (my_terms, čárkami)"))
+            yield Label("Your terms for the personal data check (my_terms, comma-separated)")
             yield Static(
-                _(
-                    "Jméno, login, názvy strojů a serverů. Hledají se v souborech i historii rep, "
-                    "ve výstupu jsou vždy maskované. Ukládají se jen do tvé konfigurace."
-                ),
+                "Name, login, machine and server names. They are searched for in the files and history of repos and always masked in the output. They are stored only in your configuration.",
                 classes="hint",
             )
             yield Input(
@@ -235,19 +214,16 @@ class SettingsScreen(BaseScreen):
                 placeholder="User, nekdo, git.example.ts.net",
                 id="my_terms",
             )
-            yield Label(_("MCP server pro AI asistenty"))
+            yield Label("MCP server for AI assistants")
             yield Static(
-                _(
-                    "Asistent (Claude Code, Claude Desktop…) si `repo-doctor mcp` spouští sám – tady jen nastavíš, "
-                    "co smí. Změna platí od příštího spuštění serveru (v klientovi ho restartuj)."
-                ),
+                "The assistant (Claude Code, Claude Desktop…) starts `repo-doctor mcp` itself – here you only set what it may do. A change applies from the next server start (restart it in the client).",
                 classes="hint",
             )
             yield Select(
                 compact=True,
                 options=[
-                    (_("jen offline (výchozí)"), "off"),
-                    (_("i síťové kontroly (OSV, hostingy)"), "on"),
+                    ("offline only (default)", "off"),
+                    ("network checks too (OSV, hosts)", "on"),
                 ],
                 value="on" if cfg.mcp.network else "off",
                 allow_blank=False,
@@ -256,51 +232,43 @@ class SettingsScreen(BaseScreen):
             yield Select(
                 compact=True,
                 options=[
-                    (_("jen repa ve sledovaných složkách (výchozí)"), "on"),
-                    (_("i jiná repa podle cesty"), "off"),
+                    ("only repos in watched folders (default)", "on"),
+                    ("other repos by path too", "off"),
                 ],
                 value="on" if cfg.mcp.restrict_to_roots else "off",
                 allow_blank=False,
                 id="mcp_restrict",
             )
             yield Static(
-                _(
-                    "Výchozí stav je jen čtení. Zapnutý zápis asistent nejdřív jen ukáže náhled a provede ho až "
-                    "s potvrzením; nikdy nepoužije force, nemerguje a zapisuje jen do sledovaných složek. "
-                    "Tajemství a e-maily jsou ve výstupu vždy maskované."
-                ),
+                "The default is read-only. An enabled write only shows a preview first and runs after confirmation; it never forces, never merges and writes only inside watched folders. Secrets and e-mails are always masked in the output.",
                 classes="hint",
             )
             mcp_writes: list[Selection[str]] = [
-                Selection(_(MCP_WRITE_LABELS[w]), w, w in cfg.mcp.writes) for w in MCP_WRITES
+                Selection(MCP_WRITE_LABELS[w], w, w in cfg.mcp.writes) for w in MCP_WRITES
             ]
             yield SelectionList[str](*mcp_writes, id="mcp_writes")
             with Horizontal(classes="row"):
-                yield Button(
-                    _("Kopírovat příkaz pro Claude Code"), id="mcp-copy-code", compact=True
-                )
-                yield Button(
-                    _("Kopírovat JSON pro Claude Desktop"), id="mcp-copy-desktop", compact=True
-                )
+                yield Button("Copy command for Claude Code", id="mcp-copy-code", compact=True)
+                yield Button("Copy JSON for Claude Desktop", id="mcp-copy-desktop", compact=True)
             yield Static(
                 f"{MCP_CLAUDE_CODE}\n{MCP_CLAUDE_DESKTOP}", classes="hint", id="mcp-snippets"
             )
-            yield Label(_("Volitelné nástroje"))
+            yield Label("Optional tools")
             yield Static(
-                _(
-                    "gitleaks, schránka, prohlížeč a upozornění spravuješ na obrazovce Nástroje (klávesa {key})."
-                ).format(key=self.rd.key("screen_tools")),
+                "Manage gitleaks, clipboard, browser and notifications on the Tools screen (key {key}).".format(
+                    key=self.rd.key("screen_tools")
+                ),
                 classes="hint",
                 id="tools-hint",
             )
-            yield Label(_("Allowlist nálezů (d odebere vybraný)"))
+            yield Label("Finding allowlist (d removes the selected one)")
             yield DataTable(id="allowlist", cursor_type="row")
             yield Static("", classes="hint", id="allow-stats")
             yield Static("", classes="error", id="settings-error")
         yield KeyBar(
             [
-                ("space", _("přepnout")),
-                ("tab", _("další pole")),
+                ("space", "toggle"),
+                ("tab", "next field"),
                 "settings_allow_remove",
             ]
         )
@@ -313,27 +281,25 @@ class SettingsScreen(BaseScreen):
         try:
             st = backend.status()
         except Exception as err:
-            text = _("stav nejde zjistit: {name}").format(name=type(err).__name__)
+            text = f"cannot determine status: {type(err).__name__}"
         else:
             if st.installed:
                 text = (
-                    _("zapnutý") if st.active else _("nainstalovaný, ale neaktivní")
+                    "on" if st.active else "installed but inactive"
                 ) + f" · {schedule.describe(st.schedule)}"
                 parsed = schedule.parse_calendar(st.schedule)
                 if parsed:
                     deliver(self, self._show_schedule, *parsed)
                 if st.next_run:
-                    text += _(" · další běh {next_run}").format(next_run=st.next_run)
+                    text += f" · next run {st.next_run}"
             elif not st.systemd:
-                text = _(
-                    "vypnutý · uživatelský systemd tu není (repo-doctor schedule install vypíše řádek pro cron)"
-                )
+                text = "off · user systemd is not available here (repo-doctor schedule install prints a cron line)"
             else:
-                text = _("vypnutý")
+                text = "off"
         last = self.rd.scheduled or notify.load_state()
         if last is not None:
-            text += _("\nposlední běh {replace} · {v}").format(
-                replace=last.ts[:16].replace("T", " "), v=last.changes or _("beze změn")
+            text += "\nlast run {replace} · {v}".format(
+                replace=last.ts[:16].replace("T", " "), v=last.changes or "no changes"
             )
         deliver(self, self._schedule_status, text)
 
@@ -341,7 +307,7 @@ class SettingsScreen(BaseScreen):
         self.query_one("#schedule-status", Static).update(text)
 
     def _show_schedule(self, interval: str, time: str) -> None:
-        """Pole ukazují skutečně nainstalovaný rozvrh, ne výchozí hodnoty."""
+        """The fields show the actually installed schedule, not the defaults."""
         self.query_one("#schedule-interval", Select).value = interval
         self.query_one("#schedule-time", Input).value = time
 
@@ -356,9 +322,7 @@ class SettingsScreen(BaseScreen):
             return
         unit = schedule.unit_dir()
         body = Text(
-            _(
-                "\nZapíše uživatelský systemd timer (bez roota):\n  {home_path}\n  {home_path2}\n\nOnCalendar={when} ({describe})\nSpouští `repo-doctor scan --scheduled`; upozorní jen na změny.\n"
-            ).format(
+            "\nWrites a user systemd timer (no root):\n  {home_path}\n  {home_path2}\n\nOnCalendar={when} ({describe})\nRuns `repo-doctor scan --scheduled`; notifies only about changes.\n".format(
                 home_path=home_path(str(unit / "repo-doctor.service")),
                 home_path2=home_path(str(unit / "repo-doctor.timer")),
                 when=when,
@@ -371,7 +335,7 @@ class SettingsScreen(BaseScreen):
                 self.do_schedule("install", interval, time)
 
         self.app.push_screen(
-            ConfirmDialog(_("Zapnout plánovaný sken"), body, confirm_label=_("Zapnout")), done
+            ConfirmDialog("Enable the scheduled scan", body, confirm_label="Enable"), done
         )
 
     @on(Button.Pressed, "#schedule-remove")
@@ -382,9 +346,9 @@ class SettingsScreen(BaseScreen):
 
         self.app.push_screen(
             ConfirmDialog(
-                _("Vypnout plánovaný sken"),
-                Text(_("\nZastaví a smaže uživatelský systemd timer repo-doctor.\n")),
-                confirm_label=_("Vypnout"),
+                "Disable the scheduled scan",
+                Text("\nStops and deletes the repo-doctor user systemd timer.\n"),
+                confirm_label="Disable",
             ),
             done,
         )
@@ -402,18 +366,18 @@ class SettingsScreen(BaseScreen):
         try:
             if action == "install":
                 backend.install(interval, time)
-                message = _("Plánovaný sken zapnutý (uživatelský systemd timer).")
+                message = "Scheduled scan enabled (user systemd timer)."
             elif action == "remove":
                 message = (
-                    _("Plánovaný sken vypnutý.")
+                    "Scheduled scan disabled."
                     if backend.remove()
-                    else _("Plánovaný sken nebyl zapnutý.")
+                    else "The scheduled scan was not enabled."
                 )
             else:
-                results = notify.deliver(self.rd.config.notify, _("Zkušební upozornění – funguje."))
+                results = notify.deliver(self.rd.config.notify, "Test notification – it works.")
                 if not results:
                     message, severity = (
-                        _("Není nastavený žádný kanál ([notify] v config.toml)."),
+                        "No channel is configured ([notify] in config.toml).",
                         "warning",
                     )
                 else:
@@ -428,17 +392,17 @@ class SettingsScreen(BaseScreen):
 
     def on_mount(self) -> None:
         table = self.query_one("#allowlist", DataTable)
-        table.add_columns("hash", _("kontrola"), "repo", _("druh"), _("důvod"))
+        table.add_columns("hash", "check", "repo", "type", "reason")
         self._fill_allowlist()
         self.refresh_schedule()
         self._show_editor()
-        self.query_one("#language", Select).focus()
+        self.query_one("#scan_on_start", Select).focus()
 
     def _show_editor(self) -> None:
         cmd, source = resolve_editor(self.rd.config.ui.editor)
-        text = _("Spustí se: {cmd} (podle: {source})").format(cmd=cmd, source=source)
+        text = f"Will run: {cmd} (from: {source})"
         if not editor_installed(cmd):
-            text += _(" – ⚠ není nainstalovaný, vyber jiný")
+            text += " – ⚠ not installed, choose another"
         self.query_one("#editor-info", Static).update(text)
 
     def _fill_allowlist(self) -> None:
@@ -454,20 +418,20 @@ class SettingsScreen(BaseScreen):
                 key=entry.hash,
             )
         if not self.rd.config.allowlist:
-            table.add_row("—", "", "", "", _("prázdný (nález skryješ klávesou a v kartě repa)"))
+            table.add_row("—", "", "", "", "empty (hide a finding with key a in the repo card)")
         self._fill_allow_stats()
 
     def _fill_allow_stats(self) -> None:
-        """Které kontroly se skrývají nejčastěji jako plané (#257) – jen z config.toml."""
+        """Which checks are hidden most often as false positives (#257) – from config.toml only."""
         stats = allow_stats(self.rd.config.allowlist)
         if stats.noisy:
-            text = _("Nejčastěji skrývané jako plané: {checks}").format(checks=noisy_summary(stats))
+            text = f"Most often hidden as false positives: {noisy_summary(stats)}"
         elif stats.total:
-            text = _("Žádný nález není skrytý jako planý.")
+            text = "No finding is hidden as a false positive."
         else:
             text = ""
         if text:
-            text += _(" (počítá se jen z config.toml, nic se neodesílá)")
+            text += " (counted from config.toml only, nothing is sent anywhere)"
         self.query_one("#allow-stats", Static).update(text)
 
     def _save(self, fn: Any, *args: Any) -> bool:
@@ -485,10 +449,7 @@ class SettingsScreen(BaseScreen):
     def _select(self, event: Select.Changed) -> None:
         store = self.rd.store
         wid, value = event.select.id, event.value
-        if wid == "language" and value != self.rd.config.ui.language:
-            if self._save(store.set_value, "ui", "language", value):
-                self.notify(_("Jazyk se změní po restartu aplikace."))
-        elif wid == "scan_on_start" and (value == "on") != self.rd.config.ui.scan_on_start:
+        if wid == "scan_on_start" and (value == "on") != self.rd.config.ui.scan_on_start:
             self._save(store.set_value, "ui", "scan_on_start", value == "on")
         elif wid == "editor-choice":
             editor_input = self.query_one("#editor", Input)
@@ -535,8 +496,8 @@ class SettingsScreen(BaseScreen):
 
     @on(SelectionList.SelectionHighlighted)
     def _follow_highlight(self, event: SelectionList.SelectionHighlighted[str]) -> None:
-        """Seznamy kontrol nemají vlastní posuvník (#285: dva vedle sebe) – stránka se
-        posune tak, aby byl vybraný řádek vidět."""
+        """The check lists have no scrollbar of their own (#285: two side by side) – the page
+        scrolls so that the selected row is visible."""
         lst = event.selection_list
         if event.selection_index is None or not lst.is_mounted:
             return
@@ -561,17 +522,17 @@ class SettingsScreen(BaseScreen):
     @on(Button.Pressed, "#mcp-copy-code")
     def _mcp_copy_code(self) -> None:
         self.app.copy_to_clipboard(MCP_CLAUDE_CODE)  # OSC 52
-        self.notify(_("Příkaz zkopírován – vlož ho do terminálu."))
+        self.notify("Command copied – paste it into a terminal.")
 
     @on(Button.Pressed, "#mcp-copy-desktop")
     def _mcp_copy_desktop(self) -> None:
         self.app.copy_to_clipboard(MCP_CLAUDE_DESKTOP)
-        self.notify(_("JSON zkopírován – vlož ho do claude_desktop_config.json."))
+        self.notify("JSON copied – paste it into claude_desktop_config.json.")
 
     def action_settings_allow_remove(self) -> None:
         table = self.query_one("#allowlist", DataTable)
         if self.focused is not table:
-            self.notify(_("Nejdřív přejdi (tab) na tabulku allowlistu."), severity="warning")
+            self.notify("Move to the allowlist table first (tab).", severity="warning")
             return
         if not self.rd.config.allowlist or table.row_count == 0:
             return
@@ -581,18 +542,16 @@ class SettingsScreen(BaseScreen):
             if ok and self._save(self.rd.store.remove_allow, entry.hash):
                 self._fill_allowlist()
                 self.notify(
-                    _(
-                        "Odebráno z allowlistu – nález se znovu ukáže po dalším skenu ({check})."
-                    ).format(check=entry.check)
+                    f"Removed from the allowlist – the finding shows again after the next scan ({entry.check})."
                 )
 
         self.app.push_screen(
             ConfirmDialog(
-                _("Odebrat z allowlistu"),
-                _("\nOdebrat výjimku {hash} ({v})?\nDůvod: {reason}\n").format(
+                "Remove from allowlist",
+                "\nRemove exception {hash} ({v})?\nReason: {reason}\n".format(
                     hash=entry.hash, v=entry.check or "?", reason=entry.reason
                 ),
-                confirm_label=_("Odebrat"),
+                confirm_label="Remove",
                 danger=True,
             ),
             done,

@@ -27,12 +27,12 @@ def release(version: str = f"{NEWER}.0.0") -> Release:
     return Release(Version(version), f"v{version}")
 
 
-# ---------------------------------------------------------------------- způsob instalace
+# ---------------------------------------------------------------------- install kind
 def test_install_kind_from_marker(tmp_path: Path) -> None:
-    assert update.install_kind(tmp_path) is InstallKind.SOURCE  # bez značky
+    assert update.install_kind(tmp_path) is InstallKind.SOURCE  # without a marker
     (tmp_path / "install-kind").write_text("deb\n")
     assert update.install_kind(tmp_path) is InstallKind.DEB
-    (tmp_path / "install-kind").write_text("nesmysl")
+    (tmp_path / "install-kind").write_text("nonsense")
     assert update.install_kind(tmp_path) is InstallKind.SOURCE
 
 
@@ -69,10 +69,10 @@ def test_fetch_latest() -> None:
 @pytest.mark.parametrize(
     ("response", "message"),
     [
-        (httpx.Response(404), "Zatím není"),
-        (httpx.Response(500), "nejsou dostupné"),
-        (httpx.Response(200, json={"tag_name": "latest"}), "nečekanou"),
-        (httpx.Response(200, json=[1, 2]), "nečekanou"),
+        (httpx.Response(404), "No version has been released yet"),
+        (httpx.Response(500), "are not available"),
+        (httpx.Response(200, json={"tag_name": "latest"}), "unexpected response"),
+        (httpx.Response(200, json=[1, 2]), "unexpected response"),
     ],
 )
 def test_fetch_latest_errors(response: httpx.Response, message: str) -> None:
@@ -106,7 +106,7 @@ def test_latest_cached_fetches_once_a_day(tmp_path: Path) -> None:
 
 def test_latest_cached_survives_errors(tmp_path: Path) -> None:
     cache = tmp_path / "update-check.json"
-    cache.write_text("{rozbité")
+    cache.write_text("{broken")
 
     def fail() -> Release:
         raise UpdateError("offline")
@@ -121,8 +121,8 @@ def test_notice(tmp_path: Path) -> None:
     assert same is None
 
 
-# ---------------------------------------------------------------------- podpis
-needs_gpg = pytest.mark.skipif(shutil.which("gpg") is None, reason="chybí gpg")
+# ---------------------------------------------------------------------- signature
+needs_gpg = pytest.mark.skipif(shutil.which("gpg") is None, reason="gpg is missing")
 
 
 @pytest.fixture(scope="module")
@@ -168,23 +168,23 @@ def test_verify_signature(
         real = shutil.which
         monkeypatch.setattr(shutil, "which", lambda n: None if n == "gpgv" else real(n))
     data = tmp_path / "SHA256SUMS"
-    data.write_text("abc  soubor\n")
+    data.write_text("abc  file\n")
     sig = _sign(home, data)
     update.verify_signature(data, sig, key=key, fingerprint=fpr)
-    with pytest.raises(UpdateError, match="neplatí"):
+    with pytest.raises(UpdateError, match="signature is invalid"):
         update.verify_signature(data, sig, key=key, fingerprint="0" * 40)
-    data.write_text("podvržený obsah\n")
-    with pytest.raises(UpdateError, match="neplatí"):
+    data.write_text("forged content\n")
+    with pytest.raises(UpdateError, match="signature is invalid"):
         update.verify_signature(data, sig, key=key, fingerprint=fpr)
 
 
 @needs_gpg
 def test_verify_rejects_other_key(signer: tuple[Path, bytes, str], tmp_path: Path) -> None:
-    """Podpis cizím klíčem neprojde – ověřuje se jen proti zabudovanému klíči vydání."""
+    """A signature by a foreign key does not pass – it is verified only against the built-in release key."""
     home, _key, _fpr = signer
     data = tmp_path / "SHA256SUMS"
     data.write_text("x\n")
-    with pytest.raises(UpdateError, match="neplatí"):
+    with pytest.raises(UpdateError, match="signature is invalid"):
         update.verify_signature(data, _sign(home, data))
 
 
@@ -199,7 +199,7 @@ def test_verify_without_gpg(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         update.verify_signature(tmp_path / "a", tmp_path / "b")
 
 
-# ---------------------------------------------------------------------- samoaktualizace
+# ---------------------------------------------------------------------- self-update
 def _tarball(
     content: str,
     *,
@@ -228,7 +228,7 @@ def _tarball(
 def _installed(tmp_path: Path) -> Path:
     target = tmp_path / "lib" / "repo-doctor"
     target.mkdir(parents=True)
-    (target / "repo-doctor").write_text("stará")
+    (target / "repo-doctor").write_text("old")
     (target / "install-kind").write_text("tarball")
     return target
 
@@ -237,7 +237,7 @@ def _mock_release(blob: bytes, *, sha: str | None = None) -> None:
     base = f"{update.DOWNLOAD_BASE}/{NEWER_TAG}"
     digest = sha or hashlib.sha256(blob).hexdigest()
     respx.get(f"{base}/SHA256SUMS").respond(text=f"{digest}  {update.TARBALL}\n")
-    respx.get(f"{base}/SHA256SUMS.asc").respond(text="podpis")
+    respx.get(f"{base}/SHA256SUMS.asc").respond(text="signature")
     respx.get(f"{base}/{update.TARBALL}").respond(content=blob)
 
 
@@ -248,58 +248,58 @@ def _ok(_data: Path, _sig: Path) -> None:
 @respx.mock
 def test_self_update_replaces_app(tmp_path: Path) -> None:
     target = _installed(tmp_path)
-    _mock_release(_tarball("nová"))
+    _mock_release(_tarball("new"))
     steps: list[str] = []
     update.self_update(release(), target=target, verify=_ok, progress=steps.append)
-    assert (target / "repo-doctor").read_text() == "nová"
+    assert (target / "repo-doctor").read_text() == "new"
     assert os.access(target / "repo-doctor", os.X_OK)
-    assert (target.parent / update.OLD_DIR / "repo-doctor").read_text() == "stará"
-    assert any("podpis" in s for s in steps)
-    # další aktualizace starou kopii uklidí
+    assert (target.parent / update.OLD_DIR / "repo-doctor").read_text() == "old"
+    assert any("signature" in s for s in steps)
+    # the next update cleans up the old copy
     update.self_update(release(), target=target, verify=_ok)
-    assert (target.parent / update.OLD_DIR / "repo-doctor").read_text() == "nová"
+    assert (target.parent / update.OLD_DIR / "repo-doctor").read_text() == "new"
     assert not [p for p in target.parent.iterdir() if p.name.startswith(".repo-doctor-update")]
 
 
 @respx.mock
 def test_self_update_bad_signature_keeps_app(tmp_path: Path) -> None:
     target = _installed(tmp_path)
-    _mock_release(_tarball("nová"))
+    _mock_release(_tarball("new"))
 
     def bad(_d: Path, _s: Path) -> None:
-        raise UpdateError("Podpis aktualizace neplatí")
+        raise UpdateError("The update signature is invalid")
 
-    with pytest.raises(UpdateError, match="neplatí"):
+    with pytest.raises(UpdateError, match="signature is invalid"):
         update.self_update(release(), target=target, verify=bad)
-    assert (target / "repo-doctor").read_text() == "stará"
+    assert (target / "repo-doctor").read_text() == "old"
 
 
 @respx.mock
 def test_self_update_checksum_mismatch(tmp_path: Path) -> None:
     target = _installed(tmp_path)
-    _mock_release(_tarball("nová"), sha="0" * 64)
-    with pytest.raises(UpdateError, match="Kontrolní součet"):
+    _mock_release(_tarball("new"), sha="0" * 64)
+    with pytest.raises(UpdateError, match="checksum"):
         update.self_update(release(), target=target, verify=_ok)
-    assert (target / "repo-doctor").read_text() == "stará"
+    assert (target / "repo-doctor").read_text() == "old"
 
 
 @respx.mock
 def test_self_update_rejects_path_traversal(tmp_path: Path) -> None:
     target = _installed(tmp_path)
-    evil = tarfile.TarInfo("../../venku")
+    evil = tarfile.TarInfo("../../outside")
     evil.size = 1
-    _mock_release(_tarball("nová", extra=evil))
-    with pytest.raises(UpdateError, match="rozbalit"):
+    _mock_release(_tarball("new", extra=evil))
+    with pytest.raises(UpdateError, match="cannot be unpacked"):
         update.self_update(release(), target=target, verify=_ok)
-    assert not (tmp_path / "venku").exists()
-    assert (target / "repo-doctor").read_text() == "stará"
+    assert not (tmp_path / "outside").exists()
+    assert (target / "repo-doctor").read_text() == "old"
 
 
 @respx.mock
 def test_self_update_rejects_wrong_content(tmp_path: Path) -> None:
     target = _installed(tmp_path)
-    _mock_release(_tarball("nová", kind="deb"))
-    with pytest.raises(UpdateError, match="obsah"):
+    _mock_release(_tarball("new", kind="deb"))
+    with pytest.raises(UpdateError, match="expected contents"):
         update.self_update(release(), target=target, verify=_ok)
 
 
@@ -315,43 +315,43 @@ def test_self_update_missing_asset(tmp_path: Path) -> None:
 def test_self_update_sums_without_tarball(tmp_path: Path) -> None:
     target = _installed(tmp_path)
     base = f"{update.DOWNLOAD_BASE}/{NEWER_TAG}"
-    respx.get(f"{base}/SHA256SUMS").respond(text="abc  jiny-soubor\n")
-    respx.get(f"{base}/SHA256SUMS.asc").respond(text="podpis")
-    with pytest.raises(UpdateError, match="chybí"):
+    respx.get(f"{base}/SHA256SUMS").respond(text="abc  other-file\n")
+    respx.get(f"{base}/SHA256SUMS.asc").respond(text="signature")
+    with pytest.raises(UpdateError, match="is missing"):
         update.self_update(release(), target=target, verify=_ok)
 
 
 @respx.mock
 def test_self_update_rejects_version_mismatch(tmp_path: Path) -> None:
-    """Podvržené API ukáže na novou verzi, ale podepsaný balík obsahuje starší – odmítnout."""
+    """A forged API points to a new version, but the signed package contains an older one – refuse."""
     target = _installed(tmp_path)
-    _mock_release(_tarball("stará-zranitelná", version="0.0.1"))
-    with pytest.raises(UpdateError, match=r"verzi 0\.0\.1"):
+    _mock_release(_tarball("old-vulnerable", version="0.0.1"))
+    with pytest.raises(UpdateError, match=r"version 0\.0\.1"):
         update.self_update(release(), target=target, verify=_ok)
-    assert (target / "repo-doctor").read_text() == "stará"
+    assert (target / "repo-doctor").read_text() == "old"
 
 
 def test_self_update_refuses_downgrade(tmp_path: Path) -> None:
     target = _installed(tmp_path)
     for version in ("0.0.1", __version__):
-        with pytest.raises(UpdateError, match="není novější"):
+        with pytest.raises(UpdateError, match="is not newer"):
             update.self_update(release(version), target=target, verify=_ok)
 
 
 def test_self_update_only_for_tarball(tmp_path: Path) -> None:
     target = _installed(tmp_path)
     (target / "install-kind").write_text("deb")
-    with pytest.raises(UpdateError, match="tarballu"):
+    with pytest.raises(UpdateError, match="only for a tarball install"):
         update.self_update(release(), target=target, verify=_ok)
 
 
-# ---------------------------------------------------------------------- CLI, TUI, konfigurace
+# ---------------------------------------------------------------------- CLI, TUI, configuration
 def test_cli_update_up_to_date(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(update, "fetch_latest", lambda: release(__version__))
     assert cli.main(["update"]) == 0
-    assert "nejnovější" in capsys.readouterr().out
+    assert "latest version" in capsys.readouterr().out
 
 
 def test_cli_update_package_prints_instructions(
@@ -376,14 +376,14 @@ def test_cli_update_tarball(
     assert cli.main(["update", "--check"]) == 0
     assert not called
     assert cli.main(["update"]) == 0
-    assert called and "Aktualizováno" in capsys.readouterr().out
+    assert called and "Updated to" in capsys.readouterr().out
 
 
 def test_cli_update_failures(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def offline() -> Release:
-        raise UpdateError("GitHub Releases nejsou dostupné")
+        raise UpdateError("GitHub Releases are not available")
 
     monkeypatch.setattr(update, "fetch_latest", offline)
     assert cli.main(["update"]) == 2
@@ -391,15 +391,15 @@ def test_cli_update_failures(
     monkeypatch.setattr(update, "install_kind", lambda: InstallKind.TARBALL)
 
     def broken(*_a: object, **_k: object) -> None:
-        raise UpdateError("Podpis aktualizace neplatí")
+        raise UpdateError("The update signature is invalid")
 
     monkeypatch.setattr(update, "self_update", broken)
     assert cli.main(["update"]) == 1
-    assert "neplatí" in capsys.readouterr().err
+    assert "signature is invalid" in capsys.readouterr().err
 
 
 async def test_tui_shows_update_notice(tmp_path: Path) -> None:
-    app = make_app(tmp_path, update_checker=lambda: "Je dostupná verze 9.0.0")
+    app = make_app(tmp_path, update_checker=lambda: "Version 9.0.0 is available")
     async with app.run_test(size=(100, 31)) as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()

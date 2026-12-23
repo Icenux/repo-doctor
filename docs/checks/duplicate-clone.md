@@ -1,17 +1,17 @@
-# duplicate-clone – Duplicitní klon
+# duplicate-clone – Duplicate clone
 
-**Kategorie:** Stav gitu · **Severity:** LOW · **Automatická oprava:** ne (úklid přes koš po potvrzení)
+**Category:** Git state · **Severity:** LOW · **Automatic fix:** no (cleanup to the trash after confirmation)
 
-## Co kontrola hledá
+## What the check looks for
 
-Napříč všemi sledovanými složkami hledá repozitáře se **stejným remotem** – SSH i HTTPS adresa téhož repa, aliasy z `~/.ssh/config` (porovnává se skutečný `HostName`), bez `.git` na konci, host malými písmeny – nebo se **stejným kořenovým commitem**, pokud remote nemají. Každý duplikát dostane nález s odkazem na ostatní klony a porovnáním stavu (větev, poslední commit, necommitnuté a nepushnuté změny). Hlavním klonem je ten s nejnovější aktivitou. Počítá se jen při skenu všech sledovaných složek.
+Across all watched folders it looks for repositories with the **same remote** – SSH and HTTPS addresses of the same repo, aliases from `~/.ssh/config` (the real `HostName` is compared), without the trailing `.git`, host in lower case – or with the **same root commit** when they have no remote. Each duplicate gets a finding listing the other clones and comparing their state (branch, last commit, uncommitted and unpushed changes). The clone with the most recent activity is the main one. Only computed when scanning all watched folders.
 
-## Proč to vadí
+## Why it matters
 
-Dva klony téhož repa se rozjedou: změny v jednom chybí v druhém, snadno upravíš „ten špatný“ a zbytečně zabírají místo.
+Two clones of the same repo drift apart: changes in one are missing in the other, it is easy to edit "the wrong one", and they waste space.
 
-## Postup
+## Steps
 
-1. Porovnej klony (`git -C <cesta> log --oneline -5`, `git status`) a zbytek práce přenes do hlavního klonu (push/pull, nebo `git fetch ../jiny-klon`).
-2. Klon bez necommitnutých a nepushnutých změn smaž – repo-doctor ho sám nemaže; na obrazovce **Úklid** (`6`) ho po potvrzení přesune do koše.
-3. Na Dashboardu pomůže seskupení podle remotu (`alt+g`).
+1. Compare the clones (`git -C <path> log --oneline -5`, `git status`) and move the remaining work to the main clone (push/pull, or `git fetch ../other-clone`).
+2. Delete a clone without uncommitted and unpushed changes – repo-doctor does not delete it on its own; on the **Cleanup** screen (`6`) it moves it to the trash after confirmation.
+3. Grouping by remote (`alt+g`) helps on the Dashboard.

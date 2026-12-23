@@ -1,8 +1,9 @@
-"""Lidé v historii gitu: roboti, `noreply` adresy, normalizace jmen a sloučení identit.
+"""People in git history: bots, `noreply` addresses, name normalisation and identity merging.
 
-Jeden člověk často commituje pod několika jmény a adresami (celé jméno, login, pracovní
-a osobní e-mail, `noreply` adresa hostingu). Počty přispěvatelů (`project-docs-missing`,
-detail repa) i hledání vlastních adres (`email-exposure`) proto používají stejná pravidla.
+One person often commits under several names and addresses (full name, login, work and
+personal e-mail, the hosting's `noreply` address). Contributor counts (`project-docs-missing`,
+repo detail) and the search for the user's own addresses (`email-exposure`) therefore use the
+same rules.
 """
 
 from __future__ import annotations
@@ -12,13 +13,13 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 
-# `<id>+<login>@users.noreply.github.com`, `<login>@users.noreply.github.com` (staré účty),
+# `<id>+<login>@users.noreply.github.com`, `<login>@users.noreply.github.com` (old accounts),
 # `<id>-<login>@users.noreply.gitlab.com`, Gitea/Forgejo `<login>@noreply.<host>`
 _NOREPLY_LOGIN = re.compile(
     r"^(?:\d+[+-])?(?P<login>[^@+]+)@(?:users\.noreply\.|noreply\.)", re.IGNORECASE
 )
 
-# adresy a jména automatů (Dependabot, Renovate, GitHub Actions…) – nejsou to lidé
+# addresses and names of automation (Dependabot, Renovate, GitHub Actions…) – not people
 BOT_EMAILS = frozenset(
     {
         "bot@renovateapp.com",
@@ -51,7 +52,7 @@ BOT_NAMES = frozenset(
 
 
 def is_noreply(email: str) -> bool:
-    """`noreply` adresy hostingů (GitHub, GitLab, Gitea/Forgejo i vlastní instance)."""
+    """`noreply` addresses of hostings (GitHub, GitLab, Gitea/Forgejo and self-hosted instances)."""
     local, _sep, domain = email.casefold().partition("@")
     return (
         "noreply" in domain
@@ -63,15 +64,15 @@ def is_noreply(email: str) -> bool:
 
 
 def noreply_login(email: str) -> str | None:
-    """Login účtu z `noreply` adresy hostingu (`7+ja@users.noreply.github.com` → `ja`)."""
+    """Account login from a hosting `noreply` address (`7+me@users.noreply.github.com` → `me`)."""
     m = _NOREPLY_LOGIN.match(email.strip())
     return m.group("login").casefold() if m else None
 
 
 def norm_name(name: str) -> str:
-    """Jméno pro porovnání: bez diakritiky, malými písmeny, jen písmena a číslice.
+    """Name for comparison: without diacritics, lower case, letters and digits only.
 
-    `Jan Novák`, `jan novak` i `jan-novak` dají stejný výsledek."""
+    `Zoë Müller`, `zoe muller` and `zoe-muller` give the same result."""
     decomposed = unicodedata.normalize("NFKD", name)
     return "".join(c for c in decomposed if c.isalnum()).casefold()
 
@@ -101,11 +102,11 @@ def _keys(name: str, email: str) -> list[str]:
 
 
 def merge_people(rows: Iterable[tuple[str, str]]) -> list[tuple[str, int]]:
-    """Commity `(jméno, e-mail)` → lidé `(nejčastější jméno, počet commitů)`, sestupně.
+    """Commits `(name, e-mail)` → people `(most common name, commit count)`, descending.
 
-    Roboti se vynechají. Za jednoho člověka se berou commity se stejnou adresou, se stejným
-    jménem (po `norm_name`) nebo s `noreply` adresou, jejíž login odpovídá jménu jiného
-    commitu – a to tranzitivně (jméno A + adresa X, jméno B + adresa X = jeden člověk)."""
+    Bots are skipped. Commits count as one person when they share an address, a name
+    (after `norm_name`), or have a `noreply` address whose login matches the name of another
+    commit – transitively (name A + address X, name B + address X = one person)."""
     parent: dict[str, str] = {}
 
     def find(k: str) -> str:
@@ -115,7 +116,7 @@ def merge_people(rows: Iterable[tuple[str, str]]) -> list[tuple[str, int]]:
             k = parent[k]
         return k
 
-    counted: list[tuple[str, str]] = []  # (první klíč, jméno) za každý commit
+    counted: list[tuple[str, str]] = []  # (first key, name) for each commit
     for name, email in rows:
         if is_bot(name, email):
             continue

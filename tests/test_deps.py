@@ -155,7 +155,7 @@ def test_collect_and_missing_locks(tmp_path: Path) -> None:
         "lib/pyproject.toml": '[project]\nname="lib"\ndependencies=["click==8.0.0"]\n',
     }
     data = D.collect(list(files), files.get)
-    # lib/ je člen workspace – uv.lock v kořeni ho pokrývá
+    # lib/ is a workspace member – uv.lock in the root covers it
     assert sorted(data.missing_locks) == [
         ("rs/Cargo.toml", "Cargo.lock"),
         ("svc/go.mod", "go.sum"),
@@ -164,8 +164,10 @@ def test_collect_and_missing_locks(tmp_path: Path) -> None:
     by_name = {d.name: d for d in data.dependencies}
     assert by_name["requests"].direct and not by_name["urllib3"].direct
     assert by_name["lodash"].direct
-    assert "x" not in by_name  # z fixtury
-    assert "click" not in by_name  # pinované závislosti člena workspace jsou v kořenovém lockfilu
+    assert "x" not in by_name  # from the fixture
+    assert (
+        "click" not in by_name
+    )  # pinned dependencies of the workspace member are in the root lockfile
 
 
 def test_compare_versions() -> None:
@@ -212,7 +214,7 @@ async def test_enrich() -> None:
 
 @respx.mock
 async def test_enrich_respects_upper_bound_declared_by_the_project() -> None:
-    """#285: novější verze za horní mezí z `pyproject.toml` je vědomě odložená, ne zastaralá."""
+    """#285: a newer version above the upper bound from `pyproject.toml` is deliberately held back, not outdated."""
     pyproject = (
         '[project]\nname = "x"\ndependencies = ["requests>=2.30,<2.32", "idna>=3"]\n'
         '[project.optional-dependencies]\ndev = ["ruff<=0.5"]\n'
@@ -235,8 +237,8 @@ async def test_enrich_respects_upper_bound_declared_by_the_project() -> None:
     data = D.DepsData(dependencies=deps, caps=caps)
     async with HttpClient() as c:
         await D.enrich(c, data, ttl=0)
-    assert [o.dep.name for o in data.outdated] == ["idna"]  # requests drží mez <2.32
-    # verze uvnitř meze se hlásí dál
+    assert [o.dep.name for o in data.outdated] == ["idna"]  # requests keeps the bound <2.32
+    # versions within the bound are still reported
     respx.get("https://pypi.org/pypi/requests/json").respond(json={"info": {"version": "2.31.5"}})
     data = D.DepsData(dependencies=deps[:1], caps=caps)
     async with HttpClient() as c:
@@ -284,7 +286,7 @@ def test_dep_checks(tmp_path: Path) -> None:
     assert v.severity is Severity.HIGH and "(+2)" in v.message
     out = {f.key: f for f in run("deps-outdated", rb.path, deps=data)}
     assert out["major"].severity is Severity.MEDIUM
-    assert "a 1 další" in out["patch"].message
+    assert "and 1 more" in out["patch"].message
     assert run("deps-lockfile-missing", rb.path, deps=D.DepsData()) == []
 
 
@@ -310,8 +312,8 @@ def _gha_vuln(events: list[dict[str, str]]) -> D.Vuln:
 @pytest.mark.parametrize(
     ("version", "events", "expected"),
     [
-        ("45", [{"introduced": "0"}, {"fixed": "46.0.1"}], True),  # celá řada 45 zasažená
-        ("46", [{"introduced": "0"}, {"fixed": "46.0.1"}], False),  # v46 už ukazuje na opravu
+        ("45", [{"introduced": "0"}, {"fixed": "46.0.1"}], True),  # the whole 45 series is affected
+        ("46", [{"introduced": "0"}, {"fixed": "46.0.1"}], False),  # v46 already points to the fix
         ("45.0.7", [{"introduced": "0"}, {"fixed": "46.0.1"}], True),
         ("46.0.1", [{"introduced": "0"}, {"fixed": "46.0.1"}], False),
         ("4.1", [{"introduced": "4.0.0"}, {"last_affected": "4.1.2"}], True),
@@ -345,7 +347,7 @@ async def test_enrich_actions_query_without_version_and_filters_ranges() -> None
     async with HttpClient() as c:
         await D.enrich(c, data, ttl=0, want_outdated=False)
     queries = json.loads(route.calls[0].request.content)["queries"]
-    assert all("version" not in q for q in queries)  # OSV u akcí verze neporovnává
+    assert all("version" not in q for q in queries)  # OSV does not compare versions for actions
     assert [d.version for d in data.vulns] == ["45"]
     assert data.vulns[_action("45")][0].severity is Severity.HIGH
 
@@ -359,12 +361,12 @@ def test_collect_reads_workflow_actions() -> None:
     assert [(d.ecosystem, d.name, d.version) for d in data.actions] == [
         ("GitHub Actions", "actions/checkout", "4")
     ]
-    assert data.dependencies == []  # akce nejdou do SBOM ani lockfilových kontrol
+    assert data.dependencies == []  # actions go neither into the SBOM nor into lockfile checks
 
 
-# ------------------------------------------------------------------ knihovna vs. aplikace (#253)
+# ------------------------------------------------------------------ library vs. application (#253)
 _LIB_PKG: dict[str, object] = {
-    "name": "knihovna",
+    "name": "library",
     "version": "1.0.0",
     "files": ["index.js", "lib/"],
     "dependencies": {"a": "^1"},
@@ -378,9 +380,9 @@ _LIB_PKG: dict[str, object] = {
         ({}, True),
         ({"files": None, "main": "index.js"}, True),
         ({"private": False}, True),
-        ({"private": True}, False),  # aplikace v npm
+        ({"private": True}, False),  # an application in npm
         ({"private": "true"}, False),
-        ({"files": None}, False),  # nic nepublikuje → nejisté, bere se jako aplikace
+        ({"files": None}, False),  # publishes nothing → uncertain, treated as an application
         ({"version": None}, False),
         ({"scripts": {"start": "node server.js"}}, False),
         ({"workspaces": ["packages/*"]}, False),
@@ -394,13 +396,13 @@ def test_package_json_library_heuristic(change: dict[str, object], library: bool
 def test_package_json_with_deploy_files_is_app() -> None:
     assert D.package_json_is_library(json.dumps(_LIB_PKG), set())
     assert not D.package_json_is_library(json.dumps(_LIB_PKG), {"Dockerfile"})
-    assert not D.package_json_is_library("{nejde", set())
+    assert not D.package_json_is_library("{invalid", set())
     assert not D.package_json_is_library("[]", set())
 
 
 _PYLIB = (
     '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
-    '[project]\nname = "knihovna"\nversion = "1"\ndependencies = ["requests>=2"]\n'
+    '[project]\nname = "library"\nversion = "1"\ndependencies = ["requests>=2"]\n'
 )
 
 
@@ -408,10 +410,10 @@ _PYLIB = (
     ("extra", "library"),
     [
         ("", True),
-        ('[project.scripts]\nnastroj = "knihovna.cli:main"\n', False),  # spouštěcí bod
-        ('[project.gui-scripts]\nokno = "knihovna.gui:main"\n', False),
+        ('[project.scripts]\ntool = "library.cli:main"\n', False),  # entry point
+        ('[project.gui-scripts]\nwindow = "library.gui:main"\n', False),
         ("[tool.uv]\npackage = false\n", False),
-        ('[tool.poetry.scripts]\nnastroj = "knihovna.cli:main"\n', False),
+        ('[tool.poetry.scripts]\ntool = "library.cli:main"\n', False),
     ],
 )
 def test_pyproject_library_heuristic(extra: str, library: bool) -> None:
@@ -420,7 +422,7 @@ def test_pyproject_library_heuristic(extra: str, library: bool) -> None:
 
 def test_pyproject_application_signals() -> None:
     no_build = _PYLIB.split("[project]", 1)[1]
-    assert not D.pyproject_is_library("[project]" + no_build, set())  # bez build-system
+    assert not D.pyproject_is_library("[project]" + no_build, set())  # without build-system
     private = _PYLIB.replace(
         'version = "1"', 'version = "1"\nclassifiers = ["Private :: Do Not Upload"]'
     )
@@ -439,8 +441,8 @@ def test_lockfile_missing_library_is_low(tmp_path: Path) -> None:
     for f in found.values():
         assert f.severity is Severity.LOW
         assert f.data["library"]
-        assert "knihovn" in f.message
-    assert found["package.json"].key == "package.json"  # stejný otisk jako dřív (allowlist)
+        assert "library" in f.message
+    assert found["package.json"].key == "package.json"  # same fingerprint as before (allowlist)
 
 
 def test_lockfile_missing_application_stays_medium(tmp_path: Path) -> None:

@@ -1,8 +1,8 @@
-"""Ochrana rozhodnutí „repo-doctor se neváže na uv“ (#86).
+"""Guards the decision "repo-doctor does not depend on uv" (#86).
 
-Aplikaci hlídá `test_no_external_tools.py`. Tady se hlídá vývoj a vydání: zámky jsou
-`requirements-*.txt` s hashi, CI a sestavení používají `pip`, šablona CI pro Python nevyžaduje `uv`.
-Rozpoznávání a přepis `uv.lock` v cizích projektech zůstává (funkce produktu, ne závislost).
+The application is guarded by `test_no_external_tools.py`. This guards development and release: the locks are
+`requirements-*.txt` with hashes, CI and the build use `pip`, the Python CI template does not require `uv`.
+Detecting and rewriting `uv.lock` in other projects stays (a product feature, not a dependency).
 """
 
 from __future__ import annotations
@@ -52,8 +52,8 @@ def test_lockfiles_are_hashed_and_cover_extras() -> None:
     ):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert marker in text, name
-        assert "textual==" in text, name  # běhové závislosti jsou v obou
-        # každý pin má hash, jinak by `pip install --require-hashes` selhal
+        assert "textual==" in text, name  # runtime dependencies are in both
+        # every pin has a hash, otherwise `pip install --require-hashes` would fail
         lines = text.splitlines()
         pins = [i for i, line in enumerate(lines) if re.match(r"[A-Za-z0-9_.\-]+==", line)]
         assert pins, name

@@ -1,15 +1,15 @@
 name: Arch package for a release
-# Spouští se ručně (Actions → "Arch package for a release" → Run workflow, vstup `tag`, např. 0.4.1).
-# Doplní balíček pro Arch Linux (repo-doctor-VERZE-1-x86_64.pkg.tar.zst) do UŽ VYDANÉHO vydání bez nového tagu:
-# vezme z vydání tarball aplikace (stejná binárka jako v .deb a .rpm), sestaví z něj balíček podle aktuálního
-# packaging/nfpm.yaml, otestuje ho v kontejneru Arch Linuxu, připíše ho do SHA256SUMS a ten znovu podepíše klíčem
-# vydání (secret RELEASE_SIGNING_KEY, stejně jako Release). Ostatní soubory vydání se nemění. Společný repozitář
-# Icenux (github.com/Icenux/icenux) si balíček vezme sám při dalším buildu.
+# Run manually (Actions → "Arch package for a release" → Run workflow, input `tag`, e.g. 0.4.1).
+# Adds an Arch Linux package (repo-doctor-VERSION-1-x86_64.pkg.tar.zst) to an ALREADY PUBLISHED release without a new tag:
+# takes the app tarball from the release (the same binary as in the .deb and .rpm), builds the package from it using the
+# current packaging/nfpm.yaml, tests it in an Arch Linux container, appends it to SHA256SUMS and re-signs that with the
+# release key (secret RELEASE_SIGNING_KEY, same as Release). The other release files are unchanged. The shared package
+# repository picks up the package by itself on its next build.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Značka existujícího vydání (např. 0.4.1)"
+        description: "Tag of an existing release (e.g. 0.4.1)"
         required: true
         type: string
 permissions:
@@ -29,9 +29,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: značka musí být číslo verze
+      - name: tag must be a version number
         run: |
-          [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Neplatná značka '$TAG'"; exit 1; }
+          [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid tag '$TAG'"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -43,7 +43,7 @@ jobs:
             --pattern "nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" --output /tmp/nfpm.tgz
           echo "${NFPM_SHA256}  /tmp/nfpm.tgz" | sha256sum -c -
           sudo tar -xzf /tmp/nfpm.tgz -C /usr/local/bin nfpm
-      - name: vydání a jeho tarball
+      - name: release and its tarball
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -51,14 +51,14 @@ jobs:
           gh release download "$TAG" --pattern SHA256SUMS --pattern repo-doctor-linux-x86_64.tar.gz --dir rel
           (cd rel && grep -E ' \*?repo-doctor-linux-x86_64\.tar\.gz$' SHA256SUMS | sha256sum -c -)
           tar -xzf rel/repo-doctor-linux-x86_64.tar.gz -C dist
-          # strom aplikace bez instalačního skriptu a bez značky tarballu (značku `pacman` přidá nfpm)
+          # app tree without the install script and without the tarball marker (nfpm adds the `pacman` marker)
           rm -f dist/repo-doctor/install.sh dist/repo-doctor/install-kind
           test "$(dist/repo-doctor/repo-doctor --version | cut -d' ' -f2)" = "$TAG"
-      - name: balíček pro Arch
+      - name: Arch package
         run: |
           mkdir -p out
           config=$(mktemp --suffix=.yaml)
-          sed '/^  signature:/,$d' packaging/nfpm.yaml > "$config"   # RPM se tu nepodepisuje
+          sed '/^  signature:/,$d' packaging/nfpm.yaml > "$config"   # the RPM is not signed here
           VERSION="$TAG" nfpm package --config "$config" --packager archlinux --target out/
           ls -l out
           cp rel/SHA256SUMS out/SHA256SUMS.old
@@ -71,18 +71,18 @@ jobs:
   test:
     needs: build
     runs-on: ubuntu-latest
-    # připnuto na digest; při obnově vezmi aktuální archlinux:latest (test má běžet proti čerstvému Archu)
+    # pinned to a digest; when refreshing, take the current archlinux:latest (the test should run against a fresh Arch)
     container: archlinux:latest@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arch
           path: out
-      - name: instalace
+      - name: install
         run: |
           pacman -Syu --noconfirm
           pacman -U --noconfirm "$PWD"/out/repo-doctor-*-x86_64.pkg.tar.zst
-      - name: aplikace běží
+      - name: app runs
         run: |
           repo-doctor --version
           repo-doctor checks
@@ -99,7 +99,7 @@ jobs:
         with:
           name: arch
           path: out
-      - name: SHA256SUMS s novým balíčkem, podpis a nahrání
+      - name: SHA256SUMS with the new package, signing and upload
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}

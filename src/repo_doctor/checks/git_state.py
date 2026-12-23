@@ -1,12 +1,11 @@
-"""Kontroly stavu gitu. Jen čtou lokální data, nikdy nic nemažou ani nefetchují."""
+"""Git state checks. They only read local data and never delete or fetch anything."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from repo_doctor import czech
+from repo_doctor import words
 from repo_doctor.checks.base import Check, RepoContext, register
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
 
 
@@ -18,7 +17,7 @@ def _age_days(ts: int, now: datetime) -> int:
 class Uncommitted(Check):
     id = "uncommitted"
     local_only = True
-    title = N_("Necommitnuté změny")
+    title = "Uncommitted changes"
     severity = Severity.LOW
     category = Category.GIT
 
@@ -26,17 +25,17 @@ class Uncommitted(Check):
         st = repo.status
         if st.dirty == 0:
             return []
-        # bez shody slov s číslem („1 nesledovaných souborů“ / „1 untracked files“)
+        # "label: number" avoids number agreement ("1 untracked files")
         parts = []
         if st.modified or st.staged:
-            parts.append(_("změněné: {modified}").format(modified=st.modified + st.staged))
+            parts.append(f"modified: {st.modified + st.staged}")
         if st.untracked:
-            parts.append(_("nesledované: {untracked}").format(untracked=st.untracked))
+            parts.append(f"untracked: {st.untracked}")
         if st.conflicted:
-            parts.append(_("v konfliktu: {n}").format(n=st.conflicted))
+            parts.append(f"conflicted: {st.conflicted}")
         return [
             self.finding(
-                _("Necommitnuté soubory – {join}").format(join=", ".join(parts)),
+                "Uncommitted files – {join}".format(join=", ".join(parts)),
                 key="uncommitted",
                 count=st.dirty,
                 files=list(st.paths[:20]),
@@ -44,19 +43,19 @@ class Uncommitted(Check):
         ]
 
 
-# Otisk nálezu (allowlist) dřív vznikal z české zprávy – klíč ji drží, aby se nezměnil
-# s jazykem ani pro už povolené nálezy.
+# The finding fingerprint (allowlist) used to be derived from the original Czech message – the
+# key keeps that text verbatim so the fingerprint of already allowed findings does not change.
 NO_REMOTE_KEY = "Repozitář nemá žádný remote – commity existují jen na tomto disku."
 
 
-NO_REMOTE_MEDIUM_FROM = 20  # od tolika commitů je repo bez remote MEDIUM
+NO_REMOTE_MEDIUM_FROM = 20  # from this many commits on, a repo without a remote is MEDIUM
 
 
 @register
 class NoRemote(Check):
     id = "no-remote"
     local_only = True
-    title = N_("Repo bez remote (bez zálohy)")
+    title = "Repo without a remote (no backup)"
     severity = Severity.MEDIUM
     category = Category.GIT
 
@@ -64,12 +63,12 @@ class NoRemote(Check):
         if repo.remotes or repo.git.remotes():
             return []
         if repo.head is None:
-            return []  # prázdné repo nemá co zálohovat
-        # malé začínající repo bez zálohy je drobnost, repo s větší prací už ne (#197)
+            return []  # an empty repo has nothing to back up
+        # a small new repo without a backup is minor, a repo with more work is not (#197)
         commits = repo.git.commit_count()
         return [
             self.finding(
-                _("Repozitář nemá žádný remote – commity existují jen na tomto disku."),
+                "The repository has no remote – the commits exist only on this disk.",
                 key=NO_REMOTE_KEY,
                 severity=Severity.MEDIUM if commits >= NO_REMOTE_MEDIUM_FROM else Severity.LOW,
                 commits=commits,
@@ -81,13 +80,13 @@ class NoRemote(Check):
 class Unpushed(Check):
     id = "unpushed"
     local_only = True
-    title = N_("Nepushnuté commity")
+    title = "Unpushed commits"
     severity = Severity.MEDIUM
     category = Category.GIT
 
     def run(self, repo: RepoContext) -> list[Finding]:
         if not repo.git.remotes():
-            return []  # řeší no-remote
+            return []  # handled by no-remote
         findings = []
         for b in repo.git.branches():
             if b.upstream and not b.upstream_gone:
@@ -96,15 +95,13 @@ class Unpushed(Check):
                 count = repo.git.count_not_on_remotes(b.name)
             if count:
                 where = (
-                    f"oproti {b.upstream}"
+                    f"ahead of {b.upstream}"
                     if b.upstream and not b.upstream_gone
-                    else _("na žádném remote")
+                    else "on no remote"
                 )
                 findings.append(
                     self.finding(
-                        _("branch {name}: {commits} {where}").format(
-                            name=b.name, commits=czech.commits(count), where=where
-                        ),
+                        f"branch {b.name}: {words.commits(count)} {where}",
                         key=b.name,
                         branch=b.name,
                         count=count,
@@ -117,7 +114,7 @@ class Unpushed(Check):
 class StaleBranches(Check):
     id = "stale-branches"
     local_only = True
-    title = N_("Zastaralé lokální branche")
+    title = "Stale local branches"
     severity = Severity.LOW
     category = Category.GIT
 
@@ -152,10 +149,10 @@ class StaleBranches(Check):
             reasons = []
             if (
                 b.name in merged and b.sha != default_sha
-            ):  # čerstvá větev bez vlastních commitů není „stará“
-                reasons.append(_("mergnutá do {default}").format(default=default))
+            ):  # a fresh branch without its own commits is not "stale"
+                reasons.append(f"merged into {default}")
             if age > limit:
-                reasons.append(_("bez commitu {age} dní").format(age=age))
+                reasons.append(f"no commit for {age} days")
             if reasons:
                 findings.append(
                     self.finding(
@@ -169,7 +166,7 @@ class StaleBranches(Check):
 class Stashes(Check):
     id = "stashes"
     local_only = True
-    title = N_("Zapomenuté stashe")
+    title = "Forgotten stashes"
     severity = Severity.LOW
     category = Category.GIT
 
@@ -181,9 +178,7 @@ class Stashes(Check):
             if age > limit:
                 findings.append(
                     self.finding(
-                        _("{ref} ({age} dní): {message}").format(
-                            ref=s.ref, age=age, message=s.message[:80]
-                        ),
+                        f"{s.ref} ({age} days): {s.message[:80]}",
                         key=s.message,
                         age_days=age,
                     )
@@ -195,7 +190,7 @@ class Stashes(Check):
 class DetachedHead(Check):
     id = "detached-head"
     local_only = True
-    title = N_("Detached HEAD")
+    title = "Detached HEAD"
     severity = Severity.LOW
     category = Category.GIT
 
@@ -204,7 +199,7 @@ class DetachedHead(Check):
             head = repo.head or ""
             return [
                 self.finding(
-                    _("HEAD ukazuje přímo na commit {sha}, ne na branch.").format(sha=head[:7]),
+                    f"HEAD points directly at commit {head[:7]}, not at a branch.",
                     key="detached",
                 )
             ]
@@ -215,7 +210,7 @@ class DetachedHead(Check):
 class DefaultBranchBehind(Check):
     id = "default-branch-behind"
     local_only = True
-    title = N_("Výchozí branche je pozadu za remote")
+    title = "Default branch is behind the remote"
     severity = Severity.LOW
     category = Category.GIT
 
@@ -229,13 +224,7 @@ class DefaultBranchBehind(Check):
         if branch.behind:
             return [
                 self.finding(
-                    _(
-                        "{default} je {commits} za {upstream} (podle posledního fetch; pro aktuální stav spusť sken s --fetch)."
-                    ).format(
-                        default=default,
-                        commits=czech.commits(branch.behind),
-                        upstream=branch.upstream,
-                    ),
+                    f"{default} is {words.commits(branch.behind)} behind {branch.upstream} (as of the last fetch; for the current state scan with --fetch).",
                     key=default,
                     count=branch.behind,
                 )

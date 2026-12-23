@@ -1,17 +1,17 @@
-# deps-unmaintained – Opuštěné nebo zastaralé balíčky
+# deps-unmaintained – Abandoned or deprecated packages
 
-**Kategorie:** Údržba · **Severity:** MED (opuštěné LOW) · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** MED (abandoned LOW) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Využívá odpovědi registrů PyPI a npm, které sken stahuje i pro `deps-outdated` (žádné další dotazy), a jen pro přímé závislosti. Hlásí: npm balíček označený jako `deprecated` (MED, vypíše se důvod autora), PyPI projekt s klasifikátorem `Development Status :: 7 - Inactive` (MED) a PyPI balíček, jehož poslední vydání je starší než 3 roky (LOW). Závislosti jen pro vývoj se u „opuštěných“ přeskakují a u `deprecated` mají LOW. Vyžaduje síť.
+Uses the PyPI and npm registry responses the scan already downloads for `deps-outdated` (no extra requests), for direct dependencies only. Reports: an npm package marked `deprecated` (MED, with the author's reason), a PyPI project with the classifier `Development Status :: 7 - Inactive` (MED) and a PyPI package whose latest release is older than 3 years (LOW). Development-only dependencies are skipped for "abandoned" and get LOW for `deprecated`. Requires network.
 
-## Proč to vadí
+## Why it matters
 
-Balíček bez údržby nedostane opravy zranitelností a časem přestane fungovat s novými verzemi jazyka. Autor často sám napíše, čím ho nahradit.
+An unmaintained package gets no vulnerability fixes and eventually stops working with new language versions. The author often says what to replace it with.
 
-## Postup
+## Steps
 
-1. Přečti si zprávu o `deprecated`, obvykle ukazuje na nástupce.
-2. Najdi udržovanou alternativu, nebo kód převezmi do projektu (pozor na licenci).
-3. Je-li balíček záměrně hotový a stabilní (malá knihovna), dej nález do allowlistu.
+1. Read the `deprecated` message, it usually points to a successor.
+2. Find a maintained alternative, or take the code into your project (mind the license).
+3. If the package is intentionally finished and stable (a small library), add the finding to the allowlist.

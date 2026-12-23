@@ -1,4 +1,4 @@
-"""Detekce ekosystému repozitáře podle souborů v kořeni (a jedné úrovni pod ním)."""
+"""Detect a repository's ecosystem from files in its root (and one level below)."""
 
 from __future__ import annotations
 

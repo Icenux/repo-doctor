@@ -1,4 +1,4 @@
-"""Nález označený jako opravitelný, jehož oprava nejde udělat, má důvod (#201)."""
+"""A finding marked as fixable whose fix cannot be made has a reason (#201)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from tests.tui_helpers import make_app
 def _repo_with_remote(tmp: Path) -> RepoBuilder:
     rb = RepoBuilder.create(tmp / "r")
     rb.write("a.txt", "x\n").commit()
-    rb.git("remote", "add", "origin", "https://git.example.ts.net/nekdo/proj.git")
+    rb.git("remote", "add", "origin", "https://git.example.ts.net/someone/proj.git")
     return rb
 
 
@@ -23,14 +23,14 @@ def test_prepush_with_foreign_hook_and_unsafe_precommit_is_not_fixable(tmp_path:
     rb = _repo_with_remote(tmp_path)
     rb.write(".pre-commit-config.yaml", "repos: []\nci:\n  skip: []\n").commit()
     hook = rb.path / ".git" / "hooks" / "pre-push"
-    hook.write_text("#!/bin/sh\nexit 0\n")  # vlastní hook, ale nespustitelný
+    hook.write_text("#!/bin/sh\nexit 0\n")  # own hook, but not executable
     (f,) = run("prepush-guard", rb.path)
     assert not f.fixable
     planned = plan_all(ctx(rb.path), [f.model_copy(update={"fixable": True})])
     assert planned.patches == []
     (blocked,) = planned.blocked
-    assert any("vlastní hook" in r for r in blocked.reasons)
-    assert any("repos není poslední klíč" in r for r in blocked.reasons)
+    assert any("your own hook" in r for r in blocked.reasons)
+    assert any("repos is not the last key" in r for r in blocked.reasons)
 
 
 def test_prepush_fixable_when_a_variant_is_offered(tmp_path: Path) -> None:
@@ -75,7 +75,7 @@ async def test_fix_screen_shows_blocked_reason(tmp_path: Path) -> None:
         app.push_screen(screen)
         await pilot.pause()
         screen.workers.cancel_all()
-        reason = "zůstává na zranitelné verzi – uprav ručně"
+        reason = "stays on a vulnerable version – edit by hand"
         screen._prepared(
             [], 0, "repo-doctor/fixes-x", [Blocked(target.check_id, [reason], [target])]
         )
@@ -86,8 +86,8 @@ async def test_fix_screen_shows_blocked_reason(tmp_path: Path) -> None:
         )
         assert (
             reason in text
-            and "NEJDE OPRAVIT AUTOMATICKY" in text
-            and "Opravu teď nejde udělat" in text
+            and "CANNOT BE FIXED AUTOMATICALLY" in text
+            and "The fix cannot be made now" in text
         )
         assert not any(f.fixable for f in repo.findings if f.check_id == target.check_id)
 
@@ -96,13 +96,13 @@ def test_prepush_hook_symlink_is_not_read(tmp_path: Path) -> None:
     rb = _repo_with_remote(tmp_path)
     rb.write(".pre-commit-config.yaml", "repos: []\nci:\n  skip: []\n").commit()
     hook = rb.path / ".git" / "hooks" / "pre-push"
-    hook.symlink_to("/dev/zero")  # čtení by nikdy neskončilo
+    hook.symlink_to("/dev/zero")  # reading would never finish
     (f,) = run("prepush-guard", rb.path)
     assert not f.fixable
 
 
 async def test_prescription_variants_merge_note_and_what_happens(tmp_path: Path) -> None:
-    """#217: jedna položka na kontrolu, varianta přes `v`, složení oprav a blok Co se stane."""
+    """#217: one item per check, variant via `v`, merging fixes and the What happens block."""
     from repo_doctor.models import FileChange, LocalAction, Patch
     from repo_doctor.tui.screens.fix import FixScreen
 
@@ -112,15 +112,15 @@ async def test_prescription_variants_merge_note_and_what_happens(tmp_path: Path)
 
     shared = Patch(
         check_id="prepush-guard",
-        title="do repa přes pre-commit",
-        summary="hook v .pre-commit-config.yaml",
+        title="into the repo via pre-commit",
+        summary="hook in .pre-commit-config.yaml",
         variant="shared",
         changes=[FileChange(path=".pre-commit-config.yaml", action="create", content="x\n")],
     )
     local = Patch(
         check_id="prepush-guard",
-        title="jen lokálně (.git/hooks)",
-        summary="nainstaluje .git/hooks/pre-push",
+        title="local only (.git/hooks)",
+        summary="installs .git/hooks/pre-push",
         variant="local",
         local=[LocalAction(kind="hook", key="pre-push", value="#!/bin/sh\n", description="hook")],
     )
@@ -144,11 +144,11 @@ async def test_prescription_variants_merge_note_and_what_happens(tmp_path: Path)
             " ".join(str(o.prompt).split())
             for o in screen.query_one("#rx").options  # type: ignore[attr-defined]
         ]
-        assert "složí se s opravou env-committed do jednoho souboru" in prompts[0]
-        assert "varianta 1 ze 2" in prompts[2] and "jen lokálně (.git/hooks)" in prompts[2]
+        assert "merged with the fix env-committed into one file" in prompts[0]
+        assert "variant 1 of 2" in prompts[2] and "local only (.git/hooks)" in prompts[2]
         summary = str(screen.query_one("#rx-summary").render())
-        assert "CO SE STANE" in summary and "repo-doctor/fixes-x" in summary
-        assert "merge až po zelené CI" in summary
+        assert "WHAT HAPPENS" in summary and "repo-doctor/fixes-x" in summary
+        assert "merge only after green CI" in summary
         assert shared.key in (screen.selected or set())
         screen.query_one("#rx").highlighted = 2  # type: ignore[attr-defined]
         await pilot.press("v")
@@ -157,5 +157,5 @@ async def test_prescription_variants_merge_note_and_what_happens(tmp_path: Path)
             screen.selected or set()
         )
         third = str(screen.query_one("#rx").options[2].prompt)  # type: ignore[attr-defined]
-        assert "varianta 2 ze 2" in " ".join(third.split())
-        assert "Nic se nezmění, dokud nepotvrdíš" in str(app.status_message())
+        assert "variant 2 of 2" in " ".join(third.split())
+        assert "Nothing changes until you confirm" in str(app.status_message())

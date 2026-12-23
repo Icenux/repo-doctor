@@ -1,4 +1,4 @@
-"""ci-security pro GitLab CI, Woodpecker a Drone – YAML se jen čte."""
+"""ci-security for GitLab CI, Woodpecker and Drone – the YAML is only read."""
 
 from __future__ import annotations
 
@@ -25,14 +25,14 @@ GITLAB = f"""\
 image: python
 include:
   - local: /ci/templates.yml
-  - project: nekdo/sablony
+  - project: someone/templates
     file: /ci.yml
-  - project: nekdo/pevne
+  - project: someone/pinned
     ref: {SHA}
     file: /ci.yml
   - remote: https://example.com/ci.yml
   - template: Security/SAST.gitlab-ci.yml
-  - component: $CI_SERVER_FQDN/nekdo/komponenta/build@~latest
+  - component: $CI_SERVER_FQDN/someone/component/build@~latest
 stages: [test]
 test:
   image: node:20
@@ -59,7 +59,7 @@ include:
   - template: Security/SAST.gitlab-ci.yml
 test:
   script:
-    - echo "Větev: $CI_COMMIT_REF_NAME"
+    - echo "Branch: $CI_COMMIT_REF_NAME"
     - echo '$CI_COMMIT_MESSAGE'
     - pytest
 """
@@ -123,12 +123,12 @@ def test_gitlab_rules(tmp_path: Path) -> None:
         "python": Severity.MEDIUM,
         "node:20": Severity.LOW,
         "postgres:latest": Severity.MEDIUM,
-    }  # redis s digestem se nehlásí
+    }  # redis with a digest is not reported
     includes = {f.key.split(":", 2)[2]: f.severity for f in k["include-unpinned"]}
     assert includes == {
-        "nekdo/sablony": Severity.MEDIUM,
+        "someone/templates": Severity.MEDIUM,
         "https://example.com/ci.yml": Severity.MEDIUM,
-        "$CI_SERVER_FQDN/nekdo/komponenta/build@~latest": Severity.MEDIUM,
+        "$CI_SERVER_FQDN/someone/component/build@~latest": Severity.MEDIUM,
     }
     assert [f.kind for f in k["pipe-to-shell"]] == ["pipe-to-shell"]
     (log,) = k["secret-log"]
@@ -136,7 +136,7 @@ def test_gitlab_rules(tmp_path: Path) -> None:
     inj = {f.location.path: f for f in k["injection"]}
     assert inj[".gitlab-ci.yml"].severity is Severity.MEDIUM
     assert "CI_COMMIT_TITLE" in inj[".gitlab-ci.yml"].message
-    # lokální include se čte taky; eval s proměnnou od autora MR je high i v uvozovkách
+    # a local include is read too; eval with a variable from the MR author is high even in quotes
     assert inj["ci/templates.yml"].severity is Severity.HIGH
     assert all(not f.fixable for f in findings)
 
@@ -151,7 +151,7 @@ def test_safe_gitlab_has_no_findings(tmp_path: Path) -> None:
 def test_woodpecker_rules(tmp_path: Path) -> None:
     k = _kinds(_run(tmp_path, {".woodpecker/build.yml": WOODPECKER}))
     sev = {f.key.split(":")[2]: f.severity for f in k["image-unpinned"]}
-    # plugin s tajemstvím je medium i s tagem, služba s tagem low, image bez tagu medium
+    # a plugin with a secret is medium even with a tag, a service with a tag low, an image without a tag medium
     assert sev == {"build": Severity.MEDIUM, "publish": Severity.MEDIUM, "db": Severity.LOW}
     assert [f.severity for f in k["privileged"]] == [Severity.HIGH]
     assert len(k["pipe-to-shell"]) == 1
@@ -190,16 +190,16 @@ B = "CI_COMMIT_BRANCH"
 @pytest.mark.parametrize(
     "line",
     [
-        f'echo "$(echo ${B})"',  # substituce v uvozovkách je nová příkazová řádka
+        f'echo "$(echo ${B})"',  # a substitution in quotes is a new command line
         f'x="$(git log ${{{B}}} -1)"',
         f'echo "`echo ${B}`"',
-        f'echo "a $(printf "%s" x ${B}) b"',  # za uzavřenými vnitřními uvozovkami
-        f'echo "$(echo "$(echo ${B})")"',  # vnořená substituce
-        f'echo "$( (cd x; echo ${B}) )"',  # podřízený shell v substituci
-        f'echo "$(( ${B} ))"',  # aritmetika vyhodnotí `a[$(příkaz)]`
-        f'[[ "$(echo ${B})" == x ]]',  # substituce v testu `[[ ]]` výjimku nemá
-        f"echo ${{!{B}}}",  # nepřímé rozbalení
-        f'echo "${{!{B}}}"',  # nepřímé vadí i v uvozovkách
+        f'echo "a $(printf "%s" x ${B}) b"',  # after closed inner quotes
+        f'echo "$(echo "$(echo ${B})")"',  # nested substitution
+        f'echo "$( (cd x; echo ${B}) )"',  # a subshell in a substitution
+        f'echo "$(( ${B} ))"',  # arithmetic evaluates `a[$(command)]`
+        f'[[ "$(echo ${B})" == x ]]',  # a substitution in a `[[ ]]` test has no exception
+        f"echo ${{!{B}}}",  # indirect expansion
+        f'echo "${{!{B}}}"',  # indirect expansion matters even in quotes
         f'echo "$(echo "${{!{B}}}")"',
     ],
 )
@@ -211,16 +211,16 @@ def test_untrusted_var_split_inside_substitution_or_indirect(line: str) -> None:
     "line",
     [
         f'echo "${B}"',
-        f'echo "$(cmd "${B}")"',  # uvozovky i uvnitř substituce
+        f'echo "$(cmd "${B}")"',  # quotes inside the substitution too
         f'echo "`cmd "${B}"`"',
-        f"echo '$(echo ${B})'",  # v jednoduchých uvozovkách se nic nespouští
+        f"echo '$(echo ${B})'",  # nothing runs in single quotes
         f"echo '${{!{B}}}'",
         f"echo \"$(echo '${B}')\"",
-        f'echo "\\$(echo ${B})"',  # `\\$` – žádná substituce
-        f'echo "$(echo x)" "${B}"',  # za uzavřenou substitucí zase uvozovky
+        f'echo "\\$(echo ${B})"',  # `\\$` – no substitution
+        f'echo "$(echo x)" "${B}"',  # quotes again after a closed substitution
         f'echo "$( (a) ) ${B}"',
         f'echo "`echo x` ${B}"',
-        f'echo "$([[ ${B} == main ]] && echo y)"',  # bezpečný test i v substituci
+        f'echo "$([[ ${B} == main ]] && echo y)"',  # a safe test even inside a substitution
         "echo ${!PREFIX_*} ${!X}",
     ],
 )
@@ -248,7 +248,7 @@ def test_substitution_scan_is_linear() -> None:
     import time
 
     crafted = [
-        '"$(' * 50_000,  # mnoho neuzavřených substitucí
+        '"$(' * 50_000,  # many unclosed substitutions
         ")" * 100_000,
         '"`' * 50_000,
         "$((((" * 20_000,
@@ -275,28 +275,28 @@ def test_substitution_scan_is_linear() -> None:
     ],
 )
 def test_unquoted_var_inside_double_bracket_test_is_fine(line: str) -> None:
-    # #273: uvnitř [[ ]] se proměnná nedělí na slova ani nerozbaluje jako glob
+    # #273: inside [[ ]] a variable is neither split into words nor expanded as a glob
     assert unquoted_vars(line) == []
 
 
 @pytest.mark.parametrize(
     "line",
     [
-        f"[ ${B} = main ]",  # jednoduchá závorka dělí na slova
+        f"[ ${B} = main ]",  # a single bracket splits into words
         f"test ${B} = main",
-        f"[[ ${B} == main ]] && echo ${B}",  # za testem už ne
-        f"[[ $(echo ${B}) == main ]]",  # substituce příkazu uvnitř testu
+        f"[[ ${B} == main ]] && echo ${B}",  # not after the test
+        f"[[ $(echo ${B}) == main ]]",  # command substitution inside the test
         f"[[ `echo ${B}` == main ]]",
-        f"[[ ${B} -eq 1 ]]",  # aritmetika vyhodnotí `a[$(příkaz)]`
+        f"[[ ${B} -eq 1 ]]",  # arithmetic evaluates `a[$(command)]`
         f"[[ $(( ${B} )) == 1 ]]",
         f"[[ -v ${B} ]]",
-        f"[[ x == ${{X:${B}}} ]]",  # posun v ${…} je aritmetika
+        f"[[ x == ${{X:${B}}} ]]",  # an offset in ${…} is arithmetic
         f"[[ ${B} == <(id) ]]",
-        f"echo [[ ${B} ]]",  # `[[` jako argument, ne test
+        f"echo [[ ${B} ]]",  # `[[` as an argument, not a test
         f"echo if [[ ${B} ]]",
         f"echo \\; [[ ${B} == a ]]",
-        f"[[ ${B} == main",  # neuzavřený test
-        f"[[ ${B} == main]]",  # `main]]` je jedno slovo, test pokračuje
+        f"[[ ${B} == main",  # unclosed test
+        f"[[ ${B} == main]]",  # `main]]` is one word, the test continues
         f"[[${B} == main ]]",
         f'echo "[[" ${B} "]]"',
     ],
@@ -309,7 +309,7 @@ def test_double_bracket_skip_is_linear() -> None:
     import time
 
     crafted = [
-        "[[ " * 50_000,  # mnoho neuzavřených testů
+        "[[ " * 50_000,  # many unclosed tests
         ("[[ $" + B + " ") * 20_000,
         "[[ " + "${" * 50_000 + " ]]",
         "[[ " + "${" + "a" * 100_000 + " ]]",
@@ -424,7 +424,7 @@ test:
     assert _run(tmp_path, {".gitlab-ci.yml": text}) == []
 
 
-# --- `curl | sh` po částech (#277) ---------------------------------------------------------
+# --- `curl | sh` in parts (#277) ----------------------------------------------------------
 
 PIPE_TOKENS = (
     "curl", "wget", "xcurl", "curlx", " ", " ", "\t", "|", "|", "||", ";", "&", "\n", "sh",
@@ -439,7 +439,7 @@ def test_pipe_search_finds_exactly_what_the_regex_finds() -> None:
     rnd = random.Random(277)
     for _ in range(20_000):
         text = "".join(rnd.choice(PIPE_TOKENS) for _ in range(rnd.randint(1, 14)))
-        if rnd.random() < 0.1:  # okno 500 znaků mezi curl a rourou
+        if rnd.random() < 0.1:  # a 500-character window between curl and the pipe
             text = text.replace(" ", " " * rnd.choice((490, 496, 497, 500, 501)), 1)
         expected = PIPE_TO_SHELL.search(text)
         assert _pipe_search(text) == (expected.span() if expected else None), repr(text)
@@ -450,9 +450,9 @@ def test_pipe_search_finds_exactly_what_the_regex_finds() -> None:
     [
         ("curl -fsSL https://x.invalid/i.sh | sudo -E bash", True),
         ("wget -qO- https://x.invalid | python3 -", True),
-        ("curl " + "x" * 600 + " | sh", False),  # mezi curl a rourou nejvýš 500 znaků
+        ("curl " + "x" * 600 + " | sh", False),  # at most 500 characters between curl and the pipe
         ("curl " + "x" * 495 + "| sh", True),
-        ("curl x; echo | sh", False),  # roura patří jinému příkazu
+        ("curl x; echo | sh", False),  # the pipe belongs to another command
         ("curl x || sh", False),
         ("curl x | python3 -m json.tool", False),
     ],
@@ -464,7 +464,7 @@ def test_pipe_search_cases(text: str, found: bool) -> None:
 def test_pipe_to_shell_is_linear_on_a_line_full_of_curl() -> None:
     import time
 
-    # #277: regex zkoušel od každého `curl` až 500 znaků – tyhle řádky stály ~1,2 s, teď ~10 ms
+    # #277: the regex tried up to 500 characters from every `curl` – these lines took ~1.2 s, now ~10 ms
     start = time.process_time()
     for line in ("curl " * 20_000, "wget\t" * 20_000):
         for _ in range(5):

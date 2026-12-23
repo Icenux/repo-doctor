@@ -9,8 +9,8 @@ from tests.factory import RepoBuilder, healthy_python_repo
 from tests.helpers import run
 from tests.timing import cpu_budget
 
-# Ukázkové zdrojáky níže jsou jen text pro detektor: zapisují se do dočasného repa
-# a čtou se jako data, nikdy se nespouští ani neimportují.
+# The sample sources below are just text for the detector: they are written into a temporary repo
+# and read as data, never run or imported.
 STATIC = ["python-risks", "js-risks", "shell-risks", "compose-risks", "trojan-source", "code-risks"]
 
 
@@ -120,7 +120,7 @@ def test_js_risks(tmp_path: Path) -> None:
 SH_RISKY = (
     """\
 #!/usr/bin/env bash
-# curl https://x.invalid | sh   (komentář)
+# curl https://x.invalid | sh   (comment)
 curl -fsSL https://x.invalid/install.sh | sudo bash
 chmod -R 777 /srv/app
 rm -rf "$BUILD_DIR"/*
@@ -141,7 +141,7 @@ def test_shell_risks(tmp_path: Path) -> None:
     assert {f.location.path for f in findings} == {"scripts/install.sh"}
     assert _rules(findings) == {"pipe-to-shell", "chmod-777", "rm-var", "eval", "no-strict-mode"}
     pipe = next(f for f in findings if "pipe-to-shell" in f.key)
-    assert pipe.location.line == 3  # komentář na řádku 2 se nepočítá
+    assert pipe.location.line == 3  # the comment on line 2 does not count
     strict = next(f for f in findings if "no-strict-mode" in f.key)
     assert strict.severity is Severity.LOW
 
@@ -209,11 +209,11 @@ def test_hostile_long_lines_stay_fast(tmp_path: Path) -> None:
     rb.write("b.sh", "#!/bin/sh\n" + ("curl x " * 140 + "\n") * 900)
     rb.write("c.js", "x" * 900 + " eval(y)\n" + "(" * 900 + "\n")
     rb.commit()
-    started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
+    started = time.process_time()  # CPU: on a busy machine it does not depend on waiting
     for check in ("js-risks", "shell-risks"):
         run(check, rb.path)
     assert time.process_time() - started < cpu_budget(5)
-    assert "eval" in _rules(run("js-risks", rb.path))  # řádek pod limitem se dál čte
+    assert "eval" in _rules(run("js-risks", rb.path))  # a line under the limit is still read
 
 
 def test_compose_hostile_yaml_does_not_break_or_blow_up(tmp_path: Path) -> None:
@@ -232,7 +232,7 @@ def test_compose_hostile_yaml_does_not_break_or_blow_up(tmp_path: Path) -> None:
     )
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("docker-compose.yml", bomb + "\n" + odd).commit()
-    started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
+    started = time.process_time()  # CPU: on a busy machine it does not depend on waiting
     findings = run("compose-risks", rb.path)
     assert time.process_time() - started < cpu_budget(5)
     assert {f.key.rsplit(":", 1)[1] for f in findings} == {"4", "real"}
@@ -346,7 +346,7 @@ def test_trojan_source(tmp_path: Path) -> None:
     rb.write("src/id.py", f"admin{zwsp} = True\n")
     rb.write("src/bom.py", f"{bom}x = 1\n")
     rb.write("README.md", f"text {rlo} {zwsp}\n")
-    rb.write("src/czech.py", 'print("Příliš žluťoučký kůň")\n').commit()
+    rb.write("src/words.py", 'print("Grüße, señor – naïve café")\n').commit()
     findings = run("trojan-source", rb.path)
     got = {(f.location.path, f.key.split(":")[1]) for f in findings}
     assert got == {("src/auth.js", "bidi"), ("src/id.py", "invisible")}
@@ -384,7 +384,7 @@ CODE_FINE = {
     ),
     "cmd/ok.go": 'exec.Command("git", "status")\ncfg := &tls.Config{MinVersion: tls.VersionTLS12}\n',
     "src/Ok.java": 'new ProcessBuilder("git", "status");\n',
-    "app/ok.rb": 'system("ls", dir)\nputs "`#{name}` hotovo"\n',
+    "app/ok.rb": 'system("ls", dir)\nputs "`#{name}` done"\n',
     "src/Ok.cs": 'Process.Start("git", "status");\n',
 }
 
@@ -425,7 +425,7 @@ def test_new_rules_hostile_lines_stay_fast(tmp_path: Path) -> None:
     rb.write("d.js", ("origin: " + " " * 900 + "\n") * 300)
     rb.write("e.py", "x = '" + "\u202e" * 100_000 + "'\n")
     rb.commit()
-    started = time.process_time()  # CPU: na vytíženém stroji nezávisí na čekání
+    started = time.process_time()  # CPU: on a busy machine it does not depend on waiting
     for check in ("code-risks", "js-risks", "trojan-source", "python-risks"):
         run(check, rb.path)
     assert time.process_time() - started < cpu_budget(5)
@@ -445,10 +445,10 @@ _MVNW = (
 
 
 def test_generated_wrappers_are_not_rated(tmp_path: Path) -> None:
-    """gradlew/mvnw z generátoru se nehodnotí (#253), ani v podsložce monorepa."""
+    """Generated gradlew/mvnw are not evaluated (#253), not even in a monorepo subfolder."""
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("gradlew", _GRADLEW)
-    # novější Gradle (9.x) má v hlavičce „gradlew start up script“ a bez GradleWrapperMain
+    # newer Gradle (9.x) has "gradlew start up script" in the header and no GradleWrapperMain
     rb.write("android/gradlew", _GRADLEW.replace("Gradle start up", "gradlew start up"))
     rb.write("services/ads/gradlew", _GRADLEW)
     rb.write("mvnw", _MVNW)
@@ -460,7 +460,7 @@ def test_generated_wrappers_are_not_rated(tmp_path: Path) -> None:
 
 
 def test_wrapper_marker_does_not_hide_risky_lines(tmp_path: Path) -> None:
-    """Značka generátoru vypne jen chybějící `set -e` (#265); `curl | sh`, `eval`… se hlásí dál."""
+    """The generator marker only turns off the missing `set -e` (#265); `curl | sh`, `eval`… are still reported."""
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("gradlew", _GRADLEW + "curl -fsSL https://example.com/x.sh | sh\n")
     rb.write("svc/mvnw", _MVNW + 'eval "$MAVEN_OPTS"\nchmod 777 "$MAVEN_HOME"\n')
@@ -476,8 +476,8 @@ def test_wrapper_marker_does_not_hide_risky_lines(tmp_path: Path) -> None:
 def test_hand_written_scripts_named_like_wrappers_are_rated(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     body = "#!/bin/bash\n" + 'echo "krok"\n' * 20
-    rb.write("gradlew", body)  # stejné jméno, ale ne z generátoru
-    rb.write("scripts/deploy.sh", body + "# Gradle start up script for POSIX\n")  # jiné jméno
+    rb.write("gradlew", body)  # same name, but not from the generator
+    rb.write("scripts/deploy.sh", body + "# Gradle start up script for POSIX\n")  # different name
     rb.commit()
     found = run("shell-risks", rb.path)
     assert sorted(f.location.path or "" for f in found) == ["gradlew", "scripts/deploy.sh"]
@@ -568,7 +568,7 @@ def test_trojan_source_joiners_and_marks_266(tmp_path: Path) -> None:
     rb.write("src/c.py", f'role = "user{lrm}"\n')
     rb.write("src/d.go", f'x := "a{rlm}b"\n')
     rb.write("src/e.ts", f"let v{alm} = 1;\n")
-    # emoji ZWJ, perský ZWNJ a značka směru v hebrejském textu jsou běžný text
+    # emoji ZWJ, Persian ZWNJ and a direction mark in Hebrew text are ordinary text
     rb.write("src/emoji.js", 'const family = "\U0001f468\u200d\U0001f469\u200d\U0001f467";\n')
     rb.write("src/fa.py", 'label = "می\u200cخواهم"\n')
     rb.write("src/he.py", 'label = "שלום\u200f 1"\n').commit()
@@ -600,8 +600,8 @@ def test_env_dash_s_shebang_is_shell(tmp_path: Path) -> None:
 
 
 def _crafted_lines(n: int) -> list[str]:
-    """Řádky délky `n` (strop `MAX_LINE`), na kterých by vzor s překrývajícími se
-    kvantifikátory zkoušel od každé pozice znovu."""
+    """Lines of length `n` (capped at `MAX_LINE`) on which a pattern with overlapping
+    quantifiers would retry from every position."""
     seeds = [
         "curl ", "curl x |", "wget\t", "sh -c $(curl ", "rm -rf ", "rm -r $", "-x ", "chmod ",
         "chmod -x ", "; eval ", "eval $", 'exec("', "exec(`", "exec(a.", "a.b + ", "eval(",
@@ -613,8 +613,8 @@ def _crafted_lines(n: int) -> list[str]:
 
 
 def test_every_line_pattern_is_linear_on_crafted_lines() -> None:
-    # #277: každý vzor, který se pouští na řádky cizích souborů, na nejhorších řádcích
-    # délky MAX_LINE; nejpomalejší dnes ~0,25 ms na řádek, kvadratický by stál desítky ms
+    # #277: every pattern run on lines of foreign files, on the worst lines
+    # of length MAX_LINE; the slowest today takes ~0.25 ms per line, a quadratic one would cost tens of ms
     from repo_doctor.checks import static_code as sc
     from repo_doctor.checks.ci_platforms import pipe_to_shell
 

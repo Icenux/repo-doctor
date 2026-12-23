@@ -1,6 +1,6 @@
-"""Důvody skrytí nálezů a statistika hlučných pravidel (#257).
+"""Reasons for hiding findings and statistics of noisy rules (#257).
 
-Počítá se jen ze záznamů allowlistu v konfiguraci – nic se nikam neodesílá.
+Computed only from the allowlist entries in the config – nothing is sent anywhere.
 """
 
 from __future__ import annotations
@@ -10,26 +10,25 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from repo_doctor.config import ALLOW_KINDS, AllowEntry, AllowKind
-from repo_doctor.i18n import N_, _
 
 KIND_LABELS: dict[str, str] = {
-    "false_positive": N_("planý poplach"),
-    "accepted_risk": N_("přijaté riziko"),
-    "test_data": N_("testovací data"),
+    "false_positive": "false positive",
+    "accepted_risk": "accepted risk",
+    "test_data": "test data",
 }
 
 
 def kind_label(kind: AllowKind | None) -> str:
-    """Popis druhu důvodu; starší záznam bez druhu je „—“."""
-    return _(KIND_LABELS[kind]) if kind else "—"
+    """Description of the reason kind; an older entry without a kind is "—"."""
+    return KIND_LABELS[kind] if kind else "—"
 
 
 @dataclass(frozen=True)
 class AllowStats:
     total: int = 0
-    # počet záznamů podle druhu důvodu; None = starší záznam nebo vlastní důvod
+    # number of entries per reason kind; None = older entry or custom reason
     by_kind: dict[AllowKind | None, int] = field(default_factory=dict)
-    # kontroly nejčastěji skrývané jako plané: (id kontroly, počet), od nejčastější
+    # checks most often hidden as false positives: (check id, count), most frequent first
     noisy: list[tuple[str, int]] = field(default_factory=list)
 
 
@@ -44,7 +43,7 @@ def allow_stats(entries: Iterable[AllowEntry]) -> AllowStats:
 
 
 def noisy_summary(stats: AllowStats, limit: int = 5) -> str:
-    """„secrets-tree 2×, stashes 1×“ – nejhlučnější kontroly na jeden řádek."""
+    """ "secrets-tree 2×, stashes 1×" – the noisiest checks on one line."""
     parts = [f"{check} {n}×" for check, n in stats.noisy[:limit]]
     if len(stats.noisy) > limit:
         parts.append("…")

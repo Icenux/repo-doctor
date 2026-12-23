@@ -1,15 +1,14 @@
-"""Postup repa na cestě sken → léčba → push → PR → CI → merge (řádek s drobečky, #214)."""
+"""Progress of a repo along scan → treatment → push → PR → CI → merge (breadcrumb line, #214)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
 
-from repo_doctor.i18n import N_, _
 from repo_doctor.publish import PublishStatus
 
 StepState = Literal["done", "current", "running", "failed", "todo"]
-STEP_LABELS = (N_("sken"), N_("léčba"), N_("push"), "PR", "CI", "merge")
+STEP_LABELS = ("scan", "treatment", "push", "PR", "CI", "merge")
 MARKS: dict[StepState, str] = {
     "done": "✓",
     "current": "●",
@@ -29,35 +28,35 @@ class Step:
         return MARKS[self.state]
 
 
-LOCAL_LABELS = (N_("sken"), N_("léčba"), N_("lokální merge"))
+LOCAL_LABELS = ("scan", "treatment", "local merge")
 
 
 def _local_progress(status: PublishStatus, scanned: bool) -> list[Step]:
-    """Repo bez remote (#230): sken → léčba → lokální merge, push ani PR na cestě nejsou."""
+    """Repo without a remote (#230): scan → treatment → local merge, push and PR are not on the path."""
     states: list[StepState] = ["done" if scanned else "current", "todo", "todo"]
     if status.branch is not None:
         states[1] = "done"
         states[2] = "current"
     elif scanned:
         states[1] = "current"
-    return [Step(_(label), state) for label, state in zip(LOCAL_LABELS, states, strict=True)]
+    return [Step(label, state) for label, state in zip(LOCAL_LABELS, states, strict=True)]
 
 
-HOSTING_LABELS = (N_("sken"), N_("klon"), N_("léčba"))
+HOSTING_LABELS = ("scan", "clone", "treatment")
 
 
 def repo_progress(
     status: PublishStatus | None, *, scanned: bool = True, hosting_only: bool = False
 ) -> list[Step]:
-    """Kroky s jejich stavem. Bez `status` (zatím nenačtený) je na řadě léčba.
+    """Steps with their state. Without `status` (not loaded yet) treatment is next.
 
-    Repo jen na hostingu (#285): sken běžel nad kopií v mezipaměti, na řadě je klon
-    (Vzdálená repa); léčba přijde až po něm."""
+    Repo only on the hosting (#285): the scan ran over a cached copy, a clone is next
+    (Remote repos); treatment comes after it."""
     if hosting_only:
         steps: list[StepState] = (
             ["done", "current", "todo"] if scanned else ["current", "todo", "todo"]
         )
-        return [Step(_(label), state) for label, state in zip(HOSTING_LABELS, steps, strict=True)]
+        return [Step(label, state) for label, state in zip(HOSTING_LABELS, steps, strict=True)]
     if status is not None and status.local_only:
         return _local_progress(status, scanned)
     first: StepState = "done" if scanned else "current"
@@ -78,8 +77,8 @@ def repo_progress(
                     states[4] = "running"
                 elif ci == "failure":
                     states[4] = "failed"
-                else:  # success, none (bez CI), unknown
+                else:  # success, none (no CI), unknown
                     states[4] = "done" if ci in {"success", "none"} else "current"
                     if states[4] == "done":
                         states[5] = "current"
-    return [Step(_(label), state) for label, state in zip(STEP_LABELS, states, strict=True)]
+    return [Step(label, state) for label, state in zip(STEP_LABELS, states, strict=True)]

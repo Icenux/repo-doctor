@@ -1,19 +1,19 @@
-# gitignore-missing – Chybí .gitignore
+# gitignore-missing – No .gitignore
 
-**Kategorie:** Údržba · **Severity:** MED · **Automatická oprava:** ano
+**Category:** Maintenance · **Severity:** MED · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-Repozitář nemá `.gitignore`.
+The repository has no `.gitignore`.
 
-## Proč to vadí
+## Why it matters
 
-Bez něj se snadno commitnou `.env`, virtuální prostředí, `node_modules` nebo build výstupy.
+Without it, `.env`, virtual environments, `node_modules` or build output are easily committed.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Vytvoří `.gitignore` podle jazyků a nástrojů v repu.
+1. Creates a `.gitignore` for the languages and tools in the repo.
 
-## Postup
+## Steps
 
-1. Oprava (`f`) vytvoří `.gitignore` podle zjištěného ekosystému (Python, Node, Rust, Go).
+1. The fix (`f`) creates a `.gitignore` for the detected ecosystem (Python, Node, Rust, Go).

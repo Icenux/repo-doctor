@@ -1,29 +1,29 @@
-# runtime-unpinned – Nepřipnutá verze jazyka
+# runtime-unpinned – Language version not pinned
 
-**Kategorie:** Údržba · **Severity:** LOW (verze bez podpory MED) · **Automatická oprava:** ano
+**Category:** Maintenance · **Severity:** LOW (unsupported version MED) · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-Platí pro Python a Node projekty s aspoň 5 zdrojovými soubory. Python: hledá `requires-python` v `pyproject.toml`, `python_requires` v `setup.cfg`/`setup.py`, `python_version` v `Pipfile`, soubory `.python-version`, `runtime.txt`, `.tool-versions`, `mise.toml`. Node: `engines` nebo `volta` v `package.json`, `.nvmrc`, `.node-version`, `.tool-versions`, `mise.toml`.
+Applies to Python and Node projects with at least 5 source files. Python: looks for `requires-python` in `pyproject.toml`, `python_requires` in `setup.cfg`/`setup.py`, `python_version` in `Pipfile`, the files `.python-version`, `runtime.txt`, `.tool-versions`, `mise.toml`. Node: `engines` or `volta` in `package.json`, `.nvmrc`, `.node-version`, `.tool-versions`, `mise.toml`.
 
-Navíc hlásí **připnutou verzi jazyka bez podpory** (MED) – `.python-version`, `runtime.txt`, `python_version` v `Pipfile`, `.nvmrc`, `.node-version`, `engines.node` s jednou řadou (`16`, `16.x`, `^16`; rozsah `>=16` ne), `.tool-versions` a `mise.toml`. Data o konci podpory jsou v přibalené tabulce (`data/eol.json`), kontrola funguje offline; tabulka se aktualizuje s vydáním repo-doctoru. Tato část platí bez ohledu na počet zdrojových souborů.
+It also reports a **pinned language version without support** (MED) – `.python-version`, `runtime.txt`, `python_version` in `Pipfile`, `.nvmrc`, `.node-version`, `engines.node` with a single series (`16`, `16.x`, `^16`; not a range like `>=16`), `.tool-versions` and `mise.toml`. End-of-life data comes from a bundled table (`data/eol.json`), so the check works offline; the table is updated with each repo-doctor release. This part applies regardless of the number of source files.
 
-## Proč to vadí
+## Why it matters
 
-Bez určené verze jazyka funguje projekt „u mě“, na CI nebo u kolegy se stáhne jiná verze a chování se liší. Instalace na příliš starém interpretu pak končí nesrozumitelnou chybou. Verze bez podpory už nedostává bezpečnostní opravy – známé zranitelnosti interpretu zůstanou otevřené.
+Without a declared language version the project works "on my machine", while CI or a colleague gets a different version and behavior differs. Installing on too old an interpreter then ends with a cryptic error. An unsupported version no longer gets security fixes – known interpreter vulnerabilities stay open.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Připne verzi jazyka (`.python-version`, `.nvmrc`…) podle Dockerfile, jinak nejnovější řady s podporou.
+1. Pins the language version (`.python-version`, `.nvmrc`…) from the Dockerfile, otherwise the newest supported series.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Zkontroluj, že verze odpovídá té, na které projekt vyvíjíš a testuješ.
+1. Check that the version matches the one you develop and test on.
 
-## Postup
+## Steps
 
-1. Python: `requires-python = ">=3.12"` v `pyproject.toml`, případně `.python-version`.
-2. Node: `"engines": {"node": ">=20"}` v `package.json` nebo `.nvmrc`.
-3. Stejnou verzi nastav v CI.
-4. Z verze bez podpory přejdi na podporovanou řadu a připnutí uprav všude (`.python-version`, `.nvmrc`, CI, Dockerfile).
-5. Léčba (`f`, `repo-doctor fix`) přidá `.python-version` nebo `.nvmrc` s verzí z `FROM python:…`/`FROM node:…` v Dockerfile, jinak s nejnovější řadou s podporou, která je venku aspoň rok (u Node sudá LTS řada venku aspoň půl roku). Verzi bez podpory léčba nemění – přechod na novou řadu potřebuje testy.
+1. Python: `requires-python = ">=3.12"` in `pyproject.toml`, optionally `.python-version`.
+2. Node: `"engines": {"node": ">=20"}` in `package.json` or `.nvmrc`.
+3. Use the same version in CI.
+4. Move from an unsupported version to a supported series and update the pin everywhere (`.python-version`, `.nvmrc`, CI, Dockerfile).
+5. The fix (`f`, `repo-doctor fix`) adds `.python-version` or `.nvmrc` with the version from `FROM python:…`/`FROM node:…` in a Dockerfile, otherwise with the newest supported series that has been out for at least a year (for Node an even LTS series out for at least half a year). An unsupported version is not changed by the fix – moving to a new series needs tests.

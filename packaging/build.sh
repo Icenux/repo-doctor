@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Sestaví samostatnou aplikaci (vlastní Python + všechny knihovny) do dist/repo-doctor/.
+# Builds the standalone app (its own Python + all libraries) into dist/repo-doctor/.
 #
-# Volání (z kořene repa, ve virtuálním prostředí se závislostmi pro sestavení):
+# Usage (from the repo root, in a virtual environment with the build dependencies):
 #   python3 -m venv .venv && . .venv/bin/activate
 #   pip install --require-hashes -r requirements-build.txt && pip install --no-deps -e .
 #   packaging/build.sh
 #
-# Výsledek je složka (PyInstaller onedir) se spustitelným souborem dist/repo-doctor/repo-doctor.
-# Značku způsobu instalace (install-kind) do ní přidávají až balíčky – viz packaging/package.sh.
+# The result is a folder (PyInstaller onedir) with the executable dist/repo-doctor/repo-doctor.
+# The install method marker (install-kind) is added later by the packages - see packaging/package.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,13 +23,13 @@ python -m PyInstaller --noconfirm --clean --onedir --name repo-doctor \
     --strip --exclude-module tkinter \
     packaging/pyinstaller/entry.py
 
-# Rychlá kontrola, že sestavená aplikace startuje a má svá data.
+# Quick check that the built app starts and has its data.
 app=dist/repo-doctor/repo-doctor
 "$app" --version
 "$app" checks >/dev/null
 "$app" explain secrets-history >/dev/null
-REPO_DOCTOR_LANG=en "$app" --help | grep -q "Audit and maintenance" \
-    || { echo "✗ chybí anglický překlad (locale/en.po)" >&2; exit 1; }
-REPO_DOCTOR_LANG=en "$app" explain secrets-history | grep -q "## Why it matters" \
-    || { echo "✗ chybí anglická dokumentace kontrol (docs/checks/en)" >&2; exit 1; }
-echo "✓ Sestaveno: dist/repo-doctor ($(du -sh dist/repo-doctor | cut -f1))"
+"$app" --help | grep -q "Audit and maintenance" \
+    || { echo "✗ unexpected --help output" >&2; exit 1; }
+"$app" explain secrets-history | grep -q "## Why it matters" \
+    || { echo "✗ missing check documentation (docs/checks)" >&2; exit 1; }
+echo "✓ Built: dist/repo-doctor ($(du -sh dist/repo-doctor | cut -f1))"

@@ -1,7 +1,7 @@
-"""Licence závislostí: SPDX identifikátory, kategorie a zjištění z registrů.
+"""Dependency licenses: SPDX identifiers, categories and lookup from registries.
 
-Mapování je vlastní tabulka běžných licencí (ne úplný SPDX seznam). Výsledek je
-informativní – nejde o právní radu.
+The mapping is our own table of common licenses (not the full SPDX list). The result is
+informational – it is not legal advice.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ STRONG = {
     "AGPL-3.0-only", "AGPL-3.0-or-later", "SSPL-1.0", "OSL-3.0", "EUPL-1.1", "EUPL-1.2",
 }  # fmt: skip
 
-# Volné názvy z metadat (PyPI `license`, klasifikátory, staré npm) → SPDX.
+# Free-form names from metadata (PyPI `license`, classifiers, old npm) → SPDX.
 _ALIASES: dict[str, str] = {
     "mit": "MIT", "mit license": "MIT", "the mit license": "MIT", "expat": "MIT",
     "apache": "Apache-2.0", "apache 2": "Apache-2.0", "apache 2.0": "Apache-2.0",
@@ -68,7 +68,7 @@ _ALIASES: dict[str, str] = {
     "historical permission notice and disclaimer (hpnd)": "HPND", "iscl": "ISC",
     "mpl 1.1": "MPL-1.1", "agplv3+": "AGPL-3.0-or-later",
 }  # fmt: skip
-# Staré krátké SPDX tvary
+# Old short SPDX forms
 _LEGACY = {
     "GPL-2.0": "GPL-2.0-only", "GPL-2.0+": "GPL-2.0-or-later", "GPL-3.0": "GPL-3.0-only",
     "GPL-3.0+": "GPL-3.0-or-later", "AGPL-3.0": "AGPL-3.0-only", "LGPL-2.1": "LGPL-2.1-only",
@@ -80,7 +80,7 @@ _RANK: dict[Kind, int] = {"permissive": 0, "weak": 1, "unknown": 2, "strong": 3}
 
 
 class LicenseUnavailable(Exception):
-    """Registr neodpověděl (síť, 404 soukromého balíčku, limit) – licence není zjištěná."""
+    """The registry did not respond (network, 404 for a private package, rate limit) – license unknown."""
 
 
 def _lookup(text: str) -> str | None:
@@ -93,19 +93,19 @@ def _lookup(text: str) -> str | None:
 
 
 def normalize(name: str | None) -> str | None:
-    """Volný název licence → SPDX identifikátor (nebo None, když ho neznáme)."""
+    """Free-form license name → SPDX identifier (or None if we do not know it)."""
     if not name:
         return None
     text = name.strip()
     while text.startswith("(") and text.endswith(")") and _balanced(text[1:-1]):
-        text = text[1:-1].strip()  # závorky jen kolem celého textu
+        text = text[1:-1].strip()  # parentheses only around the whole text
     text = text.removeprefix("License :: ").removeprefix("OSI Approved :: ").strip()
     if not text or len(text) > 120 or "\n" in text:
         return None
     found = _lookup(text)
     if found:
         return found
-    # klasifikátor „Dlouhý název (ZKRATKA)“ → zkus zkratku
+    # classifier "Long Name (ABBREVIATION)" → try the abbreviation
     m = re.match(r"^(.*?)\s*\(([^()]+)\)$", text)
     if m:
         return _lookup(m.group(2).strip()) or _lookup(m.group(1).strip())
@@ -132,9 +132,9 @@ def kind_of(spdx: str | None) -> Kind:
 
 
 def classify(expression: str | None) -> tuple[Kind, str | None]:
-    """Kategorie licenčního výrazu. `A OR B` → nejvolnější možnost, `A AND B` → nejpřísnější.
+    """Category of a license expression. `A OR B` → the most permissive option, `A AND B` → the strictest.
 
-    Vrací (kategorie, normalizovaný výraz pro zobrazení).
+    Returns (category, normalized expression for display).
     """
     if not expression or not expression.strip():
         return "unknown", None
@@ -151,7 +151,7 @@ def classify(expression: str | None) -> tuple[Kind, str | None]:
 
 
 def _tokens(expr: str) -> list[str]:
-    """Závorky, OR/AND/WITH a názvy licencí (víceslovný volný název zůstane pohromadě)."""
+    """Parentheses, OR/AND/WITH and license names (a multi-word free-form name stays together)."""
     out: list[str] = []
     for word in re.findall(r"\(|\)|[^\s()]+", expr):
         if word in ("(", ")", "OR", "AND", "WITH") or not out or out[-1] in (
@@ -163,7 +163,7 @@ def _tokens(expr: str) -> list[str]:
     return out
 
 
-# SPDX výraz: OR váže slaběji než AND; `A OR B` → nejvolnější, `A AND B` → nejpřísnější.
+# SPDX expression: OR binds weaker than AND; `A OR B` → most permissive, `A AND B` → strictest.
 _Parsed = tuple[Kind, str, list[str]]
 
 
@@ -191,11 +191,11 @@ def _parse_atom(tokens: list[str]) -> _Parsed:
     if tokens[0] == "(":
         kind, shown, rest = _parse_or(tokens[1:])
         if not rest or rest[0] != ")":
-            raise IndexError("chybí )")
+            raise IndexError("missing )")
         return kind, f"({shown})" if " " in shown else shown, rest[1:]
     rest = tokens[1:]
     if rest and rest[0] == "WITH":
-        rest = rest[2:]  # výjimka (např. Classpath-exception) kategorii nezhoršuje
+        rest = rest[2:]  # an exception (e.g. Classpath-exception) does not make the category worse
     spdx = normalize(tokens[0])
     return kind_of(spdx), spdx or tokens[0], rest
 
@@ -213,7 +213,7 @@ def license_url(dep: Dependency) -> str | None:
         return NPM_URL.format(name=dep.name.replace("/", "%2F"), version=dep.version)
     if dep.ecosystem == "crates.io":
         return CRATES_URL.format(name=dep.name, version=dep.version)
-    return None  # Go: pkg.go.dev nemá stabilní API – licence se nezjišťuje
+    return None  # Go: pkg.go.dev has no stable API – license is not looked up
 
 
 def license_from_body(dep: Dependency, body: object) -> str | None:
@@ -263,7 +263,7 @@ async def fetch_license(client: HttpClient, dep: Dependency, *, ttl: float) -> s
 
 
 def cached_license(cache: ResponseCache, dep: Dependency, namespace: str = "public") -> str | None:
-    """Licence jen z cache odpovědí (bez sítě) – pro SBOM."""
+    """License from the response cache only (no network) – for the SBOM."""
     url = license_url(dep)
     if url is None:
         return None
@@ -271,7 +271,7 @@ def cached_license(cache: ResponseCache, dep: Dependency, namespace: str = "publ
     return license_from_body(dep, entry.body) if entry else None
 
 
-# ---------------------------------------------------------------------- licence projektu
+# ---------------------------------------------------------------------- project license
 _FILE_HINTS: list[tuple[str, str]] = [
     (r"GNU AFFERO GENERAL PUBLIC LICENSE", "AGPL-3.0-only"),
     (r"GNU LESSER GENERAL PUBLIC LICENSE", "LGPL-3.0-only"),
@@ -287,7 +287,7 @@ _FILE_HINTS: list[tuple[str, str]] = [
 
 
 def project_license(files: list[str], read_text: Callable[[str], str | None]) -> str | None:
-    """Licence projektu z manifestu (pyproject, package.json, Cargo.toml), jinak z LICENSE."""
+    """The project's license from its manifest (pyproject, package.json, Cargo.toml), else from LICENSE."""
     lower = {f.lower(): f for f in files}
     if "pyproject.toml" in lower and (text := read_text(lower["pyproject.toml"])):
         try:
@@ -318,7 +318,7 @@ def project_license(files: list[str], read_text: Callable[[str], str | None]) ->
         "copying", "copying.md", "copying.txt", "unlicense", "license-mit",
     ):  # fmt: skip
         if name in lower and (text := read_text(lower[name])):
-            head = text[:600]  # jen nadpis – text GPL odkazuje i na AGPL/LGPL
+            head = text[:600]  # heading only – the GPL text also mentions AGPL/LGPL
             for pattern, spdx in _FILE_HINTS:
                 if re.search(pattern, head, re.IGNORECASE):
                     return spdx

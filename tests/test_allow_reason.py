@@ -1,4 +1,4 @@
-"""Důvod skrytí nálezu a statistika hlučných pravidel (#257)."""
+"""The reason for hiding a finding and statistics of noisy rules (#257)."""
 
 from __future__ import annotations
 
@@ -35,31 +35,31 @@ NOISY = "".join(
         entry(3, "stashes", "false_positive"),
         entry(4, "stashes", "accepted_risk"),
         entry(5, "large-files", "test_data"),
-        entry(6, "large-files", None),  # starší záznam bez druhu důvodu
+        entry(6, "large-files", None),  # an older entry without a reason kind
     ]
 )
 
 
 @pytest.fixture
 def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Statistika je jen z config.toml: žádné spojení ven (#257 „nic se nikam neodesílá“)."""
+    """The statistics come from config.toml only: no outside connection (#257 "nothing is sent anywhere")."""
 
     def refuse(*_a: Any, **_k: Any) -> None:
-        raise AssertionError("statistika allowlistu nesmí otevírat síťové spojení")
+        raise AssertionError("the allowlist statistics must not open a network connection")
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket.socket, "connect_ex", refuse)
     monkeypatch.setattr(socket, "create_connection", refuse)
 
 
-# ----------------------------------------------------------------- záznam allowlistu
+# ----------------------------------------------------------------- allowlist entry
 def test_kind_is_stored_and_old_entries_still_load(tmp_path: Path) -> None:
     f = tmp_path / "config.toml"
-    f.write_text(entry(1, "stashes", None))  # záznam ze starší verze
+    f.write_text(entry(1, "stashes", None))  # an entry from an older version
     store = ConfigStore(f)
     assert store.load().allowlist[0].kind is None
     store.add_allow(
-        AllowEntry(hash="0123456789abcdef", reason="planý", check="x", kind="false_positive")
+        AllowEntry(hash="0123456789abcdef", reason="false", check="x", kind="false_positive")
     )
     text = f.read_text()
     assert 'kind = "false_positive"' in text
@@ -69,7 +69,7 @@ def test_kind_is_stored_and_old_entries_still_load(tmp_path: Path) -> None:
 
 def test_entry_without_kind_writes_no_kind_key(tmp_path: Path) -> None:
     f = tmp_path / "config.toml"
-    ConfigStore(f).add_allow(AllowEntry(hash="0123456789abcdef", reason="vlastní"))
+    ConfigStore(f).add_allow(AllowEntry(hash="0123456789abcdef", reason="own"))
     assert "kind" not in f.read_text()
 
 
@@ -81,12 +81,12 @@ def test_unknown_kind_is_a_config_error() -> None:
 
 
 def test_old_entries_still_hide_findings() -> None:
-    """Starší záznam bez důvodu skrývá dál: skener porovnává jen otisk."""
+    """An older entry without a reason still hides: the scanner compares only the fingerprint."""
     cfg = parse_config({"allowlist": [{"hash": "0123456789abcdef", "reason": "x"}]})
     assert {a.hash for a in cfg.allowlist} == {"0123456789abcdef"}
 
 
-# ----------------------------------------------------------------- statistika
+# ----------------------------------------------------------------- statistics
 def test_stats_count_kinds_and_rank_noisy_checks() -> None:
     stats = allow_stats(parse_config(_toml(NOISY)).allowlist)
     assert stats.total == 6
@@ -96,7 +96,7 @@ def test_stats_count_kinds_and_rank_noisy_checks() -> None:
         "test_data": 1,
         None: 1,
     }
-    # nejčastěji plané první, při shodě podle názvu; přijaté riziko a data se nepočítají
+    # most frequent false positives first, ties by name; accepted risk and test data do not count
     assert stats.noisy == [("secrets-tree", 2), ("stashes", 1)]
     assert noisy_summary(stats) == "secrets-tree 2×, stashes 1×"
     assert noisy_summary(stats, limit=1) == "secrets-tree 2×, …"
@@ -109,9 +109,9 @@ def test_stats_without_false_positives() -> None:
 
 
 def test_kind_labels() -> None:
-    assert kind_label("false_positive") == "planý poplach"
-    assert kind_label("accepted_risk") == "přijaté riziko"
-    assert kind_label("test_data") == "testovací data"
+    assert kind_label("false_positive") == "false positive"
+    assert kind_label("accepted_risk") == "accepted risk"
+    assert kind_label("test_data") == "test data"
     assert kind_label(None) == "—"
 
 
@@ -132,40 +132,40 @@ def test_cli_allowlist_stats(capsys: pytest.CaptureFixture[str]) -> None:
         assert cli.main(["config", "allowlist"]) == 0
     assert not router.calls
     out = capsys.readouterr().out
-    assert "6 výjimek" in out
-    assert "planý poplach 3" in out and "přijaté riziko 1" in out
-    assert "testovací data 1" in out and "jiný důvod 1" in out
+    assert "6 exceptions" in out
+    assert "false positive 3" in out and "accepted risk 1" in out
+    assert "test data 1" in out and "other reason 1" in out
     lines = out.splitlines()
-    top = lines.index("Nejčastěji skrývané jako plané:")
+    top = lines.index("Most often hidden as false positives:")
     assert lines[top + 1].split() == ["secrets-tree", "2×"]
     assert lines[top + 2].split() == ["stashes", "1×"]
-    assert "nic se nikam neodesílá" in out
+    assert "nothing is sent anywhere" in out
 
 
 def test_cli_allowlist_top_limits_rows(capsys: pytest.CaptureFixture[str]) -> None:
     _write_config(NOISY)
     assert cli.main(["config", "allowlist", "--top", "1"]) == 0
     out = capsys.readouterr().out
-    assert "secrets-tree" in out and "stashes  " not in out.split("plané:")[1]
+    assert "secrets-tree" in out and "stashes  " not in out.split("false positives:")[1]
 
 
 def test_cli_allowlist_without_false_positives(capsys: pytest.CaptureFixture[str]) -> None:
     _write_config(entry(1, "stashes", "accepted_risk"))
     assert cli.main(["config", "allowlist"]) == 0
     out = capsys.readouterr().out
-    assert "1 výjimka" in out
-    assert "Nejčastěji" not in out
-    assert "Žádný nález není skrytý jako planý." in out
+    assert "1 exception" in out
+    assert "Most often" not in out
+    assert "No finding is hidden as a false positive." in out
 
 
 def test_cli_allowlist_empty_and_invalid(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["config", "allowlist"]) == 0
-    assert "Allowlist je prázdný." in capsys.readouterr().out
+    assert "The allowlist is empty." in capsys.readouterr().out
     _write_config(entry(1, "stashes", "bogus"))
     assert cli.main(["config", "allowlist"]) == 2
 
 
-# ----------------------------------------------------------------- TUI: karta repa
+# ----------------------------------------------------------------- TUI: repo card
 async def _open_card_and_press_a(app: Any, pilot: Any) -> DetailScreen:
     await pilot.pause()
     await pilot.press("enter")
@@ -180,9 +180,9 @@ async def _open_card_and_press_a(app: Any, pilot: Any) -> DetailScreen:
 @pytest.mark.parametrize(
     ("key", "kind", "reason"),
     [
-        ("p", "false_positive", "planý poplach"),
-        ("a", "accepted_risk", "přijaté riziko"),
-        ("t", "test_data", "testovací data"),
+        ("p", "false_positive", "false positive"),
+        ("a", "accepted_risk", "accepted risk"),
+        ("t", "test_data", "test data"),
     ],
 )
 async def test_one_key_picks_reason(tmp_path: Path, key: str, kind: str, reason: str) -> None:
@@ -192,7 +192,7 @@ async def test_one_key_picks_reason(tmp_path: Path, key: str, kind: str, reason:
         assert detail.repo is not None
         before = len(detail.repo.findings)
         text = screen_text(app)
-        assert "planý poplach" in text and "přijaté riziko" in text and "testovací data" in text
+        assert "false positive" in text and "accepted risk" in text and "test data" in text
         await pilot.press(key)
         await pilot.pause()
         assert app.screen is detail
@@ -209,12 +209,12 @@ async def test_custom_reason_has_no_kind(tmp_path: Path) -> None:
         await pilot.press("v")
         await pilot.pause()
         assert isinstance(app.screen, InputDialog)
-        for ch in "fixtura":
+        for ch in "fixture":
             await pilot.press(ch)
         await pilot.press("enter")
         await pilot.pause()
         saved = app.config.allowlist[0]
-        assert saved.reason == "fixtura" and saved.kind is None
+        assert saved.reason == "fixture" and saved.kind is None
 
 
 async def test_enter_and_escape_hide_nothing(tmp_path: Path) -> None:
@@ -223,7 +223,7 @@ async def test_enter_and_escape_hide_nothing(tmp_path: Path) -> None:
         detail = await _open_card_and_press_a(app, pilot)
         assert detail.repo is not None
         before = len(detail.repo.findings)
-        await pilot.press("enter")  # výchozí tlačítko je Zrušit
+        await pilot.press("enter")  # the default button is Cancel
         await pilot.pause()
         assert app.screen is detail and app.config.allowlist == []
         await pilot.press("a")
@@ -245,7 +245,7 @@ async def test_reason_buttons_work_with_mouse(tmp_path: Path) -> None:
         assert app.config.allowlist[0].kind == "test_data"
 
 
-# ----------------------------------------------------------------- TUI: nastavení
+# ----------------------------------------------------------------- TUI: settings
 @pytest.mark.usefixtures("no_network")
 async def test_settings_show_kind_and_noisy_checks(tmp_path: Path) -> None:
     app = make_app(tmp_path, config=NOISY)
@@ -259,7 +259,7 @@ async def test_settings_show_kind_and_noisy_checks(tmp_path: Path) -> None:
         assert "secrets-tree 2×, stashes 1×" in stats
         table = screen.query_one("#allowlist")
         row = table.get_row_at(0)  # type: ignore[attr-defined]
-        assert "planý poplach" in [str(c) for c in row]
+        assert "false positive" in [str(c) for c in row]
 
 
 async def test_settings_without_false_positives(tmp_path: Path) -> None:
@@ -269,7 +269,7 @@ async def test_settings_without_false_positives(tmp_path: Path) -> None:
         await pilot.press("4")
         await pilot.pause()
         stats = str(app.screen.query_one("#allow-stats").render())
-        assert "Žádný nález není skrytý jako planý." in stats
+        assert "No finding is hidden as a false positive." in stats
         assert "×" not in stats
 
 

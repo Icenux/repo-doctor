@@ -1,4 +1,4 @@
-"""Odeslání oprav v TUI: klávesa → náhled v dialogu (výchozí „Zrušit“) → provedení."""
+"""Publishing fixes in the TUI: key → preview in a dialog (default "Cancel") → execution."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def result_for(path: Path) -> Any:
 
 
 async def open_detail(app: RepoDoctorApp, pilot: Any) -> PublishScreen:
-    """Karta repa → stránka Odeslání oprav (klávesa p); počká na načtení stavu."""
+    """Repo card → the Publishing fixes page (key p); waits for the status to load."""
     await pilot.pause()
     await pilot.press("enter")
     await pilot.pause()
@@ -55,9 +55,9 @@ async def open_detail(app: RepoDoctorApp, pilot: Any) -> PublishScreen:
 
 
 async def confirm(app: RepoDoctorApp, pilot: Any) -> ConfirmDialog:
-    """Počká na dialog; ověří, že výchozí volba je Zrušit."""
+    """Waits for the dialog; checks that the default choice is Cancel."""
     await settle(app, pilot)
-    await wait_until(pilot, lambda: isinstance(app.screen, ConfirmDialog), "potvrzovací dialog")
+    await wait_until(pilot, lambda: isinstance(app.screen, ConfirmDialog), "confirmation dialog")
     dialog = app.screen
     assert isinstance(dialog, ConfirmDialog)
     assert app.focused is not None and app.focused.id == "cancel"
@@ -77,7 +77,7 @@ async def test_push_cancel_then_confirm(tmp_path: Path) -> None:
         await pilot.press("P")
         dialog = await confirm(app, pilot)
         assert BRANCH in str(dialog.body) and SUBJECT in str(dialog.body)
-        await pilot.press("enter")  # Zrušit
+        await pilot.press("enter")  # Cancel
         await settle(app, pilot)
         assert isinstance(app.screen, PublishScreen)
         assert remote_branches(bare) == {"main"}
@@ -94,8 +94,8 @@ async def test_refusal_is_only_a_notification(tmp_path: Path) -> None:
         await open_detail(app, pilot)
         await pilot.press("P")
         await settle(app, pilot)
-        assert isinstance(app.screen, PublishScreen)  # žádný dialog
-        assert any("nemá žádnou opravnou větev" in n.message for n in notes(app))
+        assert isinstance(app.screen, PublishScreen)  # no dialog
+        assert any("has no fix branch" in n.message for n in notes(app))
 
 
 def with_no_fix_branch(tmp_path: Path) -> tuple[RepoBuilder, Path]:
@@ -111,7 +111,7 @@ async def test_local_merge_then_push_default(tmp_path: Path) -> None:
         await open_detail(app, pilot)
         await pilot.press("L")
         dialog = await confirm(app, pilot)
-        assert "fast-forward" in str(dialog.body) and "Nic se nepushne" in str(dialog.body)
+        assert "fast-forward" in str(dialog.body) and "Nothing will be pushed" in str(dialog.body)
         await press_ok(app, pilot)
         assert rb.git("rev-parse", "main").strip() == rb.git("rev-parse", BRANCH).strip()
         await pilot.press("U")
@@ -124,7 +124,7 @@ async def test_local_merge_then_push_default(tmp_path: Path) -> None:
 async def test_create_pr_and_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RD_TEST_TOKEN", TOKEN)
     rb, _ = fix_repo(tmp_path)
-    rb.git("remote", "set-url", "origin", "https://github.com/nekdo/proj.git")
+    rb.git("remote", "set-url", "origin", "https://github.com/someone/proj.git")
     sha = rb.git("rev-parse", BRANCH).strip()
     rb.git("update-ref", f"refs/remotes/origin/{BRANCH}", sha)
     config = CONFIG.replace(
@@ -142,16 +142,16 @@ async def test_create_pr_and_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         assert "github" in str(dialog.body) and SUBJECT in str(dialog.body)
         await press_ok(app, pilot)
         assert created.called
-        # merge: PR už existuje, CI běží → jen upozornění; po zelené CI dialog
+        # merge: the PR already exists, CI is running → only a notice; after green CI a dialog
         mock_pr_state(sha, checks=[{"status": "in_progress", "conclusion": None}])
         merged = respx.put(f"{REPO_API}/pulls/7/merge").respond(200, json={"merged": True})
         await pilot.press("M")
         await settle(app, pilot)
         assert isinstance(app.screen, PublishScreen)
-        assert any("CI ještě běží" in n.message for n in notes(app))
+        assert any("CI is still running" in n.message for n in notes(app))
         assert not merged.called
         detail = mock_pr_state(sha, checks=GREEN)
-        # náhled a kontrola před zápisem vidí otevřený PR, teprve po merge je mergnutý
+        # the preview and the check before writing see an open PR, only after the merge is it merged
         detail.side_effect = [
             httpx.Response(200, json=pr_json(sha)),
             httpx.Response(200, json=pr_json(sha)),
@@ -172,7 +172,7 @@ def green_and_red(sha: str, *, pending: bool = False) -> None:
                 "name": "lint",
                 "status": "in_progress" if pending else "completed",
                 "conclusion": None if pending else "failure",
-                "html_url": "https://github.com/nekdo/proj/runs/2",
+                "html_url": "https://github.com/someone/proj/runs/2",
             },
         ],
     )
@@ -183,11 +183,13 @@ def hosted_app(
 ) -> tuple[RepoDoctorApp, str]:
     monkeypatch.setenv("RD_TEST_TOKEN", TOKEN)
     rb, _ = fix_repo(tmp_path)
-    if workflow is not None:  # workflow je commitnutý v opravné větvi, odkud se čtou `needs`
+    if (
+        workflow is not None
+    ):  # the workflow is committed in the fix branch, where `needs` is read from
         rb.git("checkout", "-q", BRANCH)
         rb.write(".github/workflows/ci.yml", workflow).commit("ci: workflow")
         rb.git("checkout", "-q", "main")
-    rb.git("remote", "set-url", "origin", "https://github.com/nekdo/proj.git")
+    rb.git("remote", "set-url", "origin", "https://github.com/someone/proj.git")
     sha = rb.git("rev-parse", BRANCH).strip()
     rb.git("update-ref", f"refs/remotes/origin/{BRANCH}", sha)
     config = CONFIG.replace(
@@ -207,11 +209,11 @@ async def test_page_shows_pr_ci_checks_and_why_merge_is_blocked(
     async with app.run_test(size=(140, 40)) as pilot:
         await open_detail(app, pilot)
         text = screen_text(app)
-        assert BRANCH in text and "#7 otevřený" in text
-        assert "selhala 1 z 2 kontrol" in text
+        assert BRANCH in text and "#7 open" in text
+        assert "failed 1 of 2 checks" in text
         assert "test" in text and "lint" in text
-        assert "CI selhala" in text  # důvod, proč merge nejde
-        # klávesa M dá jen upozornění, žádný dialog
+        assert "CI failed" in text  # the reason why merging is not possible
+        # the M key only gives a notice, no dialog
         await pilot.press("M")
         await settle(app, pilot)
         assert isinstance(app.screen, PublishScreen)
@@ -227,12 +229,12 @@ async def test_page_refreshes_itself_while_ci_runs(
         page = await open_detail(app, pilot)
         assert page.status is not None and page.status.ci is not None
         assert page.status.ci.state == "pending" and page._timer is not None
-        assert "běží 1 z 2 kontrol" in screen_text(app)
+        assert "1 of 2 checks running" in screen_text(app)
         mock_pr_state(sha, checks=GREEN)
-        await pilot.press("ctrl+r")  # ruční obnovení, bez čekání na časovač
+        await pilot.press("ctrl+r")  # manual refresh, without waiting for the timer
         await settle(app, pilot)
         assert page.status.ci is not None and str(page.status.ci.state) == "success"
-        assert page._timer is None and "jde mergnout" in screen_text(app)
+        assert page._timer is None and "can be merged" in screen_text(app)
 
 
 async def test_page_works_without_hosting_and_names_the_next_step(tmp_path: Path) -> None:
@@ -241,7 +243,7 @@ async def test_page_works_without_hosting_and_names_the_next_step(tmp_path: Path
     async with app.run_test(size=(140, 40)) as pilot:
         await open_detail(app, pilot)
         text = screen_text(app)
-        assert "na origin zatím není" in text and "nepatří žádnému nastavenému hostingu" in text
+        assert "not on origin yet" in text and "does not belong to any configured host" in text
         await pilot.press("escape")
         assert isinstance(app.screen, DetailScreen)
 
@@ -268,9 +270,9 @@ def mock_jobs(sha: str) -> None:
         json={
             "jobs": [
                 {"name": "lint", "status": "completed", "conclusion": "success",
-                 "html_url": "https://github.com/nekdo/proj/job/1"},
+                 "html_url": "https://github.com/someone/proj/job/1"},
                 {"name": "test", "status": "in_progress", "conclusion": None, "steps": steps,
-                 "html_url": "https://github.com/nekdo/proj/job/2"},
+                 "html_url": "https://github.com/someone/proj/job/2"},
                 {"name": "build", "status": "queued", "conclusion": None},
             ]
         }
@@ -297,7 +299,7 @@ async def test_pipeline_view_shows_jobs_dependencies_and_steps(
         await settle(app, pilot)
         text = screen_text(app)
         assert page.show_pipeline and "lint" in text and "build" in text and "▶" in text
-        assert "KONTROLY CI" not in text  # tabulka je schovaná
+        assert "CI CHECKS" not in text  # the table is hidden
         view = page.query_one(PipelineView)
         graph = view.graphs[0]
         assert graph.title == "CI" and [[graph.jobs[i].name for i in c] for c in graph.columns] == [
@@ -307,13 +309,13 @@ async def test_pipeline_view_shows_jobs_dependencies_and_steps(
         await pilot.press("right")
         assert view.selected_job is not None and view.selected_job.name == "test"
         assert "Run pytest" not in screen_text(app)
-        await pilot.press("enter")  # rozbalí kroky
+        await pilot.press("enter")  # expands the steps
         await pilot.pause()
         assert "Run pytest" in screen_text(app) and "Set up job" in screen_text(app)
         await pilot.press("w")
-        assert opened == ["https://github.com/nekdo/proj/job/2"]
+        assert opened == ["https://github.com/someone/proj/job/2"]
         await pilot.press("v")
-        assert not page.show_pipeline and "KONTROLY CI" in screen_text(app)
+        assert not page.show_pipeline and "CI CHECKS" in screen_text(app)
 
 
 def test_duration_and_fit_helpers() -> None:
@@ -359,11 +361,11 @@ async def test_pipeline_view_stages_long_edges_and_navigation(
             await pilot.press(key)
         assert view.selected_job is not None
         view.selected = (0, 1)
-        await pilot.press("enter")  # job s kroky se rozbalí
+        await pilot.press("enter")  # a job with steps expands
         await pilot.pause()
         assert "krok B" in screen_text(app)
         view.selected = (0, 0)
-        await pilot.press("enter")  # job bez kroků se nerozbaluje
+        await pilot.press("enter")  # a job without steps does not expand
         await pilot.press("escape")
         assert isinstance(app.screen, DetailScreen)
 
@@ -388,7 +390,7 @@ async def test_forge_supplied_names_cannot_inject_terminal_escapes(
 
 
 async def test_publish_opens_from_dashboard(tmp_path: Path) -> None:
-    """#219: p vede na Odeslání oprav i z přehledu, ne jen z karty repa."""
+    """#219: p leads to Publishing fixes from the overview too, not only from the repo card."""
     rb, _bare = fix_repo(tmp_path)
     app = make_app(tmp_path, result=result_for(rb.path))
     async with app.run_test(size=(120, 40)) as pilot:
@@ -401,7 +403,7 @@ async def test_publish_opens_from_dashboard(tmp_path: Path) -> None:
 async def test_status_arriving_after_the_page_closed_is_only_remembered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Stav doběhne až po zavření stránky (Esc hned po `p`): nesmí spadnout na chybějící widgety."""
+    """The status arrives only after the page is closed (Esc right after `p`): must not crash on missing widgets."""
     from repo_doctor import publish
 
     app = make_app(tmp_path)
@@ -412,9 +414,9 @@ async def test_status_arriving_after_the_page_closed_is_only_remembered(
         app.push_screen(screen)
         await pilot.pause()
         await app.workers.wait_for_complete()
-        status = publish.PublishStatus(local_note="bez opravné větve")
+        status = publish.PublishStatus(local_note="no fix branch")
         monkeypatch.setattr(publish, "publish_status", AsyncMock(return_value=status))
-        # načítání ve vlákně doběhne až po zavření stránky (dřív NoMatches: '#pub-head')
+        # loading in a thread finishes only after the page is closed (formerly NoMatches: '#pub-head')
         body = getattr(PublishScreen.load, "__wrapped__")  # noqa: B009
         assert await run_after_close(app, pilot, screen, body) == []
         assert app.publish_cache[path] is status

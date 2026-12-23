@@ -9,7 +9,7 @@ from tests.factory import RepoBuilder, fake_generic_secret, healthy_python_repo
 from tests.helpers import run
 from tests.timing import cpu_budget
 
-# Manifesty, HCL a playbooky jsou jen text pro detektor – nic se nenasazuje ani nespouští.
+# Manifests, HCL and playbooks are only text for the detector – nothing is deployed or run.
 
 CHECK = "iac-risks"
 
@@ -65,7 +65,7 @@ spec:
 def test_healthy_repo_and_safe_manifest(tmp_path: Path) -> None:
     rb = healthy_python_repo(tmp_path / "ok")
     rb.write("k8s/web.yaml", K8S_SAFE)
-    rb.write("config.yml", "apiVersion: 1\nkind: Config\nname: x\n")  # ne Kubernetes objekt
+    rb.write("config.yml", "apiVersion: 1\nkind: Config\nname: x\n")  # not a Kubernetes object
     rb.write("main.tf", 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n').commit()
     assert run(CHECK, rb.path) == []
 
@@ -241,7 +241,7 @@ def test_hostile_yaml_stays_fast(tmp_path: Path) -> None:
     rb.write("roles/x/tasks/main.yml", bomb + "\nt: *a9\n")
     rb.write("big.tf", ('resource "a" "b" {\n' + '  x = "{{{{"\n' * 5000) * 3)
     rb.commit()
-    # čas procesoru (ne hodin): vytížený stroj test neshodí, nechráněná bomba trvá řádově déle
+    # CPU time (not wall clock): a busy machine does not fail the test, an unguarded bomb takes orders of magnitude longer
     started = time.process_time()
     run(CHECK, rb.path)
     run("compose-risks", rb.path)
@@ -297,7 +297,7 @@ def test_docker_hygiene_new_rules(tmp_path: Path) -> None:
     rules = sorted((f.key.split(":")[1], f.location.line) for f in findings)
     assert rules == [
         ("chmod-777", 2),
-        ("digest", 1),  # FROM s tagem bez digestu (supply chain, #169)
+        ("digest", 1),  # FROM with a tag but no digest (supply chain, #169)
         ("expose-22", 6),
         ("insecure-download", 3),
         ("insecure-download", 4),
@@ -311,7 +311,7 @@ def test_docker_curl_k_by_options_and_repeated_expose(tmp_path: Path) -> None:
     for command in (
         "curl -okernel.tgz https://example.invalid/k.tgz",
         "curl -dkey=1 https://example.invalid/api",
-        "curl -ukarel:x https://example.invalid/",
+        "curl -ukevin:x https://example.invalid/",
         "curl -o k https://example.invalid/k",
         "curl -H 'X-k: 1' https://example.invalid/",
         "curl -fsSL https://example.invalid/ -- -k",

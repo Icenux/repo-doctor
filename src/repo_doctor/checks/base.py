@@ -1,4 +1,4 @@
-"""Společné rozhraní kontrol a kontext repozitáře."""
+"""Common interface of checks and the repository context."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from repo_doctor.config import Config
 from repo_doctor.discovery import matches_any
 from repo_doctor.ecosystem import Ecosystem, detect
 from repo_doctor.gitwrap import Git, StatusSummary
-from repo_doctor.i18n import _
 from repo_doctor.models import (
     Category,
     Confidence,
@@ -31,12 +30,12 @@ if TYPE_CHECKING:
 
 
 class SkipCheck(Exception):
-    """Kontrolu nelze provést (offline, bez hostingu…). Zpráva je důvod pro uživatele."""
+    """The check cannot run (offline, no hosting…). The message is the reason shown to the user."""
 
 
 @dataclass
 class RepoContext:
-    """Vše, co kontrola potřebuje vědět o repozitáři. Líné, cachované, jen čtení."""
+    """Everything a check needs to know about the repository. Lazy, cached, read-only."""
 
     path: Path
     name: str
@@ -48,20 +47,22 @@ class RepoContext:
     remotes: list[RemoteInfo] = field(default_factory=list)
     forge_name: str | None = None
     forge_snapshot: ForgeSnapshot | None = None
-    forge_status: str | None = None  # důvod, proč data hostingu chybí
+    forge_status: str | None = None  # why hosting data is missing
     visibility: Visibility = "unknown"
     deps: DepsData | None = None
     deps_status: str | None = None
-    noreply_email: str | None = None  # noreply adresa uživatele na hostingu (z API)
+    noreply_email: str | None = None  # the user's noreply address on the hosting (from the API)
     action_shas: dict[str, str] = field(default_factory=dict)  # "owner/repo@ref" → commit SHA
-    # otisky vymyšlených hodnot od gitleaksu, které se nehlásí (počítají se v reportu)
+    # fingerprints of made-up values from gitleaks that are not reported (counted in the report)
     hidden_fakes: set[str] = field(default_factory=set)
-    hosting_only: bool = False  # kopie repa z hostingu v mezipaměti (`repo_doctor.mirrors`)
+    hosting_only: bool = (
+        False  # copy of a repo from the hosting in the cache (`repo_doctor.mirrors`)
+    )
 
-    # -- soubory --------------------------------------------------------
+    # -- files -----------------------------------------------------------
     @cached_property
     def all_files(self) -> list[str]:
-        """Sledované soubory + nesledované neignorované (bez ignore_paths z konfigurace)."""
+        """Tracked files + untracked non-ignored ones (without ignore_paths from the config)."""
         files = self.git.ls_files(untracked=True)
         ignore = self.config.ignore_paths
         return [f for f in files if not (ignore and matches_any(f, ignore))]
@@ -98,11 +99,11 @@ class RepoContext:
 
     @cached_property
     def default_branch_view(self) -> tuple[str, str] | None:
-        """(ref, název) výchozí větve, je-li checkout na jiné větvi a jiném commitu; jinak None.
+        """(ref, name) of the default branch if the checkout is on another branch and commit; otherwise None.
 
-        Přednost má větev na remote (`origin/main`): workflow spouštěná událostmi jako
-        `pull_request_target` nebo `schedule` běží v podobě z výchozí větve na hostingu.
-        Čte se jen přes `git ls-tree` / `git cat-file`, žádný checkout.
+        The remote branch takes precedence (`origin/main`): workflows triggered by events such as
+        `pull_request_target` or `schedule` run in their form from the default branch on the hosting.
+        Read only via `git ls-tree` / `git cat-file`, no checkout.
         """
         name = self.default_branch
         if not name or self.git.current_branch() == name:
@@ -116,7 +117,7 @@ class RepoContext:
         return None
 
     def read_ref_text(self, ref: str, rel: str, limit_kb: int | None = None) -> str | None:
-        """Obsah souboru z jiného commitu (None pro binární, příliš velký nebo chybějící)."""
+        """File content from another commit (None for binary, too large or missing)."""
         limit = (limit_kb or self.config.limits.max_file_kb) * 1024
         data = self.git.show_file(ref, rel)
         if data is None or len(data) > limit or b"\0" in data[:8192]:
@@ -131,7 +132,7 @@ class RepoContext:
         return any(n.lower() in lowered for n in names) or any(self.exists(n) for n in names)
 
     def read_text(self, rel: str, limit_kb: int | None = None) -> str | None:
-        """Obsah souboru z pracovního stromu (None pro binární, příliš velké nebo chybějící)."""
+        """File content from the working tree (None for binary, too large or missing)."""
         target = self.path / rel
         limit = (limit_kb or self.config.limits.max_file_kb) * 1024
         try:
@@ -146,27 +147,27 @@ class RepoContext:
 
 
 class Check:
-    """Základ kontroly. Podtřída nastaví metadata a implementuje `run`."""
+    """Base of a check. A subclass sets the metadata and implements `run`."""
 
     id: ClassVar[str]
     title: ClassVar[str]
     severity: ClassVar[Severity]
     category: ClassVar[Category]
     fixable: ClassVar[bool] = False
-    network: ClassVar[bool] = False  # vyžaduje síť (v offline režimu přeskočeno)
-    needs_forge: ClassVar[bool] = False  # vyžaduje data připojeného hostingu
-    # hodnotí lokální práci (změny, větve, stashe, hooky) – u repa jen z hostingu nemá smysl
+    network: ClassVar[bool] = False  # needs the network (skipped in offline mode)
+    needs_forge: ClassVar[bool] = False  # needs data from the connected hosting
+    # rates local work (changes, branches, stashes, hooks) – pointless for a hosting-only repo
     local_only: ClassVar[bool] = False
 
     def run(self, repo: RepoContext) -> list[Finding]:
         raise NotImplementedError
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """Navrhne opravu. Nesmí nic měnit – jen vrací Patch."""
+        """Proposes a fix. Must not change anything – only returns a Patch."""
         return None
 
     def fixes(self, repo: RepoContext, findings: list[Finding]) -> list[Patch]:
-        """Všechny varianty opravy (výchozí: jediná z `fix`). Uživatel vybere nejvýš jednu."""
+        """All fix variants (default: the single one from `fix`). The user picks at most one."""
         patch = self.fix(repo, findings)
         return [patch] if patch is not None else []
 
@@ -191,7 +192,7 @@ class Check:
             check_id=self.id,
             severity=severity or self.severity,
             category=self.category,
-            title=title or _(self.title),
+            title=title or self.title,
             message=message,
             confidence=confidence,
             location=Location(path=path, line=line, commit=commit, commit_date=commit_date),
@@ -203,34 +204,32 @@ class Check:
         )
 
     def incomplete(self, what: str, *, part: str = "", severity: Severity | None = None) -> Finding:
-        """Nález „nekompletní sken“ – kontrola narazila na časový limit nebo část nemohla projít.
+        """An "incomplete scan" finding – the check hit a time limit or could not get through a part.
 
-        `part` odliší víc takových nálezů jedné kontroly (stabilní klíč pro allowlist).
-        U bezpečnostní kontroly je výchozí závažnost MED (kategorie Bezpečnost): repo „bez
-        nálezů“ pak nesmí vypadat čistě, protože neprověřená část mohla tajemství skrývat.
-        `severity=LOW` předá kontrola, jejíž neúplnost žádný nález neskrývá (nálezy už hlásí).
+        `part` tells apart several such findings of one check (stable key for the allowlist).
+        For a security check the default severity is MED (Security category): a repo "without
+        findings" must not look clean then, because the unchecked part could hide secrets.
+        `severity=LOW` is passed by a check whose incompleteness hides no finding (it reports them already).
         """
         security = self.category is Category.SECURITY
         return Finding(
             check_id=INCOMPLETE_ID,
             severity=severity or (Severity.MEDIUM if security else Severity.LOW),
             category=Category.SECURITY if security else Category.MAINTENANCE,
-            title=_("Nekompletní sken"),
+            title="Incomplete scan",
             message=f"{self.id}: {what}",
             key=f"{self.id}:{part}" if part else self.id,
         )
 
     def unparsable(self, paths: list[str], *, severity: Severity | None = None) -> Finding:
-        """`scan-incomplete` pro soubory, které nejde naparsovat (#191).
+        """`scan-incomplete` for files that cannot be parsed (#191).
 
-        Soubor s konfliktními značkami nebo překlepem by jinak vypadal čistě, i když kontrola
-        jeho obsah vůbec neviděla.
+        A file with conflict markers or a typo would otherwise look clean, even though the check
+        never saw its content.
         """
         shown = ", ".join(paths[:5]) + (" …" if len(paths) > 5 else "")
         finding = self.incomplete(
-            _("nejde naparsovat ({count}), obsah se nezkontroloval celý: {files}").format(
-                count=len(paths), files=shown
-            ),
+            f"cannot be parsed ({len(paths)}), the content was not fully checked: {shown}",
             part="unparsable",
             severity=severity,
         )
@@ -247,7 +246,7 @@ REGISTRY: dict[str, type[Check]] = {}
 
 def register[C: type[Check]](cls: C) -> C:
     if cls.id in REGISTRY and REGISTRY[cls.id] is not cls:
-        raise ValueError(_("duplicitní id kontroly: {id}").format(id=cls.id))
+        raise ValueError(f"duplicate check id: {cls.id}")
     REGISTRY[cls.id] = cls
     return cls
 

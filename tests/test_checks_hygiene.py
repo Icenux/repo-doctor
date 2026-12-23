@@ -58,16 +58,16 @@ def test_alternative_names(tmp_path: Path) -> None:
 def test_gitignore_incomplete_by_ecosystem(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("package.json", "{}").write("pyproject.toml", "[project]\nname='x'\n")
-    rb.write(".gitignore", "node_modules\n# komentář\n").commit()
+    rb.write(".gitignore", "node_modules\n# comment\n").commit()
     (f,) = run("gitignore-incomplete", rb.path)
     missing = f.data["missing"]
     assert isinstance(missing, list)
     assert ".env" in missing and "__pycache__/" in missing and ".venv/" in missing
     assert "node_modules/" not in missing
-    assert f.severity is Severity.LOW  # .env v repu neleží – jen prevence (#197)
+    assert f.severity is Severity.LOW  # .env is not in the repo – prevention only (#197)
     (rb.path / ".env").write_text("A=1\n")
     (f,) = run("gitignore-incomplete", rb.path)
-    assert f.severity is Severity.MEDIUM  # neignorovaný .env opravdu leží v pracovním stromu
+    assert f.severity is Severity.MEDIUM  # a non-ignored .env really is in the working tree
 
 
 def test_gitignore_incomplete_low_when_env_present(tmp_path: Path) -> None:
@@ -99,8 +99,8 @@ def test_large_files_tree_and_history(tmp_path: Path) -> None:
     assert findings["big.dat"].severity is Severity.MEDIUM
     assert findings["app.zip"].severity is Severity.LOW
     assert "lfs.bin" not in findings
-    assert "v historii" in findings["old.iso"].message
-    assert run("large-files", rb.path) == []  # výchozí limit 5 MB, 1 MB binárky
+    assert "in history" in findings["old.iso"].message
+    assert run("large-files", rb.path) == []  # default limit 5 MB, 1 MB binaries
 
 
 def test_large_files_empty_repo(tmp_path: Path) -> None:

@@ -1,6 +1,6 @@
-"""SBOM ve formátu CycloneDX 1.5 (JSON) z lockfilů, které už parsuje `deps-vulnerable`.
+"""CycloneDX 1.5 (JSON) SBOM from the lockfiles that `deps-vulnerable` already parses.
 
-Bez síťových dotazů – licence se doplní jen tehdy, když jsou v cache odpovědí registrů.
+No network requests – licenses are filled in only when they are in the registry response cache.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from repo_doctor import __version__, paths
 from repo_doctor.deps import Dependency, DepsData, collect
 from repo_doctor.gitwrap import Git
 from repo_doctor.httpclient import ResponseCache
-from repo_doctor.i18n import _
 from repo_doctor.licenses import cached_license, normalize, project_license
 
 FORMATS = ("cyclonedx-json",)
@@ -124,10 +123,10 @@ def build(
 
 
 def sbom_for_repo(path: Path, *, now: datetime | None = None) -> dict[str, Any]:
-    """SBOM repa z pracovního stromu (sledované soubory). Nic nemění, nepoužívá síť."""
+    """The repo's SBOM from the working tree (tracked files). Changes nothing, uses no network."""
     git = Git(path)
     if git.dubious_ownership():
-        raise ValueError(_("repo patří jinému uživateli (safe.directory) – nelze číst"))
+        raise ValueError("the repository belongs to another user (safe.directory) – cannot be read")
     files = git.ls_files()
 
     def read(rel: str) -> str | None:
@@ -147,7 +146,7 @@ def sbom_for_repo(path: Path, *, now: datetime | None = None) -> dict[str, Any]:
 
 
 def write_sbom(path: Path, output: Path) -> Path:
-    """Zapíše SBOM do nového souboru – existující soubor nikdy nepřepíše."""
+    """Write the SBOM to a new file – never overwrites an existing file."""
     doc = sbom_for_repo(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x", encoding="utf-8") as fh:

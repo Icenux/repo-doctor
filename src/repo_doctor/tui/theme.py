@@ -1,4 +1,4 @@
-"""Paleta „Triáž“ – jediné téma: černé pozadí, obrysy a texty v zelené #00aa00."""
+"""The "Triage" palette – the only theme: black background, outlines and texts in green #00aa00."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ class Palette:
     selection: str
     text: str
     muted: str
-    dim: str  # potlačený (nuly)
+    dim: str  # muted (zeros)
     border: str
     accent: str
     high: str
@@ -37,9 +37,9 @@ class Palette:
         return self.high if score < 40 else self.med if score < 70 else self.ok
 
 
-# Jediné téma (#89): černé pozadí a základní zelená #00aa00 pro obrysy a texty.
-# Barvy severit zůstávají rozlišitelné (červená / jantarová / modrá), jinak by se z nálezů
-# nedalo poznat, co hoří. Všechny texty mají na černé kontrast ≥ 4.5:1 (WCAG AA).
+# The only theme (#89): black background and base green #00aa00 for outlines and texts.
+# Severity colours stay distinguishable (red / amber / blue), otherwise the findings would not
+# show what is on fire. All texts have a contrast ≥ 4.5:1 on black (WCAG AA).
 BASE_GREEN = "#00aa00"
 PALETTE = Palette(
     background="#000000",

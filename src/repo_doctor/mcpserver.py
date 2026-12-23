@@ -1,12 +1,12 @@
-"""Režim MCP serveru (`repo-doctor mcp`) – nad stejným jádrem jako TUI a CLI.
+"""MCP server mode (`repo-doctor mcp`) – on the same core as the TUI and CLI.
 
-Výchozí stav je jen čtení: server nic neopravuje, nefetchuje, neklonuje a nepoužívá síť
-(`[mcp] network = false` → sken je offline). Nástroje vidí jen repa pod sledovanými složkami
-(`[mcp] restrict_to_roots`). Zápisové nástroje (`[mcp] writes`: opravná větev, allowlist,
-fast-forward, push + PR) se zapínají po jednom; vypnutý se vůbec neregistruje. Každý má
-`confirm=false` = jen náhled. Výstupy jsou strukturované (pydantic), stránkované a omezené
-velikostí; tajemství a e-maily v nich jsou maskované stejně jako v reportech (nálezy je nesou
-už maskované, navíc vše prochází redakčním registrem).
+Read-only by default: the server fixes nothing and does not fetch, clone or use the network
+(`[mcp] network = false` → the scan is offline). Tools see only repos under the watched folders
+(`[mcp] restrict_to_roots`). Write tools (`[mcp] writes`: fix branch, allowlist,
+fast-forward, push + PR) are enabled one by one; a disabled one is not registered at all.
+Each has `confirm=false` = preview only. Outputs are structured (pydantic), paginated and
+size-limited; secrets and e-mails in them are masked the same way as in reports (findings
+carry them already masked, and everything also passes through the redaction registry).
 """
 
 from __future__ import annotations
@@ -26,7 +26,6 @@ from repo_doctor import (
     checkdocs,
     fixes,
     history,
-    i18n,
     paths,
     publish,
     secrets_scan,
@@ -74,10 +73,10 @@ if TYPE_CHECKING:
 MAX_LIMIT = 100
 MAX_TEXT = 500
 MAX_PREVIEW = 8000
-MAX_DATA_KEYS = 30  # pole `data` jednoho nálezu
-MAX_DATA_ITEMS = 50  # položky seznamu v `data`, otisky jedné skupiny
-# klíč verdiktu ověření tokenu v `Finding.data` (= `liveness.DATA_KEY`); modul `liveness` se
-# sem schválně nenačítá – MCP server tokeny nikdy neověřuje (#258)
+MAX_DATA_KEYS = 30  # `data` fields of one finding
+MAX_DATA_ITEMS = 50  # list items in `data`, fingerprints of one group
+# key of the token verification verdict in `Finding.data` (= `liveness.DATA_KEY`); the
+# `liveness` module is deliberately not imported here – the MCP server never verifies tokens (#258)
 LIVENESS_KEY = "liveness"
 StateFilter = Literal[
     "all",
@@ -93,13 +92,13 @@ StateFilter = Literal[
 
 
 def _safe_diff(diff: str) -> str:
-    """Náhled změn pro klienta: řádky, které vypadají jako tajemství (i kontextové), se schovají.
+    """Change preview for the client: lines that look like secrets (context too) are hidden.
 
-    `redact` zná jen hodnoty, které už scanner našel; diff ale nese i okolní řádky souboru."""
+    `redact` only knows values the scanner already found, but the diff also has nearby lines."""
     out: list[str] = []
     for line in diff.splitlines():
-        # kontroluje se tělo každého řádku, i „hlavičkového“: odstraněný řádek `-- KEY=…` vypadá
-        # v diffu jako `---…` a při rozlišování hlaviček by se přeskočil
+        # the body of every line is checked, even a "header" one: a removed line `-- KEY=…`
+        # looks like `---…` in the diff and would be skipped if headers were told apart
         body = line[1:] if line[:1] in "+- " else line
         if next(secrets_scan.scan_line(body, "x.env", 0), None):
             out.append(f"{line[:1]}[line hidden: possible secret]")
@@ -113,13 +112,13 @@ def _text(value: str | None, limit: int = MAX_TEXT) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-# e-mailová adresa v libovolném textu (data nálezů, jména autorů, důvody allowlistu…)
+# e-mail address in any text (finding data, author names, allowlist reasons…)
 _EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
 def _safe(value: str | None, limit: int = MAX_TEXT) -> str:
-    """Jako `_text`, navíc maskuje e-maily (`u***@domena`) – pro pole, která nesestavila
-    kontrola s maskováním sama (data nálezů, údaje z hostingu, záznamy allowlistu)."""
+    """Like `_text`, but also masks e-mails (`u***@domain`) – for fields not built by a check
+    that does its own masking (finding data, hosting data, allowlist entries)."""
     return _text(_EMAIL.sub(lambda m: mask_email(m.group(0)), redact(value or "")), limit)
 
 
@@ -135,7 +134,7 @@ def _safe_data(data: dict[str, str | int | list[str]]) -> dict[str, str | int | 
     return out
 
 
-# ------------------------------------------------------------------ modely výstupů
+# ------------------------------------------------------------------ output models
 class Page(BaseModel):
     total: int = Field(description="Number of matching items before paging.")
     offset: int
@@ -393,11 +392,6 @@ class ScanSummaryOut(BaseModel):
     medium: int = 0
     low: int = 0
     health: int | None = None
-    language: str | None = Field(
-        default=None,
-        description="Language of the finding texts (they are written at scan time); "
-        "null for a scan saved by an older version.",
-    )
     warnings: list[str] = Field(default_factory=list)
     started_at: str | None = None
     cancelled: bool = False
@@ -423,7 +417,7 @@ class CheckExplanation(BaseModel):
     title: str
     severity: str
     category: str
-    text: str = Field(description="Markdown documentation (in the server's language).")
+    text: str = Field(description="Markdown documentation.")
 
 
 class AllowEntryOut(BaseModel):
@@ -501,7 +495,7 @@ class SetupOut(BaseModel):
     mcp: MCPSettingsOut
 
 
-# ------------------------------------------------------------------ jádro
+# ------------------------------------------------------------------ core
 def _page(total: int, offset: int, limit: int) -> Page:
     limit = max(1, min(limit, MAX_LIMIT))
     offset = max(0, offset)
@@ -575,7 +569,7 @@ def _score_breakdown(repo: RepoResult) -> ScoreBreakdown | None:
 
 def _hosting(repo: RepoResult) -> HostingOut | None:
     info = repo.forge_info
-    if "ci" not in info:  # jen po online skenu s připojeným hostingem
+    if "ci" not in info:  # only after an online scan with a connected hosting
         return None
 
     def num(key: str) -> int | None:
@@ -653,13 +647,13 @@ def _sev(value: str | None) -> Severity | None:
 
 
 class RepoDoctorTools:
-    """Logika nástrojů nezávislá na MCP (testovatelná přímo)."""
+    """Tool logic independent of MCP (directly testable)."""
 
     def __init__(
         self,
         config: Config,
         *,
-        load: Callable[[], ScanResult | None] = history.load_last_scan,
+        load: Callable[[], ScanResult | None] = history.load_current_scan,
         save: Callable[[ScanResult], object] | None = history.save_last_scan,
         store: ConfigStore | None = None,
         watch: bool = False,
@@ -671,7 +665,7 @@ class RepoDoctorTools:
         self._save = save
         self._history = scan_history
         self._result: ScanResult | None = None
-        # watch: dlouho běžící server hlídá změny souborů, které mezitím udělala aplikace (TUI)
+        # watch: the long-running server notices file changes the app (TUI) made meanwhile
         self._watch = watch
         self._config_stamp = self._stamp(store.path) if watch and store else None
         self._result_stamp: tuple[int, int] | None = None
@@ -686,12 +680,12 @@ class RepoDoctorTools:
 
     @property
     def config(self) -> Config:
-        """Aktuální nastavení; změnil-li `config.toml` někdo jiný (TUI), načte se znovu."""
+        """Current settings; if someone else (the TUI) changed `config.toml`, it is reloaded."""
         if self._watch and self._store is not None:
             stamp = self._stamp(self._store.path)
             if stamp != self._config_stamp:
                 self._config_stamp = stamp
-                # neplatný soubor (rozepsaná úprava) = zůstane poslední platné nastavení
+                # invalid file (edit in progress) = the last valid settings stay
                 with contextlib.suppress(ConfigError):
                     self._config = self._store.load()
         return self._config
@@ -720,7 +714,7 @@ class RepoDoctorTools:
         return result
 
     def _under_roots(self, path: str | Path) -> bool:
-        """Je cesta ve sledované složce (nebo je to ta složka)? Symlinky se rozbalí."""
+        """Is the path in a watched folder (or that folder itself)? Symlinks are resolved."""
         target = Path(path).expanduser().resolve()
         return any(
             target.is_relative_to(root.expanded.resolve())
@@ -731,7 +725,7 @@ class RepoDoctorTools:
     def _visible(self) -> list[RepoResult]:
         repos = list(self._require().repos)
         if self.config.mcp.restrict_to_roots:
-            # repa jen z hostingu jsou kopie v mezipaměti (mimo složky), čtení je v pořádku
+            # hosting-only repos are cached copies (outside the folders), reading them is fine
             repos = [r for r in repos if r.hosting_only or self._under_roots(r.path)]
         return repos
 
@@ -743,7 +737,7 @@ class RepoDoctorTools:
             raise ValueError(f"Repository name {repo!r} is ambiguous – pass the full path.")
         return matches[0]
 
-    # -- nástroje
+    # -- tools
     def list_repos(
         self,
         root: str | None = None,
@@ -816,7 +810,7 @@ class RepoDoctorTools:
         )
 
     def _local_repo(self, r: RepoResult) -> Path | None:
-        """Lokální klon, ze kterého jde číst stav gitu (ne kopie z hostingu, ne cizí repo)."""
+        """Local clone whose git state can be read (not a hosting copy, not a foreign repo)."""
         if r.hosting_only or r.untrusted_owner:
             return None
         path = Path(r.path)
@@ -826,7 +820,7 @@ class RepoDoctorTools:
         path = self._local_repo(r)
         if path is None:
             return None
-        st = sync.status(path)  # bez fetch: jen místní refy
+        st = sync.status(path)  # no fetch: local refs only
         return SyncOut(
             state=st.state,
             upstream=_text(st.upstream, 200) or None,
@@ -933,7 +927,7 @@ class RepoDoctorTools:
 
     @staticmethod
     def _sorted(pairs: list[tuple[RepoResult, Finding]]) -> list[Finding]:
-        """Pořadí jako `findings` (od nejzávažnějšího, pak podle kontroly)."""
+        """Same order as `findings` (most severe first, then by check)."""
         return [f for _r, f in sorted(pairs, key=lambda p: (-p[1].severity.rank, p[1].check_id))]
 
     def _findings(
@@ -958,17 +952,8 @@ class RepoDoctorTools:
         s = ScanResult(repos=visible).summary(self.config.limits.no_pulse_days)
         warnings = [_text(w, 300) for w in result.warnings[:20]]
         delta, since, until = self._delta()
-        # texty nálezů jsou v jazyce skenu (psát ho mohlo TUI nebo plánovaný sken v jiném jazyce)
-        current = i18n.language()
-        if result.language and result.language != current:
-            warnings.insert(
-                0,
-                f"Finding texts are in '{result.language}' (language of the saved scan); "
-                f"call the `scan` tool to get them in '{current}'.",
-            )
         return ScanSummaryOut(
             available=True,
-            language=result.language or None,
             finished_at=(result.finished_at or result.started_at).isoformat(),
             offline=result.offline,
             repos=s.repos,
@@ -994,10 +979,11 @@ class RepoDoctorTools:
         )
 
     def _delta(self) -> tuple[dict[str, int], str | None, str | None]:
-        """Změna mezi posledními dvěma zaznamenanými skeny (panel „Od včerejška“ v aplikaci).
+        """Change between the last two recorded scans (the "since yesterday" panel in the app).
 
-        Historie má jen součty za všechna repa. Když server vidí jen část rep
-        (`restrict_to_roots`), rozdíl by prozradil pohyb v repech mimo rozsah – proto se nevrací."""
+        History only has totals across all repos. When the server sees only some repos
+        (`restrict_to_roots`), the difference would reveal activity in repos out of scope,
+        so it is not returned."""
         current_result = self.result()
         if current_result is not None and len(self._visible()) != len(current_result.repos):
             return {}, None, None
@@ -1087,7 +1073,8 @@ class RepoDoctorTools:
     ) -> AllowlistOut:
         entries = list(self.config.allowlist)
         if self.config.mcp.restrict_to_roots:
-            # záznam pro konkrétní repo jen tehdy, když je repo vidět; obecné (bez repa) vždy
+            # an entry for a specific repo only if that repo is visible;
+            # general ones (no repo) always
             result = self.result()
             names = {r.name for r in self._visible()} if result is not None else set()
             entries = [e for e in entries if e.repo is None or e.repo in names]
@@ -1173,7 +1160,7 @@ class RepoDoctorTools:
             ),
         )
 
-    # -- zápisy (každý jde zapnout zvlášť v `[mcp] writes`; bez confirm=true jen náhled)
+    # -- writes (each is enabled separately in `[mcp] writes`; without confirm=true: preview)
     def _write_target(self, action: MCPWrite, repo: str) -> RepoResult:
         if action not in self.config.mcp.writes:
             raise ValueError(
@@ -1186,7 +1173,7 @@ class RepoDoctorTools:
                 f"{repo!r} exists only on the hosting (scanned from a cached copy); "
                 "clone it into a watched folder to change it."
             )
-        if not self._under_roots(r.path):  # zápis nikdy mimo sledované složky
+        if not self._under_roots(r.path):  # never write outside the watched folders
             raise ValueError(f"{repo!r} is outside the watched folders; refusing to change it.")
         return r
 
@@ -1210,7 +1197,7 @@ class RepoDoctorTools:
         except (GitError, OSError) as err:
             raise ValueError(f"Fixes cannot be prepared: {_text(str(err), 300)}") from err
         selected: list[Patch] = []
-        for patch in patches:  # od každé kontroly první varianta, jako výchozí volba v TUI
+        for patch in patches:  # the first variant of each check, like the default choice in the TUI
             if (not check_ids or patch.check_id in check_ids) and all(
                 patch.check_id != p.check_id for p in selected
             ):
@@ -1221,7 +1208,7 @@ class RepoDoctorTools:
                 for b in planned.blocked
                 if not check_ids or b.check_id in check_ids
             ]
-            if blocked:  # opravitelné nálezy, jejichž oprava nejde udělat (#201)
+            if blocked:  # fixable findings whose fix cannot be made (#201)
                 raise ValueError(_text("No fix can be made: " + " | ".join(blocked), 600))
             raise ValueError("No automatically fixable findings match (see `repo_findings`).")
         ids = ", ".join(p.check_id for p in selected)
@@ -1258,7 +1245,8 @@ class RepoDoctorTools:
         if finding is None:
             raise ValueError("Unknown fingerprint – take it from `repo_findings`.")
         if finding.category is Category.SECURITY:
-            # allowlist umlčí i pre-push hlídače, takže by šel řetězem obejít (allowlist → publish)
+            # the allowlist also silences the pre-push guard, so chaining could bypass it
+            # (allowlist → publish)
             raise ValueError(
                 "Security findings can't be allowlisted over MCP – the user decides that "
                 "in the repo-doctor app (finding card, key a)."
@@ -1273,7 +1261,8 @@ class RepoDoctorTools:
             )
         store = self._store or ConfigStore()
         try:
-            # vždy znovu z disku: TUI nebo editor mohl config.toml mezitím změnit (a zápisy vypnout)
+            # always re-read from disk: the TUI or an editor may have changed config.toml
+            # meanwhile (and disabled writes)
             fresh = store.load()
             if "allowlist" not in fresh.mcp.writes:
                 raise ValueError(
@@ -1294,7 +1283,7 @@ class RepoDoctorTools:
     def sync_ff(self, repo: str, confirm: bool = False) -> WriteOut:
         r = self._write_target("sync", repo)
         path = Path(r.path)
-        st = sync.status(path)  # bez fetch: jen to, co už je staženo
+        st = sync.status(path)  # no fetch: only what is already downloaded
         if not st.can_fast_forward:
             raise ValueError(
                 _text(st.reason or f"Nothing to fast-forward (state: {st.state}).", 300)
@@ -1302,7 +1291,8 @@ class RepoDoctorTools:
         files = ", ".join(st.files[:20])
         summary = f"Fast-forward of {st.branch} by {st.behind} commit(s)."
         if st.kept:
-            # oprava env-committed: git by soubor smazal, sync ho vrátí z původního commitu (#198)
+            # env-committed fix: git would delete the file, sync restores it from the original
+            # commit (#198)
             summary += f" Kept on disk although no longer tracked: {', '.join(st.kept[:10])}."
         if not confirm:
             return WriteOut(
@@ -1540,7 +1530,7 @@ def build_server(tools: RepoDoctorTools) -> MCPServer:
     @server.tool(annotations=ro)
     def explain_check(check_id: str) -> CheckExplanation:
         """Documentation of a check: what it detects, why it matters and how to fix it
-        (Markdown, in the server's language: Czech or English).
+        (Markdown).
 
         Example: explain_check(check_id="secrets-history")
         """

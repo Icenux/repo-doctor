@@ -1,4 +1,4 @@
-"""Pozastavení TUI pro program v terminálu, které se vždy vrátí."""
+"""Suspending the TUI for a terminal program, always resuming afterwards."""
 
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ from typing import Any
 
 @contextmanager
 def suspended(app: Any) -> Iterator[None]:
-    """Jako `App.suspend()`, ale obrazovka se obnoví i po výjimce.
+    """Like `App.suspend()`, but the screen is restored even after an exception.
 
-    Textual obnoví aplikaci jen po normálním konci bloku; výjimka uvnitř (např. chybějící
-    editor) nechala terminál prázdný a aplikace přestala reagovat. Výjimka se vyhodí znovu
-    až po obnovení."""
+    Textual restores the application only after a normal end of the block; an exception inside (e.g. a missing
+    editor) left the terminal empty and the application stopped responding. The exception is re-raised
+    only after restoring."""
     error: BaseException | None = None
     with app.suspend():
         try:

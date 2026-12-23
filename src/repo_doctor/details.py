@@ -1,7 +1,7 @@
-"""Detaily repa pro kartu a reporty: jazyky, velikost, závislosti, historie (#36).
+"""Repo details for the card and reports: languages, size, dependencies, history (#36).
 
-Všechno offline z gitu a souborů v HEAD. Data z hostingu doplní scanner ze snapshotu API.
-Selhání jednotlivého dotazu nic nezastaví – položka zůstane prázdná.
+Everything offline from git and the files in HEAD. Hosting data is added by the scanner from the API snapshot.
+A failing single query stops nothing – the item stays empty.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from repo_doctor.deps import DepsData, OsvEcosystem
 from repo_doctor.gitwrap import Git, GitError, TreeEntry
 from repo_doctor.models import AuthorCount, EcosystemInfo, LanguageShare, RepoDetails
 
-# Jen programovací a značkovací jazyky (jako lišta jazyků na GitHubu) – data (JSON, YAML)
-# a prostý text (Markdown) by podíl zkreslily.
+# Only programming and markup languages (like the language bar on GitHub) – data (JSON, YAML)
+# and plain text (Markdown) would distort the shares.
 EXTENSIONS: dict[str, str] = {
     ".py": "Python", ".pyi": "Python", ".ipynb": "Jupyter Notebook",
     ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript",
@@ -39,7 +39,7 @@ FILENAMES: dict[str, str] = {
     "gnumakefile": "Makefile",
     "justfile": "Just",
 }
-# cizí, generovaný nebo stažený kód do jazyků nepatří
+# third-party, generated or downloaded code does not count towards languages
 VENDORED = {
     "node_modules", "vendor", "third_party", "thirdparty", "dist", "build", "target",
     ".venv", "venv", "__pycache__", "site-packages", ".git",
@@ -56,7 +56,7 @@ ECOSYSTEM_NAMES: dict[OsvEcosystem, str] = {
     "NuGet": "dotnet",
     "Pub": "dart",
 }
-# podle souboru v repu: (ekosystém, správce balíčků)
+# by file in the repo: (ecosystem, package manager)
 MANAGERS: dict[str, tuple[str, str]] = {
     "uv.lock": ("python", "uv"),
     "poetry.lock": ("python", "poetry"),
@@ -108,7 +108,7 @@ def languages(entries: list[TreeEntry]) -> list[LanguageShare]:
 
 
 def ecosystems(files: list[str], deps: DepsData | None) -> list[EcosystemInfo]:
-    """Ekosystémy se správci balíčků a počty závislostí (přímé / všechny z lockfilů)."""
+    """Ecosystems with package managers and dependency counts (direct / all from lockfiles)."""
     infos: dict[str, EcosystemInfo] = {}
     for f in files:
         p = PurePosixPath(f)
@@ -154,7 +154,7 @@ def collect(
     license: str | None,
     now: datetime,
 ) -> RepoDetails:
-    """Detaily z gitu a souborů. Bez HEAD (prázdné repo) zůstane většina prázdná."""
+    """Details from git and files. Without HEAD (empty repo) most of it stays empty."""
     entries = _safe(lambda: git.ls_tree_sizes("HEAD")) or []
     details = RepoDetails(
         languages=languages(entries)[:TOP_LANGUAGES],

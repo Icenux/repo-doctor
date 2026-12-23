@@ -39,7 +39,7 @@ def test_symlinks_not_followed_by_default(tmp_path: Path) -> None:
     assert _names(discover([RootConfig(path=str(root))])) == []
     res = discover([RootConfig(path=str(root), follow_symlinks=True)])
     assert _names(res) == ["r1"]
-    # stejné repo dvěma cestami → jednou
+    # the same repo via two paths → once
     res = discover([RootConfig(path=str(root), follow_symlinks=True), RootConfig(path=str(real))])
     assert _names(res) == ["r1"]
 
@@ -74,8 +74,8 @@ def test_disabled_and_missing(tmp_path: Path) -> None:
         ]
     )
     assert res.repos == []
-    assert any("neexistuje" in w for w in res.warnings)
-    assert any("není složka" in w for w in res.warnings)
+    assert any("does not exist" in w for w in res.warnings)
+    assert any("is not a folder" in w for w in res.warnings)
 
 
 def test_skip_dirs_and_excludes(tmp_path: Path) -> None:
@@ -105,7 +105,7 @@ def test_permission_denied(tmp_path: Path) -> None:
     try:
         res = discover([RootConfig(path=str(tmp_path))])
         if os.geteuid() != 0:
-            assert any("oprávnění" in w for w in res.warnings)
+            assert any("Insufficient permissions" in w for w in res.warnings)
     finally:
         locked.chmod(0o755)
 

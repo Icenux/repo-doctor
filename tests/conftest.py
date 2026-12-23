@@ -7,10 +7,7 @@ from pathlib import Path
 
 import pytest
 
-# testy počítají s českými texty; musí být nastavené dřív, než se importuje repo_doctor
-os.environ["REPO_DOCTOR_LANG"] = "cs"
-
-from repo_doctor import i18n, netpolicy
+from repo_doctor import netpolicy
 from repo_doctor.gitwrap import (
     _allow_protocols,
     configure_ssh,
@@ -19,7 +16,7 @@ from repo_doctor.gitwrap import (
 )
 from repo_doctor.masking import REGISTRY
 
-os.environ["TZ"] = "UTC"  # deterministické časy ve snapshotech
+os.environ["TZ"] = "UTC"  # deterministic times in snapshots
 time.tzset()
 
 
@@ -27,7 +24,7 @@ time.tzset()
 def _isolated_env(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
-    """Každý test má vlastní XDG adresáře a HOME, nikdy nesahá na skutečnou konfiguraci."""
+    """Every test has its own XDG directories and HOME and never touches the real configuration."""
     home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
@@ -41,24 +38,24 @@ def _isolated_env(
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
-    # editor z prostředí vývojáře by měnil Nastavení i spouštěný příkaz; neexistující
-    # editor dá stejný výstup na každém stroji (i bez vi)
+    # the developer's editor from the environment would change Settings and the command run;
+    # a non-existent editor gives the same output on every machine (even without vi)
     monkeypatch.delenv("VISUAL", raising=False)
     monkeypatch.setenv("EDITOR", "repo-doctor-test-editor")
     configure_ssh(batch_mode=True)
     reset_ssh_cache()
     _allow_protocols()
     netpolicy.configure([])
-    # SSH sonda „testu připojení“ by šla do sítě – testy ji nahrazují explicitně
+    # the SSH probe of the "connection test" would go to the network – tests replace it explicitly
     monkeypatch.setattr("repo_doctor.sshhelp.run_probe", lambda url: None)
-    # gitleaks v PATH vývojáře by přepnul sken tajemství na jiný skener a výsledek sady by
-    # závisel na stroji; větev s gitleaks testují testy, které ho výslovně podvrhnou
+    # gitleaks in the developer's PATH would switch the secret scan to another scanner and the
+    # result of the suite would depend on the machine; the gitleaks branch is tested by tests
+    # that fake it explicitly
     monkeypatch.setattr("repo_doctor.secrets_scan.gitleaks_available", lambda: False)
     monkeypatch.setattr("repo_doctor.checks.secrets.gitleaks_available", lambda: False)
     yield
     REGISTRY.clear()
     reset_abort()
-    i18n.set_language("cs")
     configure_ssh(batch_mode=True)
     _allow_protocols()
     netpolicy.configure([])
@@ -71,7 +68,7 @@ def home() -> Path:
 
 @pytest.fixture
 def allow_file() -> Iterator[None]:
-    """Interní přepínač testů: povolí protokol `file` (lokální upstream bez sítě)."""
+    """Internal test switch: allows the `file` protocol (local upstream without network)."""
     _allow_protocols("file")
     yield
     _allow_protocols()

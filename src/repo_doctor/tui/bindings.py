@@ -1,4 +1,4 @@
-"""Převod registru zkratek (`repo_doctor.keymap`) na Textual Binding objekty."""
+"""Conversion of the shortcut registry (`repo_doctor.keymap`) to Textual Binding objects."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from repo_doctor.keymap import ACTIONS, LEGACY_KEYS, display_key, textual_keys
 
 
 def bindings(*contexts: str, priority: bool = False) -> list[Binding]:
-    # staré klávesy (#219) napřed: kdyby se se skutečnou klávesou potkaly, vyhraje skutečná
+    # old keys (#219) first: if they clashed with a real key, the real key wins
     out = [
         Binding(old, f"legacy_key('{action_id}', '{old}')", show=False)
         for ctx, old, action_id in LEGACY_KEYS

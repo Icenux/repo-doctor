@@ -1,4 +1,4 @@
-"""Veřejné repo s konfigurací infrastruktury (privátní IP, Tailscale, inventáře)."""
+"""Public repo with infrastructure configuration (private IPs, Tailscale, inventories)."""
 
 from __future__ import annotations
 
@@ -7,14 +7,13 @@ import re
 from pathlib import PurePosixPath
 
 from repo_doctor.checks.base import Check, RepoContext, SkipCheck, register
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
 from repo_doctor.secrets_scan import LOCKFILES
 
 IPV4 = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
 TS_HOST = re.compile(r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net\b", re.IGNORECASE)
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
-# Jen skutečně privátní rozsahy (RFC 1918) – `is_private` zahrnuje i masky, dokumentační rozsahy apod.
+# Only truly private ranges (RFC 1918) – `is_private` also includes masks, documentation ranges etc.
 PRIVATE_NETS = tuple(
     ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 )
@@ -50,9 +49,9 @@ def classify_ip(raw: str) -> str | None:
     except ValueError:
         return None
     if ip in TAILSCALE_NET:
-        return _("adresy 100.x (Tailscale)")
+        return "100.x addresses (Tailscale)"
     if any(ip in net for net in PRIVATE_NETS):
-        return _("privátní IP adresy")
+        return "private IP addresses"
     return None
 
 
@@ -63,9 +62,9 @@ def scan_infra(text: str) -> set[str]:
         if kind:
             kinds.add(kind)
     if TAILSCALE_V6.search(text):
-        kinds.add(_("adresy fd7a:115c:a1e0:: (Tailscale)"))
+        kinds.add("fd7a:115c:a1e0:: addresses (Tailscale)")
     elif ULA_V6.search(text):
-        kinds.add(_("privátní IPv6 (ULA)"))
+        kinds.add("private IPv6 (ULA)")
     if TS_HOST.search(text):
         kinds.add("hostname *.ts.net")
     return kinds
@@ -74,14 +73,14 @@ def scan_infra(text: str) -> set[str]:
 @register
 class PublicSensitive(Check):
     id = "public-sensitive"
-    title = N_("Veřejné repo obsahuje konfiguraci infrastruktury")
+    title = "Public repo contains infrastructure configuration"
     severity = Severity.HIGH
     category = Category.SECURITY
-    network = True  # viditelnost se zjišťuje z hostingu
+    network = True  # visibility comes from the hosting
 
     def run(self, repo: RepoContext) -> list[Finding]:
         if repo.visibility == "unknown":
-            raise SkipCheck(_("viditelnost repa na hostingu neznámá"))
+            raise SkipCheck("repo visibility on the hosting is unknown")
         if repo.visibility != "public":
             return []
         findings: list[Finding] = []
@@ -93,12 +92,14 @@ class PublicSensitive(Check):
             if not infra_name and p.suffix.lower() not in CONFIG_EXT:
                 continue
             text = repo.read_text(path) or ""
-            kinds = scan_infra(text)  # stav Terraformu hlásí env-committed i v privátním repu
+            kinds = scan_infra(
+                text
+            )  # Terraform state is reported by env-committed even in a private repo
             if not kinds:
                 continue
             findings.append(
                 self.finding(
-                    _("veřejné repo obsahuje {join} · {path}").format(
+                    "public repo contains {join} · {path}".format(
                         join=", ".join(sorted(kinds)), path=path
                     ),
                     path=path,

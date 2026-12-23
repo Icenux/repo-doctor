@@ -1,7 +1,7 @@
-"""Soubory, které nejde naparsovat, nesmí vypadat čistě (#191).
+"""Files that cannot be parsed must not look clean (#191).
 
-Ukázkové zdrojáky jsou jen text pro detektor: zapisují se do dočasného repa a nikdy se
-nespouští ani neimportují.
+The sample sources are only text for the detector: they are written to a temporary repo and are
+never run or imported.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def test_invalid_workflow_is_reported(tmp_path: Path) -> None:
 def test_invalid_manifest_is_reported_other_yaml_is_not(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("k8s/pod.yaml", "apiVersion: v1\nkind: Pod\nspec: [\n")
-    rb.write("notes/random.yaml", "a: [\n")  # jiný neplatný YAML kontrolu nezajímá
+    rb.write("notes/random.yaml", "a: [\n")  # other invalid YAML is of no interest to the check
     rb.write("k8s/tpl.yaml", "apiVersion: v1\nkind: Pod\nx: {{ .Values.x }\n")
     rb.commit()
     (inc,) = run("iac-risks", rb.path)

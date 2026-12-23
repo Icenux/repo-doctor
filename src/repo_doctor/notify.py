@@ -1,8 +1,8 @@
-"""Upozornění plánovaného skenu: změny proti minulému skenu a jejich doručení.
+"""Scheduled scan notifications: changes since the previous scan and their delivery.
 
-Upozorňuje se jen na změny (nové HIGH nálezy, nově veřejné repo s citlivým obsahem, nové
-zranitelné závislosti). Text je krátký: jen názvy rep a počty – nikdy tajemství ani cesty
-k souborům s nálezy.
+Only changes are reported (new HIGH findings, a repo that became public with sensitive content,
+new vulnerable dependencies). The text is short: only repo names and counts – never secrets or
+paths to files with findings.
 """
 
 from __future__ import annotations
@@ -18,9 +18,8 @@ from pathlib import Path
 
 import httpx
 
-from repo_doctor import czech, netpolicy, paths
+from repo_doctor import netpolicy, paths, words
 from repo_doctor.config import NotifyConfig
-from repo_doctor.i18n import _
 from repo_doctor.models import RepoResult, ScanResult, Severity
 
 SENSITIVE_PUBLIC = "public-sensitive"
@@ -29,9 +28,11 @@ VULN = "deps-vulnerable"
 
 @dataclass
 class Changes:
-    new_high: dict[str, int] = field(default_factory=dict)  # repo → počet nových HIGH
-    newly_public: list[str] = field(default_factory=list)  # nově veřejné repo s citlivým obsahem
-    new_vulns: dict[str, int] = field(default_factory=dict)  # repo → nové zranitelné závislosti
+    new_high: dict[str, int] = field(default_factory=dict)  # repo → number of new HIGH findings
+    newly_public: list[str] = field(
+        default_factory=list
+    )  # repo that became public with sensitive content
+    new_vulns: dict[str, int] = field(default_factory=dict)  # repo → new vulnerable dependencies
 
     def __bool__(self) -> bool:
         return bool(self.new_high or self.newly_public or self.new_vulns)
@@ -39,28 +40,23 @@ class Changes:
     def text(self) -> str:
         def repos(items: list[str]) -> str:
             shown = ", ".join(items[:3])
-            return shown + (f" {czech.more(len(items) - 3)[2:]}" if len(items) > 3 else "")
+            return shown + (f" {words.more(len(items) - 3)[2:]}" if len(items) > 3 else "")
 
         parts: list[str] = []
         if self.new_high:
             n = sum(self.new_high.values())
-            what = czech.plural(
-                n, _("nový HIGH nález"), _("nové HIGH nálezy"), _("nových HIGH nálezů")
-            )
+            what = words.plural(n, "new HIGH finding", "new HIGH findings")
             parts.append(f"{n} {what} ({repos(sorted(self.new_high))})")
         if self.newly_public:
             parts.append(
-                _("nově veřejné repo s citlivým obsahem: {repos}").format(
-                    repos=repos(sorted(self.newly_public))
-                )
+                f"newly public repository with sensitive content: {repos(sorted(self.newly_public))}"
             )
         if self.new_vulns:
             n = sum(self.new_vulns.values())
-            what = czech.plural(
+            what = words.plural(
                 n,
-                _("nová zranitelná závislost"),
-                _("nové zranitelné závislosti"),
-                _("nových zranitelných závislostí"),
+                "new vulnerable dependency",
+                "new vulnerable dependencies",
             )
             parts.append(f"{n} {what} ({repos(sorted(self.new_vulns))})")
         return "; ".join(parts)
@@ -71,7 +67,7 @@ def _fingerprints(repo: RepoResult, pred: Callable[[str, Severity], bool]) -> se
 
 
 def diff(previous: ScanResult | None, current: ScanResult) -> Changes:
-    """Co je nového proti minulému skenu. Bez minulého skenu se neupozorňuje (jen se uloží)."""
+    """What is new since the previous scan. Without a previous scan nothing is reported (it is only saved)."""
     changes = Changes()
     if previous is None:
         return changes
@@ -79,7 +75,7 @@ def diff(previous: ScanResult | None, current: ScanResult) -> Changes:
     for repo in current.repos:
         old = before.get(repo.path)
         if old is None:
-            continue  # nové repo – upozornit až na změny při dalším běhu
+            continue  # new repo – report only changes on the next run
 
         def high(cid: str, sev: Severity) -> bool:
             return sev is Severity.HIGH
@@ -102,7 +98,7 @@ def diff(previous: ScanResult | None, current: ScanResult) -> Changes:
     return changes
 
 
-# ---------------------------------------------------------------------- kanály
+# ---------------------------------------------------------------------- channels
 @dataclass
 class Delivery:
     channel: str
@@ -117,7 +113,7 @@ def _graphical_session() -> bool:
 def send_desktop(title: str, text: str) -> Delivery:
     exe = shutil.which("notify-send")
     if not exe or not _graphical_session():
-        return Delivery("desktop", False, _("notify-send nebo grafická relace nejsou k dispozici"))
+        return Delivery("desktop", False, "notify-send or a graphical session is not available")
     try:
         subprocess.run(
             [exe, "--app-name=repo-doctor", "--", title, text],
@@ -140,9 +136,9 @@ def send_ntfy(
 ) -> Delivery:
     url = cfg.ntfy_url or ""
     if url.startswith("http://") and not netpolicy.policy().allows_http_url(url):
-        return Delivery("ntfy", False, "http:// jen pro host z allow_http_hosts")
+        return Delivery("ntfy", False, "http:// only for hosts in allow_http_hosts")
     if not url.startswith(("https://", "http://")):
-        return Delivery("ntfy", False, _("neplatná URL"))
+        return Delivery("ntfy", False, "invalid URL")
     headers = {"Title": title, "Tags": "warning", "Priority": "high"}
     try:
         from repo_doctor.forges.tokens import TokenError, resolve_token
@@ -165,7 +161,7 @@ def send_email(address: str, title: str, text: str) -> Delivery:
         (p for p in ("/usr/sbin/sendmail", "/usr/lib/sendmail") if Path(p).is_file()), None
     )
     if not exe:
-        return Delivery("email", False, _("sendmail není nainstalovaný"))
+        return Delivery("email", False, "sendmail is not installed")
     message = (
         f"To: {address}\nSubject: {title}\nContent-Type: text/plain; charset=utf-8\n\n{text}\n"
     )
@@ -189,12 +185,12 @@ def deliver(cfg: NotifyConfig, text: str, *, title: str = "repo-doctor") -> list
     return out
 
 
-# ---------------------------------------------------------------------- stav posledního běhu
+# ---------------------------------------------------------------------- state of the last run
 @dataclass
 class RunState:
     ts: str
     repos: int
-    changes: str  # text upozornění, nebo "" (beze změn)
+    changes: str  # notification text, or "" (no changes)
     deliveries: list[dict[str, object]] = field(default_factory=list)
 
 

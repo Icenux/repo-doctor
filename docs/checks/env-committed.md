@@ -1,50 +1,50 @@
-# env-committed – Commitnutý citlivý soubor
+# env-committed – Committed sensitive file
 
-**Kategorie:** Bezpečnost · **Severity:** HIGH (historie shellu MEDIUM, databáze a dumpy MEDIUM/LOW, `.env` a `*.tfvars` jen se zástupnými hodnotami LOW, ladicí keystore Androidu LOW) · **Automatická oprava:** ano
+**Category:** Security · **Severity:** HIGH (shell history MEDIUM, databases and dumps MEDIUM/LOW, `.env` and `*.tfvars` with placeholders only LOW, Android debug keystore LOW) · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-Hledá ve verzovaných souborech v každém repu, veřejném i privátním:
+Looks among versioned files in every repo, public or private, for:
 
-- `.env`, `.env.*` (kromě `.env.example`/`.sample`/`.template`);
-- privátní klíče a úložiště klíčů: `*.pem`, `*.key` (kromě veřejných částí jako `ca.pem`, `fullchain.pem`), `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.ovpn`, `id_rsa`, `id_ed25519` a podobné. Výjimkou je ladicí keystore Androidu – přesně `debug.keystore` vedle `build.gradle`/`build.gradle.kts` modulu nebo ve složce `.android`: Android Gradle plugin ho generuje s veřejně známým heslem `android` (alias `androiddebugkey`), takže nic netají a hlásí se jen jako LOW, pravděpodobný (nepodepisuj jím vydání). Keystore s jiným názvem (`release.keystore`, `Debug.keystore`, `my-debug.keystore`) nebo jinde je podpisový klíč a zůstává HIGH;
-- přihlašovací údaje: `credentials.json`, `credentials` (i `.aws/credentials`), `.netrc`, `.pgpass`, `.pypirc`, `.git-credentials`, `.htpasswd`, `secrets.yml`, `service-account.json`, `terraform.tfvars`;
-- `.npmrc` jen s tokenem (`_authToken`, `_auth`, `_password`; odkaz na proměnnou `${NPM_TOKEN}` nevadí), `.docker/config.json` jen s položkou `auth` nebo `identitytoken`;
-- stav Terraformu (`*.tfstate`, `*.tfstate.backup`), kubeconfig (`kubeconfig`, `kubeconfig.yaml`, `kubeconfig.yml`, `*.kubeconfig`, `*.kubeconfig.yaml`, `*.kubeconfig.yml`, `.kube/config`; podle názvu, obsah se neposuzuje) a konfigurace WireGuardu (soubor `*.conf` se sekcí `[Interface]` a `PrivateKey`);
-- historii shellu (`.bash_history`, `.zsh_history`) – MEDIUM;
-- databáze a dumpy: `*.sqlite`, `*.sqlite3`, `*.db`, `*.dump` od 64 kB (MEDIUM) a `*.sql` od 1 MB (LOW). Menší soubory, `Thumbs.db` a soubory ve složkách `migrations/` nebo `schema/` se nehlásí – obvykle jde o schéma nebo prázdnou databázi.
+- `.env`, `.env.*` (except `.env.example`/`.sample`/`.template`);
+- private keys and key stores: `*.pem`, `*.key` (except public parts such as `ca.pem`, `fullchain.pem`), `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.ovpn`, `id_rsa`, `id_ed25519` and similar. The exception is the Android debug keystore – exactly `debug.keystore` next to a module's `build.gradle`/`build.gradle.kts` or in an `.android` folder: the Android Gradle plugin generates it with the publicly known password `android` (alias `androiddebugkey`), so it hides nothing and is reported only as LOW, likely (do not sign releases with it). A keystore with any other name (`release.keystore`, `Debug.keystore`, `my-debug.keystore`) or elsewhere is a signing key and stays HIGH;
+- credentials: `credentials.json`, `credentials` (also `.aws/credentials`), `.netrc`, `.pgpass`, `.pypirc`, `.git-credentials`, `.htpasswd`, `secrets.yml`, `service-account.json`, `terraform.tfvars`;
+- `.npmrc` only with a token (`_authToken`, `_auth`, `_password`; a reference to a variable such as `${NPM_TOKEN}` is fine), `.docker/config.json` only with an `auth` or `identitytoken` entry;
+- Terraform state (`*.tfstate`, `*.tfstate.backup`), kubeconfig (`kubeconfig`, `kubeconfig.yaml`, `kubeconfig.yml`, `*.kubeconfig`, `*.kubeconfig.yaml`, `*.kubeconfig.yml`, `.kube/config`; by name, the content is not assessed) and WireGuard configurations (a `*.conf` file with an `[Interface]` section and `PrivateKey`);
+- shell history (`.bash_history`, `.zsh_history`) – MEDIUM;
+- databases and dumps: `*.sqlite`, `*.sqlite3`, `*.db`, `*.dump` from 64 kB (MEDIUM) and `*.sql` from 1 MB (LOW). Smaller files, `Thumbs.db` and files in `migrations/` or `schema/` folders are not reported – they are usually a schema or an empty database.
 
-U `.env`, `.env.*`, `*.env` a `terraform.tfvars` rozhoduje i obsah (#252); soubor nad `limits.max_file_kb` nebo binární se posuzuje jen podle názvu (HIGH, jistý):
+For `.env`, `.env.*`, `*.env` and `terraform.tfvars` the content counts too (#252); a file over `limits.max_file_kb` or a binary one is judged by its name only (HIGH, certain):
 
-- najde-li v něm tajemství skener ze `secrets-tree` (stejná pravidla i entropie), je nález HIGH se stejnou jistotou jako u `secrets-tree` (v testech a příkladech o stupeň nižší);
-- hodnota pod klíčem jako `PASSWORD`, `SECRET`, `TOKEN`, `API_KEY`, `client_secret`, i slepeným (`DBPASSWORD`, `GITHUBTOKEN`, `MYSQLPWD`) nebo končícím na `_KEY` (`LICENSE_KEY`; ne datové klíče jako `PRIMARY_KEY`, `SORT_KEY`), heslo v URL (vše mezi `://` a posledním `@`, i s `/`, `@` nebo `:`; nevinné je jen prázdné, výchozí vývojové, celé zástupné nebo odkaz na proměnnou), náhodný uživatel (token) v URL nebo dlouhá náhodná hodnota pod jiným klíčem → HIGH, **pravděpodobný**. Pod klíčem, jehož poslední slovo je heslo (`DB_PASSWORD`, `PIN`, `API_KEY`, `DBPASSWORD`), je tajemstvím i malé číslo (`DB_PASSWORD=1234`, `PIN=4821`); kde tajné slovo jen upřesňuje jiný údaj (`PASSWORD_MIN_LENGTH`, `TOKEN_TTL`, `PIN_LENGTH`), číslo nevadí. Krátká víceznačná slova (`pass`, `auth`, `salt`, `pin`) platí jen jako celé slovo, takže `BYPASS_CACHE`, `COMPASS_MODE`, `AUTHOR`, `PING` ani `SPINNER` tajemství nejsou; `TOKENIZER` je nastavení, ne token, a samotné `PWD`/`OLDPWD` je pracovní složka shellu (`DB_PWD` heslo je);
-- jen prázdné, zástupné (celá hodnota: `<project_id_here>`, `{{ token }}`, `xxxx`, `changeme`, `your-…-here`; `changeme-<token>` zástupné není), odkazy na proměnnou (`$VAR`, `${VAR}`, `$(…)`, `${VAR:-výchozí}` jen s nevinnou výchozí hodnotou), logické a nulové (`true`, `false`, `none`, `null`) či malé číselné hodnoty pod klíčem, který heslo není, krátká slova a výchozí vývojová hesla (`postgres`) → **LOW, odhad**: současný obsah nic neprozrazuje, jen do gitu nepatří (dřívější verze souboru v historii ale skutečná tajemství mít mohla). Do pásma HIGH repo nesrazí.
+- if the `secrets-tree` scanner (the same rules and entropy) finds a secret in it, the finding is HIGH with the same confidence as in `secrets-tree` (one step lower in tests and examples);
+- a value under a key such as `PASSWORD`, `SECRET`, `TOKEN`, `API_KEY`, `client_secret`, also glued together (`DBPASSWORD`, `GITHUBTOKEN`, `MYSQLPWD`) or ending in `_KEY` (`LICENSE_KEY`; not data keys such as `PRIMARY_KEY`, `SORT_KEY`), a password in a URL (everything between `://` and the last `@`, including `/`, `@` or `:`; only an empty, default development, whole placeholder or variable reference password is innocent), a random user (token) in a URL, or a long random value under another key → HIGH, **likely**. Under a key whose last word is a password (`DB_PASSWORD`, `PIN`, `API_KEY`, `DBPASSWORD`) even a small number is a secret (`DB_PASSWORD=1234`, `PIN=4821`); where the secret word only qualifies another value (`PASSWORD_MIN_LENGTH`, `TOKEN_TTL`, `PIN_LENGTH`), a number is fine. Short ambiguous words (`pass`, `auth`, `salt`, `pin`) count only as a whole word, so `BYPASS_CACHE`, `COMPASS_MODE`, `AUTHOR`, `PING` and `SPINNER` are not secrets; `TOKENIZER` is a setting, not a token, and a bare `PWD`/`OLDPWD` is the shell working directory (`DB_PWD` is a password);
+- only empty, placeholder (the whole value: `<project_id_here>`, `{{ token }}`, `xxxx`, `changeme`, `your-…-here`; `changeme-<token>` is not a placeholder), variable references (`$VAR`, `${VAR}`, `$(…)`, `${VAR:-default}` only with an innocent default), boolean and null (`true`, `false`, `none`, `null`) or small numeric values under a key that is not a password, short words and default development passwords (`postgres`) → **LOW, guess**: the current content gives nothing away, it just does not belong in git (an earlier version of the file in history may still have held real secrets). It does not put the repo into the HIGH band.
 
-Privátní klíče, stav Terraformu, kubeconfig a další soubory citlivé už svou podstatou se hlásí vždy jako HIGH, jistý – obsah se u nich neposuzuje. Otisk nálezu (allowlist) se změnou závažnosti ani jistoty nemění.
+Private keys, Terraform state, kubeconfig and other files that are sensitive by nature are always reported as HIGH, certain – their content is not judged. The finding fingerprint (allowlist) does not change with the severity or confidence.
 
-## Proč to vadí
+## Why it matters
 
-Tyto soubory téměř vždy obsahují hesla, tokeny nebo privátní klíče. Stav Terraformu a kubeconfig mají tajemství v čistém textu vždy, i v privátním repu – stačí jeden klon, záloha nebo změna viditelnosti. Historie shellu bývá plná hesel zadaných na příkazové řádce, dumpy databází obsahují osobní údaje uživatelů. Verzování je rozšíří všude, kam repo putuje.
+These files almost always contain passwords, tokens or private keys. Terraform state and kubeconfig always hold secrets in plain text, even in a private repo – one clone, backup or visibility change is enough. Shell history tends to be full of passwords typed on the command line, database dumps contain users' personal data. Versioning spreads them everywhere the repo goes.
 
-## Co udělá léčba
+## What the treatment does
 
-1. V nové větvi přestane soubor verzovat (`git rm --cached`) a přidá ho do `.gitignore`.
-2. Soubor na disku zůstane; po lokálním merge nebo synchronizaci ho repo-doctor obnoví ze stejného commitu.
+1. In a new branch it stops tracking the file (`git rm --cached`) and adds it to `.gitignore`.
+2. The file stays on disk; after a local merge or sync repo-doctor restores it from the same commit.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Hesla a klíče ze souboru považuj za prozrazená a vyměň je u poskytovatele.
-2. Chceš-li je dostat i z historie, viz `explain secrets-history` (přepis historie repo-doctor nedělá).
+1. Treat the passwords and keys from the file as leaked and replace them with the provider.
+2. To get them out of history too, see `explain secrets-history` (repo-doctor does not rewrite history).
 
-## Co zbývá na tobě u odhadu
+## What is left to you for a guess
 
-1. Současný obsah vypadá neškodně, ale pokud soubor někdy obsahoval skutečné hodnoty, zůstávají v historii – rotuj je. V historii je hledá kontrola `secrets-history` (`explain secrets-history`).
-2. Do souboru nepiš skutečná tajemství; patří do proměnných prostředí, správce hesel nebo souboru mimo repo.
+1. The current content looks harmless, but if the file ever held real values, they stay in history – rotate them. The `secrets-history` check looks for them there (`explain secrets-history`).
+2. Do not put real secrets into the file; they belong in environment variables, a password manager or a file outside the repo.
 
-## Postup
+## Steps
 
-1. Oprava (`f`) přidá soubory do `.gitignore` a odebere je z gitu (`git rm --cached`) – na disku zůstanou. U jednoznačných typů (`*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.pfx`, `*.p12`, `*.jks`, `*.keystore`, `.git-credentials`, `.pypirc`, `.netrc`, `.pgpass`, historie shellu) přidá obecný vzor, aby se další takový soubor nedostal do gitu; ostatní soubory přidá jejich cestou.
-   Pozor: commit, který soubor přestává verzovat, ho při merge, `git pull` nebo checkoutu opravné větve z disku smaže. Lokální merge (`L` na stránce Odeslání oprav) a Synchronizace v repo-doctoru (i MCP `sync_ff`) takový soubor hned po fast-forwardu vrátí z původního commitu – jako neverzovaný, ignorovaný, s právy jen pro vlastníka – a dialog ho předem vyjmenuje. Po merge jinými nástroji ho obnov sám: `git show <commit před opravou>:.env > .env` (přesný příkaz je v popisu commitu i PR).
-2. Tajemství z nich považuj za prozrazená a rotuj je.
-3. Pro odstranění z historie postupuj jako u `secrets-history`.
-4. Stav Terraformu patří do vzdáleného backendu (S3, GCS, Terraform Cloud…), ne do gitu.
+1. The fix (`f`) adds the files to `.gitignore` and removes them from git (`git rm --cached`) – they stay on disk. For unambiguous types (`*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.pfx`, `*.p12`, `*.jks`, `*.keystore`, `.git-credentials`, `.pypirc`, `.netrc`, `.pgpass`, shell history) it adds a general pattern so that another such file does not get into git; other files are added by their path.
+   Note: the commit that stops tracking a file deletes it from disk on merge, `git pull` or checkout of the fix branch. Local merge (`L` on the Publishing fixes page) and Sync in repo-doctor (and MCP `sync_ff`) restore such a file right after the fast-forward from the original commit – untracked, ignored, readable only by the owner – and the dialog lists it beforehand. After a merge with other tools restore it yourself: `git show <commit before the fix>:.env > .env` (the exact command is in the commit and PR description).
+2. Treat the secrets in them as leaked and rotate them.
+3. To remove them from history, proceed as for `secrets-history`.
+4. Terraform state belongs in a remote backend (S3, GCS, Terraform Cloud…), not in git.

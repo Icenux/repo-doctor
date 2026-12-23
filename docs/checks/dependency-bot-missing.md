@@ -1,26 +1,26 @@
-# dependency-bot-missing – Bez automatických aktualizací závislostí
+# dependency-bot-missing – No automated dependency updates
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ano
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-Platí pro repa, která mají aspoň jeden remote a manifest závislostí (`pyproject.toml`, `requirements*.txt`, `Pipfile`, `package.json`, `Cargo.toml`, `go.mod`, `composer.json`, `Gemfile`, `pom.xml`, `build.gradle(.kts)`, `libs.versions.toml`, `*.csproj`, `packages.lock.json`, `pubspec.yaml`, `Dockerfile`), ale ani `.github/dependabot.yml`, ani konfiguraci Renovate (`renovate.json`, `.renovaterc`, `.github/renovate.json`, klíč `renovate` v `package.json`).
+Applies to repositories that have at least one remote and a dependency manifest (`pyproject.toml`, `requirements*.txt`, `Pipfile`, `package.json`, `Cargo.toml`, `go.mod`, `composer.json`, `Gemfile`, `pom.xml`, `build.gradle(.kts)`, `libs.versions.toml`, `*.csproj`, `packages.lock.json`, `pubspec.yaml`, `Dockerfile`) but neither `.github/dependabot.yml` nor a Renovate configuration (`renovate.json`, `.renovaterc`, `.github/renovate.json`, a `renovate` key in `package.json`).
 
-## Proč to vadí
+## Why it matters
 
-Bez bota se závislosti a základní image aktualizují jen když si někdo vzpomene. Bezpečnostní opravy pak do projektu doputují s měsíčním nebo ročním zpožděním.
+Without a bot dependencies and base images are updated only when somebody remembers. Security fixes then reach the project months or years late.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Na GitHubu přidá `.github/dependabot.yml` pro nalezené ekosystémy, jinde `renovate.json`.
+1. On GitHub it adds `.github/dependabot.yml` for the ecosystems found, elsewhere `renovate.json`.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Renovate musí na hostingu běžet (aplikace, runner nebo vlastní instance) – soubor jen určuje pravidla.
+1. Renovate has to run on the hosting (the app, a runner or your own instance) – the file only sets the rules.
 
-## Postup
+## Steps
 
-1. GitHub: přidej `.github/dependabot.yml` (ekosystémy `pip`/`npm`/`cargo`/`gomod`/`docker`/`github-actions`).
-2. Forgejo, GitLab a ostatní: nasaď Renovate a přidej `renovate.json`.
-3. Nastav skupiny a týdenní frekvenci, ať PR nezahlcují.
-4. Léčba (`f`, `repo-doctor fix`) přidá u repa na GitHubu `.github/dependabot.yml` s ekosystémy podle manifestů v repu (až 10 adresářů, `uv` místo `pip`, kde je `uv.lock`, a `github-actions`), jinde `renovate.json` s `config:recommended` (Renovate musí na hostingu běžet).
+1. GitHub: add `.github/dependabot.yml` (ecosystems `pip`/`npm`/`cargo`/`gomod`/`docker`/`github-actions`).
+2. Forgejo, GitLab and others: run Renovate and add `renovate.json`.
+3. Set up groups and a weekly schedule so the PRs do not flood you.
+4. The fix (`f`, `repo-doctor fix`) adds `.github/dependabot.yml` for a repo on GitHub, with ecosystems from the manifests in the repo (up to 10 directories, `uv` instead of `pip` where there is `uv.lock`, and `github-actions`), elsewhere `renovate.json` with `config:recommended` (Renovate has to run on the host).

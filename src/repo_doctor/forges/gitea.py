@@ -1,4 +1,4 @@
-"""Gitea a Forgejo – společná implementace nad kompatibilním API /api/v1."""
+"""Gitea and Forgejo – a shared implementation on top of the compatible /api/v1 API."""
 
 from __future__ import annotations
 
@@ -37,7 +37,6 @@ from repo_doctor.forges.base import (
     webhook_from_url,
 )
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
-from repo_doctor.i18n import _
 
 
 def api_base(url: str) -> str:
@@ -99,8 +98,8 @@ def _repo(d: dict[str, object]) -> ForgeRepo:
 
 
 def _protection_rules(rule: dict[str, Any]) -> BranchRules:
-    """Pravidlo ochrany větve Gitea/Forgejo. Chráněnou větev smazat nejde; force push umí
-    novější verze povolit (`enable_force_push`), starší ho na chráněné větvi nepovolí nikdy."""
+    """Gitea/Forgejo branch protection rule. A protected branch cannot be deleted; newer versions
+    can allow force push (`enable_force_push`), older ones never allow it on a protected branch."""
     force = rule.get("enable_force_push")
     override = rule.get("block_admin_merge_override")
     return BranchRules(
@@ -139,7 +138,7 @@ class GiteaForge(Forge):
     ) -> None:
         super().__init__(config, client)
         self.authenticated = authenticated
-        self.kind = config.type  # "gitea" nebo "forgejo"
+        self.kind = config.type  # "gitea" or "forgejo"
 
     async def list_repos(self) -> list[ForgeRepo]:
         if self.config.org:
@@ -166,7 +165,7 @@ class GiteaForge(Forge):
         ) if protected is not None else None
 
     async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
-        """Ochrana větve, ochrana tagů, deploy klíče a webhooky – vše jen pro správce repa."""
+        """Branch protection, tag protection, deploy keys and webhooks – all for repo admins only."""
         sec = SecuritySettings()
         unsupported = unsupported_reason(self.kind)
         for part in (PART_FEATURES, PART_ACTIONS, PART_COLLABORATORS):
@@ -185,7 +184,7 @@ class GiteaForge(Forge):
         try:
             tags = await self.client.paginate(f"{base}/tag_protections", max_pages=3)
             sec.tags_protected = bool(tags)
-        except NotFoundError:  # starší verze ochranu tagů nemá
+        except NotFoundError:  # older versions have no tag protection
             sec.skipped[PART_TAGS] = unsupported
         except ForbiddenError:
             sec.skipped[PART_TAGS] = no_admin_reason()
@@ -200,7 +199,7 @@ class GiteaForge(Forge):
             sec.skipped[PART_KEYS] = no_admin_reason()
         try:
             hooks = await self.client.paginate(f"{base}/hooks", params={"limit": 50}, max_pages=3)
-            # secret API nevrací – has_secret zůstává neznámé
+            # the API does not return the secret – has_secret stays unknown
             sec.webhooks = [
                 w
                 for h in hooks
@@ -224,7 +223,7 @@ class GiteaForge(Forge):
         ttl: float | None = None,
         with_checks: bool = False,
     ) -> CIStatus:
-        """Gitea/Forgejo Actions hlásí výsledek jako commit status výchozí branche."""
+        """Gitea/Forgejo Actions report the result as a commit status of the default branch."""
         if not sha:
             return CIStatus("unknown", branch)
         try:
@@ -255,7 +254,7 @@ class GiteaForge(Forge):
             checks.append(
                 CICheck(context, mapped.get(raw, "pending"), str(st.get("target_url") or ""))  # type: ignore[arg-type]
             )
-            # Forgejo/Gitea Actions: „workflow / job (událost)“ – jen plochý seznam, API nic víc nedává
+            # Forgejo/Gitea Actions: "workflow / job (event)" – only a flat list, the API gives nothing more
             workflow, _sep, job = context.partition(" / ")
             jobs.append(
                 CIJob(
@@ -284,7 +283,7 @@ class GiteaForge(Forge):
         ]
 
     async def find_pr(self, repo: ForgeRepo, head: str) -> PullRequestInfo | None:
-        # API nemá filtr podle větve – projdeme nejnovější stránky a vybereme nejvyšší číslo
+        # the API has no branch filter – go through the newest pages and pick the highest number
         items = await self.client.paginate(
             f"/repos/{repo.full_name}/pulls",
             params={"state": "all", "limit": 50},
@@ -325,7 +324,7 @@ class GiteaForge(Forge):
             return None
         user = await self.client.get_json("/user")
         value = str(user.get("email") or "")
-        # se skrytým e-mailem vrací Gitea/Forgejo adresu typu `login@noreply.<instance>`
+        # with a hidden e-mail, Gitea/Forgejo returns an address like `login@noreply.<instance>`
         return value if "noreply" in value.split("@", 1)[-1] else None
 
     async def test_connection(self) -> ConnectionReport:
@@ -335,10 +334,10 @@ class GiteaForge(Forge):
                 user = await self.client.get_json("/user")
             elif self.config.user:
                 user = await self.client.get_json(f"/users/{quote(self.config.user)}")
-                warnings.append(_("bez tokenu: jen veřejná repa"))
+                warnings.append("no token: public repositories only")
             else:
                 return ConnectionReport(
-                    False, error=_("bez tokenu je potřeba vyplnit uživatele nebo organizaci")
+                    False, error="without a token, fill in a user or organization"
                 )
             login = str(user.get("login") or user.get("username") or "")
             repos = await self.list_repos()
@@ -348,21 +347,17 @@ class GiteaForge(Forge):
                     "forgejo" if "forgejo" in str(version.get("version", "")).lower() else None
                 )
                 if detected and self.config.type == "gitea":
-                    warnings.append(_('instance je Forgejo – nastav type = "forgejo"'))
+                    warnings.append('the instance is Forgejo – set type = "forgejo"')
             except HttpError:
                 pass
         except HttpError as err:
             return ConnectionReport(False, error=str(err))
         if self.authenticated:
             warnings.append(
-                _(
-                    "rozsah tokenu Gitea/Forgejo API neprozradí – pro sken stačí read:repository, read:user "
-                    "(a read:issue pro PR); PR a merge z odeslání oprav potřebují write:repository "
-                    "a write:issue"
-                )
+                "the Gitea/Forgejo API does not reveal the token scope – read:repository, read:user (and read:issue for PRs) are enough for a scan; PRs and merges from sending fixes need write:repository and write:issue"
             )
         if not self.config.verify_tls and not self.config.ca_bundle:
             warnings.append(
-                _("ověřování TLS je vypnuté (verify_tls = false) – raději nastav ca_bundle")
+                "TLS verification is turned off (verify_tls = false) – set ca_bundle instead"
             )
         return ConnectionReport(True, user=login, repo_count=len(repos), warnings=warnings)

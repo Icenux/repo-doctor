@@ -1,4 +1,4 @@
-"""Bezpečnostní nastavení hostingu (#172): načtení z API (respx) a kontroly nad snímkem."""
+"""Hosting security settings (#172): loading from the API (respx) and checks over the snapshot."""
 
 from __future__ import annotations
 
@@ -143,23 +143,23 @@ async def test_github_without_admin_skips_admin_only_settings() -> None:
     await forge.client.aclose()
     sec = result.security
     assert sec is not None
-    # bez práv správce se admin-only dotazy vůbec neposlaly (respx by jinak selhal)
+    # without admin rights the admin-only requests were not sent at all (respx would fail otherwise)
     assert sec.rules == BranchRules(force_push_blocked=True, deletion_blocked=True)
     assert sec.features is None and sec.actions is None and sec.deploy_keys is None
     assert {"features", "actions", "deploy_keys", "webhooks", "collaborators", "tags"} <= set(
         sec.skipped
     )
-    assert "správce" in sec.skipped[PART_FEATURES]
+    assert "admin rights" in sec.skipped[PART_FEATURES]
 
 
 @respx.mock
 async def test_github_without_admin_reads_disabled_features_from_alert_api(
     tmp_path: Path,
 ) -> None:
-    """#285: bez práv správce GitHub `security_and_analysis` nevrátí, API alertů ale řekne, že
-    jsou Dependabot alerty a secret scanning vypnuté – to je nález, ne „vše v pořádku“."""
+    """#285: without admin rights GitHub does not return `security_and_analysis`, but the alert API
+    says that Dependabot alerts and secret scanning are disabled – that is a finding, not "all fine"."""
     _gh_base_routes(_gh_repo(permissions={"admin": False, "push": True}))
-    # stejný vzor cesty v respx nahradí odpověď ze základních tras
+    # the same path pattern in respx replaces the response from the base routes
     respx.get(f"{GH}/repos/o/r/dependabot/alerts").respond(
         403, json={"message": "Dependabot alerts are disabled for this repository."}
     )
@@ -181,7 +181,7 @@ async def test_github_without_admin_reads_disabled_features_from_alert_api(
         "dependabot-alerts",
         "secret-scanning",
     }
-    with pytest.raises(SkipCheck, match="vypnuté"):
+    with pytest.raises(SkipCheck, match="turned off"):
         run("forge-security-alerts", rb.path, forge_snapshot=result)
 
 
@@ -212,7 +212,9 @@ async def test_github_unprotected_branch_has_no_rules() -> None:
     sec = result.security
     assert sec is not None and sec.rules is None
     assert sec.features == SecurityFeatures(dependabot_alerts=True)
-    assert sec.actions == ActionsSettings(False, False, None)  # privátní: politika forků se nečte
+    assert sec.actions == ActionsSettings(
+        False, False, None
+    )  # private: the fork policy is not read
 
 
 # ----------------------------------------------------------------------------- Gitea / GitLab
@@ -248,7 +250,7 @@ async def test_forgejo_settings() -> None:
     assert sec.tags_protected is None and "tags" in sec.skipped
     assert sec.deploy_keys == [DeployKey("k", False)]
     assert sec.webhooks == [Webhook("http", "h.example.invalid", None, None)]
-    assert "neposkytuje" in sec.skipped["actions"]
+    assert "does not provide this setting" in sec.skipped["actions"]
 
 
 @respx.mock
@@ -282,7 +284,7 @@ async def test_gitlab_settings_and_non_maintainer() -> None:
     assert sec.tags_protected is True
     assert sec.deploy_keys == [DeployKey("d", False)]
     assert sec.webhooks == [Webhook("https", "h.example.invalid", False, None)]
-    # developer (30) nastavení projektu nevidí – nic se neposílá
+    # a developer (30) cannot see project settings – nothing is sent
     respx.get(f"{GL}/projects/o%2Fq").respond(
         json={
             **project,
@@ -298,10 +300,10 @@ async def test_gitlab_settings_and_non_maintainer() -> None:
     other = await forge.snapshot("o/q", deep=True)
     await forge.client.aclose()
     assert other.security is not None and other.security.rules is None
-    assert "správce" in other.security.skipped["rules"]
+    assert "admin rights" in other.security.skipped["rules"]
 
 
-# ----------------------------------------------------------------------------- kontroly
+# ----------------------------------------------------------------------------- checks
 def keys(check_id: str, path: Path, forge_snapshot: ForgeSnapshot) -> set[str]:
     return {f.key for f in run(check_id, path, forge_snapshot=forge_snapshot)}
 
@@ -309,12 +311,12 @@ def keys(check_id: str, path: Path, forge_snapshot: ForgeSnapshot) -> set[str]:
 def test_checks_skip_without_deep_data(tmp_path: Path) -> None:
     rb, _ = with_remote(tmp_path)
     for cid in ("forge-branch-rules", "forge-security-features", "forge-actions-settings"):
-        with pytest.raises(SkipCheck, match="nenačetlo"):
+        with pytest.raises(SkipCheck, match="were not loaded"):
             run(cid, rb.path, forge_snapshot=snap())
-    sec = SecuritySettings(skipped={"deploy_keys": "token nemá práva správce repa"})
-    with pytest.raises(SkipCheck, match="správce"):
+    sec = SecuritySettings(skipped={"deploy_keys": "the token has no repo admin rights"})
+    with pytest.raises(SkipCheck, match="admin rights"):
         run("forge-access", rb.path, forge_snapshot=snap(security=sec))
-    with pytest.raises(SkipCheck, match="archivované"):
+    with pytest.raises(SkipCheck, match="archived"):
         run(
             "forge-branch-rules",
             rb.path,
@@ -331,17 +333,17 @@ def test_branch_rules(tmp_path: Path) -> None:
             "forge-branch-rules", rb.path, forge_snapshot=snap(protected=True, security=weak)
         )
     }
-    assert set(found) == {"force-push", "deletion", "reviews", "checks", "admins"}  # bez tagů
+    assert set(found) == {"force-push", "deletion", "reviews", "checks", "admins"}  # no tags
     assert found["force-push"].severity.short == "MED"
     assert found["reviews"].severity.short == "LOW"
     rb.git("tag", "v1")
     assert "tags" in keys("forge-branch-rules", rb.path, snap(protected=True, security=weak))
     strong = SecuritySettings(rules=BranchRules(1, True, True, True, True), tags_protected=True)
     assert run("forge-branch-rules", rb.path, forge_snapshot=snap(security=strong)) == []
-    # neznámé hodnoty (None) nejsou nález
+    # unknown values (None) are not a finding
     unknown = SecuritySettings(rules=BranchRules(force_push_blocked=True))
     assert run("forge-branch-rules", rb.path, forge_snapshot=snap(security=unknown)) == []
-    # nechráněnou větev hlásí forge-no-branch-protection, ne tahle kontrola
+    # an unprotected branch is reported by forge-no-branch-protection, not this check
     none = SecuritySettings()
     assert (
         run("forge-branch-rules", rb.path, forge_snapshot=snap(protected=False, security=none))
@@ -352,7 +354,7 @@ def test_branch_rules(tmp_path: Path) -> None:
             "forge-branch-rules",
             rb.path,
             forge_snapshot=snap(
-                protected=True, security=SecuritySettings(skipped={"rules": "bez práv"})
+                protected=True, security=SecuritySettings(skipped={"rules": "no rights"})
             ),
         )
 
@@ -367,7 +369,7 @@ def test_security_features(tmp_path: Path) -> None:
     no_push = SecuritySettings(features=SecurityFeatures(True, False, True))
     (f,) = run("forge-security-features", rb.path, forge_snapshot=snap(security=no_push))
     assert f.key == "push-protection"
-    # privátní repo: secret scanning je placený – hlásí se jen Dependabot
+    # private repo: secret scanning is paid – only Dependabot is reported
     private = snap(ForgeRepo("o/r", "main", True), security=off)
     assert [f.key for f in run("forge-security-features", rb.path, forge_snapshot=private)] == [
         "dependabot-alerts"
@@ -375,20 +377,20 @@ def test_security_features(tmp_path: Path) -> None:
 
 
 def test_security_features_unknown_state_is_not_silent(tmp_path: Path) -> None:
-    """#285: neznámý stav funkcí (bez práv správce) = přeskočeno s důvodem, ne prázdný výsledek."""
+    """#285: unknown feature state (no admin rights) = skipped with a reason, not an empty result."""
     rb, _ = with_remote(tmp_path)
     unknown = SecuritySettings(features=SecurityFeatures())
     with pytest.raises(SkipCheck, match="Dependabot alerts, secret scanning, push protection"):
         run("forge-security-features", rb.path, forge_snapshot=snap(security=unknown))
-    reason = SecuritySettings(features=SecurityFeatures(), skipped={PART_FEATURES: "bez práv"})
-    with pytest.raises(SkipCheck, match="bez práv"):
+    reason = SecuritySettings(features=SecurityFeatures(), skipped={PART_FEATURES: "no rights"})
+    with pytest.raises(SkipCheck, match="no rights"):
         run("forge-security-features", rb.path, forge_snapshot=snap(security=reason))
-    # část známá a vypnutá: nález + upozornění, že zbytek se neprověřil
+    # part known and disabled: finding + a note that the rest was not checked
     partial = SecuritySettings(features=SecurityFeatures(dependabot_alerts=False))
     found = run("forge-security-features", rb.path, forge_snapshot=snap(security=partial))
     assert [f.key for f in found] == ["dependabot-alerts", "forge-security-features"]
     assert "secret scanning" in found[1].message and found[1].severity.short == "LOW"
-    # privátní repo: zajímá jen Dependabot
+    # private repo: only Dependabot matters
     private = snap(
         ForgeRepo("o/r", "main", True),
         security=SecuritySettings(features=SecurityFeatures(dependabot_alerts=True)),
@@ -439,7 +441,7 @@ def test_access(tmp_path: Path) -> None:
     assert run("forge-access", rb.path, forge_snapshot=snap(security=clean)) == []
 
 
-# ----------------------------------------------------------------------------- podpisy (lokálně)
+# ----------------------------------------------------------------------------- signatures (local)
 SIG = "gpgsig -----BEGIN SSH SIGNATURE-----\n U1NIU0lHAAAAAQ==\n -----END SSH SIGNATURE-----\n"
 
 
@@ -447,18 +449,18 @@ def test_unsigned_commits(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("a", "1").commit()
     rb.write("b", "2").commit()
-    # nikdo nepodepisuje → žádný nález
+    # nobody signs → no finding
     assert run("unsigned-commits", rb.path) == []
-    # hosting podpisy vyžaduje → nález i bez podepsaných commitů
+    # the hosting requires signatures → a finding even without signed commits
     required = snap(security=SecuritySettings(rules=BranchRules(signatures_required=True)))
     (f,) = run("unsigned-commits", rb.path, forge_snapshot=required)
-    assert f.key == "commits" and f.data["count"] == 2 and "vyžaduje" in f.message
-    # část podepsaná → nepodepsané se hlásí
+    assert f.key == "commits" and f.data["count"] == 2 and "requires signatures" in f.message
+    # partly signed → the unsigned ones are reported
     sha = _git_input(rb, _signed_raw(rb, "signed"))
     rb.git("update-ref", "refs/heads/main", sha)
     (f,) = run("unsigned-commits", rb.path)
-    assert f.data["count"] == 2 and "z posledních 3 commitů na main" in f.message
-    # tagy: podepsaný anotovaný + odlehčený → odlehčený se hlásí
+    assert f.data["count"] == 2 and "of the last 3 commits on main" in f.message
+    # tags: a signed annotated one + a lightweight one → the lightweight one is reported
     tag = (
         f"object {sha}\ntype commit\ntag v1\n"
         "tagger Test Tester <test@example.invalid> 1750000000 +0000\n\nv1\n"

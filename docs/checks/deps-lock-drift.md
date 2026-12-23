@@ -1,17 +1,17 @@
-# deps-lock-drift – Lockfile nesedí s manifestem
+# deps-lock-drift – Lockfile out of sync with the manifest
 
-**Kategorie:** Bezpečnost · **Severity:** MED · **Automatická oprava:** ne
+**Category:** Security · **Severity:** MED · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Porovnává závislosti deklarované v manifestu se zámkem ve stejné složce: `package.json` s `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` nebo `pnpm-lock.yaml` nebo `bun.lock`, `pyproject.toml` s `uv.lock`, `poetry.lock` nebo `pdm.lock` `Cargo.toml` s `Cargo.lock`, `Pipfile` s `Pipfile.lock`, `composer.json` s `composer.lock`, `Gemfile` s `Gemfile.lock` a `pubspec.yaml` s `pubspec.lock`. Hlásí deklarované balíčky, které v zámku chybí. Workspaces (npm/pnpm `workspaces`, `[tool.uv.workspace]`, `[workspace]` v Cargu) se přeskakují, zámek je tam v kořeni. Nic se nespouští ani nestahuje.
+Compares the dependencies declared in a manifest with the lockfile in the same folder: `package.json` with `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` `pnpm-lock.yaml` or `bun.lock`, `pyproject.toml` with `uv.lock`, `poetry.lock` or `pdm.lock`, `Cargo.toml` with `Cargo.lock`, `Pipfile` with `Pipfile.lock`, `composer.json` with `composer.lock`, `Gemfile` with `Gemfile.lock` and `pubspec.yaml` with `pubspec.lock`. Reports declared packages that are missing from the lockfile. Workspaces (npm/pnpm `workspaces`, `[tool.uv.workspace]`, Cargo `[workspace]`) are skipped because the lock lives in the root. Nothing is run or downloaded.
 
-## Proč to vadí
+## Why it matters
 
-Zastaralý zámek znamená, že `npm ci`, `uv sync --locked` nebo `cargo build --locked` selžou, nebo (hůř) se balíček dořeší jinak než u kolegů. Ověřené a skenované verze pak nejsou ty, které se skutečně nainstalují.
+A stale lockfile makes `npm ci`, `uv sync --locked` or `cargo build --locked` fail, or (worse) resolves the package differently than on a colleague's machine. The versions that were verified and scanned are then not the ones actually installed.
 
-## Postup
+## Steps
 
-1. Přegeneruj zámek: `npm install`, `uv lock`, `poetry lock` nebo `cargo update`.
-2. Změnu zámku commitni spolu s manifestem.
-3. V CI instaluj ze zámku (`npm ci`, `uv sync --locked`), ať se rozjetí odhalí hned.
+1. Regenerate the lockfile: `npm install`, `uv lock`, `poetry lock` or `cargo update`.
+2. Commit the lockfile change together with the manifest.
+3. Install from the lockfile in CI (`npm ci`, `uv sync --locked`) so drift is caught immediately.

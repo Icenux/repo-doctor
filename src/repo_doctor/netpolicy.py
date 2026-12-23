@@ -1,17 +1,18 @@
-"""Které hosty smí repo-doctor oslovit nešifrovaným `http://` (volba `allow_http_hosts`).
+"""Which hosts repo-doctor may contact over unencrypted `http://` (option `allow_http_hosts`).
 
-Výchozí stav je prázdný seznam: síť jen přes `https` a `ssh`. Uživatel může v globální
-konfiguraci povolit `http` pro konkrétní hosty – typicky self-hosted Forgejo v síti
-Tailscale, kde šifrování zajišťuje VPN. Pravidla platí pro git (fetch, clone, ls-remote)
-i pro HTTP API hostingů. Cizí repo si `http` povolit nemůže (`.repo-doctor.toml` volbu nezná).
+The default is an empty list: network only over `https` and `ssh`. In the global configuration
+the user can allow `http` for specific hosts – typically a self-hosted Forgejo on a Tailscale
+network, where the VPN provides encryption. The rules apply to git (fetch, clone, ls-remote)
+and to the hosting HTTP APIs. A foreign repo cannot allow `http` for itself (`.repo-doctor.toml`
+does not know the option).
 
-Položka seznamu je jedno z:
-- přesný hostname (`git.tailnet-name.ts.net`),
-- zástupný prefix `*.` pro subdomény (`*.ts.net` – shoduje se s `a.ts.net`, ne s `ts.net`),
-- IPv4/IPv6 adresa (`100.101.102.103`, `fd7a:115c:a1e0::1`),
-- síť v zápisu CIDR (`100.64.0.0/10`).
+A list entry is one of:
+- an exact hostname (`git.example.ts.net`),
+- a wildcard prefix `*.` for subdomains (`*.ts.net` – matches `a.ts.net`, not `ts.net`),
+- an IPv4/IPv6 address (`100.101.102.103`, `fd7a:115c:a1e0::1`),
+- a network in CIDR notation (`100.64.0.0/10`).
 
-Port se neuvádí, položka platí pro jakýkoli port daného hosta.
+No port is given; an entry applies to any port of the host.
 """
 
 from __future__ import annotations
@@ -23,21 +24,19 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from repo_doctor.i18n import _
-
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 _LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
-# Vypadá jako číselná adresa (např. `100.1`, `0x64.1`), ale není to standardní zápis IP –
-# takové „hostname“ curl/git převede na IP po svém, proto ho nikdy neuznáváme.
+# Looks like a numeric address (e.g. `100.1`, `0x64.1`) but is not standard IP notation –
+# curl/git convert such a "hostname" to an IP in their own way, so we never accept it.
 _NUMERIC_LIKE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)(\.(0x[0-9a-f]+|[0-9]+))*$")
 
 
 def normalize_host(host: str) -> str | IPAddress | None:
-    """Host z URL na porovnatelný tvar: IP adresa, nebo hostname malými písmeny v punycode.
+    """Bring a host from a URL into a comparable form: an IP address, or a lowercase punycode hostname.
 
-    Vrátí None pro prázdný nebo neplatný host a pro nestandardní číselné zápisy.
+    Return None for an empty or invalid host and for non-standard numeric notations.
     """
     host = host.strip()
     if host.startswith("[") and host.endswith("]"):
@@ -86,54 +85,44 @@ class HostRule:
 
 
 def parse_rule(entry: str) -> HostRule:
-    """Ověří a převede položku `allow_http_hosts`. Chyba je česká věta pro uživatele."""
+    """Validate and convert an `allow_http_hosts` entry. The error is a sentence for the user."""
     text = entry.strip()
     if not text:
-        raise ValueError(_("prázdná položka"))
+        raise ValueError("empty entry")
     if "://" in text:
-        raise ValueError(_("{text!r}: uveď jen host, ne URL").format(text=text))
+        raise ValueError(f"{text!r}: give a host only, not a URL")
     if text in ("*", "*.", "*.*"):
-        raise ValueError(
-            _("{text!r}: zástupný znak pro všechny hosty není povolený").format(text=text)
-        )
+        raise ValueError(f"{text!r}: a wildcard for all hosts is not allowed")
     if "/" in text:
         try:
             net = ipaddress.ip_network(text, strict=False)
         except ValueError as err:
-            raise ValueError(_("{text!r}: neplatná síť CIDR").format(text=text)) from err
+            raise ValueError(f"{text!r}: invalid CIDR network") from err
         if net.prefixlen == 0:
-            raise ValueError(
-                _("{text!r}: síť pokrývající celý internet není povolená").format(text=text)
-            )
+            raise ValueError(f"{text!r}: a network covering the whole internet is not allowed")
         return HostRule("net", net, text)
     if "*" in text:
         if not text.startswith("*.") or "*" in text[2:]:
-            raise ValueError(
-                _("{text!r}: zástupný znak jde použít jen jako prefix `*.`").format(text=text)
-            )
+            raise ValueError(f"{text!r}: the wildcard can only be used as the prefix `*.`")
         domain = normalize_host(text[2:])
         if not isinstance(domain, str):
-            raise ValueError(_("{text!r}: neplatná doména za `*.`").format(text=text))
+            raise ValueError(f"{text!r}: invalid domain after `*.`")
         if "." not in domain:
-            raise ValueError(
-                _("{text!r}: `*.` musí následovat doména, ne celé TLD").format(text=text)
-            )
+            raise ValueError(f"{text!r}: `*.` must be followed by a domain, not a whole TLD")
         return HostRule("suffix", domain, text)
     bare = text[1:-1] if text.startswith("[") and text.endswith("]") else text
     if re.fullmatch(r"[^:]+:\d+", bare) or re.fullmatch(r"\[.+\]:\d+", text):
-        raise ValueError(
-            _("{text!r}: port se neuvádí (položka platí pro všechny porty)").format(text=text)
-        )
+        raise ValueError(f"{text!r}: do not give a port (the entry applies to all ports)")
     host = normalize_host(text)
     if host is None:
-        raise ValueError(_("{text!r}: neplatný hostname nebo IP adresa").format(text=text))
+        raise ValueError(f"{text!r}: invalid hostname or IP address")
     if isinstance(host, str):
         return HostRule("host", host, text)
     return HostRule("ip", host, text)
 
 
 def validate_entries(entries: Iterable[str]) -> list[str]:
-    """Pro pydantic validátor: vrátí očištěné položky, nebo vyhodí ValueError."""
+    """For the pydantic validator: return the cleaned entries, or raise ValueError."""
     out: list[str] = []
     for entry in entries:
         parse_rule(entry)
@@ -157,7 +146,7 @@ class HttpHostPolicy:
         return any(rule.matches(norm) for rule in self.rules)
 
     def allows_http_url(self, url: str) -> bool:
-        """Smí repo-doctor oslovit tuto URL přes `http://`? (jiná schémata → False)"""
+        """May repo-doctor contact this URL over `http://`? (other schemes → False)"""
         try:
             parts = urlsplit(url.strip())
             host = parts.hostname
@@ -171,7 +160,7 @@ _policy = HttpHostPolicy()
 
 
 def configure(entries: Iterable[str]) -> None:
-    """Nastaví pravidla z globální konfigurace (CLI i TUI při načtení konfigurace)."""
+    """Set the rules from the global configuration (CLI and TUI when loading the configuration)."""
     global _policy
     policy = HttpHostPolicy(entries)
     with _LOCK:
@@ -188,11 +177,11 @@ def is_http(url: str) -> bool:
 
 
 def http_allowed_for(urls: Iterable[str]) -> bool:
-    """Povolit `http` pro příkaz gitu, který se může připojit na tyto URL?
+    """Allow `http` for a git command that may connect to these URLs?
 
-    Ano jen tehdy, když aspoň jedna URL je `http://` a **všechny** `http://` URL mají host
-    ze seznamu. URL přes https/ssh seznam nepotřebují – zůstávají šifrované (přesměrování
-    se u příkazů s povoleným http nenásledují, takže se na http „nepřepnou“).
+    Only if at least one URL is `http://` and **all** `http://` URLs have a host from the list.
+    URLs over https/ssh do not need the list – they stay encrypted (redirects are not followed
+    for commands with http allowed, so they cannot "switch" to http).
     """
     pol = policy()
     http_urls = [u for u in urls if is_http(u)]
@@ -200,18 +189,11 @@ def http_allowed_for(urls: Iterable[str]) -> bool:
 
 
 def http_allow_advice(host: str | None = None, settings_key: str | None = None) -> str:
-    """Jednotný návod, jak povolit nešifrovaný http pro host (hlášky `insecure_reason` a SSH/git).
+    """Common advice on allowing unencrypted http for a host (`insecure_reason` and SSH/git messages).
 
-    `host` je hodnota k vložení (bez portu a bez `http://`), `settings_key` klávesa obrazovky
-    Nastavení z keymapu (CLI ji nezná, pak se odkazuje na `config.toml`).
+    `host` is the value to enter (without a port and without `http://`), `settings_key` the key
+    of the Settings screen from the keymap (the CLI has none, then `config.toml` is referenced).
     """
-    what = _("host {host}").format(host=host) if host else _("jeho host")
-    where = (
-        _("v Nastavení (klávesa {key})").format(key=settings_key)
-        if settings_key
-        else _("v Nastavení nebo v config.toml")
-    )
-    return _(
-        "Pokud je server v důvěryhodné síti (Tailscale), přidej {what} do pole „Hosty s povoleným "
-        "nešifrovaným http“ (allow_http_hosts) {where}. Zadej jen host, bez portu a bez http://."
-    ).format(what=what, where=where)
+    what = f"host {host}" if host else "its host"
+    where = f"in Settings (key {settings_key})" if settings_key else "in Settings or in config.toml"
+    return f"If the server is on a trusted network (Tailscale), add {what} to the “Hosts with unencrypted http allowed” field (allow_http_hosts) {where}. Enter only the host, without a port and without http://."

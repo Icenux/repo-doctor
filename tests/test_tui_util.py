@@ -10,21 +10,21 @@ from tests.sample import NOW, sample_result
 
 
 def test_relative_time() -> None:
-    assert util.relative_time(None, NOW) == "bez commitu"
-    assert util.relative_time(NOW - timedelta(minutes=5), NOW) == "před chvílí"
-    assert util.relative_time(NOW - timedelta(hours=3), NOW) == "před 3 h"
-    assert util.relative_time(NOW - timedelta(days=1, hours=1), NOW) == "včera"
-    assert util.relative_time(NOW - timedelta(days=5), NOW) == "před 5 dny"
-    assert util.relative_time(NOW - timedelta(days=90), NOW) == "před 3 měs."
-    assert util.relative_time(NOW - timedelta(days=1000), NOW) == "před 2 lety"
+    assert util.relative_time(None, NOW) == "no commit"
+    assert util.relative_time(NOW - timedelta(minutes=5), NOW) == "just now"
+    assert util.relative_time(NOW - timedelta(hours=3), NOW) == "3 h ago"
+    assert util.relative_time(NOW - timedelta(days=1, hours=1), NOW) == "yesterday"
+    assert util.relative_time(NOW - timedelta(days=5), NOW) == "5 days ago"
+    assert util.relative_time(NOW - timedelta(days=90), NOW) == "3 mo. ago"
+    assert util.relative_time(NOW - timedelta(days=1000), NOW) == "2 years ago"
 
 
 def test_git_state_and_paths() -> None:
     repos = {r.name: r for r in sample_result().repos}
     assert util.git_state(repos["infra-notes"]) == "~3 ↑2"
-    assert util.git_state(repos["old-cli"]) == "bez remote"
-    assert util.git_state(repos["thesis-2019"]) == "archiv"
-    assert util.git_state(repos["notes"]) == "čisté"
+    assert util.git_state(repos["old-cli"]) == "no remote"
+    assert util.git_state(repos["thesis-2019"]) == "archive"
+    assert util.git_state(repos["notes"]) == "clean"
     assert util.home_path(str(Path.home() / "x")) == "~/x"
     assert util.home_path("/etc") == "/etc"
     assert (
@@ -59,12 +59,12 @@ def test_editor_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_resolve_editor_order(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VISUAL", "code --wait")
     monkeypatch.setenv("EDITOR", "nano")
-    assert util.resolve_editor("hx") == ("hx", "Nastavení")
+    assert util.resolve_editor("hx") == ("hx", "Settings")
     assert util.resolve_editor(None) == ("code --wait", "$VISUAL")
     monkeypatch.delenv("VISUAL")
     assert util.resolve_editor(None) == ("nano", "$EDITOR")
     monkeypatch.delenv("EDITOR")
-    assert util.resolve_editor(None) == ("vi", "výchozí")
+    assert util.resolve_editor(None) == ("vi", "default")
 
 
 def test_available_editors_and_gui(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,13 +74,13 @@ def test_available_editors_and_gui(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert util.available_editors() == [
         ("nvim", "Neovim (nvim)"),
-        ("code", "VS Code (code) · okno"),
-        ("gedit", "gedit (gedit) · okno"),
+        ("code", "VS Code (code) · window"),
+        ("gedit", "gedit (gedit) · window"),
     ]
     assert util.is_gui_editor(["/usr/bin/code", "--wait"]) and util.is_gui_editor(["kate"])
     assert not util.is_gui_editor(["nvim"]) and not util.is_gui_editor([])
     assert util.editor_installed("code --wait") and not util.editor_installed("vi")
-    assert not util.editor_installed("'neuzavřené") and not util.editor_installed("")
+    assert not util.editor_installed("'unclosed") and not util.editor_installed("")
 
 
 def test_open_in_editor_detached(monkeypatch: pytest.MonkeyPatch) -> None:

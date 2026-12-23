@@ -1,8 +1,8 @@
-"""Synchronizace s remotem – jediná funkce, která mění pracovní strom, a jen fast-forwardem.
+"""Sync with the remote – the only feature that changes the working tree, and only by fast-forward.
 
-„Rychle dohnat“ = `git merge --ff-only @{u}` u repa, které je čisté, je na sledované větvi
-a není rozdělené. Nikdy merge commit, rebase, reset ani push. Hooky zůstávají vypnuté
-(`core.hooksPath=/dev/null`). Před provedením se stav ověří znovu.
+"Fast-forward" = `git merge --ff-only @{u}` for a repo that is clean, is on its tracked branch
+and has not diverged. Never a merge commit, rebase, reset or push. Hooks stay disabled
+(`core.hooksPath=/dev/null`). The state is checked again right before running.
 """
 
 from __future__ import annotations
@@ -12,21 +12,20 @@ from pathlib import Path
 from typing import Literal
 
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import RepoState
 
 State = Literal[
     "clean", "behind", "ahead", "diverged", "no-upstream", "detached", "untrusted", "error"
 ]  # fmt: skip
 STATE_LABELS: dict[str, str] = {
-    "clean": N_("aktuální"),
-    "behind": N_("pozadu"),
-    "ahead": N_("napřed"),
-    "diverged": N_("rozdělené"),
-    "no-upstream": N_("bez sledované větve"),
-    "detached": N_("detached HEAD"),
-    "untrusted": N_("cizí vlastník"),
-    "error": N_("chyba"),
+    "clean": "up to date",
+    "behind": "behind",
+    "ahead": "ahead",
+    "diverged": "diverged",
+    "no-upstream": "no tracked branch",
+    "detached": "detached HEAD",
+    "untrusted": "foreign owner",
+    "error": "error",
 }
 
 
@@ -37,13 +36,13 @@ class SyncStatus:
     state: State
     branch: str | None = None
     upstream: str | None = None
-    ahead: int = 0  # aktuální větev vůči `upstream` (`Git.tracking`, jako RepoState)
+    ahead: int = 0  # current branch vs. `upstream` (`Git.tracking`, like RepoState)
     behind: int = 0
-    unpushed: int = 0  # nepushnuté commity ve všech větvích (`Git.unpushed_total`)
-    dirty: int = 0  # změny ve sledovaných souborech (staged, modified, conflicted)
-    files: list[str] = field(default_factory=list)  # soubory, které fast-forward změní
-    kept: list[str] = field(default_factory=list)  # přestanou se verzovat, na disku zůstanou
-    reason: str | None = None  # proč nejde rychle dohnat (None = jde)
+    unpushed: int = 0  # unpushed commits in all branches (`Git.unpushed_total`)
+    dirty: int = 0  # changes in tracked files (staged, modified, conflicted)
+    files: list[str] = field(default_factory=list)  # files the fast-forward changes
+    kept: list[str] = field(default_factory=list)  # stop being tracked, stay on disk
+    reason: str | None = None  # why it cannot fast-forward (None = it can)
     fetch_error: str | None = None
 
     @property
@@ -52,9 +51,9 @@ class SyncStatus:
 
 
 def overwrite_clash(git: Git, files: list[str]) -> list[str]:
-    """Soubory z `files`, které leží na nesledovaných či ignorovaných cestách pracovního stromu."""
-    changed = set(git.status().paths)  # status vrací i nesledované (soubory i „dir/“)
-    # ignorované soubory (např. lokální .env) by fast-forward přepsal bez varování
+    """Files from `files` that sit on untracked or ignored paths of the working tree."""
+    changed = set(git.status().paths)  # status also returns untracked entries (files and "dir/")
+    # the fast-forward would overwrite ignored files (e.g. a local .env) without warning
     ignored = git.run(
         "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", check=False
     )
@@ -65,12 +64,12 @@ def overwrite_clash(git: Git, files: list[str]) -> list[str]:
 
 
 def kept_files(git: Git, old: str, new: str, *, after: bool = False) -> list[str]:
-    """Soubory, které commity `old..new` přestávají verzovat a zároveň ignorují.
+    """Files that commits `old..new` stop tracking and also ignore.
 
-    Přesně to dělá oprava `env-committed` (`git rm --cached` + řádek v `.gitignore`): soubor má
-    zůstat na disku. Fast-forward by ho ale smazal, proto ho `restore_files` vrátí (#198).
-    `after=False` předpovídá podle `.gitignore` z `new` (náhled), `after=True` platí po
-    fast-forwardu podle pracovního stromu."""
+    This is exactly what the `env-committed` fix does (`git rm --cached` + a line in `.gitignore`):
+    the file should stay on disk. A fast-forward would delete it, so `restore_files` puts it back
+    (#198). `after=False` predicts from `.gitignore` in `new` (preview), `after=True` applies
+    after the fast-forward, based on the working tree."""
     out = git.run(
         "diff", "--name-only", "-z", "--no-renames", "--diff-filter=D", old, new, "--", check=False
     )
@@ -91,8 +90,8 @@ def kept_files(git: Git, old: str, new: str, *, after: bool = False) -> list[str
 
 
 def _safe_parent(root: Path, target: Path) -> bool:
-    """Vytvoří chybějící složky k `target` po jedné úrovni; žádná nesmí být symlink ani vést
-    mimo `root` (jinak se nic nevytvoří a vrátí False)."""
+    """Create missing folders for `target` one level at a time; none may be a symlink or lead
+    outside `root` (otherwise nothing is created and False is returned)."""
     rel = target.relative_to(root)
     if ".." in rel.parts:
         return False
@@ -109,9 +108,9 @@ def _safe_parent(root: Path, target: Path) -> bool:
 
 
 def restore_files(git: Git, old: str, paths: list[str]) -> list[str]:
-    """Vrátí na disk soubory z commitu `old`, které po fast-forwardu chybí. Nic nepřepíše:
-    existující soubor (i symlink) zůstane. Obnoví se jen běžné soubory, s právy jen pro
-    vlastníka (bývají v nich tajemství). Vrací obnovené cesty."""
+    """Put back on disk the files from commit `old` that are missing after the fast-forward.
+    Nothing is overwritten: an existing file (or symlink) stays. Only regular files are restored,
+    with owner-only permissions (they often hold secrets). Returns the restored paths."""
     import os
 
     top = git.toplevel()
@@ -129,7 +128,7 @@ def restore_files(git: Git, old: str, paths: list[str]) -> list[str]:
             continue
         try:
             if not _safe_parent(root, target):
-                continue  # složka je symlink nebo vede mimo repo
+                continue  # the folder is a symlink or leads outside the repo
             blob = git.show_file(old, rel)
             if blob is None:
                 continue
@@ -147,13 +146,13 @@ def restore_files(git: Git, old: str, paths: list[str]) -> list[str]:
 
 
 def kept_note(files: list[str]) -> str:
-    return _(
-        "Přestanou se verzovat a zůstanou na disku (repo-doctor je po merge obnoví z původního commitu): {files}"
-    ).format(files=", ".join(files[:10]))
+    return "No longer tracked, kept on disk (repo-doctor restores them from the original commit after the merge): {files}".format(
+        files=", ".join(files[:10])
+    )
 
 
 def restored_note(files: list[str]) -> str:
-    return _("Vráceno na disk (už se neverzuje, je v .gitignore): {files}").format(
+    return "Restored on disk (no longer tracked, in .gitignore): {files}".format(
         files=", ".join(files[:10])
     )
 
@@ -161,36 +160,37 @@ def restored_note(files: list[str]) -> str:
 def _plan_reason(git: Git, st: SyncStatus) -> str | None:
     if st.state != "behind":
         return {
-            "clean": _("už je aktuální"),
-            "ahead": _("má jen nepushnuté commity – nic k dohnání"),
-            "diverged": _(
-                "rozdělená historie – vyřeš ručně (merge/rebase), repo-doctor jen fast-forward"
-            ),
-            "no-upstream": _("větev nesleduje žádnou vzdálenou větev"),
-            "detached": _("není na větvi (detached HEAD)"),
-            "untrusted": _("repo patří jinému uživateli – nic se nemění"),
-        }.get(st.state, "stav repa nejde zjistit")
+            "clean": "already up to date",
+            "ahead": "it only has unpushed commits – nothing to catch up on",
+            "diverged": "diverged history – resolve it by hand (merge/rebase), repo-doctor only fast-forwards",
+            "no-upstream": "the branch does not track any remote branch",
+            "detached": "not on a branch (detached HEAD)",
+            "untrusted": "the repository belongs to another user – nothing is changed",
+        }.get(st.state, "the repository state cannot be determined")
     if st.dirty:
-        return _("necommitnuté změny ve sledovaných souborech ({dirty})").format(dirty=st.dirty)
+        return f"uncommitted changes in tracked files ({st.dirty})"
     if not git.worktree_is_path():
-        return _("pracovní strom repa je jinde než repo (core.worktree) – nic se nemění")
+        return "the repository working tree is elsewhere than the repo (core.worktree) – nothing is changed"
     if any(k.startswith(("filter.", "merge.")) for k, _ in git.hardening_pairs()):
-        return _("repo má vlastní filtry/drivery v .git/config – dohnat ručně (git pull --ff-only)")
+        return "the repo has custom filters/drivers in .git/config – catch up by hand (git pull --ff-only)"
     clash = overwrite_clash(git, st.files)
     if clash:
-        return _("nesledované nebo ignorované soubory by se přepsaly: {files}").format(
+        return "untracked or ignored files would be overwritten: {files}".format(
             files=", ".join(clash[:3])
         )
     return None
 
 
 def status(path: Path, *, fetch: bool = False) -> SyncStatus:
-    """Stav repa vůči sledované větvi (volitelně po `git fetch`, pravidla sítě z 0.1.4/0.2.0)."""
+    """Repo state vs. its tracked branch (optionally after `git fetch`, network rules from 0.1.4/0.2.0)."""
     git = Git(path)
     st = SyncStatus(path=path, name=path.name, state="error")
     try:
         if git.dubious_ownership():
-            st.state, st.reason = "untrusted", _("repo patří jinému uživateli – nic se nemění")
+            st.state, st.reason = (
+                "untrusted",
+                "the repository belongs to another user – nothing is changed",
+            )
             return st
         if fetch:
             try:
@@ -204,8 +204,8 @@ def status(path: Path, *, fetch: bool = False) -> SyncStatus:
         if st.branch is None:
             st.state = "detached"
         else:
-            # stejný výpočet jako sken (RepoState.ahead/behind) – přehled a Synchronizace se
-            # tak u téhož stavu refů shodnou (#285)
+            # same calculation as the scan (RepoState.ahead/behind) – so the overview and Sync
+            # agree for the same state of refs (#285)
             tracking = git.tracking()
             if tracking is None:
                 st.state = "no-upstream"
@@ -235,9 +235,9 @@ def status(path: Path, *, fetch: bool = False) -> SyncStatus:
 
 
 def update_state(state: RepoState, st: SyncStatus) -> None:
-    """Přepíše stav repa ze skenu živým stavem ze Synchronizace (po fetch či dohnání).
+    """Overwrite the repo state from the scan with the live state from Sync (after fetch or fast-forward).
 
-    Přehled jinak ukazoval čísla z doby skenu a se Synchronizací se rozcházel (#285)."""
+    Otherwise the overview showed numbers from scan time and disagreed with Sync (#285)."""
     if st.state in ("error", "untrusted"):
         return
     state.branch = st.branch
@@ -251,18 +251,18 @@ def update_state(state: RepoState, st: SyncStatus) -> None:
 
 @dataclass
 class SyncResult:
-    updated: list[tuple[Path, int]] = field(default_factory=list)  # (repo, počet commitů)
+    updated: list[tuple[Path, int]] = field(default_factory=list)  # (repo, number of commits)
     skipped: list[tuple[Path, str]] = field(default_factory=list)
-    restored: list[tuple[Path, list[str]]] = field(default_factory=list)  # vrácené na disk
+    restored: list[tuple[Path, list[str]]] = field(default_factory=list)  # restored to disk
 
 
 def fast_forward(paths: list[Path]) -> SyncResult:
-    """Dohnání fast-forwardem. Stav každého repa se těsně předtím ověří znovu (bez fetch)."""
+    """Fast-forward. Each repo's state is checked again right before (without fetch)."""
     result = SyncResult()
     for path in paths:
         st = status(path)
         if not st.can_fast_forward:
-            result.skipped.append((path, st.reason or "nejde dohnat"))
+            result.skipped.append((path, st.reason or "cannot fast-forward"))
             continue
         git = Git(path)
         try:

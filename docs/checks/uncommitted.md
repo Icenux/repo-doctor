@@ -1,16 +1,16 @@
-# uncommitted – Necommitnuté změny
+# uncommitted – Uncommitted changes
 
-**Kategorie:** Stav gitu · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Git state · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Hlásí změněné, nesledované a konfliktní soubory (`git status`, bez zápisu indexu).
+Reports modified, untracked and conflicted files (`git status`, without writing the index).
 
-## Proč to vadí
+## Why it matters
 
-Necommitnutá práce není nikde zálohovaná a snadno se ztratí.
+Uncommitted work is not backed up anywhere and is easily lost.
 
-## Postup
+## Steps
 
-1. Commitni nebo ulož do stashe (`git stash push -m popis`).
-2. Soubory, které do repa nepatří, přidej do `.gitignore`.
+1. Commit it or stash it (`git stash push -m description`).
+2. Add files that do not belong in the repo to `.gitignore`.

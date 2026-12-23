@@ -1,9 +1,9 @@
-"""Dodavatelský řetězec (`supply-chain`): cesty, kudy se do projektu dostane cizí kód.
+"""Supply chain (`supply-chain`): the ways third-party code gets into a project.
 
-Dependency confusion (`--extra-index-url`, neskopované balíčky z privátního registru), podvržený
-lockfile (`resolved` mimo registr, chybějící `integrity`), registr přes `http://`, `requirements`
-bez hashů, commitnuté spustitelné binárky a `curl | sh` v Makefile a `package.json`.
-Soubory se jen čtou (text, JSON, TOML), nic se nespouští ani nestahuje.
+Dependency confusion (`--extra-index-url`, unscoped packages from a private registry), a tampered
+lockfile (`resolved` outside the registry, missing `integrity`), a registry over `http://`,
+`requirements` without hashes, committed executable binaries and `curl | sh` in Makefile and
+`package.json`. Files are only read (text, JSON, TOML), nothing is run or downloaded.
 """
 
 from __future__ import annotations
@@ -19,10 +19,9 @@ from urllib.parse import urlsplit
 
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.ci_platforms import pipe_to_shell
-from repo_doctor.czech import count
 from repo_doctor.deps import is_requirements
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
+from repo_doctor.words import count
 
 MAX_FINDINGS = 50
 MAX_DEPTH = 3
@@ -30,8 +29,8 @@ SKIP_DIRS = frozenset(
     {"fixtures", "testdata", "__fixtures__", "test-data", "node_modules", "vendor", "third_party"}
 )
 OFFICIAL_NPM = frozenset({"registry.npmjs.org", "registry.yarnpkg.com"})
-# tarbally z git hostingu – závislost z gitu, ne z registru (řeší ji `deps-unpinned`); jiné URL
-# na těchto hostech jsou cizí registr jako každý jiný
+# tarballs from a git hosting – a dependency from git, not from a registry (handled by
+# `deps-unpinned`); other URLs on these hosts are a foreign registry like any other
 GIT_TARBALLS = {
     "codeload.github.com": re.compile(
         r"^/[^/]+/[^/]+/(?:tar\.gz|zip|legacy\.tar\.gz|legacy\.zip)/[^/]+$"
@@ -40,12 +39,13 @@ GIT_TARBALLS = {
     "gitlab.com": re.compile(r"^/.+/-/archive/.+$"),
     "bitbucket.org": re.compile(r"^/[^/]+/[^/]+/get/.+$"),
 }
-MAX_LINE = 4096  # delší řádky (recept v Makefile) se nehodnotí – vygenerovaný nebo podvržený obsah
+MAX_LINE = 4096  # longer lines (Makefile recipe) are not evaluated – generated or tampered content
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 BINARY_SUFFIXES = (".jar", ".war", ".so", ".dll", ".exe", ".dylib", ".msi")
-# běžné a ověřitelné wrappery (Gradle wrapper validation, Maven wrapper) – v kořeni i v podsložce
-# monorepa (`služba/gradle/wrapper/gradle-wrapper.jar`), vždy jen na svém místě a jen s nastavením
-# wrapperu vedle (jar → soubor `*.properties`, který generátor zapisuje do stejné složky)
+# common and verifiable wrappers (Gradle wrapper validation, Maven wrapper) – at the root and in a
+# monorepo subfolder (`service/gradle/wrapper/gradle-wrapper.jar`), always only in their place and
+# only with the wrapper settings next to them (jar → `*.properties` file the generator writes to
+# the same folder)
 BINARY_ALLOWED = {
     "gradle/wrapper/gradle-wrapper.jar": "gradle-wrapper.properties",
     ".mvn/wrapper/maven-wrapper.jar": "maven-wrapper.properties",
@@ -53,10 +53,10 @@ BINARY_ALLOWED = {
 
 
 def is_build_wrapper(path: str, tracked: Collection[str]) -> bool:
-    """Jar Gradle/Maven wrapperu na místě, kam ho nástroj generuje (i v podsložce).
+    """Gradle/Maven wrapper jar in the place the tool generates it (also in a subfolder).
 
-    Platí jen s očekávaným rozložením: ve stejné složce je v gitu i `*-wrapper.properties`.
-    Samotné jméno a cesta nestačí – podvržený jar by se jinak schoval za výjimku.
+    Applies only with the expected layout: the same folder also has `*-wrapper.properties` in git.
+    Name and path alone are not enough – a planted jar could otherwise hide behind the exception.
     """
     for jar, props in BINARY_ALLOWED.items():
         if path == jar or path.endswith("/" + jar):
@@ -78,7 +78,7 @@ _HTTP_URL = re.compile(r"""\bhttp://[^\s'"<>]+""")
 _REQ_PIN = re.compile(r"^\s*[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?\s*==", re.M)
 _YARN_RESOLVED = re.compile(r'^\s+resolved\s+"([^"]+)"', re.M)
 _UV_REGISTRY = re.compile(r'source\s*=\s*\{\s*registry\s*=\s*"([^"]+)"')
-# recept i s pokračováním na dalších řádcích (`\` na konci); každý řádek končí `\n`, takže lineárně
+# recipe including continuation lines (`\` at the end); each line ends with `\n`, so linear
 _MAKE_RECIPE = re.compile(r"^\t((?:[^\n]*\\\n)*[^\n]+)$", re.M)
 
 
@@ -88,7 +88,7 @@ def _git_tarball(host: str, path: str) -> bool:
 
 
 def _norm_index(url: str) -> str | None:
-    """URL indexu pro přesné porovnání: schéma a host malými písmeny, cesta bez koncového `/`."""
+    """Index URL for exact comparison: lowercase scheme and host, path without trailing `/`."""
     try:
         parts = urlsplit(url.strip())
         host = (parts.hostname or "").lower()
@@ -101,8 +101,8 @@ def _norm_index(url: str) -> str | None:
 
 
 def _uv_indexes(text: str, *, top_level: bool = False) -> set[str]:
-    """Indexy, které projekt sám uvádí: `[[tool.uv.index]]`, `index-url`, `extra-index-url`
-    (v `[tool.uv]` i `[tool.uv.pip]` pyproject.toml, nebo na nejvyšší úrovni `uv.toml`)."""
+    """Indexes the project declares itself: `[[tool.uv.index]]`, `index-url`, `extra-index-url`
+    (in `[tool.uv]` and `[tool.uv.pip]` of pyproject.toml, or at the top level of `uv.toml`)."""
     try:
         data = tomllib.loads(text)
     except (tomllib.TOMLDecodeError, RecursionError):
@@ -144,12 +144,12 @@ def _skipped(path: str) -> bool:
     return len(parts) - 1 > MAX_DEPTH or bool(SKIP_DIRS & set(parts[:-1]))
 
 
-MAX_LOCK_ENTRIES = 200_000  # položek lockfilu (i vnořených ve verzi 1)
+MAX_LOCK_ENTRIES = 200_000  # lockfile entries (including nested ones in version 1)
 
 
 def _lock_entries(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Balíčky z `package-lock.json`: `packages` (verze 2 a 3), jinak strom `dependencies`
-    (verze 1, vnořené závislosti procházené iterativně s limitem)."""
+    """Packages from `package-lock.json`: `packages` (versions 2 and 3), otherwise the `dependencies`
+    tree (version 1, nested dependencies walked iteratively with a limit)."""
     packages = data.get("packages")
     if isinstance(packages, dict):
         return [
@@ -171,11 +171,11 @@ def _lock_entries(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 
 
 def yarn_entries(text: str) -> list[tuple[str, bool]]:
-    """Položky `yarn.lock` (formát yarn 1): (`resolved` URL, má `integrity`). Po řádcích."""
+    """`yarn.lock` entries (yarn 1 format): (`resolved` URL, has `integrity`). Line by line."""
     out: list[tuple[str, bool]] = []
     resolved, integrity = "", False
     for line in text.splitlines():
-        if line and not line[0].isspace():  # hlavička další položky
+        if line and not line[0].isspace():  # header of the next entry
             if resolved:
                 out.append((resolved, integrity))
             resolved, integrity = "", False
@@ -200,7 +200,7 @@ def _json(text: str | None) -> dict[str, Any]:
 @register
 class SupplyChain(Check):
     id = "supply-chain"
-    title = N_("Rizika dodavatelského řetězce")
+    title = "Supply chain risks"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -246,10 +246,8 @@ class SupplyChain(Check):
         ):
             out.append(
                 self.finding(
-                    _(
-                        "{path} připíná verze, ale bez hashů – podvržený balíček se stejnou verzí se nainstaluje bez varování"
-                    ).format(path=path),
-                    title=_("requirements bez hashů"),
+                    f"{path} pins versions but has no hashes – a tampered package with the same version installs without a warning",
+                    title="requirements without hashes",
                     severity=Severity.LOW,
                     path=path,
                     key=f"nohash:{path}",
@@ -270,10 +268,8 @@ class SupplyChain(Check):
         if m:
             out.append(
                 self.finding(
-                    _(
-                        "uv: index-strategy = {value} – balíček se stejným názvem se může vzít z veřejného indexu místo privátního"
-                    ).format(value=m.group(1)),
-                    title=_("Dependency confusion"),
+                    f"uv: index-strategy = {m.group(1)} – a package with the same name can be taken from the public index instead of the private one",
+                    title="Dependency confusion",
                     path=path,
                     line=text[: m.start()].count("\n") + 1,
                     key=f"confusion:{path}:index-strategy",
@@ -285,10 +281,8 @@ class SupplyChain(Check):
 
     def _extra_index(self, path: str, text: str, url: str) -> Finding:
         return self.finding(
-            _(
-                "--extra-index-url {host}: pip vybírá z obou indexů vyšší verzi – stejnojmenný balíček z veřejného PyPI přebije privátní"
-            ).format(host=_host(url) or url[:60]),
-            title=_("Dependency confusion"),
+            f"--extra-index-url {_host(url) or url[:60]}: pip picks the higher version from both indexes – a package with the same name on the public PyPI wins over the private one",
+            title="Dependency confusion",
             path=path,
             line=_line(text, url),
             key=f"confusion:{path}:{_host(url) or url[:60]}",
@@ -317,7 +311,7 @@ class SupplyChain(Check):
 
     # ------------------------------------------------------------------ npm
     def _npm_registries(self, repo: RepoContext, out: list[Finding]) -> set[str]:
-        """Hosty registrů nastavené v `.npmrc` / `.yarnrc(.yml)`; `http://` rovnou nahlásí."""
+        """Registry hosts set in `.npmrc` / `.yarnrc(.yml)`; reports `http://` right away."""
         hosts: set[str] = set()
         for path in repo.tracked_files:
             name = PurePosixPath(path).name
@@ -343,7 +337,7 @@ class SupplyChain(Check):
         for name, info in _lock_entries(data):
             resolved = str(info.get("resolved") or "")
             if not resolved.lower().startswith(("http://", "https://")):
-                continue  # git, file:, link: – řeší jiné kontroly
+                continue  # git, file:, link: – handled by other checks
             try:
                 parts = urlsplit(resolved)
                 host = (parts.hostname or "").lower()
@@ -376,7 +370,7 @@ class SupplyChain(Check):
             name = parts.path.split("/-/", 1)[0].strip("/").replace("%2f", "/")
             if _insecure(url):
                 insecure.append(name)
-            # starší yarn uvádí jen kontrolní součet v URL (`…tgz#sha1`) – i ten se ověřuje
+            # older yarn only has a checksum in the URL (`…tgz#sha1`) – that is verified too
             if not integrity and not parts.fragment and url.lower().startswith(("http:", "https:")):
                 no_integrity.append(name)
             if host in OFFICIAL_NPM or host in hosts or _git_tarball(host, parts.path):
@@ -396,10 +390,8 @@ class SupplyChain(Check):
         for host, names in sorted(foreign.items()):
             out.append(
                 self.finding(
-                    _(
-                        "{path} stahuje {packages} z {host}, který není v .npmrc – podvržený lockfile? ({names})"
-                    ).format(path=path, packages=_packages(names), host=host, names=_names(names)),
-                    title=_("Lockfile mimo registr"),
+                    f"{path} downloads {_packages(names)} from {host}, which is not in .npmrc – tampered lockfile? ({_names(names)})",
+                    title="Lockfile outside the registry",
                     path=path,
                     key=f"resolved:{path}:{host}",
                     kind="lockfile-injection",
@@ -409,10 +401,8 @@ class SupplyChain(Check):
         if insecure:
             out.append(
                 self.finding(
-                    _("{path}: balíčky se stahují přes http:// ({names})").format(
-                        path=path, names=_names(insecure)
-                    ),
-                    title=_("Registr přes http://"),
+                    f"{path}: packages are downloaded over http:// ({_names(insecure)})",
+                    title="Registry over http://",
                     path=path,
                     key=f"http:{path}:resolved",
                     kind="insecure-registry",
@@ -421,12 +411,8 @@ class SupplyChain(Check):
         if no_integrity:
             out.append(
                 self.finding(
-                    _(
-                        "{path}: chybí integrity ({packages}) – obsah se při instalaci neověří ({names})"
-                    ).format(
-                        path=path, packages=_packages(no_integrity), names=_names(no_integrity)
-                    ),
-                    title=_("Lockfile bez integrity"),
+                    f"{path}: integrity is missing ({_packages(no_integrity)}) – the content is not verified on install ({_names(no_integrity)})",
+                    title="Lockfile without integrity",
                     path=path,
                     key=f"integrity:{path}",
                     kind="lockfile-injection",
@@ -436,10 +422,8 @@ class SupplyChain(Check):
         if confused:
             out.append(
                 self.finding(
-                    _(
-                        "{path}: neskopované balíčky z privátního registru ({names}) – stejný název na veřejném npm může instalaci přebrat"
-                    ).format(path=path, names=_names(confused)),
-                    title=_("Dependency confusion"),
+                    f"{path}: unscoped packages from a private registry ({_names(confused)}) – the same name on the public npm can take over the installation",
+                    title="Dependency confusion",
                     path=path,
                     key=f"confusion:{path}:npm",
                     kind="dependency-confusion",
@@ -448,16 +432,14 @@ class SupplyChain(Check):
             )
         return out
 
-    # ------------------------------------------------------------------ obecné
+    # ------------------------------------------------------------------ general
     def _http_urls(self, path: str, text: str, urls: list[str]) -> list[Finding]:
         return [self._http(path, text, u) for u in dict.fromkeys(urls) if _insecure(u)]
 
     def _http(self, path: str, text: str, url: str) -> Finding:
         return self.finding(
-            _("registr přes http:// ({host}) – balíčky může cestou kdokoli podvrhnout").format(
-                host=_host(url)
-            ),
-            title=_("Registr přes http://"),
+            f"registry over http:// ({_host(url)}) – anyone on the way can swap the packages",
+            title="Registry over http://",
             path=path,
             line=_line(text, url),
             key=f"http:{path}:{_host(url)}",
@@ -466,10 +448,8 @@ class SupplyChain(Check):
 
     def _foreign_registry(self, path: str, text: str, url: str) -> Finding:
         return self.finding(
-            _(
-                "{path}: balíčky z indexu {host}, který pyproject.toml neuvádí – podvržený lockfile?"
-            ).format(path=path, host=_host(url)),
-            title=_("Lockfile mimo registr"),
+            f"{path}: packages from the index {_host(url)}, which pyproject.toml does not list – tampered lockfile?",
+            title="Lockfile outside the registry",
             path=path,
             line=_line(text, url),
             key=f"resolved:{path}:{_host(url)}",
@@ -496,12 +476,10 @@ class SupplyChain(Check):
         return []
 
     def _pipe(self, path: str, line: int, cmd: str, script: str = "") -> Finding:
-        where = _("skript {name}").format(name=script) if script else _("recept")
+        where = f"script {script}" if script else "recipe"
         return self.finding(
-            _("{where} stahuje skript a rovnou ho spouští ({cmd})").format(
-                where=where, cmd=cmd[:80]
-            ),
-            title=_("curl | sh při sestavení"),
+            f"{where} downloads a script and runs it right away ({cmd[:80]})",
+            title="curl | sh during the build",
             path=path,
             line=line,
             key=f"pipe:{path}:{script or line}",
@@ -519,10 +497,8 @@ class SupplyChain(Check):
                 continue
             out.append(
                 self.finding(
-                    _(
-                        "v repu je spustitelná binárka {name} – nejde zkontrolovat, co dělá, ani odkud je"
-                    ).format(name=PurePosixPath(path).name),
-                    title=_("Commitnutá binárka"),
+                    f"the repo contains the executable binary {PurePosixPath(path).name} – there is no way to check what it does or where it came from",
+                    title="Committed binary",
                     path=path,
                     key=f"binary:{path}",
                     kind="binary",
@@ -537,7 +513,7 @@ def _line(text: str, needle: str) -> int:
 
 
 def _packages(names: list[str]) -> str:
-    return count(len(set(names)), _("balíček"), _("balíčky"), _("balíčků"))
+    return count(len(set(names)), "package", "packages")
 
 
 def _names(names: list[str]) -> str:

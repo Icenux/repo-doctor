@@ -1,4 +1,4 @@
-"""Git hostingy (GitHub, Gitea/Forgejo, GitLab). Rozhraní je výhradně čtecí."""
+"""Git hosts (GitHub, Gitea/Forgejo, GitLab). The interface is read-only."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from repo_doctor.forges import gitea, github, gitlab
 from repo_doctor.forges.base import ConnectionReport, Forge, ForgeRepo, ForgeSnapshot
 from repo_doctor.forges.tokens import TokenError, resolve_token
 from repo_doctor.httpclient import HttpClient, ResponseCache, build_verify
-from repo_doctor.i18n import N_, _
 
 __all__ = [
     "HTTP_NOTE",
@@ -28,13 +27,13 @@ __all__ = [
 ]
 
 
-HTTP_NOTE = N_("nešifrované spojení, povoleno v allow_http_hosts")
+HTTP_NOTE = "unencrypted connection, allowed in allow_http_hosts"
 
 
 def insecure_reason(config: ForgeConfig, settings_key: str | None = None) -> str | None:
-    """Chyba pro hosting s `http://` URL, jehož host není v `allow_http_hosts` (jinak None).
+    """Error for a host with an `http://` URL whose host is not in `allow_http_hosts` (else None).
 
-    `settings_key` je klávesa obrazovky Nastavení z keymapu (TUI ji dosadí do návodu).
+    `settings_key` is the Settings screen key from the keymap (the TUI puts it into the hint).
     """
     from urllib.parse import urlsplit
 
@@ -44,7 +43,7 @@ def insecure_reason(config: ForgeConfig, settings_key: str | None = None) -> str
     if not netpolicy.is_http(url) or netpolicy.policy().allows_http_url(url):
         return None
     return (
-        _("URL instance používá nešifrovaný http:// – token by šel po síti v otevřené podobě.")
+        "The instance URL uses unencrypted http:// – the token would travel over the network in the clear."
         + " "
         + netpolicy.http_allow_advice(urlsplit(url).hostname, settings_key)
     )
@@ -91,7 +90,7 @@ def build_forge(
 
 
 class ForgeUnavailable(Exception):
-    """Hosting nejde použít (nešifrovaný http, token nejde získat, chyba TLS)."""
+    """The host cannot be used (unencrypted http, the token cannot be obtained, TLS error)."""
 
 
 def connect_forge(
@@ -101,7 +100,7 @@ def connect_forge(
     ttl: float = 900,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> Forge:
-    """Jeden hosting s tokenem z konfigurace. Chyba = `ForgeUnavailable` s důvodem."""
+    """One host with a token from the configuration. Error = `ForgeUnavailable` with the reason."""
     if reason := insecure_reason(config):
         raise ForgeUnavailable(reason)
     try:
@@ -116,13 +115,13 @@ def connect_forge(
             ttl=ttl,
             transport=transport,
         )
-    except OSError as err:  # např. neexistující ca_bundle
+    except OSError as err:  # e.g. a non-existent ca_bundle
         raise ForgeUnavailable(f"TLS: {err}") from err
 
 
 @dataclass
 class ForgeManager:
-    """Připojené hostingy. Hosting, jehož token nejde získat, je `unavailable` (s důvodem)."""
+    """Connected hosts. A host whose token cannot be obtained is `unavailable` (with the reason)."""
 
     forges: dict[str, Forge] = field(default_factory=dict)
     unavailable: dict[str, str] = field(default_factory=dict)

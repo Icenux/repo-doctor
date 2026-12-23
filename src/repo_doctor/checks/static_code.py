@@ -1,8 +1,8 @@
-"""Lehká statická analýza: rizikové vzory ve zdrojácích, skriptech a Compose souborech.
+"""Lightweight static analysis: risky patterns in source code, scripts and Compose files.
 
-Nic se nespouští ani neimportuje. Python se jen parsuje (`ast.parse`), ostatní jazyky se
-čtou po řádcích jednoduchými regexy bez vnořených kvantifikátorů (odolné proti ReDoS).
-Nález je vždy jeden na soubor a pravidlo, s prvním řádkem a počtem výskytů.
+Nothing is run or imported. Python is only parsed (`ast.parse`), other languages are
+read line by line with simple regexes without nested quantifiers (resistant to ReDoS).
+There is always one finding per file and rule, with the first line and the number of occurrences.
 """
 
 from __future__ import annotations
@@ -22,12 +22,11 @@ from repo_doctor.checks.ci_platforms import pipe_to_shell
 from repo_doctor.checks.docker import looks_secret
 from repo_doctor.checks.iac import too_deep
 from repo_doctor.checks.quality import _is_test, _is_vendored
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
 
-MAX_FILES = 3000  # horní mez čtených souborů na kontrolu (obří monorepa)
+MAX_FILES = 3000  # upper limit of files read per check (huge monorepos)
 MAX_FINDINGS = 50
-MAX_LINE = 1000  # delší řádky jsou minifikovaný kód; zároveň strop pro cenu regexů na cizím vstupu
+MAX_LINE = 1000  # longer lines are minified code; also a cap on regex cost on foreign input
 
 Rule = tuple[Severity, str]
 Hits = dict[str, list[int]]
@@ -48,7 +47,7 @@ def _emit(
     for rule, lines in sorted(hits.items()):
         severity, text = rules[rule]
         yield check.finding(
-            _(text),
+            text,
             severity=severity,
             path=path,
             line=min(lines),
@@ -83,13 +82,13 @@ def _run(
             findings = findings[:MAX_FINDINGS]
             findings.append(
                 check.incomplete(
-                    _("nálezů je příliš mnoho, vypsáno prvních {n}").format(n=MAX_FINDINGS),
-                    severity=Severity.LOW,  # repo už nálezy má, nic se neskrývá
+                    f"too many findings, only the first {MAX_FINDINGS} are listed",
+                    severity=Severity.LOW,  # the repo already has findings, nothing is hidden
                 )
             )
             break
     if unparsable:
-        # nejhorší vzory prošlo záložní hledání po řádcích, zbytek pravidel ne
+        # the line-by-line fallback search covered the worst patterns, the rest of the rules did not
         findings.append(check.unparsable(unparsable))
     return findings
 
@@ -99,56 +98,59 @@ def _run(
 PY_RULES: dict[str, Rule] = {
     "eval": (
         Severity.MEDIUM,
-        N_("eval()/exec() s nekonstantním argumentem (spuštění cizího kódu)."),
+        "eval()/exec() with a non-constant argument (running foreign code).",
     ),
-    "shell": (Severity.MEDIUM, N_("Volání procesu přes shell=True (vstřikování příkazů).")),
-    "os-system": (Severity.MEDIUM, N_("os.system()/os.popen() spouští příkaz přes shell.")),
-    "pickle": (Severity.MEDIUM, N_("pickle/marshal.load() z nedůvěryhodných dat spustí kód.")),
+    "shell": (Severity.MEDIUM, "A process is called through shell=True (command injection)."),
+    "os-system": (Severity.MEDIUM, "os.system()/os.popen() runs a command through a shell."),
+    "pickle": (Severity.MEDIUM, "pickle/marshal.load() on untrusted data runs code."),
     "yaml-load": (
         Severity.MEDIUM,
-        N_("yaml.load() bez SafeLoader umí vytvářet libovolné objekty."),
+        "yaml.load() without SafeLoader can construct arbitrary objects.",
     ),
-    "tls-off": (Severity.MEDIUM, N_("verify=False vypíná ověření TLS certifikátu.")),
-    "debug-mode": (Severity.MEDIUM, N_("Aplikace se spouští s debug=True (konzole na dálku).")),
-    "debug-setting": (Severity.LOW, N_("DEBUG = True v nastavení, v produkci musí být vypnuté.")),
-    "bare-except": (Severity.LOW, N_("Holé except: schová i KeyboardInterrupt a skutečné chyby.")),
-    "debugger": (Severity.LOW, N_("Zapomenuté ladicí volání (breakpoint, pdb.set_trace).")),
-    "mktemp": (Severity.LOW, N_("tempfile.mktemp() je náchylné na souběh, použij mkstemp().")),
+    "tls-off": (Severity.MEDIUM, "verify=False disables TLS certificate verification."),
+    "debug-mode": (
+        Severity.MEDIUM,
+        "The application is started with debug=True (a remote console).",
+    ),
+    "debug-setting": (Severity.LOW, "DEBUG = True in the settings; it must be off in production."),
+    "bare-except": (Severity.LOW, "A bare except: hides KeyboardInterrupt and real errors too."),
+    "debugger": (Severity.LOW, "A forgotten debugging call (breakpoint, pdb.set_trace)."),
+    "mktemp": (Severity.LOW, "tempfile.mktemp() is prone to races, use mkstemp()."),
     "sql-concat": (
         Severity.MEDIUM,
-        N_("SQL dotaz pro execute() se skládá z proměnných (f-string, %, +) – vstřikování SQL."),
+        "The SQL query for execute() is composed from variables (f-string, %, +) – SQL injection.",
     ),
     "weak-hash": (
         Severity.MEDIUM,
-        N_("Heslo se hashuje přes MD5/SHA-1, použij bcrypt, scrypt nebo argon2."),
+        "A password is hashed with MD5/SHA-1, use bcrypt, scrypt or argon2.",
     ),
     "insecure-random": (
         Severity.MEDIUM,
-        N_("Token nebo heslo z modulu random je předvídatelné, použij modul secrets."),
+        "A token or password from the random module is predictable, use the secrets module.",
     ),
     "tar-extract": (
         Severity.MEDIUM,
-        N_("tarfile extractall() bez filter= může zapsat soubory mimo cílovou složku."),
+        "tarfile extractall() without filter= can write files outside the target folder.",
     ),
     "jinja-autoescape": (
         Severity.MEDIUM,
-        N_("Jinja2 s autoescape=False vkládá data do HTML bez escapování (XSS)."),
+        "Jinja2 with autoescape=False inserts data into HTML without escaping (XSS).",
     ),
     "ssh-autoadd": (
         Severity.MEDIUM,
-        N_("paramiko AutoAddPolicy přijme klíč jakéhokoli serveru (útok MITM)."),
+        "paramiko AutoAddPolicy accepts the key of any server (MITM attack).",
     ),
     "ssl-unverified": (
         Severity.MEDIUM,
-        N_("SSL kontext bez ověření certifikátu (_create_unverified_context, CERT_NONE)."),
+        "An SSL context without certificate verification (_create_unverified_context, CERT_NONE).",
     ),
     "secret-key": (
         Severity.MEDIUM,
-        N_("SECRET_KEY je natvrdo v kódu, načti ho z proměnné prostředí."),
+        "SECRET_KEY is hard-coded, load it from an environment variable.",
     ),
     "bind-all": (
         Severity.LOW,
-        N_("Server poslouchá na 0.0.0.0, tedy na všech rozhraních včetně veřejných."),
+        "The server listens on 0.0.0.0, that is on all interfaces including public ones.",
     ),
 }
 _SQL_START = re.compile(
@@ -172,7 +174,7 @@ _SECRET_NAME = re.compile(r"(?i)token|secret|passw|nonce|salt|otp|api_?key|sessi
 _PASSWORD_NAME = re.compile(r"(?i)passw|pwd")
 _SECRET_KEY_NAMES = frozenset({"SECRET_KEY", "JWT_SECRET", "JWT_SECRET_KEY", "SESSION_SECRET"})
 _PLACEHOLDER = re.compile(r"(?i)change|example|dummy|placeholder|your|xxx|todo|test")
-_ANY_HOST = frozenset({"0.0.0.0", "::"})  # noqa: S104 – hledaný vzor, ne bind
+_ANY_HOST = frozenset({"0.0.0.0", "::"})  # noqa: S104 – the pattern being searched for, not a bind
 _PICKLE = frozenset(
     {
         "pickle.load",
@@ -217,9 +219,9 @@ _PLACEHOLDER_CHARS = str.maketrans("", "", " ,?()$:")
 
 
 def _placeholders_only(node: ast.expr) -> bool:
-    """Vkládá se jen seznam zástupných znaků (`IN ({placeholders})`, `",".join("?" * len(x))`)?
+    """Is only a list of placeholders inserted (`IN ({placeholders})`, `",".join("?" * len(x))`)?
 
-    Hodnoty pak jdou v parametrech dotazu, ne do textu SQL."""
+    The values then go in the query parameters, not into the SQL text."""
     if isinstance(node, (ast.Name, ast.Attribute)):
         return bool(_PLACEHOLDER_NAME.search(_dotted(node).rsplit(".", 1)[-1]))
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
@@ -237,7 +239,7 @@ def _placeholders_only(node: ast.expr) -> bool:
 
 
 def _add_operands(node: ast.expr) -> list[ast.expr]:
-    """Členy řetězu `a + b + c` zleva doprava (iterativně, hluboký řetěz nepřeteče)."""
+    """Members of an `a + b + c` chain from left to right (iteratively, a deep chain does not overflow)."""
     out: list[ast.expr] = []
     stack: list[ast.expr] = [node]
     while stack:
@@ -250,7 +252,7 @@ def _add_operands(node: ast.expr) -> list[ast.expr]:
 
 
 def _sql_text_call(node: ast.expr) -> ast.expr:
-    """`text("…")` / `sqlalchemy.text(…)` obalí dotaz – hodnotí se jeho argument."""
+    """`text("…")` / `sqlalchemy.text(…)` wraps the query – its argument is evaluated."""
     if (
         isinstance(node, ast.Call)
         and _dotted(node.func).rsplit(".", 1)[-1] == "text"
@@ -261,9 +263,9 @@ def _sql_text_call(node: ast.expr) -> ast.expr:
 
 
 def _dynamic_sql(node: ast.expr, *, params: bool = False) -> bool:
-    """SQL text složený z proměnných: f-string, `"…" % x`, `"…" + x`, `"…".format(x)`.
+    """SQL text composed from variables: f-string, `"…" % x`, `"…" + x`, `"…".format(x)`.
 
-    S `params` (dotaz má parametry) se nehlásí skládání jen ze zástupných znaků."""
+    With `params` (the query has parameters), composing from placeholders only is not reported."""
     node = _sql_text_call(node)
     if isinstance(node, ast.JoinedStr):
         texts = [v.value for v in node.values if isinstance(v, ast.Constant)]
@@ -360,7 +362,7 @@ def _zip_call(node: ast.expr | None) -> bool:
 
 
 def zip_names(tree: ast.AST) -> set[str]:
-    """Proměnné s otevřeným zipem: `zf = zipfile.ZipFile(…)`, `with ZipFile(…) as zf`."""
+    """Variables holding an open zip: `zf = zipfile.ZipFile(…)`, `with ZipFile(…) as zf`."""
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and _zip_call(node.value):
@@ -375,7 +377,7 @@ def zip_names(tree: ast.AST) -> set[str]:
 
 
 def _is_zip(func: ast.expr, zips: frozenset[str] | set[str] = frozenset()) -> bool:
-    """`zipfile.ZipFile(x).extractall()` / `zf.extractall()` – zipfile cesty mimo cíl ořízne sám."""
+    """`zipfile.ZipFile(x).extractall()` / `zf.extractall()` – zipfile trims paths outside the target itself."""
     receiver = func.value if isinstance(func, ast.Attribute) else func
     if isinstance(receiver, ast.Call):
         receiver = receiver.func
@@ -469,24 +471,24 @@ def python_hits(tree: ast.AST, *, settings: bool) -> Hits:
 
 
 class Unparsable(Exception):
-    """Soubor nejde naparsovat; `hits` jsou nálezy záložního hledání po řádcích."""
+    """The file cannot be parsed; `hits` are findings of the line-by-line fallback search."""
 
     def __init__(self, hits: Hits, *, report: bool = True) -> None:
         super().__init__()
         self.hits = hits
-        self.report = report  # False: známý důvod (Python 2), který nemá dělat šum
+        self.report = report  # False: a known reason (Python 2) that should not make noise
 
 
-# Šablona (cookiecutter, Jinja, Copier): kód se z ní teprve vygeneruje, kontroluje se výsledek.
+# Template (cookiecutter, Jinja, Copier): code is generated from it later, the result is what gets checked.
 _TEMPLATE = re.compile(r"\{\{[^}\n]*\}\}|\{%-?[ \t]*\w+")
-# Python 2: příkaz print a staré `except X, e:` (Python 3 je nezná). Jen [ \t], ne \s:
-# vzor nesmí přeskakovat řádky (soubor s tisíci prázdných řádků by se hledal kvadraticky).
+# Python 2: the print statement and old `except X, e:` (Python 3 does not know them). Only [ \t], not \s:
+# the pattern must not skip lines (a file with thousands of empty lines would be searched quadratically).
 _PY2 = re.compile(
     r"""^[ \t]*print[ \t]+(?:["'\w>]|$)|^[ \t]*except[ \t]+[\w.]+[ \t]*,[ \t]*\w+[ \t]*:"""
     r"""|^[ \t]*exec[ \t]+["'\w]""",
     re.MULTILINE,
 )
-# Záložní hledání nejhorších vzorů v souboru, který nejde naparsovat
+# Fallback search for the worst patterns in a file that cannot be parsed
 _PY_FALLBACK: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("eval", re.compile(r"(?<![\w.])(?:eval|exec)\s*\(\s*(?![\"'])")),
     ("shell", re.compile(r"\bshell\s*=\s*True\b")),
@@ -505,7 +507,7 @@ def _scan_python(path: str, text: str) -> Hits:
         tree = ast.parse(text, filename=path)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         if is_template(path, text):
-            return {}  # šablona – hledá se ve vygenerovaném kódu
+            return {}  # template – the generated code is searched
         hits = _scan_lines(text, _PY_FALLBACK, ("#",))
         raise Unparsable(dict(hits), report=not _PY2.search(text)) from None
     return python_hits(tree, settings="settings" in PurePosixPath(path).stem.lower())
@@ -514,7 +516,7 @@ def _scan_python(path: str, text: str) -> Hits:
 @register
 class PythonRisks(Check):
     id = "python-risks"
-    title = N_("Rizikové vzory v Pythonu")
+    title = "Risky patterns in Python"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -526,39 +528,39 @@ class PythonRisks(Check):
 # --------------------------------------------------------------------------- JavaScript
 
 JS_RULES: dict[str, Rule] = {
-    "eval": (Severity.MEDIUM, N_("eval() nebo new Function() spouští řetězec jako kód.")),
+    "eval": (Severity.MEDIUM, "eval() or new Function() runs a string as code."),
     "exec-concat": (
         Severity.MEDIUM,
-        N_("exec()/execSync() se skládaným příkazem (vstřikování příkazů)."),
+        "exec()/execSync() with a composed command (command injection).",
     ),
     "xss": (
         Severity.MEDIUM,
-        N_("innerHTML = … nebo document.write vkládá řetězec jako HTML (XSS)."),
+        "innerHTML = … or document.write inserts a string as HTML (XSS).",
     ),
     "react-html": (
         Severity.LOW,
-        N_("dangerouslySetInnerHTML: ověř, že vkládaný obsah nikdy nepochází od uživatele."),
+        "dangerouslySetInnerHTML: make sure the inserted content never comes from a user.",
     ),
     "tls-off": (
         Severity.MEDIUM,
-        N_("Vypnuté ověření TLS certifikátu (rejectUnauthorized: false)."),
+        "TLS certificate verification is disabled (rejectUnauthorized: false).",
     ),
-    "debugger": (Severity.LOW, N_("Zapomenutý příkaz debugger.")),
+    "debugger": (Severity.LOW, "A forgotten debugger statement."),
     "jwt-none": (
         Severity.MEDIUM,
-        N_("JWT s algoritmem none: podpis se neověřuje, token si kdokoli vyrobí sám."),
+        "JWT with the none algorithm: the signature is not verified, anyone can make their own token.",
     ),
     "cors-credentials": (
         Severity.MEDIUM,
-        N_("CORS povoluje libovolný původ (*) i s přihlašovacími údaji (credentials: true)."),
+        "CORS allows any origin (*) together with credentials (credentials: true).",
     ),
     "child-shell": (
         Severity.MEDIUM,
-        N_("child_process s volbou shell: true spouští příkaz přes shell (vstřikování příkazů)."),
+        "child_process with shell: true runs the command through a shell (command injection).",
     ),
 }
-# `algorithms: ["HS256", "none"]` – seznam (nebo jedna hodnota) se vybere celý a `none` se hledá
-# v něm; přivlastňovací kvantifikátory nevracejí, takže i dlouhý řádek je lineární
+# `algorithms: ["HS256", "none"]` – the list (or a single value) is captured whole and `none` is searched
+# in it; possessive quantifiers do not backtrack, so even a long line is linear
 _JWT_ALGORITHMS = re.compile(
     r"""\balgorithms?\s*+:\s*+(\[[^\]\n]*+|["'][^"'\n]*+["'])""", re.IGNORECASE
 )
@@ -566,7 +568,7 @@ _JWT_NONE_ITEM = re.compile(r"""["']none["']""", re.IGNORECASE)
 
 
 def jwt_none(line: str) -> bool:
-    """`algorithms: "none"` nebo `none` kdekoli v seznamu algoritmů."""
+    """`algorithms: "none"` or `none` anywhere in the list of algorithms."""
     return any(_JWT_NONE_ITEM.search(m.group(1)) for m in _JWT_ALGORITHMS.finditer(line))
 
 
@@ -629,8 +631,8 @@ def _scan_js(path: str, text: str) -> Hits:
     ]
     if jwt := [n for n, ln in code if jwt_none(ln)]:
         hits["jwt-none"] = jwt
-    # pravidla, která platí jen v kombinaci: credentials ve stejném objektu / bloku jako origin
-    origins = extra.get("cors-any", [])[:MAX_FINDINGS]  # strop práce na soubor
+    # rules that only apply in combination: credentials in the same object / block as origin
+    origins = extra.get("cors-any", [])[:MAX_FINDINGS]  # work cap per file
     if cors := [n for n in origins if _cors_credentials_near(lines, n)]:
         hits["cors-credentials"] = cors
     if "shell" in extra and any(_CHILD_PROCESS.search(ln) for _n, ln in code):
@@ -638,16 +640,16 @@ def _scan_js(path: str, text: str) -> Hits:
     return hits
 
 
-# import modulu (`require("child_process")`, `from "node:child_process"`), ne zmínka v komentáři
+# module import (`require("child_process")`, `from "node:child_process"`), not a mention in a comment
 _CHILD_PROCESS = re.compile(r"""["'](?:node:)?child_process["']""")
-MAX_BLOCK = 4000  # znaků hledaných na každou stranu od řádku s origin
+MAX_BLOCK = 4000  # characters searched in each direction from the line with origin
 
 
 def _cors_credentials_near(lines: list[str], number: int) -> bool:
-    """`credentials: true` v nejbližším bloku `{…}` kolem řádku s `origin: "*"`.
+    """`credentials: true` in the nearest `{…}` block around the line with `origin: "*"`.
 
-    Závorky se počítají bez ohledu na řetězce (hrubě) a jen do `MAX_BLOCK` znaků na každou
-    stranu – nesouvisející `fetch(url, { credentials: true })` jinde v souboru se nepočítá."""
+    Braces are counted regardless of strings (roughly) and only up to `MAX_BLOCK` characters in each
+    direction – an unrelated `fetch(url, { credentials: true })` elsewhere in the file does not count."""
     line = lines[number - 1]
     match = _CORS_ANY.search(line)
     if match is None:
@@ -681,7 +683,7 @@ def _cors_credentials_near(lines: list[str], number: int) -> bool:
 @register
 class JsRisks(Check):
     id = "js-risks"
-    title = N_("Rizikové vzory v JavaScriptu a TypeScriptu")
+    title = "Risky patterns in JavaScript and TypeScript"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -697,17 +699,17 @@ class JsRisks(Check):
 SH_RULES: dict[str, Rule] = {
     "pipe-to-shell": (
         Severity.MEDIUM,
-        N_("Stažený skript se rovnou pouští v shellu (… | sh), bez kontroly obsahu."),
+        "A downloaded script is piped straight into a shell (… | sh) without inspecting it.",
     ),
-    "chmod-777": (Severity.MEDIUM, N_("chmod 777 dává zápis úplně všem.")),
+    "chmod-777": (Severity.MEDIUM, "chmod 777 gives everyone write access."),
     "rm-var": (
         Severity.MEDIUM,
-        N_("rm -rf s cestou začínající proměnnou: když je prázdná, maže se od kořene."),
+        "rm -rf with a path starting with a variable: when it is empty, deletion starts at the root.",
     ),
-    "eval": (Severity.MEDIUM, N_("eval s proměnnou spouští její obsah jako kód.")),
+    "eval": (Severity.MEDIUM, "eval with a variable runs its content as code."),
     "no-strict-mode": (
         Severity.LOW,
-        N_("Skript nemá set -e/-u (ani pipefail), chyba uprostřed se přejde bez hlášení."),
+        "The script has no set -e/-u (or pipefail), so a mid-script error passes silently.",
     ),
 }
 _SH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -724,12 +726,12 @@ _SHELL_NAMES = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 
 
 def shell_shebang(line: str) -> bool:
-    """`#!/bin/sh`, `#!/usr/bin/env bash`, `#!/usr/bin/env -S bash -e` – po slovech, bez regexu."""
+    """`#!/bin/sh`, `#!/usr/bin/env bash`, `#!/usr/bin/env -S bash -e` – word by word, without a regex."""
     if not line.startswith("#!"):
         return False
     words = line[2:MAX_LINE].split()
     if words and PurePosixPath(words[0]).name == "env":
-        # volby env (`-S`, `-i`, `-u JMÉNO`) a přiřazení `X=1` před programem
+        # env options (`-S`, `-i`, `-u NAME`) and assignments `X=1` before the program
         words = words[1:]
         while words and (words[0].startswith("-") or "=" in words[0]):
             words = words[2:] if words[0] in ("-u", "--unset", "-C", "--chdir") else words[1:]
@@ -739,11 +741,11 @@ def shell_shebang(line: str) -> bool:
 _STRICT = re.compile(
     r"^\s*set\s+(?:-[a-zA-Z]*[eu]|-o\s+(?:errexit|nounset|pipefail))", re.MULTILINE
 )
-STRICT_MIN_LINES = 15  # krátké skripty nemusí mít ochranu
+STRICT_MIN_LINES = 15  # short scripts do not need the protection
 
 
 def _shell_file(path: str) -> bool:
-    """`*.sh`/`*.bash`, nebo soubor bez přípony (obsah se pak pozná podle shebangu)."""
+    """`*.sh`/`*.bash`, or a file without an extension (the content is then recognised by the shebang)."""
     name = PurePosixPath(path).name
     return path.endswith((".sh", ".bash")) or ("." not in name and name not in _NOT_SCRIPTS)
 
@@ -753,10 +755,10 @@ _NOT_SCRIPTS = frozenset(
 )
 
 
-# Vygenerované spouštěče Gradle a Maven wrapperu: projekt je nepíše, jen kopíruje z nástroje
-# (`gradle wrapper`, `mvn wrapper:wrapper`). Pozná se podle názvu a hlavičky generátoru.
+# Generated Gradle and Maven wrapper launchers: the project does not write them, it only copies them from the tool
+# (`gradle wrapper`, `mvn wrapper:wrapper`). Recognised by the name and the generator header.
 _WRAPPER_MARKERS = {
-    # Gradle 8.x a starší píše „Gradle start up script“, novější „gradlew start up script“
+    # Gradle 8.x and older write "Gradle start up script", newer ones "gradlew start up script"
     "gradlew": re.compile(
         r"(?:Gradle|gradlew) start up script for (?:POSIX|UN\*X)|GradleWrapperMain"
     ),
@@ -765,7 +767,7 @@ _WRAPPER_MARKERS = {
 
 
 def generated_wrapper(path: str, text: str) -> bool:
-    """`gradlew`/`mvnw` se značkou generátoru – nehodnotí se u něj jen chybějící `set -e`."""
+    """`gradlew`/`mvnw` with the generator marker – only the missing `set -e` is not evaluated for it."""
     marker = _WRAPPER_MARKERS.get(PurePosixPath(path).name)
     return marker is not None and bool(marker.search(text[:20000]))
 
@@ -775,7 +777,7 @@ def _scan_shell(path: str, text: str) -> Hits:
     if not path.endswith((".sh", ".bash")) and not (lines and shell_shebang(lines[0])):
         return {}
     hits = _scan_lines(text, _SH_PATTERNS, ("#",))
-    # stažení a spuštění stejně jako v CI (`| sh`, `| python3 -`, `bash <(curl …)`, `\\` na konci)
+    # download and run, same as in CI (`| sh`, `| python3 -`, `bash <(curl …)`, `\\` at the end)
     start, logical = 0, ""
     for number, line in enumerate(lines, start=1):
         if not logical:
@@ -789,8 +791,8 @@ def _scan_shell(path: str, text: str) -> Hits:
             hits["pipe-to-shell"].append(start)
         logical = ""
     code = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
-    # značka generátoru vypne jen stylové pravidlo: komentář s ní dopíše kdokoli, takže
-    # rizikové vzory (`curl | sh`, `eval`…) se v `gradlew`/`mvnw` hledají dál
+    # the generator marker only turns off the style rule: anyone can add a comment with it, so
+    # risky patterns (`curl | sh`, `eval`…) are still searched in `gradlew`/`mvnw`
     if (
         lines
         and not generated_wrapper(path, text)
@@ -805,7 +807,7 @@ def _scan_shell(path: str, text: str) -> Hits:
 @register
 class ShellRisks(Check):
     id = "shell-risks"
-    title = N_("Rizikové vzory v shell skriptech")
+    title = "Risky patterns in shell scripts"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -819,26 +821,18 @@ class ShellRisks(Check):
 UNICODE_RULES: dict[str, Rule] = {
     "bidi": (
         Severity.MEDIUM,
-        N_(
-            "Řídicí znaky směru textu (bidi, U+202A–U+202E, U+2066–U+2069; značky směru "
-            "U+200E, U+200F, U+061C na řádku bez písma psaného zprava): kód se zobrazí "
-            "jinak, než jak se provede (Trojan Source)."
-        ),
+        "Text direction control characters (bidi, U+202A–U+202E, U+2066–U+2069; direction marks U+200E, U+200F, U+061C on a line without right-to-left script): the code is displayed differently from how it runs (Trojan Source).",
     ),
     "invisible": (
         Severity.LOW,
-        N_(
-            "Neviditelný znak (U+200B, U+2060, U+FEFF uprostřed souboru, Hangul filler; "
-            "spojovače U+200C a U+200D vedle písmen ASCII): identifikátory nebo řetězce, "
-            "které vypadají stejně, se liší."
-        ),
+        "Invisible character (U+200B, U+2060, U+FEFF in the middle of a file, Hangul filler; joiners U+200C and U+200D next to ASCII letters): identifiers or strings that look the same differ.",
     ),
 }
 _BIDI = re.compile("[\u202a-\u202e\u2066-\u2069]")
 _INVISIBLE = re.compile("[\u200b\u2060\ufeff\u115f\u1160\u3164\uffa0]")
-# Značky směru (LRM, RLM, ALM) a spojovače (ZWNJ, ZWJ) patří i do běžného textu: značky do
-# řádků s hebrejštinou či arabštinou, spojovače do emoji a perštiny. Hlásí se jen tam, kde
-# taková potřeba není – značka na řádku bez písma psaného zprava, spojovač vedle znaku ASCII.
+# Direction marks (LRM, RLM, ALM) and joiners (ZWNJ, ZWJ) also belong in ordinary text: marks in
+# lines with Hebrew or Arabic, joiners in emoji and Persian. They are reported only where there
+# is no such need – a mark on a line without right-to-left script, a joiner next to an ASCII character.
 _BIDI_MARKS = re.compile("[\u200e\u200f\u061c]")
 _RTL_LETTERS = re.compile("[\u0590-\u061b\u061d-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]")
 _JOINERS = re.compile("[\u200c\u200d]")
@@ -902,8 +896,8 @@ _CODE_EXT = frozenset(
 
 
 def _scan_unicode(path: str, text: str) -> Hits:
-    """Hledá i v komentářích a dlouhých řádcích – útok Trojan Source se schovává právě tam;
-    třída znaků je lineární, limit délky řádku tu není potřeba."""
+    """Also searches comments and long lines – a Trojan Source attack hides exactly there;
+    the character class is linear, no line length limit is needed here."""
     hits: Hits = defaultdict(list)
     for number, line in enumerate(text.splitlines(), start=1):
         if line.isascii():
@@ -919,7 +913,7 @@ def _scan_unicode(path: str, text: str) -> Hits:
 @register
 class TrojanSource(Check):
     id = "trojan-source"
-    title = N_("Skryté Unicode znaky ve zdrojovém kódu")
+    title = "Hidden Unicode characters in source code"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -928,54 +922,54 @@ class TrojanSource(Check):
         return _run(self, repo, files, _scan_unicode, UNICODE_RULES, "uni")
 
 
-# --------------------------------------------------------------------------- další jazyky
+# --------------------------------------------------------------------------- other languages
 
 CODE_RULES: dict[str, Rule] = {
-    "php-eval": (Severity.MEDIUM, N_("PHP: eval() spouští řetězec jako kód.")),
+    "php-eval": (Severity.MEDIUM, "PHP: eval() runs a string as code."),
     "php-exec": (
         Severity.MEDIUM,
-        N_("PHP: system()/exec()/shell_exec() s proměnnou v příkazu (vstřikování příkazů)."),
+        "PHP: system()/exec()/shell_exec() with a variable in the command (command injection).",
     ),
     "php-unserialize": (
         Severity.MEDIUM,
-        N_("PHP: unserialize() dat od uživatele umí vytvořit libovolné objekty."),
+        "PHP: unserialize() of user data can create arbitrary objects.",
     ),
     "php-tls-off": (
         Severity.MEDIUM,
-        N_("PHP: CURLOPT_SSL_VERIFYPEER/HOST vypíná ověření TLS certifikátu."),
+        "PHP: CURLOPT_SSL_VERIFYPEER/HOST disables TLS certificate verification.",
     ),
     "go-tls-off": (
         Severity.MEDIUM,
-        N_("Go: InsecureSkipVerify: true vypíná ověření TLS certifikátu."),
+        "Go: InsecureSkipVerify: true disables TLS certificate verification.",
     ),
     "go-shell": (
         Severity.MEDIUM,
-        N_("Go: exec.Command přes sh -c spouští příkaz v shellu (vstřikování příkazů)."),
+        "Go: exec.Command through sh -c runs the command in a shell (command injection).",
     ),
     "java-exec": (
         Severity.MEDIUM,
-        N_("Java/Kotlin: příkaz přes sh -c nebo skládaný řetězec v Runtime.exec()."),
+        "Java/Kotlin: a command through sh -c or a composed string in Runtime.exec().",
     ),
     "java-tls-off": (
         Severity.MEDIUM,
-        N_("Java/Kotlin: ověření názvu serveru nebo certifikátu je vypnuté."),
+        "Java/Kotlin: server name or certificate verification is disabled.",
     ),
     "rb-exec": (
         Severity.MEDIUM,
-        N_("Ruby: příkaz v system/exec/`…` s interpolací #{} (vstřikování příkazů)."),
+        "Ruby: a command in system/exec/`…` with #{} interpolation (command injection).",
     ),
-    "rb-eval": (Severity.MEDIUM, N_("Ruby: eval s daty z požadavku (params, request).")),
+    "rb-eval": (Severity.MEDIUM, "Ruby: eval with request data (params, request)."),
     "rb-tls-off": (
         Severity.MEDIUM,
-        N_("Ruby: OpenSSL::SSL::VERIFY_NONE vypíná ověření TLS certifikátu."),
+        "Ruby: OpenSSL::SSL::VERIFY_NONE disables TLS certificate verification.",
     ),
     "cs-exec": (
         Severity.MEDIUM,
-        N_("C#: Process.Start přes shell se skládaným příkazem (vstřikování příkazů)."),
+        "C#: Process.Start through a shell with a composed command (command injection).",
     ),
     "cs-tls-off": (
         Severity.MEDIUM,
-        N_("C#: ověření certifikátu serveru vždy vrací true."),
+        "C#: server certificate validation always returns true.",
     ),
 }
 _SHELLS = r"(?:/bin/)?(?:ba)?sh"
@@ -1097,7 +1091,7 @@ def _scan_code(path: str, text: str) -> Hits:
 @register
 class CodeRisks(Check):
     id = "code-risks"
-    title = N_("Rizikové vzory v PHP, Go, Javě, Kotlinu, Ruby a C#")
+    title = "Risky patterns in PHP, Go, Java, Kotlin, Ruby and C#"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -1111,37 +1105,43 @@ class CodeRisks(Check):
 COMPOSE_RULES: dict[str, Rule] = {
     "privileged": (
         Severity.MEDIUM,
-        N_("Kontejner běží s privileged: true (skoro root na hostiteli)."),
+        "The container runs with privileged: true (almost root on the host).",
     ),
     "docker-sock": (
         Severity.MEDIUM,
-        N_("Kontejner má připojený docker.sock, kdo ho ovládne, ovládne hostitele."),
+        "The container has docker.sock mounted; whoever controls it controls the host.",
     ),
-    "host-network": (Severity.MEDIUM, N_("network_mode: host obchází izolaci sítě kontejneru.")),
+    "host-network": (
+        Severity.MEDIUM,
+        "network_mode: host bypasses the container network isolation.",
+    ),
     "cap-add": (
         Severity.MEDIUM,
-        N_("cap_add: ALL nebo SYS_ADMIN dává kontejneru skoro root práva."),
+        "cap_add: ALL or SYS_ADMIN gives the container almost root privileges.",
     ),
     "db-exposed": (
         Severity.MEDIUM,
-        N_("Port databáze nebo cache je otevřený na všech rozhraních (chybí 127.0.0.1:)."),
+        "A database or cache port is open on all interfaces (127.0.0.1: is missing).",
     ),
     "env-secret": (
         Severity.HIGH,
-        N_("V environment: je natvrdo zapsané heslo nebo token (patří do .env nebo secrets:)."),
+        "A password or token is hard-coded in environment: (it belongs in .env or secrets:).",
     ),
-    "pid-host": (Severity.MEDIUM, N_("pid: host – kontejner vidí a ovládá procesy hostitele.")),
+    "pid-host": (
+        Severity.MEDIUM,
+        "pid: host – the container sees and controls the host's processes.",
+    ),
     "seccomp-unconfined": (
         Severity.MEDIUM,
-        N_("security_opt: …unconfined vypíná seccomp nebo AppArmor, ochranu jádra hostitele."),
+        "security_opt: …unconfined turns off seccomp or AppArmor, the protection of the host kernel.",
     ),
     "host-root": (
         Severity.MEDIUM,
-        N_("Kontejner má připojený kořen hostitele (/), tedy celý jeho disk."),
+        "The container has the host root (/) mounted, i.e. its whole disk.",
     ),
     "image-unpinned": (
         Severity.LOW,
-        N_("Image bez tagu nebo s :latest – build ani nasazení nejsou reprodukovatelné."),
+        "Image without a tag or with :latest – neither the build nor the deployment is reproducible.",
     ),
 }
 _DB_PORTS = frozenset({3306, 5432, 6379, 9200, 11211, 27017, 5984, 1433, 9042})
@@ -1149,8 +1149,8 @@ _COMPOSE_NAME = re.compile(r"^(docker-)?compose(\..+)?\.ya?ml$", re.IGNORECASE)
 
 
 def _text(value: Any) -> str:
-    """Skalár (text, celé číslo) jako text, cokoli jiného prázdný řetězec. Složené uzly se
-    nikdy nepřevádějí přes `str()`: YAML aliasy je umí sdílet a výpis by rostl exponenciálně."""
+    """A scalar (text, integer) as text, anything else as an empty string. Composite nodes are
+    never converted via `str()`: YAML aliases can share them and the output would grow exponentially."""
     if isinstance(value, str):
         return value
     if isinstance(value, int) and not isinstance(value, bool):
@@ -1168,13 +1168,13 @@ def _port_number(value: Any) -> int | None:
 
 
 def _published(port: Any) -> tuple[int | None, bool]:
-    """(zveřejněný port, je jen na loopbacku) z krátkého nebo dlouhého zápisu."""
+    """(published port, is it only on loopback) from the short or long syntax."""
     if isinstance(port, dict):
         local = _text(port.get("host_ip")) in ("127.0.0.1", "::1", "localhost")
         return _port_number(port.get("published")), local
     parts = _text(port).split("/")[0].split(":")
     if len(parts) == 1:
-        return None, False  # samotný kontejnerový port se nezveřejňuje
+        return None, False  # a bare container port is not published
     local = parts[0] in ("127.0.0.1", "::1", "[::1]", "localhost") and len(parts) == 3
     return _port_number(parts[-2]), local
 
@@ -1198,7 +1198,7 @@ def _image_unpinned(image: str) -> bool:
 
 
 def compose_hits(doc: Any) -> dict[str, dict[str, list[int]]]:
-    """{služba: {pravidlo: [1]}} (YAML nenese čísla řádků, `line` se nehlásí)."""
+    """{service: {rule: [1]}} (YAML carries no line numbers, `line` is not reported)."""
     result: dict[str, dict[str, list[int]]] = {}
     services = doc.get("services") if isinstance(doc, dict) else None
     if not isinstance(services, dict):
@@ -1241,14 +1241,14 @@ def compose_hits(doc: Any) -> dict[str, dict[str, list[int]]]:
     return result
 
 
-# krátký zápis portu na samostatném řádku: `- "5432:5432"`, `- 0.0.0.0:6379:6379/tcp  # x`
+# short port syntax on its own line: `- "5432:5432"`, `- 0.0.0.0:6379:6379/tcp  # x`
 _PORT_LINE = re.compile(
     r"""^(?P<lead>\s*-\s*)(?P<q>["']?)(?:0\.0\.0\.0:)?(?P<host>\d{1,5}):(?P<ctr>\d{1,5}(?:/(?:tcp|udp))?)(?P=q)(?P<tail>\s*(?:\#.*)?)$"""
 )
 
 
 def bind_db_ports(text: str) -> str:
-    """Zveřejněné porty databází jen na 127.0.0.1 (krátký zápis); jiné řádky beze změny."""
+    """Published database ports only on 127.0.0.1 (short syntax); other lines unchanged."""
     out = []
     for line in text.splitlines(keepends=True):
         body = line.rstrip("\r\n")
@@ -1262,9 +1262,11 @@ def bind_db_ports(text: str) -> str:
 
 @dataclass
 class DbPortFix:
-    text: str  # nový obsah souboru
-    fixed: set[str] = field(default_factory=set)  # služby, které po opravě databázi nezveřejňují
-    manual: list[str] = field(default_factory=list)  # důvody u služeb, které zůstanou ručně
+    text: str  # new file content
+    fixed: set[str] = field(
+        default_factory=set
+    )  # services that no longer publish the database after the fix
+    manual: list[str] = field(default_factory=list)  # reasons for the services that remain manual
 
 
 def _without_ports(doc: dict[Any, Any]) -> dict[Any, Any]:
@@ -1284,23 +1286,21 @@ def _manual_reason(service: str, svc: Any) -> str:
         if host not in _DB_PORTS or local:
             continue
         if isinstance(port, dict):
-            return _(
-                "služba {service}: port {port} v dlouhém zápisu – doplň host_ip: 127.0.0.1 ručně."
-            ).format(service=service, port=host)
-        return _(
-            'služba {service}: port {port} je zapsaný tak, že ho léčba neumí upravit (např. seznam v hranatých závorkách na jednom řádku) – změň ho ručně na "127.0.0.1:{port}:…".'
-        ).format(service=service, port=host)
-    return _("služba {service}: port databáze změň ručně na 127.0.0.1.").format(service=service)
+            return (
+                f"service {service}: port {host} in the long form – add host_ip: 127.0.0.1 by hand."
+            )
+        return f'service {service}: port {host} is written in a form the treatment cannot rewrite (e.g. a list in square brackets on one line) – change it by hand to "127.0.0.1:{host}:…".'
+    return f"service {service}: bind the database port to 127.0.0.1 by hand."
 
 
 def db_port_fix(text: str) -> DbPortFix:
-    """Co udělá oprava portů databáze v souboru Compose: nový text, opravené služby a důvody
-    u zbylých. Bez opravených služeb (nebo když by se změnilo cokoli kromě `ports`) je
-    `fixed` prázdné a soubor zůstane, jak je."""
+    """What the database port fix does in a Compose file: new text, fixed services and reasons
+    for the rest. Without fixed services (or when anything other than `ports` would change)
+    `fixed` is empty and the file stays as it is."""
     new = bind_db_ports(text)
     try:
         before, after = yaml.safe_load(text), yaml.safe_load(new)
-    except yaml.YAMLError:  # pragma: no cover - soubor prošel kontrolou
+    except yaml.YAMLError:  # pragma: no cover - the file passed the check
         return DbPortFix(text=text)
     if not isinstance(before, dict) or not isinstance(after, dict):
         return DbPortFix(text=text)
@@ -1309,7 +1309,7 @@ def db_port_fix(text: str) -> DbPortFix:
     raw = before.get("services")
     services: dict[Any, Any] = raw if isinstance(raw, dict) else {}
     manual = [_manual_reason(s, services.get(s)) for s in sorted(still) if s in exposed]
-    # přepis řádků nesmí změnit nic jiného než porty (jiný seznam, jiný klíč)
+    # rewriting lines must not change anything other than ports (another list, another key)
     if new == text or _without_ports(before) != _without_ports(after):
         return DbPortFix(
             text=text,
@@ -1321,15 +1321,15 @@ def db_port_fix(text: str) -> DbPortFix:
 @register
 class ComposeRisks(Check):
     id = "compose-risks"
-    title = N_("Rizikové nastavení Docker Compose")
+    title = "Risky Docker Compose settings"
     severity = Severity.MEDIUM
     category = Category.SECURITY
     fixable = True
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """Port databáze jen na loopback (#196). Oprava platí jen pro služby, které po ní
-        podle YAML už databázi ven nezveřejňují; ostatní služby souboru se nezmění a každá
-        neopravitelná dostane vlastní důvod (#259)."""
+        """Database port only on loopback (#196). The fix applies only to services that after it
+        no longer publish the database according to the YAML; the other services in the file do not change and each
+        unfixable one gets its own reason (#259)."""
         paths = sorted(
             {f.location.path for f in findings if ":db-exposed:" in f.key and f.location.path}
         )
@@ -1340,21 +1340,19 @@ class ComposeRisks(Check):
             if old is None:
                 continue
             plan = db_port_fix(old)
-            notes.extend(_("{path}: {reason}").format(path=path, reason=r) for r in plan.manual)
+            notes.extend(f"{path}: {r}" for r in plan.manual)
             if plan.fixed:
                 changes.append(FileChange(path=path, action="replace", content=plan.text, old=old))
         if not changes:
             return Patch(check_id=self.id, title="", summary="", notes=notes) if notes else None
         return Patch(
             check_id=self.id,
-            title=_("Port databáze jen na 127.0.0.1"),
+            title="Database port on 127.0.0.1 only",
             summary=", ".join(c.path for c in changes),
             changes=changes,
             notes=[
                 *notes,
-                _(
-                    "Databáze bude dostupná jen z tohoto počítače; ostatní kontejnery ve stejné síti Compose ji vidí dál."
-                ),
+                "The database will be reachable only from this computer; other containers in the same Compose network still see it.",
             ],
         )
 
@@ -1381,7 +1379,7 @@ class ComposeRisks(Check):
                     unparsable.append(path)
                 continue
             hits = compose_hits(doc)
-            # opravitelné jen služby, u kterých oprava opravdu jde udělat (#259)
+            # only services where the fix can really be done are fixable (#259)
             fixable = (
                 db_port_fix(text).fixed
                 if any("db-exposed" in rules for rules in hits.values())
@@ -1392,7 +1390,7 @@ class ComposeRisks(Check):
                     severity, message = COMPOSE_RULES[rule]
                     findings.append(
                         self.finding(
-                            _("Služba {service}: ").format(service=service) + _(message),
+                            f"Service {service}: " + message,
                             severity=severity,
                             path=path,
                             key=f"compose:{rule}:{path}:{service}",

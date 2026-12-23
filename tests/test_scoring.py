@@ -32,10 +32,10 @@ H, M, L = Severity.HIGH, Severity.MEDIUM, Severity.LOW
     [
         ([], 100),
         (_f("a", L), 97),
-        (_f("a", L, 5), 94),  # strop kontroly 6
-        (_f("a", M) + _f("b", M), 84),  # drobnosti se sčítají se zpomalením
-        (_f("a", H), 39),  # HIGH = pásmo 1–39 (#197)
-        (_f("a", H, 3), 26),  # strop kontroly 50
+        (_f("a", L, 5), 94),  # check cap 6
+        (_f("a", M) + _f("b", M), 84),  # minor issues add up with diminishing weight
+        (_f("a", H), 39),  # HIGH = band 1–39 (#197)
+        (_f("a", H, 3), 26),  # check cap 50
         (_f("a", H) + _f("b", M) + _f("c", M, 2), 28),
         (_f("a", H, 2) + _f("b", M, 2) + _f("c", L), 17),
     ],
@@ -51,7 +51,7 @@ def test_without_high_score_stays_at_least_forty() -> None:
 
 
 def test_score_never_reaches_zero_and_keeps_order() -> None:
-    """Dřív stačily HIGH nálezy dvou kontrol a skóre bylo 0 (#37)."""
+    """Previously HIGH findings of two checks were enough to make the score 0 (#37)."""
     two_high = _f("a", H, 2) + _f("b", H, 2)
     assert penalty(two_high) == 100
     assert score(two_high) == 8
@@ -86,7 +86,7 @@ def test_host_label(host: str, label: str) -> None:
 
 
 def test_band_follows_worst_finding_not_score_or_activity() -> None:
-    """Skupina v triáži je dána nejzávažnějším nálezem; stáří repa ani skóre ji nemění (#73)."""
+    """The triage group is given by the most severe finding; repo age and score do not change it (#73)."""
     many_low = _f("a", Severity.LOW) + _f("b", Severity.LOW) + _f("c", Severity.LOW)
     cases = [
         (_f("x", Severity.HIGH) + many_low, Band.HIGH),
@@ -96,20 +96,23 @@ def test_band_follows_worst_finding_not_score_or_activity() -> None:
     ]
     for findings, expected in cases:
         assert band(repo("r", "p", findings)) is expected
-        assert band(repo("r", "p", findings, last_days=400)) is expected  # starý commit nevadí
+        assert (
+            band(repo("r", "p", findings, last_days=400)) is expected
+        )  # an old commit does not matter
 
 
 # ----------------------------------------------------------------------------- jeden strop (#255)
 def test_one_cap_per_check_across_severities() -> None:
-    """Rozdělení nálezů jedné kontroly mezi MED a LOW skóre nesrazí (#255).
+    """Splitting one check's findings between MED and LOW does not lower the score (#255).
 
-    Dřív měla strop každá závažnost zvlášť: 31 MED nálezů stálo 18 bodů, ale 2 MED a 29 LOW
-    téže kontroly 18 + 6 – po snížení závažnosti části nálezů skóre kleslo."""
+    Previously each severity had its own cap: 31 MED findings cost 18 points, but 2 MED and
+    29 LOW of the same check cost 18 + 6 – lowering the severity of some findings lowered
+    the score."""
     all_med = _f("a", M, 31)
     split = _f("a", M, 2) + _f("a", L, 29)
     assert penalty(all_med) == penalty(split) == 18
     assert score(split) == score(all_med)
-    # strop kontroly je strop jejího nejzávažnějšího nálezu; LOW ho doplní, nepřekročí
+    # a check's cap is the cap of its most severe finding; LOW fills it up, never exceeds it
     assert penalty(_f("a", M) + _f("a", L, 5)) == 18
     assert penalty(_f("a", L, 5)) == 6
 
@@ -120,13 +123,13 @@ def test_cap_stays_separate_for_different_checks() -> None:
 
 
 def test_high_and_minor_findings_of_one_check_share_its_cap() -> None:
-    assert penalty(_f("a", H) + _f("a", M, 10)) == 50  # strop HIGH, ne 25 + 18 navíc
+    assert penalty(_f("a", H) + _f("a", M, 10)) == 50  # HIGH cap, not 25 + 18 extra
     assert penalty(_f("a", H) + _f("a", M)) == 25 + 9
 
 
 @pytest.mark.parametrize("combo", list(itertools.product((H, M, L), repeat=4)))
 def test_lowering_a_findings_severity_never_lowers_the_score(combo: tuple[Severity, ...]) -> None:
-    """Snížení závažnosti jednoho nálezu kontroly skóre nikdy nesníží."""
+    """Lowering the severity of one finding of a check never lowers the score."""
     findings = [
         _f("a", sev)[0].model_copy(update={"message": f"a {i}"}) for i, sev in enumerate(combo)
     ]

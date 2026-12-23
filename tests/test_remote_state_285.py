@@ -1,4 +1,4 @@
-"""Přehled, Synchronizace, CLI a JSON report měří stav vůči remotu stejně (#285)."""
+"""Overview, Sync, CLI and JSON report measure the state against the remote the same way (#285)."""
 
 from __future__ import annotations
 
@@ -22,19 +22,19 @@ pytestmark = pytest.mark.usefixtures("allow_file")
 
 
 def _clone(tmp_path: Path, *, behind: int = 0) -> tuple[RepoBuilder, Path]:
-    """Lokální klon sledující origin/main; na originu je `behind` commitů navíc (stažených)."""
+    """Local clone tracking origin/main; origin has `behind` extra commits (fetched)."""
     bare = tmp_path / "up.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(bare))
-    other = RepoBuilder.create(tmp_path / "jinde")
+    other = RepoBuilder.create(tmp_path / "elsewhere")
     other.write("a.txt", "a\n").commit("init")
     other.remote("origin", str(bare))
     other.git("push", "-q", "-u", "origin", "main")
-    local = RepoBuilder.create(tmp_path / "projekty" / "proj")
+    local = RepoBuilder.create(tmp_path / "projects" / "proj")
     local.remote("origin", str(bare))
     local.git("fetch", "-q", "origin")
     local.git("checkout", "-q", "-B", "main", "--track", "origin/main")
     for i in range(behind):
-        other.write(f"n{i}.txt", "n\n").commit(f"novinka {i}")
+        other.write(f"n{i}.txt", "n\n").commit(f"news {i}")
     if behind:
         other.git("push", "-q", "origin", "main")
         local.git("fetch", "-q", "origin")
@@ -58,7 +58,7 @@ def _feature_with_commits(rb: RepoBuilder, n: int, *, back_to: str = "main") -> 
 async def test_other_branch_commits_are_not_shown_as_current_branch_ahead(
     tmp_path: Path,
 ) -> None:
-    """Na `main` aktuální, nepushnutý commit jen ve `feat`: Synchronizace „0 0“, přehled ne `↑1`."""
+    """Up to date on `main`, an unpushed commit only in `feat`: Sync "0 0", overview not `↑1`."""
     local, _bare = _clone(tmp_path)
     _feature_with_commits(local, 1)
     repo = await _scan(local.path)
@@ -70,7 +70,7 @@ async def test_other_branch_commits_are_not_shown_as_current_branch_ahead(
 
 
 async def test_behind_with_unpushed_feature_branches(tmp_path: Path) -> None:
-    """Pozadu o 3 a nepushnutá práce v jiné větvi: obě obrazovky ukážou totéž „pozadu“."""
+    """Behind by 3 and unpushed work in another branch: both screens show the same "behind"."""
     local, _bare = _clone(tmp_path, behind=3)
     _feature_with_commits(local, 4)
     repo = await _scan(local.path)
@@ -82,7 +82,7 @@ async def test_behind_with_unpushed_feature_branches(tmp_path: Path) -> None:
 
 async def test_current_branch_ahead_matches_sync(tmp_path: Path) -> None:
     local, _bare = _clone(tmp_path, behind=2)
-    local.write("mine.txt", "m\n").commit("lokální")
+    local.write("mine.txt", "m\n").commit("local")
     repo = await _scan(local.path)
     st = status(local.path)
     assert (st.state, st.ahead, st.behind) == ("diverged", 1, 2)
@@ -91,12 +91,12 @@ async def test_current_branch_ahead_matches_sync(tmp_path: Path) -> None:
 
 
 async def test_second_remote_does_not_change_the_measure(tmp_path: Path) -> None:
-    """Hosting jako origin a fork `upstream` s jinou historií: měří se vůči `branch.main.remote`."""
+    """Hosting as origin and a fork `upstream` with a different history: measured against `branch.main.remote`."""
     local, _bare = _clone(tmp_path)
     fork_src = RepoBuilder.create(tmp_path / "fork-src")
-    fork_src.write("x.txt", "x\n").commit("cizí")
+    fork_src.write("x.txt", "x\n").commit("foreign")
     for i in range(5):
-        fork_src.write(f"x{i}.txt", "x\n").commit(f"cizí {i}")
+        fork_src.write(f"x{i}.txt", "x\n").commit(f"foreign {i}")
     local.remote("upstream", str(fork_src.path))
     local.git("fetch", "-q", "upstream")
     repo = await _scan(local.path)
@@ -104,7 +104,7 @@ async def test_second_remote_does_not_change_the_measure(tmp_path: Path) -> None
     assert (st.upstream, st.ahead, st.behind) == ("origin/main", 0, 0)
     assert (repo.state.upstream, repo.state.ahead, repo.state.behind) == ("origin/main", 0, 0)
     assert repo.state.unpushed == 0
-    assert git_state(repo) == "čisté"
+    assert git_state(repo) == "clean"
 
 
 async def test_no_upstream_and_json_report(tmp_path: Path) -> None:
@@ -115,7 +115,7 @@ async def test_no_upstream_and_json_report(tmp_path: Path) -> None:
     st = status(local.path)
     assert st.state == "no-upstream"
     assert (repo.state.upstream, repo.state.ahead, repo.state.behind) == (None, None, None)
-    assert git_state(repo) == "↑1"  # bez sledované větve: commity, které nejsou na žádném remotu
+    assert git_state(repo) == "↑1"  # no tracked branch: commits that are on no remote
     from repo_doctor.models import ScanResult
 
     data = json.loads(jsonreport.render(ScanResult(repos=[repo])))
@@ -143,13 +143,13 @@ def test_tracking_detached_and_without_upstream(tmp_path: Path) -> None:
     assert Git(rb.path).tracking() is None
     rb.git("checkout", "-q", "--detach")
     assert Git(rb.path).tracking() is None
-    assert Git(rb.path).unpushed_total() == 0  # bez remotu
+    assert Git(rb.path).unpushed_total() == 0  # no remote
 
 
 def test_update_state_takes_over_live_sync_status(tmp_path: Path) -> None:
     local, bare = _clone(tmp_path)
-    state = RepoState(branch="main", unpushed=45)  # starý výsledek skenu
-    other = RepoBuilder.create(tmp_path / "druhy")
+    state = RepoState(branch="main", unpushed=45)  # old scan result
+    other = RepoBuilder.create(tmp_path / "other")
     other.remote("origin", str(bare))
     other.git("fetch", "-q", "origin")
     other.git("checkout", "-q", "-B", "main", "--track", "origin/main")

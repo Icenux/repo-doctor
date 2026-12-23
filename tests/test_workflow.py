@@ -1,4 +1,4 @@
-"""Workflow „vyléčit a dotáhnout do mergi“ (#70): léčba → push → PR → CI → merge, zastavení při chybě."""
+"""The "heal and carry through to merge" workflow (#70): treatment → push → PR → CI → merge, stops on errors."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from tests.test_publish import (
 
 pytestmark = pytest.mark.usefixtures("allow_file")
 
-TODAY = date(2026, 10, 27)  # dává větev BRANCH
+TODAY = date(2026, 10, 27)  # gives the branch BRANCH
 OK = {"name": "test", "status": "completed", "conclusion": "success", "html_url": "u1"}
 RED = {"name": "lint", "status": "completed", "conclusion": "failure", "html_url": "u2"}
 RUNNING = {"name": "test", "status": "in_progress", "conclusion": None, "html_url": "u1"}
@@ -63,13 +63,13 @@ def gitignore_patch() -> Patch:
     return Patch(
         check_id="gitignore-env",
         title="gitignore",
-        summary="Přidá .env do .gitignore.",
+        summary="Adds .env to .gitignore.",
         changes=[FileChange(path=".gitignore", action="create", content=".env\n")],
     )
 
 
 class FakeGitHub:
-    """GitHub, který ví, co se s PR stalo: vytvoření, průběh CI (po krocích) a merge."""
+    """A GitHub that knows what happened to the PR: creation, CI progress (step by step) and merge."""
 
     def __init__(self, rb: RepoBuilder, ci: list[list[dict[str, Any]]], *, pr_exists: bool = False):
         self.rb = rb
@@ -121,15 +121,15 @@ class FakeGitHub:
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[RepoBuilder, Path]:
-    """Klon s remotem: hosting je „GitHub“ (jen pro API), push jde do lokálního bare repa."""
+    """A clone with a remote: the hosting is "GitHub" (API only), pushes go to a local bare repo."""
     monkeypatch.setenv("RD_TEST_TOKEN", TOKEN)
     rb, bare = with_remote(tmp_path)
-    rb.git("remote", "set-url", "origin", "https://github.com/nekdo/proj.git")
+    rb.git("remote", "set-url", "origin", "https://github.com/someone/proj.git")
     rb.git("config", "remote.origin.pushurl", str(bare))
     return rb, bare
 
 
-# ----------------------------------------------------------------------------- celý řetěz
+# ----------------------------------------------------------------------------- the whole chain
 @respx.mock
 def test_heal_push_pr_wait_for_ci_and_merge(repo: tuple[RepoBuilder, Path]) -> None:
     rb, bare = repo
@@ -143,7 +143,7 @@ def test_heal_push_pr_wait_for_ci_and_merge(repo: tuple[RepoBuilder, Path]) -> N
     assert remote_branches(bare) == {"main", BRANCH}
     assert gh.create_calls == 1 and gh.merge_calls == 1 and gh.polls >= 3
     assert any(e.kind == "waiting" for e in events.items)
-    # pracovní strom a výchozí větev zůstaly nedotčené
+    # the working tree and the default branch stayed untouched
     assert not (rb.path / ".gitignore").exists()
 
 
@@ -160,7 +160,7 @@ def test_failed_ci_stops_the_workflow_and_never_merges(repo: tuple[RepoBuilder, 
     assert "lint" in events.last.text and "test" not in events.last.text
     assert events.last.url.endswith("/pull/7")
     assert gh.merge_calls == 0
-    assert BRANCH in remote_branches(bare)  # větev i PR zůstaly pro ruční dokončení
+    assert BRANCH in remote_branches(bare)  # the branch and the PR stay for finishing by hand
 
 
 @respx.mock
@@ -192,7 +192,7 @@ def test_ci_timeout_stops_without_merge(repo: tuple[RepoBuilder, Path]) -> None:
         context(events, poll=60, timeout=180),
         today=TODAY,
     )
-    assert events.last.kind == "timeout" and "3 minut" in events.last.text
+    assert events.last.kind == "timeout" and "3 minutes" in events.last.text
     assert gh.merge_calls == 0
 
 
@@ -221,10 +221,10 @@ def test_unmergeable_pr_stops_with_the_reason(repo: tuple[RepoBuilder, Path]) ->
     workflow.heal_and_publish(
         Git(rb.path), github_config(), [gitignore_patch()], context(events), today=TODAY
     )
-    assert events.last.kind == "blocked" and "nejde mergnout" in events.last.text
+    assert events.last.kind == "blocked" and "cannot be merged" in events.last.text
 
 
-# ----------------------------------------------------------------------------- předpoklady
+# ----------------------------------------------------------------------------- preconditions
 @respx.mock
 def test_hosting_is_checked_before_a_branch_is_created(
     repo: tuple[RepoBuilder, Path], monkeypatch: pytest.MonkeyPatch
@@ -249,7 +249,7 @@ def test_dirty_repo_is_refused_without_touching_anything(repo: tuple[RepoBuilder
     workflow.heal_and_publish(
         Git(rb.path), github_config(), [gitignore_patch()], context(events), today=TODAY
     )
-    assert events.kinds == ["refused"] and "necommitnuté změny" in events.last.text
+    assert events.kinds == ["refused"] and "uncommitted changes" in events.last.text
     assert remote_branches(bare) == {"main"}
 
 
@@ -258,17 +258,17 @@ def test_local_only_fixes_have_nothing_to_publish(tmp_path: Path) -> None:
     patch = Patch(
         check_id="email-exposure",
         title="e-mail",
-        summary="Nastaví e-mail.",
+        summary="Sets the e-mail.",
         local=[
             LocalAction(
-                kind="git_config", key="user.email", value="a@b.cz", description="user.email"
+                kind="git_config", key="user.email", value="user@user.abc", description="user.email"
             )
         ],
     )
     events = Events()
     workflow.heal_and_publish(Git(rb.path), Config(), [patch], context(events), today=TODAY)
     assert events.kinds == ["nothing"]
-    assert rb.git("config", "--local", "user.email").strip() == "a@b.cz"
+    assert rb.git("config", "--local", "user.email").strip() == "user@user.abc"
 
 
 @respx.mock
@@ -305,17 +305,17 @@ def test_cancel_during_ci_wait_keeps_branch_and_pr(repo: tuple[RepoBuilder, Path
     assert gh.merge_calls == 0 and BRANCH in remote_branches(bare)
 
 
-# ----------------------------------------------------------------------------- navázání
+# ----------------------------------------------------------------------------- resuming
 @respx.mock
 def test_publish_existing_skips_steps_that_are_done(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("RD_TEST_TOKEN", TOKEN)
     rb, _ = fix_repo(tmp_path)
-    rb.git("remote", "set-url", "origin", "https://github.com/nekdo/proj.git")
+    rb.git("remote", "set-url", "origin", "https://github.com/someone/proj.git")
     sha = rb.git("rev-parse", BRANCH).strip()
-    rb.git("update-ref", f"refs/remotes/origin/{BRANCH}", sha)  # push už proběhl
-    gh = FakeGitHub(rb, [[RUNNING], [OK]], pr_exists=True)  # PR už existuje
+    rb.git("update-ref", f"refs/remotes/origin/{BRANCH}", sha)  # the push already happened
+    gh = FakeGitHub(rb, [[RUNNING], [OK]], pr_exists=True)  # the PR already exists
     events = Events()
     workflow.publish_existing(Git(rb.path), github_config(), context(events))
     assert events.kinds == ["merged"]
@@ -328,14 +328,14 @@ def test_publish_existing_reports_an_already_merged_pr(
 ) -> None:
     monkeypatch.setenv("RD_TEST_TOKEN", TOKEN)
     rb, _ = fix_repo(tmp_path)
-    rb.git("remote", "set-url", "origin", "https://github.com/nekdo/proj.git")
+    rb.git("remote", "set-url", "origin", "https://github.com/someone/proj.git")
     sha = rb.git("rev-parse", BRANCH).strip()
     rb.git("update-ref", f"refs/remotes/origin/{BRANCH}", sha)
     gh = FakeGitHub(rb, [[OK]], pr_exists=True)
     gh.merged = True
     events = Events()
     workflow.publish_existing(Git(rb.path), github_config(), context(events))
-    assert events.kinds == ["merged"] and "už je mergnutý" in events.last.text
+    assert events.kinds == ["merged"] and "is already merged" in events.last.text
     assert gh.merge_calls == 0
 
 
@@ -343,11 +343,11 @@ def test_publish_existing_without_fix_branch(tmp_path: Path) -> None:
     rb, _ = with_remote(tmp_path)
     events = Events()
     workflow.publish_existing(Git(rb.path), Config(), context(events))
-    assert events.kinds == ["refused"] and "nemá žádnou opravnou větev" in events.last.text
+    assert events.kinds == ["refused"] and "has no fix branch" in events.last.text
 
 
 def test_events_know_what_is_stored_and_final() -> None:
-    progress = workflow.Event("waiting", "info", "CI běží")
+    progress = workflow.Event("waiting", "info", "CI is running")
     assert not progress.stored and not progress.final
     assert workflow.Event("pr", "info", "x").stored
     assert workflow.Event("ci_failed", "error", "x").final

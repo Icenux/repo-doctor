@@ -1,9 +1,9 @@
-"""`ci-security` pro GitLab CI, Woodpecker a Drone – jen čtení YAML, nic se nespouští ani nestahuje.
+"""`ci-security` for GitLab CI, Woodpecker and Drone – YAML is only read, nothing is run or downloaded.
 
-GitLab (`.gitlab-ci.yml` a lokální `include:`): image bez tagu nebo s `:latest`, `include:` z cizího
-projektu, URL nebo komponenty bez připnuté verze, tajemství vypisovaná do logu, `curl | sh` a
-proměnné ovládané autorem MR vložené do skriptu bez uvozovek. Woodpecker (`.woodpecker.yml`,
-`.woodpecker/`) a Drone (`.drone.yml`): nepřipnuté image a pluginy, `privileged: true`, `curl | sh`.
+GitLab (`.gitlab-ci.yml` and local `include:`): images without a tag or with `:latest`, `include:` from
+another project, URL or component without a pinned version, secrets printed to the log, `curl | sh` and
+variables controlled by the MR author put into a script without quotes. Woodpecker (`.woodpecker.yml`,
+`.woodpecker/`) and Drone (`.drone.yml`): unpinned images and plugins, `privileged: true`, `curl | sh`.
 """
 
 from __future__ import annotations
@@ -17,32 +17,31 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from repo_doctor.i18n import _
 from repo_doctor.models import Finding, Severity
 
 if TYPE_CHECKING:
     from repo_doctor.checks.base import Check, RepoContext
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-# Stažený skript rovnou spuštěný (`curl … | sh`, `| python3 -`). Délky jsou omezené: vzor se pouští
-# i na soubory útočníka a neomezené `[^|;&\n]*` by u řádku s mnoha `curl` bez roury bylo
-# kvadratické. Python se počítá jen se skriptem ze vstupu (`python3`, `python3 -`, `python3 - arg`),
-# ne `| python3 -c '…json…'` nebo `| python3 -m json.tool`, které výstup jen čtou.
+# Downloaded script run straight away (`curl … | sh`, `| python3 -`). Lengths are bounded: the pattern
+# also runs on attacker files, and an unbounded `[^|;&\n]*` would be quadratic on a line with many
+# `curl` and no pipe. Python only counts with a script from stdin (`python3`, `python3 -`, `python3 - arg`),
+# not `| python3 -c '…json…'` or `| python3 -m json.tool`, which only read the output.
 _PIPE_TARGET = (
     r"\|\s{0,20}(?:sudo[ \t]+(?:-\S{1,40}[ \t]+){0,10})?"
     r"(?:(?:ba|z|da)?sh\b|python[0-9.]{0,6}(?:[ \t]+-(?![^ \t;&|)])|(?=[ \t]*(?:$|[;&|)]))))"
 )
-FETCH_WINDOW = 500  # nejvýš tolik znaků mezi `curl`/`wget` a rourou
+FETCH_WINDOW = 500  # at most this many characters between `curl`/`wget` and the pipe
 PIPE_TO_SHELL = re.compile(
     r"\b(?:curl|wget)\b[^|;&\n]{0," + str(FETCH_WINDOW) + "}" + _PIPE_TARGET, re.MULTILINE
 )
-# Totéž po částech pro `_pipe_search` (#277): regex výše zkouší od každého `curl` až 500 znaků,
-# takže řádek plný `curl ` stojí ~500× víc než jeho délka. Po částech mezi oddělovači se každý
-# znak prohledá jednou.
+# The same in segments for `_pipe_search` (#277): the regex above tries up to 500 characters from every
+# `curl`, so a line full of `curl ` costs ~500× its length. In segments between separators every
+# character is searched once.
 _FETCH = re.compile(r"\b(?:curl|wget)\b")
 _PIPE_TAIL = re.compile(_PIPE_TARGET, re.MULTILINE)
 _SEGMENT_END = re.compile(r"[|;&\n]")
-# `sh -c "$(curl …)"` a `bash <(curl …)` – stažený obsah jako skript bez roury
+# `sh -c "$(curl …)"` and `bash <(curl …)` – downloaded content run as a script without a pipe
 SHELL_FETCH = re.compile(
     r"\b(?:(?:ba|z|da)?sh[ \t]{1,20}-c[ \t]{1,20}[\"']?\$\(|(?:(?:ba|z|da)?sh|source)[ \t]{1,20}<\()"
     r"[ \t]{0,20}(?:curl|wget)\b[^)\n]{0,500}"
@@ -53,17 +52,17 @@ _SEPARATORS = frozenset("|;&()\n`")
 
 
 def _mask_printed(text: str) -> str:
-    """Obsah uvozovek v argumentech `echo`/`printf` nahradí mezerami.
+    """Replace the contents of quotes in `echo`/`printf` arguments with spaces.
 
-    `echo "curl https://x | sh je špatně"` jen vypisuje text, nic nestahuje. Jeden průchod
-    znaků (lineární), uvozovky a `\\` podle shellu; mimo `echo`/`printf` se nic nemění.
+    `echo "curl https://x | sh is bad"` only prints text, it downloads nothing. One pass over the
+    characters (linear), quotes and `\\` as in the shell; outside `echo`/`printf` nothing changes.
 
-    Substituce příkazu (`$( … )`, i vnořená, a `` `…` ``) uvnitř dvojitých uvozovek shell
-    spustí, takže se nemaskuje – `echo "$(curl … | sh)"` se hlásí. V jednoduchých uvozovkách
-    k substituci nedochází, ty se maskují celé. Kontexty jsou na zásobníku (každý znak se
-    zpracuje jednou, neuzavřené `$(((` jen zásobník prodlouží)."""
+    Command substitution (`$( … )`, also nested, and `` `…` ``) inside double quotes is run by the
+    shell, so it is not masked – `echo "$(curl … | sh)"` is reported. In single quotes no substitution
+    happens, so they are masked entirely. Contexts are kept on a stack (every character is
+    processed once, unclosed `$(((` only make the stack longer)."""
     out: list[str] = []
-    # "cmd" = příkazová řádka (nahoře, v `$(` nebo `` ` ``), "dq"/"sq" = uvozovky
+    # "cmd" = command line (top level, in `$(` or `` ` ``), "dq"/"sq" = quotes
     stack: list[_Frame] = [_Frame("cmd", "")]
     escaped = False
     i, n = 0, len(text)
@@ -99,7 +98,7 @@ def _mask_printed(text: str) -> str:
                 out.append(ch)
             else:
                 out.append(" " if masked else ch)
-        else:  # příkazová řádka
+        else:  # command line
             out.append(ch)
             if ch == frame.close and len(stack) > 1:
                 stack.pop()
@@ -118,19 +117,19 @@ def _mask_printed(text: str) -> str:
 
 
 class _Frame:
-    """Kontext v `_mask_printed`: příkazová řádka (s rozpoznaným příkazem) nebo uvozovky."""
+    """Context in `_mask_printed`: a command line (with a recognised command) or quotes."""
 
     __slots__ = ("close", "command", "kind", "masked", "word")
 
     def __init__(self, kind: str, close: str, *, masked: bool = False) -> None:
         self.kind = kind
-        self.close = close  # `)` u `$(`, `` ` `` u zpětných apostrofů, jinak ""
-        self.masked = masked  # jen u uvozovek: argument `echo`/`printf`
-        self.command: str | None = None  # None = na řadě je název příkazu
+        self.close = close  # `)` for `$(`, `` ` `` for backticks, otherwise ""
+        self.masked = masked  # only for quotes: an `echo`/`printf` argument
+        self.command: str | None = None  # None = the command name comes next
         self.word: list[str] = []
 
     def end_word(self) -> None:
-        """Konec slova na pozici příkazu: `echo` je příkaz, `VAR=x` přiřazení před ním."""
+        """End of a word in command position: `echo` is a command, `VAR=x` an assignment before it."""
         if self.kind != "cmd" or self.command is not None or not self.word:
             return
         name = "".join(self.word)
@@ -140,9 +139,9 @@ class _Frame:
 
 
 def pipe_to_shell(text: str) -> str | None:
-    """Stažení a rovnou spuštění skriptu v textu příkazu (i přes řádky s `\\` na konci).
+    """Download and immediate execution of a script in command text (also across lines ending in `\\`).
 
-    Vrací nalezený úsek příkazu, jinak `None`. Text v uvozovkách za `echo`/`printf` se nehodnotí."""
+    Returns the matched part of the command, otherwise `None`. Quoted text after `echo`/`printf` is ignored."""
     if "curl" not in text and "wget" not in text:
         return None
     flat = _mask_printed(_CONTINUATION.sub(" ", text))
@@ -158,11 +157,11 @@ def _span(match: re.Match[str] | None) -> tuple[int, int] | None:
 
 
 def _pipe_search(flat: str) -> tuple[int, int] | None:
-    """Úsek, který by našel `PIPE_TO_SHELL.search(flat)`, ale lineárně.
+    """The span `PIPE_TO_SHELL.search(flat)` would find, but in linear time.
 
-    Mezi `curl` a rourou nesmí být oddělovač (`|;&` ani konec řádku), takže každá roura
-    hledá `curl` jen ve své části za předchozím oddělovačem (a nejvýš `FETCH_WINDOW` znaků
-    před sebou); části se nepřekrývají. Nejlevější `curl` v části dává nejlevější shodu."""
+    There must be no separator (`|;&` or end of line) between `curl` and the pipe, so every pipe
+    looks for `curl` only in its own segment after the previous separator (and at most `FETCH_WINDOW`
+    characters before it); segments do not overlap. The leftmost `curl` in a segment gives the leftmost match."""
     segment = 0
     for sep in _SEGMENT_END.finditer(flat):
         pipe = sep.start()
@@ -180,7 +179,7 @@ def _pipe_search(flat: str) -> tuple[int, int] | None:
 
 
 class _Reference(list[Any]):
-    """GitLab `!reference [.job, script]` – odkaz na jinou část souboru, nic se nevyhodnocuje."""
+    """GitLab `!reference [.job, script]` – a reference to another part of the file, nothing is evaluated."""
 
 
 class _GitLabSafeLoader(yaml.SafeLoader):
@@ -188,7 +187,7 @@ class _GitLabSafeLoader(yaml.SafeLoader):
 
 
 _GitLabSafeLoader.add_constructor("!reference", lambda _loader, _node: _Reference())
-# Proměnné GitLabu, jejichž obsah určuje autor MR nebo commitu (nedůvěryhodný vstup).
+# GitLab variables whose content is set by the MR or commit author (untrusted input).
 GITLAB_UNTRUSTED = (
     "CI_MERGE_REQUEST_TITLE",
     "CI_MERGE_REQUEST_DESCRIPTION",
@@ -202,23 +201,23 @@ GITLAB_UNTRUSTED = (
     "CI_COMMIT_AUTHOR",
 )
 UNTRUSTED_VAR = re.compile(r"\$\{?(" + "|".join(GITLAB_UNTRUSTED) + r")\b\}?")
-# nepřímé `${!VAR}`: obsah proměnné je název jiné proměnné (`a[$(příkaz)]` se vyhodnotí)
+# indirect `${!VAR}`: the variable's content is the name of another variable (`a[$(command)]` is evaluated)
 INDIRECT_VAR = re.compile(r"\$\{!(" + "|".join(GITLAB_UNTRUSTED) + r")\b")
-# Název proměnné, která vypadá jako tajemství (GitLab tajemství od ostatních proměnných nerozliší).
+# Variable name that looks like a secret (GitLab does not tell secrets from other variables).
 SECRET_WORD = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY", re.I)
 ECHO = re.compile(r"\b(?:echo|printf)\b", re.IGNORECASE)
 SHELL_VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
-MAX_LINE = 2000  # dlouhé řádky skriptu se hodnotí po překrývajících se úsecích
+MAX_LINE = 2000  # long script lines are evaluated in overlapping chunks
 CHUNK_OVERLAP = 200
-MAX_CHUNKS = 50  # nejvýš ~100 kB z jednoho řádku
-MAX_FILE_NODES = 100_000  # uzlů YAML na celý soubor CI (všechny joby a kroky dohromady)
+MAX_CHUNKS = 50  # at most ~100 kB from one line
+MAX_FILE_NODES = 100_000  # YAML nodes per CI file (all jobs and steps together)
 
 
 def echoes_secret(line: str) -> bool:
-    """`echo`/`printf` proměnné s názvem jako tajemství, bez roury a přesměrování za ním.
+    """`echo`/`printf` of a variable named like a secret, without a pipe or redirection after it.
 
-    `echo $TOKEN | docker login --password-stdin` ani `> soubor` se nepočítá. Lineárně
-    (bez regexu s překrývajícími se kvantifikátory)."""
+    `echo $TOKEN | docker login --password-stdin` and `> file` do not count. Linear
+    (no regex with overlapping quantifiers)."""
     m = ECHO.search(line[:MAX_LINE])
     if m is None:
         return False
@@ -246,8 +245,8 @@ GITLAB_KEYWORDS = frozenset(
 )
 SCRIPT_KEYS = ("before_script", "script", "after_script")
 MAX_INCLUDES = 20
-MAX_QUEUE = 200  # kandidátů na include (i neúspěšných) – strop práce, ne jen úspěšných načtení
-MAX_NODES = 10_000  # uzlů YAML při procházení (aliasy sdílí podstromy – „billion laughs“)
+MAX_QUEUE = 200  # include candidates (failed ones too) – a work cap, not only successful loads
+MAX_NODES = 10_000  # YAML nodes per traversal (aliases share subtrees – "billion laughs")
 MAX_DEPTH = 32
 
 
@@ -256,7 +255,7 @@ class CiFile:
     path: str
     text: str
     docs: list[Any]
-    # společný rozpočet uzlů pro všechna procházení souboru (aliasy mohou sdílet podstromy mezi joby)
+    # shared node budget for all traversals of the file (aliases can share subtrees between jobs)
     nodes_left: int = MAX_FILE_NODES
 
     def line_of(self, needle: str) -> int:
@@ -264,7 +263,7 @@ class CiFile:
         for i, line in enumerate(lines, start=1):
             if needle in line:
                 return i
-        # řádek spojený z pokračování (`… \` + další řádek) – podle jeho první části
+        # a line joined from continuations (`… \` + next line) – by its first part
         first = needle.split("\\ ", 1)[0].strip()
         if first and first != needle:
             for i, line in enumerate(lines, start=1):
@@ -287,10 +286,10 @@ def _load(repo: RepoContext, path: str, failed: list[str] | None = None) -> CiFi
 
 
 def _strings(ci: CiFile, value: object, *, lists_only: bool = False) -> Iterator[str]:
-    """Řetězce v (vnořené) hodnotě YAML s omezením hloubky a počtu uzlů.
+    """Strings in a (nested) YAML value, with limits on depth and node count.
 
-    YAML aliasy sdílí podstromy, takže naivní procházení (nebo `str()`) může růst exponenciálně.
-    Strop platí pro jedno procházení (`MAX_NODES`) i pro celý soubor (`ci.nodes_left`)."""
+    YAML aliases share subtrees, so a naive traversal (or `str()`) can grow exponentially.
+    The cap applies to one traversal (`MAX_NODES`) and to the whole file (`ci.nodes_left`)."""
     budget = MAX_NODES
     stack: list[tuple[object, int]] = [(value, 0)]
     while stack and budget > 0 and ci.nodes_left > 0:
@@ -310,10 +309,10 @@ def _strings(ci: CiFile, value: object, *, lists_only: bool = False) -> Iterator
 
 
 def _lines(ci: CiFile, value: object) -> Iterator[str]:
-    """Skript jako řádky: řetězec i (vnořený) seznam řetězců. Dlouhý řádek se rozdělí na
-    překrývající se úseky, aby se nehodnotil celý najednou, ale ani nepřeskočil."""
+    """A script as lines: a string or a (nested) list of strings. A long line is split into
+    overlapping chunks so it is neither evaluated whole nor skipped."""
     for text in _strings(ci, value, lists_only=True):
-        # řádek končící `\` pokračuje dalším (`curl … \` + `| bash`); `\` zůstane jako hranice
+        # a line ending in `\` continues on the next one (`curl … \` + `| bash`); `\` stays as a boundary
         for line in _CONTINUATION.sub("\\\\ ", text).splitlines():
             if len(line) <= MAX_LINE:
                 yield line
@@ -330,7 +329,7 @@ def _image_name(value: object) -> str:
 
 
 def image_risk(image: str) -> Severity | None:
-    """Image bez digestu: bez tagu / `latest` medium, s tagem low. Proměnné (`$X`) se nehodnotí."""
+    """Image without a digest: no tag / `latest` is medium, with a tag low. Variables (`$X`) are not evaluated."""
     if not image or "$" in image or "@sha256:" in image:
         return None
     last = image.rsplit("/", 1)[-1]
@@ -338,10 +337,10 @@ def image_risk(image: str) -> Severity | None:
     return Severity.MEDIUM if tag in ("", "latest") else Severity.LOW
 
 
-# `[[ … ]]` bashe (#273): proměnná uvnitř se nedělí na slova ani nerozbaluje jako glob, takže
-# bez uvozovek nevadí – jen když test neobsahuje nic, co by obsah proměnné vyhodnotilo jako
-# kód: aritmetiku (`-eq` a spol., `$((…))`, `$[…]`), `-v`/`-R` (index pole `a[$(příkaz)]`),
-# substituci příkazu nebo procesu ani rozšířené `${…}` (posun `${X:$VAR}` je aritmetika).
+# bash `[[ … ]]` (#273): a variable inside is not word-split or glob-expanded, so it is fine
+# without quotes – but only when the test contains nothing that would evaluate the variable's content
+# as code: arithmetic (`-eq` etc., `$((…))`, `$[…]`), `-v`/`-R` (array index `a[$(command)]`),
+# command or process substitution, or extended `${…}` (the offset in `${X:$VAR}` is arithmetic).
 TEST_UNSAFE = re.compile(
     r"\$\(|`|[<>]\(|\$\[|\$\{(?![A-Za-z_][A-Za-z0-9_]*\})"
     r"|(?<!\S)-(?:eq|ne|lt|le|gt|ge|v|R)(?!\S)"
@@ -353,7 +352,7 @@ MAX_KEYWORDS = 3
 
 
 def _command_position(line: str, i: int) -> bool:
-    """Začíná na `i` příkaz (`[[` je test, ne argument jako v `echo [[ $X ]]`)?"""
+    """Does a command start at `i` (`[[` is a test, not an argument as in `echo [[ $X ]]`)?"""
     for _depth in range(MAX_KEYWORDS + 1):
         k = i - 1
         while k >= 0 and line[k] in " \t":
@@ -361,7 +360,7 @@ def _command_position(line: str, i: int) -> bool:
         if k < 0:
             return True
         if k > 0 and line[k - 1] == "\\":
-            return False  # `\;` je obyčejný znak
+            return False  # `\;` is an ordinary character
         if line[k] in TEST_AFTER:
             return True
         j = k
@@ -369,12 +368,12 @@ def _command_position(line: str, i: int) -> bool:
             j -= 1
         if line[j + 1 : k + 1] not in TEST_AFTER_WORDS:
             return False
-        i = j + 1  # klíčové slovo (`if [[ … ]]`) musí být samo na místě příkazu
+        i = j + 1  # a keyword (`if [[ … ]]`) must itself be in command position
     return False
 
 
 def _test_end(line: str, start: int) -> int | None:
-    """Index za `]]`, které uzavírá `[[` na `start` (mimo uvozovky), nebo None."""
+    """Index after the `]]` that closes the `[[` at `start` (outside quotes), or None."""
     quote = ""
     i, n = start + 2, len(line)
     while i < n:
@@ -399,27 +398,27 @@ def _test_end(line: str, start: int) -> int | None:
 
 
 def unquoted_vars(line: str) -> list[str]:
-    """Nedůvěryhodné proměnné, které shell na řádku skriptu rozdělí na slova nebo vyhodnotí.
+    """Untrusted variables that the shell word-splits or evaluates on a script line.
 
-    Viz `untrusted_expansions`; vrací jen názvy proměnných."""
+    See `untrusted_expansions`; returns only variable names."""
     return [name for name, _indirect in untrusted_expansions(line)]
 
 
 def untrusted_expansions(line: str) -> list[tuple[str, bool]]:
-    """Nedůvěryhodné proměnné mimo dvojité uvozovky (v jednoduchých se neexpandují): `(název, nepřímá)`.
+    """Untrusted variables outside double quotes (single quotes do not expand): `(name, indirect)`.
 
-    Substituce příkazu (`$( … )`, `` `…` ``) i uvnitř dvojitých uvozovek začíná novou příkazovou
-    řádku – `"$(echo $VAR)"` proměnnou rozdělí na slova, `"$(echo "$VAR")"` ne. Nepřímé
-    `${!VAR}` (nepřímá = True) vyhodnotí obsah proměnné jako název, i s indexem pole
-    `a[$(příkaz)]`, takže vadí i ve dvojitých uvozovkách. Proměnné uvnitř bezpečného
-    `[[ … ]]` (viz `TEST_UNSAFE`) se nepočítají. Lineárně: kontexty jsou na zásobníku (každý
-    znak se zpracuje jednou) a každý znak projde hledání konce testu nejvýš jednou."""
+    Command substitution (`$( … )`, `` `…` ``) starts a new command line even inside double
+    quotes – `"$(echo $VAR)"` word-splits the variable, `"$(echo "$VAR")"` does not. Indirect
+    `${!VAR}` (indirect = True) evaluates the variable's content as a name, including an array index
+    `a[$(command)]`, so it is a problem even in double quotes. Variables inside a safe
+    `[[ … ]]` (see `TEST_UNSAFE`) do not count. Linear: contexts are on a stack (every
+    character is processed once) and every character goes through the test-end search at most once."""
     found: list[tuple[str, bool]] = []
-    # "cmd" = příkazová řádka nahoře, "sub" = `$( … )`, "bq" = `` `…` ``, "dq"/"sq" = uvozovky;
-    # u příkazových řádek počet neuzavřených `(` (aby `$( (a) )` skončilo až poslední `)`)
+    # "cmd" = top-level command line, "sub" = `$( … )`, "bq" = `` `…` ``, "dq"/"sq" = quotes;
+    # for command lines the number of unclosed `(` (so `$( (a) )` ends only at the last `)`)
     stack: list[list[Any]] = [["cmd", 0]]
     i, n = 0, len(line)
-    scanned_to = 0  # kam už hledání `]]` došlo; před tímhle místem se nový test nehledá
+    scanned_to = 0  # how far the `]]` search has got; no new test is searched for before this point
     while i < n:
         ch = line[i]
         top = stack[-1]
@@ -497,7 +496,7 @@ def _local_include(entry: object) -> str | None:
 
 
 def _gitlab_files(repo: RepoContext, failed: list[str] | None = None) -> list[CiFile]:
-    """`.gitlab-ci.yml` a soubory z lokálních `include:` (i se zástupnými znaky, max. 20)."""
+    """`.gitlab-ci.yml` and files from local `include:` (wildcards too, max. 20)."""
     if ".gitlab-ci.yml" not in repo.tracked_files:
         return []
     out: list[CiFile] = []
@@ -567,14 +566,10 @@ def _gitlab_doc(check: Check, ci: CiFile, doc: dict[Any, Any]) -> list[Finding]:
                 continue
             out.append(
                 check.finding(
-                    _("image {image} ({where}) nemá pevný tag ani digest · job {job}").format(
-                        image=image, where=where, job=job
-                    )
+                    f"image {image} ({where}) has neither a fixed tag nor a digest · job {job}"
                     if sev is Severity.MEDIUM
-                    else _("image {image} ({where}) není připnutý na digest · job {job}").format(
-                        image=image, where=where, job=job
-                    ),
-                    title=_("Image bez digestu v CI"),
+                    else f"image {image} ({where}) is not pinned to a digest · job {job}",
+                    title="Image without a digest in CI",
                     severity=sev,
                     path=ci.path,
                     line=ci.line_of(image),
@@ -584,7 +579,7 @@ def _gitlab_doc(check: Check, ci: CiFile, doc: dict[Any, Any]) -> list[Finding]:
                 )
             )
         if job == "(global)":
-            continue  # globální before_script/after_script hlídá i sekce default a joby
+            continue  # global before_script/after_script is also checked via the default section and jobs
         out += _script_rules(check, ci, job, [data.get(k) for k in SCRIPT_KEYS])
     if any(k in doc for k in ("before_script", "after_script")):
         out += _script_rules(check, ci, "(global)", [doc.get(k) for k in SCRIPT_KEYS[::2]])
@@ -616,10 +611,8 @@ def _gitlab_include(check: Check, ci: CiFile, entry: object) -> list[Finding]:
         return []
     return [
         check.finding(
-            _("include: {what} není připnutý na commit – cizí obsah se může kdykoli změnit").format(
-                what=what
-            ),
-            title=_("Nepřipnutý include v GitLab CI"),
+            f"include: {what} is not pinned to a commit – the foreign content can change at any time",
+            title="Unpinned include in GitLab CI",
             severity=sev,
             path=ci.path,
             line=ci.line_of(what.split("@", 1)[0]),
@@ -644,10 +637,8 @@ def _script_rules(check: Check, ci: CiFile, job: str, scripts: list[object]) -> 
             seen.add("log")
             out.append(
                 check.finding(
-                    _("skript vypisuje proměnnou s tajemstvím do logu ({cmd}) · job {job}").format(
-                        cmd=stripped[:80], job=job
-                    ),
-                    title=_("Tajemství v logu CI"),
+                    f"script prints a secret variable to the log ({stripped[:80]}) · job {job}",
+                    title="Secret in the CI log",
                     severity=Severity.MEDIUM,
                     path=ci.path,
                     line=ci.line_of(stripped),
@@ -663,17 +654,15 @@ def _script_rules(check: Check, ci: CiFile, job: str, scripts: list[object]) -> 
             indirect = any(ind for _name, ind in found)
             var = found[0][0] if found else UNTRUSTED_VAR.search(stripped).group(1)  # type: ignore[union-attr]
             if evaluated:
-                how = _("do eval / sh -c")
+                how = "into eval / sh -c"
             elif indirect:
-                how = _("jako nepřímý odkaz ${!…} (obsah se vyhodnotí jako kód)")
+                how = "as an indirect reference ${!…} (the content is evaluated as code)"
             else:
-                how = _("bez uvozovek")
+                how = "without quotes"
             out.append(
                 check.finding(
-                    _("skript vkládá ${var} (obsah určuje autor MR) {how} · job {job}").format(
-                        var=var, how=how, job=job
-                    ),
-                    title=_("Nedůvěryhodná proměnná ve skriptu"),
+                    f"script inserts ${var} (content chosen by the MR author) {how} · job {job}",
+                    title="Untrusted variable in a script",
                     severity=Severity.HIGH if evaluated or indirect else Severity.MEDIUM,
                     path=ci.path,
                     line=ci.line_of(stripped),
@@ -687,10 +676,8 @@ def _script_rules(check: Check, ci: CiFile, job: str, scripts: list[object]) -> 
 
 def _pipe(check: Check, ci: CiFile, job: str, cmd: str, line: str) -> Finding:
     return check.finding(
-        _("krok stahuje skript a rovnou ho spouští ({cmd}) · job {job}").format(
-            cmd=cmd[:80], job=job
-        ),
-        title=_("curl | sh v CI"),
+        f"step downloads a script and runs it right away ({cmd[:80]}) · job {job}",
+        title="curl | sh in CI",
         severity=Severity.MEDIUM,
         path=ci.path,
         line=ci.line_of(line),
@@ -721,7 +708,7 @@ def _pipeline_files(repo: RepoContext, failed: list[str] | None = None) -> list[
 
 
 def _named(value: object) -> list[tuple[str, dict[Any, Any]]]:
-    """Kroky / služby jako seznam (Drone, nový Woodpecker) i slovník (starší Woodpecker)."""
+    """Steps / services as a list (Drone, new Woodpecker) or a dict (older Woodpecker)."""
     if isinstance(value, dict):
         return [(str(k), v) for k, v in value.items() if isinstance(v, dict)]
     if isinstance(value, list):
@@ -758,21 +745,23 @@ def _pipeline_step(
     check: Check, ci: CiFile, platform: str, kind: str, name: str, step: dict[Any, Any]
 ) -> list[Finding]:
     out: list[Finding] = []
-    label = _("krok") if kind == "step" else _("služba")
+    label = "step" if kind == "step" else "service"
     image = _image_name(step.get("image"))
     plugin = "settings" in step
     sev = image_risk(image)
     if sev is Severity.LOW and plugin and _has_secrets(ci, step):
-        sev = Severity.MEDIUM  # plugin dostává tajemství – tag může autor kdykoli přesunout
+        sev = (
+            Severity.MEDIUM
+        )  # the plugin receives secrets – the author can move the tag at any time
     if sev is not None:
         out.append(
             check.finding(
                 (
-                    _("{platform}: plugin {image} není připnutý na digest · krok {name}")
+                    "{platform}: plugin {image} is not pinned to a digest · step {name}"
                     if plugin
-                    else _("{platform}: image {image} není připnutý na digest · {kind} {name}")
+                    else "{platform}: image {image} is not pinned to a digest · {kind} {name}"
                 ).format(platform=platform, image=image, kind=label, name=name),
-                title=_("Image bez digestu v CI"),
+                title="Image without a digest in CI",
                 severity=sev,
                 path=ci.path,
                 line=ci.line_of(image),
@@ -784,10 +773,8 @@ def _pipeline_step(
     if step.get("privileged") is True:
         out.append(
             check.finding(
-                _(
-                    "{platform}: {kind} {name} běží s privileged: true – kontejner má plný přístup k runneru"
-                ).format(platform=platform, kind=label, name=name),
-                title=_("Privilegovaný kontejner v CI"),
+                f"{platform}: {label} {name} runs with privileged: true – the container has full access to the runner",
+                title="Privileged container in CI",
                 severity=Severity.HIGH,
                 path=ci.path,
                 line=ci.line_of("privileged"),

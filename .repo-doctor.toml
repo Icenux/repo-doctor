@@ -1,38 +1,38 @@
-# Nastavení repo-doctoru pro tento repozitář (dogfooding).
-# Otisky v allowlistu jsou scrypt otisky tajemství (v2) – po změně algoritmu je přegeneruj:
+# repo-doctor settings for this repository (dogfooding).
+# Allowlist fingerprints are scrypt fingerprints of secrets (v2) – regenerate them after an algorithm change:
 #   repo-doctor scan . --offline --report json --only secrets-history
 
 [[allowlist]]
 hash = "e4e49f64289cd354"
-reason = "falešný testovací token v historii (tests/test_forges.py), ve stromu už se skládá za běhu"
+reason = "fake test token in history (tests/test_forges.py), the tree builds it at runtime"
 check = "secrets-history"
 
 [[allowlist]]
 hash = "7dbddaef032ba011"
-reason = "falešný výstup token_cmd v historii testů (tests/test_forges.py)"
+reason = "fake token_cmd output in test history (tests/test_forges.py)"
 check = "secrets-history"
 
 [[allowlist]]
 hash = "4633e98b8b278cc3"
-reason = "falešné heslo v historii regresního testu placeholder filtru"
+reason = "fake password in history of the placeholder filter regression test"
 check = "secrets-history"
 
 [[allowlist]]
 hash = "40d7cc7d3abf5253"
-reason = "falešný GitLab token v historii testu přesměrování (tests/test_httpclient.py)"
+reason = "fake GitLab token in history of the redirect test (tests/test_httpclient.py)"
 check = "secrets-history"
 
 [[allowlist]]
 hash = "a9cb0103080900fb"
-reason = "falešné heslo v historii testu filtru zjevných vymyšlenostek (#74), ve stromu se skládá za běhu"
+reason = "fake password in history of the obvious-placeholder filter test (#74), the tree builds it at runtime"
 check = "secrets-history"
 
 [[allowlist]]
 hash = "b807ac8c27896bdf"
-reason = "falešné heslo v historii testu filtru zjevných vymyšlenostek (#74), ve stromu se skládá za běhu"
+reason = "fake password in history of the obvious-placeholder filter test (#74), the tree builds it at runtime"
 check = "secrets-history"
 
 [[allowlist]]
 hash = "f9c30f44f01a909b"
-reason = "falešné heslo v historii testu filtru zjevných vymyšlenostek (#74), ve stromu se skládá za běhu"
+reason = "fake password in history of the obvious-placeholder filter test (#74), the tree builds it at runtime"
 check = "secrets-history"

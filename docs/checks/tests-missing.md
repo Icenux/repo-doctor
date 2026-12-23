@@ -1,17 +1,17 @@
-# tests-missing – Projekt bez testů
+# tests-missing – Project without tests
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Platí pro repa s aspoň 5 zdrojovými soubory (Python, Node/TypeScript, Rust, Go; bez `node_modules`, `vendor` a testů). Hledá testy: adresáře `tests/`, `test/`, `__tests__/`, `spec/`, soubory `test_*.py`, `*_test.py`, `*_test.go`, `*.test.ts`, `*.spec.js` a podobně; u Rustu i `#[test]` a `#[cfg(test)]` ve zdrojácích. Žádný test se nespouští.
+Applies to repositories with at least 5 source files (Python, Node/TypeScript, Rust, Go; excluding `node_modules`, `vendor` and tests). Looks for tests: `tests/`, `test/`, `__tests__/`, `spec/` directories, `test_*.py`, `*_test.py`, `*_test.go`, `*.test.ts`, `*.spec.js` files and similar; for Rust also `#[test]` and `#[cfg(test)]` in sources. No test is run.
 
-## Proč to vadí
+## Why it matters
 
-Bez testů se každá změna ověřuje jen ručně a regrese se objeví až u uživatelů. Čím větší projekt, tím dražší je pozdější doplnění.
+Without tests every change is verified by hand and regressions surface at the users. The bigger the project, the more expensive adding them later is.
 
-## Postup
+## Steps
 
-1. Začni jedním testem nejdůležitější funkce (`pytest`, `vitest`, `cargo test`, `go test`).
-2. Přidej příkaz do CI a pre-push (kontrola `tests-not-in-ci` pak ohlídá, že se opravdu spouští).
-3. Malý skript nebo ukázkové repo testy mít nemusí, v takovém případě nález přidej do allowlistu.
+1. Start with one test of the most important function (`pytest`, `vitest`, `cargo test`, `go test`).
+2. Add the command to CI and pre-push (the `tests-not-in-ci` check then makes sure it really runs).
+3. A small script or sample repository does not need tests; in that case add the finding to the allowlist.

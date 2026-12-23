@@ -1,4 +1,4 @@
-"""Příkazová paleta (Ctrl+P): všechny akce a přechod na libovolné repo podle názvu."""
+"""Command palette (Ctrl+P): all actions and jumping to any repo by name."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from textual.command import DiscoveryHit, Hit, Hits, Provider
 
-from repo_doctor.i18n import _
 from repo_doctor.keymap import ACTIONS
 from repo_doctor.models import Category
 
@@ -29,7 +28,7 @@ class RepoCommands(Provider):
                     (
                         a.description.capitalize(),
                         partial(app.run_action, a.action),
-                        _("klávesa {display}").format(display=a.display),
+                        f"key {a.display}",
                     )
                 )
         dash_actions = [
@@ -38,25 +37,25 @@ class RepoCommands(Provider):
         for a in dash_actions:
             cmds.append(
                 (
-                    _("Dashboard: {description}").format(description=a.description),
+                    f"Dashboard: {a.description}",
                     partial(self._dash, a.action),
-                    _("klávesa {display}").format(display=a.display),
+                    f"key {a.display}",
                 )
             )
         for cat in [None, *Category]:
-            label = cat.label if cat else _("vše")
+            label = cat.label if cat else "all"
             cmds.append(
                 (
-                    _("Filtr kategorie: {label}").format(label=label),
+                    f"Category filter: {label}",
                     partial(self._category, cat),
                     "dashboard",
                 )
             )
-        cmds.append((_("Konec"), app.exit, _("klávesa {key}").format(key=app.key("quit"))))
+        cmds.append(("Quit", app.exit, "key {key}".format(key=app.key("quit"))))
         for repo in sorted(app.result.repos, key=lambda r: r.name):
             cmds.append(
                 (
-                    _("Otevřít repo: {name}").format(name=repo.name),
+                    f"Open repo: {repo.name}",
                     partial(app.open_detail, repo.path),
                     repo.path,
                 )

@@ -1,4 +1,4 @@
-"""Seskupení stejných nálezů do jednoho řádku (#255)."""
+"""Grouping identical findings into one row (#255)."""
 
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ from tests.tui_helpers import make_app, screen_text
 
 M, L = Severity.MEDIUM, Severity.LOW
 MESSAGES = [
-    "akce nekdo/deploy@v2 není připnutá na commit SHA",
-    "akce nekdo/toolchain@master není připnutá na commit SHA",
-    "akce actions/checkout@v4 není připnutá na commit SHA",
-    "akce actions/setup-python@v5 není připnutá na commit SHA",
+    "action someone/deploy@v2 is not pinned to a commit SHA",
+    "action someone/toolchain@master is not pinned to a commit SHA",
+    "action actions/checkout@v4 is not pinned to a commit SHA",
+    "action actions/setup-python@v5 is not pinned to a commit SHA",
 ]
 
 
@@ -33,7 +33,7 @@ def _infra(result: ScanResult) -> Any:
     return next(r for r in result.repos if r.name == "infra-notes")
 
 
-# ----------------------------------------------------------------------------- jádro
+# ----------------------------------------------------------------------------- core
 def test_same_check_and_rule_become_one_group() -> None:
     findings = [unpinned("a/b@v1", 1, M), F("license-missing", "x"), unpinned("c/d@v2", 2, L)]
     items = group(findings)
@@ -41,13 +41,13 @@ def test_same_check_and_rule_become_one_group() -> None:
     g = items[0]
     assert isinstance(g, FindingGroup)
     assert g.count == 2 and g.check_id == "ci-security" and g.kind == "unpinned"
-    assert g.severity is M and g.mixed_severity  # nejzávažnější nález skupiny
+    assert g.severity is M and g.mixed_severity  # the most severe finding of the group
     assert items[1] is findings[1]
 
 
 def test_other_rule_check_or_single_finding_stays_alone() -> None:
     other_kind = F("ci-security", "y", path="a.yml", kind="permissions")
-    other_title = unpinned("e/f@v1", 3, M).model_copy(update={"title": "Volaný workflow"})
+    other_title = unpinned("e/f@v1", 3, M).model_copy(update={"title": "Called workflow"})
     findings = [unpinned("a/b@v1", 1, M), other_kind, other_title, F("license-missing", "x")]
     assert group(findings) == findings
     assert groups(findings) == []
@@ -60,7 +60,7 @@ def test_findings_without_kind_group_by_check_and_title() -> None:
     assert isinstance(g, FindingGroup) and g.findings == (a, b)
 
 
-# ----------------------------------------------------------------------------- reporty
+# ----------------------------------------------------------------------------- reports
 def test_markdown_shows_group_as_one_row_with_places() -> None:
     md = render(grouped_result(), "md", now=NOW)
     section = md.split("## infra-notes")[1].split("\n## ")[0]
@@ -68,17 +68,17 @@ def test_markdown_shows_group_as_one_row_with_places() -> None:
     assert len(rows) == 1
     row = rows[0]
     assert row.startswith("| ◆ MED |")
-    assert "Akce nepřipnutá na commit · 5 míst" in row
-    assert "<details><summary>5 míst</summary>" in row
+    assert "Action not pinned to a commit · 5 places" in row
+    assert "<details><summary>5 places</summary>" in row
     for msg in MESSAGES:
         assert msg in row
     assert ".github/workflows/release.yml:7" in row
-    assert row.count("akce actions/checkout@v4") == 2  # dvě místa, každé zvlášť
+    assert row.count("action actions/checkout@v4") == 2  # two places, each separately
 
 
 def test_markdown_without_groups_keeps_rows() -> None:
     md = render(sample_result(), "md", now=NOW)
-    assert "<details>" not in md and " míst" not in md
+    assert "<details>" not in md and " places" not in md
 
 
 def test_html_shows_group_as_one_row_with_places() -> None:
@@ -87,7 +87,7 @@ def test_html_shows_group_as_one_row_with_places() -> None:
     rows = [r for r in infra.split("<tr class=") if "<code>ci-security</code>" in r]
     assert len(rows) == 1
     assert rows[0].startswith('"f group"') and 'data-sev="medium"' in rows[0]
-    assert "<summary>5 míst</summary>" in rows[0]
+    assert "<summary>5 places</summary>" in rows[0]
     for msg in MESSAGES:
         assert msg in rows[0]
     assert "class=places" not in render(sample_result(), "html", now=NOW)
@@ -98,7 +98,7 @@ def test_json_keeps_single_findings_and_adds_groups() -> None:
     data = json.loads(render(result, "json", now=NOW))
     infra = next(r for r in data["repos"] if r["name"] == "infra-notes")
     single = [f for f in infra["findings"] if f["id"] == "ci-security"]
-    assert len(single) == 5  # jednotlivé nálezy zůstávají (otisky, allowlist)
+    assert len(single) == 5  # the individual findings stay (fingerprints, allowlist)
     (g,) = infra["groups"]
     assert (g["id"], g["kind"], g["count"], g["severity"]) == (
         "ci-security",
@@ -106,7 +106,7 @@ def test_json_keeps_single_findings_and_adds_groups() -> None:
         5,
         "medium",
     )
-    assert g["title"] == "Akce nepřipnutá na commit"
+    assert g["title"] == "Action not pinned to a commit"
     assert g["fingerprints"] == [f["fingerprint"] for f in single]
     expected = {
         f.fingerprint("infra-notes") for f in _infra(result).findings if f.check_id == "ci-security"
@@ -117,7 +117,7 @@ def test_json_keeps_single_findings_and_adds_groups() -> None:
 
 
 def test_group_does_not_change_score() -> None:
-    """Skóre se seskupením nemění; ani rozdělení skupiny mezi MED a LOW ho nesrazí."""
+    """Grouping does not change the score; not even splitting a group between MED and LOW lowers it."""
     result = grouped_result()
     infra = _infra(result)
     data = json.loads(render(result, "json", now=NOW))
@@ -141,14 +141,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: nekdo/prvni@v1
-      - uses: nekdo/druha@v2
-      - uses: nekdo/treti@v3
+      - uses: someone/first@v1
+      - uses: someone/second@v2
+      - uses: someone/third@v3
 """
 
 
 async def test_allowlist_hides_one_member_and_keeps_the_rest_grouped(tmp_path: Path) -> None:
-    """Otisky nálezů ve skupině se nemění: skrytý nález zůstane skrytý, ostatní ve skupině."""
+    """Fingerprints of findings in a group do not change: a hidden finding stays hidden, the others stay in the group."""
     rb = RepoBuilder.create(tmp_path / "proj")
     rb.write(".github/workflows/ci.yml", WORKFLOW).commit()
     opts = ScanOptions(offline=True, now=NOW, only=["ci-security"])
@@ -166,7 +166,7 @@ async def test_allowlist_hides_one_member_and_keeps_the_rest_grouped(tmp_path: P
     assert hidden not in {f.fingerprint(second.name) for f in second.findings}
 
 
-# ----------------------------------------------------------------------------- karta repa
+# ----------------------------------------------------------------------------- repo card
 def _nodes(screen: DetailScreen) -> list[Any]:
     tree: Tree[Any] = screen.query_one(Tree)
     out: list[Any] = []
@@ -192,8 +192,8 @@ async def test_card_shows_group_as_one_row_with_expandable_places(tmp_path: Path
         assert screen.repo.name == "infra-notes"
         node = _group_node(screen)
         assert node.data.count == 5
-        assert "ci-security" in node.label.plain and "5 míst" in node.label.plain
-        assert not node.is_expanded  # seznam míst se rozbalí až na přání
+        assert "ci-security" in node.label.plain and "5 places" in node.label.plain
+        assert not node.is_expanded  # the list of places expands only on request
         assert [c.data for c in node.children] == list(node.data.findings)
         first_place = node.data.findings[0]
         tree: Tree[Any] = screen.query_one(Tree)
@@ -201,9 +201,9 @@ async def test_card_shows_group_as_one_row_with_expandable_places(tmp_path: Path
         await pilot.pause()
         assert screen.current is None and screen.current_group is node.data
         text = screen_text(app)
-        assert "5 míst" in text and "PROČ TO VADÍ" in text
-        assert "nekdo/toolchain@master" in text  # místa jsou vidět i v diagnóze
-        await pilot.press("enter")  # rozbalí skupinu
+        assert "5 places" in text and "WHY IT MATTERS" in text
+        assert "someone/toolchain@master" in text  # the places are visible in the diagnosis too
+        await pilot.press("enter")  # expands the group
         await pilot.pause()
         assert node.is_expanded
         await pilot.press("j")
@@ -233,7 +233,7 @@ async def test_allowlist_on_group_row_hides_nothing(tmp_path: Path) -> None:
         await pilot.pause()
         await pilot.press("a")
         await pilot.pause()
-        assert app.screen is screen  # žádný dialog – skrývá se jen jednotlivé místo
+        assert app.screen is screen  # no dialog – only the single place is hidden
         assert len(screen.repo.findings) == before and app.config.allowlist == []
 
 
@@ -253,7 +253,7 @@ async def test_allowlist_inside_group_hides_one_place(tmp_path: Path) -> None:
         assert screen.current is target
         await pilot.press("a")
         await pilot.pause()
-        for ch in "fixtura":
+        for ch in "fixture":
             await pilot.press(ch)
         await pilot.press("enter")
         await pilot.pause()

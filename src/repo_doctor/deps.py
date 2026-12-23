@@ -1,8 +1,8 @@
-"""Závislosti: parsery manifestů a lockfilů, dotazy na OSV.dev a registry (PyPI, npm).
+"""Dependencies: manifest and lockfile parsers, queries to OSV.dev and registries (PyPI, npm).
 
-Ekosystémy pro OSV: PyPI, npm (i bun), crates.io, Go, Packagist (Composer), Maven (Gradle, Maven),
-RubyGems, NuGet a Pub. Registry (zastaralé verze, licence, opuštěné balíčky) zná jen PyPI, npm
-a crates.io – ostatní ekosystémy se v těch kontrolách tiše vynechají.
+Ecosystems for OSV: PyPI, npm (incl. bun), crates.io, Go, Packagist (Composer), Maven (Gradle, Maven),
+RubyGems, NuGet and Pub. Registries (outdated versions, licenses, abandoned packages) are known only
+for PyPI, npm and crates.io – other ecosystems are silently skipped in those checks.
 """
 
 from __future__ import annotations
@@ -37,9 +37,11 @@ OsvEcosystem = Literal[
     "Pub",
     "GitHub Actions",
 ]
-# Akce z workflow: OSV u nich neporovnává verze (vrací vše k balíčku), rozsahy se ověří tady.
+# Actions from workflows: OSV does not compare their versions (returns everything for the package),
+# ranges are checked here.
 ACTIONS_ECOSYSTEM: OsvEcosystem = "GitHub Actions"
-# Vztah závislosti k projektu a k čemu slouží (#254). „unknown“, když to lockfile ani manifest neříká.
+# How a dependency relates to the project and what it is for (#254). "unknown" when neither the
+# lockfile nor the manifest says.
 Relation = Literal["direct", "transitive", "unknown"]
 Scope = Literal["runtime", "dev", "unknown"]
 
@@ -55,9 +57,9 @@ class Dependency:
     ecosystem: OsvEcosystem
     name: str
     version: str
-    source: str  # soubor, ze kterého pochází
+    source: str  # file it comes from
     direct: bool = False
-    # jen popis – do rovnosti ani hashe nevstupuje (klíče `vulns`, `licenses`… zůstávají stejné)
+    # description only – not part of equality or hash (keys of `vulns`, `licenses`… stay the same)
     relation: Relation = field(default="unknown", compare=False)
     scope: Scope = field(default="unknown", compare=False)
 
@@ -67,9 +69,9 @@ class Vuln:
     id: str
     severity: Severity
     summary: str = ""
-    # opravené verze podle OSV: (ekosystém, normalizovaný název balíčku) → verze s opravou
+    # fixed versions per OSV: (ecosystem, normalized package name) → fixed versions
     fixed: dict[tuple[str, str], list[str]] = field(default_factory=dict)
-    # zasažené verze: (ekosystém, název) → rozsahy (introduced, fixed, last_affected) a výčet verzí
+    # affected versions: (ecosystem, name) → ranges (introduced, fixed, last_affected) and version list
     ranges: dict[tuple[str, str], list[tuple[str, str | None, str | None]]] = field(
         default_factory=dict
     )
@@ -85,35 +87,33 @@ class Outdated:
 
 @dataclass
 class RegistryInfo:
-    """Co o balíčku řekl registr (stejná odpověď jako pro zastaralé verze, žádný další dotaz)."""
+    """What the registry said about a package (same response as for outdated versions, no extra request)."""
 
     latest: str | None = None
-    deprecated: str | None = None  # text z npm `deprecated`, nebo „Inactive“ z PyPI klasifikátorů
-    last_release: datetime | None = None  # PyPI: nahrání souborů poslední verze
+    deprecated: str | None = None  # text from npm `deprecated`, or "Inactive" from PyPI classifiers
+    last_release: datetime | None = None  # PyPI: upload time of the latest version files
 
 
 @dataclass
 class DepsData:
     dependencies: list[Dependency] = field(default_factory=list)
-    # akce GitHub Actions z workflow (verze podle tagu) – jen pro dotaz na OSV, ne do SBOM/lockfilů
+    # GitHub Actions from workflows (version from tag) – only for the OSV query, not for SBOM/lockfiles
     actions: list[Dependency] = field(default_factory=list)
     manifests: list[str] = field(default_factory=list)
-    missing_locks: list[tuple[str, str]] = field(
-        default_factory=list
-    )  # (manifest, doporučený lock)
-    # manifesty z `missing_locks`, které popisují publikovanou knihovnu (npm, PyPI) – lockfile
-    # se do balíčku nedostane, chybějící zámek je u nich jen slabší nález (#253)
+    missing_locks: list[tuple[str, str]] = field(default_factory=list)  # (manifest, suggested lock)
+    # manifests from `missing_locks` that describe a published library (npm, PyPI) – the lockfile
+    # does not ship in the package, so a missing lock is only a weaker finding there (#253)
     library_manifests: set[str] = field(default_factory=set)
     vulns: dict[Dependency, list[Vuln]] = field(default_factory=dict)
     outdated: list[Outdated] = field(default_factory=list)
-    licenses: dict[Dependency, str | None] = field(default_factory=dict)  # přímé závislosti
-    # přímé závislosti jen pro vývoj/build (devDependencies, dev-dependencies, dependency-groups,
-    # requirements-dev.txt) – licence se u nich nekontroluje, do distribuce nejdou
+    licenses: dict[Dependency, str | None] = field(default_factory=dict)  # direct dependencies
+    # direct dependencies for development/build only (devDependencies, dev-dependencies,
+    # dependency-groups, requirements-dev.txt) – licenses are not checked, they are not distributed
     dev_only: set[tuple[str, str]] = field(default_factory=set)
-    license_errors: set[Dependency] = field(default_factory=set)  # registr neodpověděl
-    registry: dict[Dependency, RegistryInfo] = field(default_factory=dict)  # přímé PyPI a npm
-    # horní meze, které si projekt sám zapsal do `pyproject.toml` (`balicek<2`): novější verze
-    # za mezí je vědomě odložená, ne zastaralá závislost (#285)
+    license_errors: set[Dependency] = field(default_factory=set)  # registry did not respond
+    registry: dict[Dependency, RegistryInfo] = field(default_factory=dict)  # direct PyPI and npm
+    # upper bounds the project itself wrote into `pyproject.toml` (`package<2`): a newer version
+    # beyond the bound is deliberately held back, not an outdated dependency (#285)
     caps: dict[str, SpecifierSet] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     network_done: bool = False
@@ -140,13 +140,13 @@ LOCK_NAMES = {
     "packages.lock.json",
     "pubspec.lock",
 }
-# soubory, které se čtou i ve složce `vendor/` (dřívější chování pro Python, npm, Rust a Go)
+# files that are read inside `vendor/` too (earlier behaviour for Python, npm, Rust and Go)
 _ORIGINAL_NAMES = {
     "uv.lock", "poetry.lock", "pdm.lock", "package-lock.json", "npm-shrinkwrap.json",
     "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "go.sum", "pyproject.toml", "package.json",
     "Cargo.toml", "go.mod",
 }  # fmt: skip
-# manifesty (deklarované závislosti), ze kterých se bere, co je přímá závislost
+# manifests (declared dependencies) that define what a direct dependency is
 MANIFEST_NAMES = {
     "pyproject.toml",
     "package.json",
@@ -161,7 +161,7 @@ MANIFEST_NAMES = {
 }
 
 
-# ---------------------------------------------------------------------- parsery
+# ---------------------------------------------------------------------- parsers
 def _norm_py(name: str) -> str:
     return str(canonicalize_name(name))
 
@@ -170,8 +170,8 @@ POETRY_LOCAL_SOURCES = {"directory", "file", "git", "url"}
 
 
 def _npm_entry(name: str, version: str) -> tuple[str, str] | None:
-    """Normalizuje npm verzi; lokální a neregistrové zdroje (`file:`, `link:`, git…) vrací None."""
-    if version.startswith("npm:"):  # alias: "npm:skutecny-nazev@1.2.3"
+    """Normalize an npm version; local and non-registry sources (`file:`, `link:`, git…) return None."""
+    if version.startswith("npm:"):  # alias: "npm:real-name@1.2.3"
         target = version[4:]
         at = target.rfind("@")
         if at <= 0:
@@ -183,7 +183,7 @@ def _npm_entry(name: str, version: str) -> tuple[str, str] | None:
 
 
 def parse_toml_packages(text: str, source: str, ecosystem: OsvEcosystem) -> list[Dependency]:
-    """uv.lock, poetry.lock, Cargo.lock – pole [[package]] s name a version."""
+    """uv.lock, poetry.lock, Cargo.lock – a [[package]] array with name and version."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -196,11 +196,11 @@ def parse_toml_packages(text: str, source: str, ecosystem: OsvEcosystem) -> list
             continue
         src = pkg.get("source")
         if ecosystem == "crates.io" and src is None:
-            continue  # lokální crate (workspace)
+            continue  # local crate (workspace)
         if isinstance(src, dict) and ({"editable", "virtual", "path", "directory"} & set(src)):
-            continue  # samotný projekt (uv.lock)
+            continue  # the project itself (uv.lock)
         if isinstance(src, dict) and str(src.get("type", "")).lower() in POETRY_LOCAL_SOURCES:
-            continue  # poetry: lokální/git/url balíček – v registru nemusí existovat
+            continue  # poetry: local/git/url package – may not exist in the registry
         name = _norm_py(name) if ecosystem == "PyPI" else name
         scope = _lock_group_scope(pkg) or uv_scopes.get(name, "unknown")
         deps.append(Dependency(ecosystem, name, str(version), source, scope=scope))
@@ -208,8 +208,8 @@ def parse_toml_packages(text: str, source: str, ecosystem: OsvEcosystem) -> list
 
 
 def _lock_group_scope(pkg: dict[str, Any]) -> Scope | None:
-    """poetry.lock a pdm.lock: `groups = ["main"]` (poetry 2), `["default"]` (pdm), nebo
-    starší `category = "dev"` (poetry < 1.5). Bez těch polí None."""
+    """poetry.lock and pdm.lock: `groups = ["main"]` (poetry 2), `["default"]` (pdm), or the
+    older `category = "dev"` (poetry < 1.5). None without those fields."""
     groups = pkg.get("groups")
     if isinstance(groups, list) and groups:
         return "runtime" if {"main", "default"} & {str(g) for g in groups} else "dev"
@@ -220,8 +220,8 @@ def _lock_group_scope(pkg: dict[str, Any]) -> Scope | None:
 
 
 def _uv_edges(pkg: dict[str, Any], key: str) -> list[str]:
-    """Názvy balíčků z `dependencies` (seznam) nebo `optional-dependencies` / `dev-dependencies`
-    (tabulka skupina → seznam) jednoho balíčku v uv.lock."""
+    """Package names from `dependencies` (list) or `optional-dependencies` / `dev-dependencies`
+    (table group → list) of one package in uv.lock."""
     raw = pkg.get(key)
     lists = [raw] if isinstance(raw, list) else list(raw.values()) if isinstance(raw, dict) else []
     return [
@@ -234,11 +234,11 @@ def _uv_edges(pkg: dict[str, Any], key: str) -> list[str]:
 
 
 def _uv_scopes(data: dict[str, Any]) -> dict[str, Scope]:
-    """uv.lock: co je běhová a co jen vývojová závislost (průchod grafem od projektu).
+    """uv.lock: which dependencies are runtime and which dev-only (graph walk from the project).
 
-    Běhové je vše dosažitelné z `dependencies` a `optional-dependencies` projektu (extras se
-    berou jako běhové), vývojové to, co je dosažitelné jen přes `dev-dependencies`. Balíček,
-    na který nic nevede, zůstane bez údaje. Jiné lockfily (poetry, pdm) prázdný slovník."""
+    Runtime is everything reachable from the project's `dependencies` and `optional-dependencies`
+    (extras count as runtime), dev is what is reachable only via `dev-dependencies`. A package
+    nothing leads to stays without a scope. Other lockfiles (poetry, pdm) give an empty dict."""
     packages = [p for p in data.get("package", []) if isinstance(p, dict) and p.get("name")]
     by_name: dict[str, list[dict[str, Any]]] = {}
     for pkg in packages:
@@ -283,8 +283,8 @@ _REQ_LINE = re.compile(
 
 
 def is_requirements(path: str, suffixes: tuple[str, ...] = (".txt",)) -> bool:
-    """Soubor požadavků pipu: `requirements*.txt`, `*-requirements.txt`, `*_requirements.txt`
-    a cokoli s příponou ve složce `requirements/` (`requirements/base.txt`)."""
+    """A pip requirements file: `requirements*.txt`, `*-requirements.txt`, `*_requirements.txt`
+    and anything with the suffix in a `requirements/` folder (`requirements/base.txt`)."""
     p = PurePosixPath(path)
     name = p.name.lower()
     if not name.endswith(suffixes):
@@ -310,7 +310,7 @@ def parse_requirements(text: str, source: str) -> list[Dependency]:
 
 
 def pyproject_direct(text: str) -> tuple[set[str], list[Dependency], bool]:
-    """(názvy přímých závislostí, připnuté závislosti, má závislosti)."""
+    """(direct dependency names, pinned dependencies, has dependencies)."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -380,12 +380,12 @@ def _add_npm(
     info: dict[str, Any],
     nested: bool,
 ) -> None:
-    """package-lock.json: `dev: true` = jen pro vývoj, jinak se instaluje i v produkci
-    (`devOptional` se bere jako běhová – může přijít jako volitelná závislost produkčního balíčku).
-    Stejný balíček na více místech stromu je běhový, je-li běhový kdekoli, a může být přímý,
-    je-li kdekoli na nejvyšší úrovni."""
+    """package-lock.json: `dev: true` = development only, otherwise installed in production too
+    (`devOptional` counts as runtime – it may come in as an optional dependency of a production
+    package). The same package in several places of the tree is runtime if it is runtime anywhere,
+    and may be direct if it is at the top level anywhere."""
     scope: Scope = "dev" if info.get("dev") is True else "runtime"
-    # balíček vnořený v `node_modules` jiného balíčku vidí jen ten balíček – přímý být nemůže
+    # a package nested in another package's `node_modules` is visible only to that package – it cannot be direct
     relation: Relation = "transitive" if nested else "unknown"
     if entry in deps:
         if deps[entry].scope == "runtime":
@@ -420,7 +420,7 @@ LOCAL_PROTOCOLS = ("@workspace:", "@portal:", "@link:", "@file:", "@patch:")
 def _yarn_name(spec: str) -> str | None:
     spec = spec.strip().strip('"')
     if any(p in spec for p in LOCAL_PROTOCOLS):
-        return None  # lokální balíček workspace – nepatří do dotazu na OSV
+        return None  # local workspace package – not part of the OSV query
     at = spec.find("@", 1)
     return spec[:at] if at > 0 else None
 
@@ -457,9 +457,9 @@ def parse_go_sum(text: str, source: str) -> list[Dependency]:
     return list(deps.values())
 
 
-# ------------------------------------------------------------- další ekosystémy (#166)
+# ------------------------------------------------------------- other ecosystems (#166)
 def jsonc_loads(text: str) -> Any:
-    """JSON s komentáři a čárkami na konci (bun.lock). Řetězce zůstávají beze změny."""
+    """JSON with comments and trailing commas (bun.lock). Strings stay unchanged."""
     out: list[str] = []
     i, n = 0, len(text)
     while i < n:
@@ -477,7 +477,7 @@ def jsonc_loads(text: str) -> Any:
             end = text.find("*/", i + 2)
             i = n if end < 0 else end + 2
         elif ch == "," and _closes_after(text, i + 1):
-            i += 1  # čárka před `}` / `]` (i přes komentáře)
+            i += 1  # comma before `}` / `]` (also across comments)
         else:
             out.append(ch)
             i += 1
@@ -485,7 +485,7 @@ def jsonc_loads(text: str) -> Any:
 
 
 def _closes_after(text: str, i: int) -> bool:
-    """Následuje po pozici `i` (přes mezery a komentáře) `}` nebo `]`? Lineárně, bez regexu."""
+    """Does `}` or `]` follow position `i` (skipping whitespace and comments)? Linear, no regex."""
     n = len(text)
     while i < n:
         ch = text[i]
@@ -503,8 +503,8 @@ def _closes_after(text: str, i: int) -> bool:
 
 
 def _scalar(value: object) -> str | None:
-    """Hodnota z YAML jen jako jednoduchý skalár (str, int, float) – nikdy `str()` na kolekci
-    (aliasy YAML by z ní udělaly obří řetězec)."""
+    """A YAML value only as a simple scalar (str, int, float) – never `str()` on a collection
+    (YAML aliases would turn it into a huge string)."""
     if isinstance(value, bool) or not isinstance(value, str | int | float):
         return None
     return str(value)
@@ -520,7 +520,7 @@ def _yaml_load(text: str) -> object:
 
 
 def parse_bun_lock(text: str, source: str) -> list[Dependency]:
-    """bun.lock (textový, JSONC): `packages` → `"klíč": ["název@verze", …]`."""
+    """bun.lock (text, JSONC): `packages` → `"key": ["name@version", …]`."""
     try:
         data = jsonc_loads(text)
     except (ValueError, RecursionError):
@@ -557,7 +557,7 @@ def parse_pipfile_lock(text: str, source: str) -> list[Dependency]:
 
 
 def pipfile_direct(text: str) -> tuple[set[str], set[str]]:
-    """(všechny přímé závislosti, jen vývojové) z Pipfile."""
+    """(all direct dependencies, dev-only ones) from a Pipfile."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -571,7 +571,7 @@ def pipfile_direct(text: str) -> tuple[set[str], set[str]]:
 
 def _composer_version(version: str) -> str | None:
     version = version.strip().removeprefix("v")
-    return version if version[:1].isdigit() else None  # dev-master, větve
+    return version if version[:1].isdigit() else None  # dev-master, branches
 
 
 def parse_composer_lock(text: str, source: str) -> list[Dependency]:
@@ -601,7 +601,7 @@ def _composer_platform(name: str) -> bool:
 
 
 def composer_direct(text: str) -> tuple[set[str], set[str], bool]:
-    """(přímé závislosti, jen vývojové, je to projekt/aplikace) z composer.json."""
+    """(direct dependencies, dev-only ones, is a project/application) from composer.json."""
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
@@ -624,7 +624,7 @@ _GEM_DIRECT = re.compile(r"^  ([A-Za-z0-9_.-]+)(?:!|\s|$)")
 
 
 def _gem_version(version: str) -> str:
-    """`1.15.4-x86_64-linux` → `1.15.4` (platformu OSV nezná)."""
+    """`1.15.4-x86_64-linux` → `1.15.4` (OSV does not know the platform)."""
     return version.split("-", 1)[0]
 
 
@@ -648,7 +648,7 @@ def parse_gemfile_lock(text: str, source: str) -> list[Dependency]:
 
 
 def gemfile_lock_direct(text: str) -> set[str]:
-    """Přímé závislosti ze sekce DEPENDENCIES v Gemfile.lock."""
+    """Direct dependencies from the DEPENDENCIES section of Gemfile.lock."""
     names: set[str] = set()
     section = ""
     for line in text.splitlines():
@@ -667,7 +667,7 @@ def gemfile_direct(text: str) -> set[str]:
 
 
 def parse_nuget_lock(text: str, source: str) -> list[Dependency]:
-    """packages.lock.json (NuGet): `dependencies.<framework>.<balíček>.resolved`."""
+    """packages.lock.json (NuGet): `dependencies.<framework>.<package>.resolved`."""
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
@@ -687,7 +687,7 @@ def parse_nuget_lock(text: str, source: str) -> list[Dependency]:
 
 
 def parse_pubspec_lock(text: str, source: str) -> tuple[list[Dependency], set[str]]:
-    """pubspec.lock (YAML) → (balíčky z pub.dev, přímé jen vývojové). Git/path/sdk se vynechají."""
+    """pubspec.lock (YAML) → (packages from pub.dev, direct dev-only ones). Git/path/sdk are skipped."""
     data = _yaml_load(text)
     packages = data.get("packages") if isinstance(data, dict) else None
     deps: list[Dependency] = []
@@ -712,7 +712,7 @@ def parse_pubspec_lock(text: str, source: str) -> tuple[list[Dependency], set[st
 
 
 def pubspec_info(text: str) -> tuple[set[str], bool]:
-    """(přímé závislosti, je to aplikace = `publish_to: none`) z pubspec.yaml."""
+    """(direct dependencies, is an application = `publish_to: none`) from pubspec.yaml."""
     data = _yaml_load(text)
     if not isinstance(data, dict):
         return set(), False
@@ -729,7 +729,7 @@ def pubspec_info(text: str) -> tuple[set[str], bool]:
 
 
 _GRADLE_LOCK = re.compile(r"^([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([0-9][A-Za-z0-9_.+-]*)=")
-_MAVEN_FIXED = re.compile(r"^[0-9][A-Za-z0-9_.+-]*$")  # bez rozsahů `[1,2)` a `+`
+_MAVEN_FIXED = re.compile(r"^[0-9][A-Za-z0-9_.+-]*$")  # no ranges `[1,2)` and no `+`
 
 
 def parse_gradle_lockfile(text: str, source: str) -> list[Dependency]:
@@ -743,8 +743,8 @@ def parse_gradle_lockfile(text: str, source: str) -> list[Dependency]:
 
 
 def _catalog_version(raw: object) -> str:
-    """Verze z katalogu: řetězec, nebo tabulka (`{ strictly = "4.12.0" }`, `require`, `prefer`)
-    v knihovně i ve `[versions]`."""
+    """Version from the catalog: a string or a table (`{ strictly = "4.12.0" }`, `require`, `prefer`)
+    in a library entry and in `[versions]`."""
     if isinstance(raw, dict):
         raw = next(
             (raw[k] for k in ("strictly", "require", "prefer") if isinstance(raw.get(k), str)),
@@ -754,7 +754,7 @@ def _catalog_version(raw: object) -> str:
 
 
 def parse_version_catalog(text: str, source: str) -> list[Dependency]:
-    """gradle/libs.versions.toml: `[libraries]` s pevnou verzí (přímo nebo přes `version.ref`)."""
+    """gradle/libs.versions.toml: `[libraries]` with a fixed version (directly or via `version.ref`)."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -792,9 +792,9 @@ def _pom_tag(block: str, tag: str) -> str:
 
 
 def parse_pom(text: str, source: str) -> list[Dependency]:
-    """pom.xml: `<dependency>` s pevnou verzí (i přes `${vlastnost}` z `<properties>`).
+    """pom.xml: `<dependency>` with a fixed version (also via `${property}` from `<properties>`).
 
-    Čte se regulárními výrazy s omezenou délkou, ne parserem XML (cizí vstup, entity)."""
+    Read with length-bounded regular expressions, not an XML parser (untrusted input, entities)."""
     text = re.sub(r"<!--.{0,5000}?-->", "", text[:1_000_000], flags=re.S)
     props: dict[str, str] = {}
     if m := _POM_PROPS.search(text):
@@ -813,10 +813,10 @@ def parse_pom(text: str, source: str) -> list[Dependency]:
     return list(deps.values())
 
 
-# soubory požadavků jen pro vývoj a sestavení (`requirements-dev.txt`, `requirements-build.txt`)
+# requirements files for development and build only (`requirements-dev.txt`, `requirements-build.txt`)
 _DEV_REQUIREMENTS = re.compile(r"(dev|test|lint|doc|build|packaging)")
-# volitelné závislosti (`[project.optional-dependencies]`) jen pro vývoj a sestavení – do
-# instalace balíčku se bez výslovného extra nedostanou (#285: `build = ["pyinstaller"]`)
+# optional dependencies (`[project.optional-dependencies]`) for development and build only – they
+# are not installed with the package unless the extra is requested (#285: `build = ["pyinstaller"]`)
 DEV_EXTRAS = frozenset(
     {"dev", "develop", "development", "test", "tests", "testing", "lint", "linting", "doc",
      "docs", "build", "packaging", "typing", "ci"}
@@ -824,7 +824,7 @@ DEV_EXTRAS = frozenset(
 
 
 def dev_names(name: str, text: str) -> set[str]:
-    """Názvy závislostí ze sekcí jen pro vývoj a build (bez normalizace ekosystému)."""
+    """Dependency names from development/build-only sections (without ecosystem normalization)."""
     out: set[str] = set()
     try:
         if name == "package.json":
@@ -856,8 +856,8 @@ def dev_names(name: str, text: str) -> set[str]:
 
 
 def pyproject_caps(text: str) -> dict[str, SpecifierSet]:
-    """Horní meze (`<`, `<=`) u závislostí v `pyproject.toml` – `[project].dependencies`,
-    všechny extra a `dependency-groups`. Klíč je normalizovaný název balíčku."""
+    """Upper bounds (`<`, `<=`) on dependencies in `pyproject.toml` – `[project].dependencies`,
+    all extras and `dependency-groups`. The key is the normalized package name."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -883,7 +883,7 @@ def pyproject_caps(text: str) -> dict[str, SpecifierSet]:
 
 
 def held_back(caps: dict[str, SpecifierSet], dep: Dependency, latest: str) -> bool:
-    """Nejnovější verze leží za horní mezí, kterou si projekt zapsal sám."""
+    """The latest version lies beyond an upper bound the project set itself."""
     cap = caps.get(dep.name) if dep.ecosystem == "PyPI" else None
     if cap is None:
         return False
@@ -894,8 +894,8 @@ def held_back(caps: dict[str, SpecifierSet], dep: Dependency, latest: str) -> bo
 
 
 def _pyproject_runtime(text: str) -> set[str]:
-    """Závislosti z `pyproject.toml`, které jdou do instalace: `[project].dependencies`,
-    extra mimo `DEV_EXTRAS` a závislosti Poetry (bez skupin a `dependency-groups`)."""
+    """Dependencies from `pyproject.toml` that get installed: `[project].dependencies`,
+    extras outside `DEV_EXTRAS` and Poetry dependencies (without groups and `dependency-groups`)."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -931,7 +931,7 @@ def package_json_direct(text: str) -> tuple[set[str], bool]:
     return names, bool(names)
 
 
-# Soubory, podle kterých se projekt nasazuje jako aplikace (kontejner, Django, PaaS).
+# Files showing the project is deployed as an application (container, Django, PaaS).
 _APP_SIBLINGS = frozenset(
     {"Dockerfile", "Containerfile", "docker-compose.yml", "compose.yaml", "manage.py", "Procfile"}
 )
@@ -939,11 +939,11 @@ _NPM_ENTRY = ("main", "exports", "module", "types", "typings", "files")
 
 
 def package_json_is_library(text: str, siblings: set[str]) -> bool:
-    """npm balíček určený k publikování (záměrně opatrně – v pochybnostech aplikace).
+    """An npm package meant for publishing (deliberately cautious – when in doubt, an application).
 
-    Knihovna: má `name` a `version`, není `private`, popisuje, co se publikuje (`main`, `exports`,
-    `module`, `types` nebo `files`), nemá `workspaces` ani skript `start` a vedle neleží soubory
-    nasazení (Dockerfile, compose, Procfile).
+    Library: has `name` and `version`, is not `private`, describes what is published (`main`,
+    `exports`, `module`, `types` or `files`), has no `workspaces` and no `start` script, and no
+    deployment files lie next to it (Dockerfile, compose, Procfile).
     """
     try:
         data = json.loads(text)
@@ -952,7 +952,7 @@ def package_json_is_library(text: str, siblings: set[str]) -> bool:
     if not isinstance(data, dict) or siblings & _APP_SIBLINGS:
         return False
     if data.get("private") not in (None, False):
-        return False  # `"private": true` (i jako řetězec) = aplikace, ne balíček
+        return False  # `"private": true` (also as a string) = application, not a package
     if not (isinstance(data.get("name"), str) and isinstance(data.get("version"), str)):
         return False
     if "workspaces" in data:
@@ -964,11 +964,11 @@ def package_json_is_library(text: str, siblings: set[str]) -> bool:
 
 
 def pyproject_is_library(text: str, siblings: set[str]) -> bool:
-    """Python balíček k publikování bez spouštěcího bodu (záměrně opatrně).
+    """A Python package for publishing without an entry point (deliberately cautious).
 
-    Knihovna: má `[build-system]` a `[project]` s názvem, nemá `[project.scripts]`,
-    `[project.gui-scripts]` ani `[tool.poetry.scripts]`, nemá klasifikátor
-    `Private :: Do Not Upload`, `[tool.uv] package = false` a vedle neleží soubory nasazení.
+    Library: has `[build-system]` and `[project]` with a name, has no `[project.scripts]`,
+    `[project.gui-scripts]` or `[tool.poetry.scripts]`, no `Private :: Do Not Upload` classifier,
+    no `[tool.uv] package = false`, and no deployment files lie next to it.
     """
     try:
         data = tomllib.loads(text)
@@ -996,7 +996,7 @@ def pyproject_is_library(text: str, siblings: set[str]) -> bool:
 
 
 def cargo_direct(text: str) -> set[str]:
-    """Názvy přímých závislostí z Cargo.toml (i přejmenované přes `package = "…"`)."""
+    """Direct dependency names from Cargo.toml (including ones renamed via `package = "…"`)."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -1027,7 +1027,7 @@ def _dir(path: str) -> str:
 
 
 def collect(files: list[str], read_text: ReadText) -> DepsData:
-    """Najde manifesty a lockfily (do hloubky 3, mimo fixtury) a vytáhne závislosti."""
+    """Find manifests and lockfiles (up to depth 3, outside fixtures) and extract dependencies."""
     from repo_doctor.secrets_scan import is_excluded_path
 
     data = DepsData()
@@ -1037,7 +1037,7 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
         by_dir.setdefault(_dir(f), set()).add(PurePosixPath(f).name)
     direct_py: set[str] = set()
     direct_npm: set[str] = set()
-    direct_other: set[tuple[str, str]] = set()  # (ekosystém, název) – mimo PyPI a npm
+    direct_other: set[tuple[str, str]] = set()  # (ecosystem, name) – other than PyPI and npm
     dev: set[tuple[str, str]] = set()
     for f in sorted(present):
         name = PurePosixPath(f).name
@@ -1048,12 +1048,12 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
         if any(part in {"fixtures", "testdata", "__fixtures__"} for part in PurePosixPath(f).parts):
             continue
         if "vendor" in PurePosixPath(f).parts[:-1] and name not in _ORIGINAL_NAMES:
-            continue  # composer/bundler: stažené závislosti, ne manifest projektu
+            continue  # composer/bundler: downloaded dependencies, not the project's manifest
         text = read_text(f)
         if text is None:
             continue
         siblings = by_dir.get(_dir(f), set())
-        # workspace: lockfile bývá v nadřazené složce (npm/uv/cargo workspaces, monorepa)
+        # workspace: the lockfile is often in a parent folder (npm/uv/cargo workspaces, monorepos)
         ancestors: set[str] = set(siblings)
         parent = PurePosixPath(_dir(f) or ".")
         while str(parent) not in (".", ""):
@@ -1167,14 +1167,14 @@ def collect(files: list[str], read_text: ReadText) -> DepsData:
                 data.missing_locks.append((f, "go.sum"))
     runtime = _runtime_names(files, read_text, present)
     data.dev_only = dev - runtime
-    # ekosystémy, kde manifest nebo lockfile úplně říká, co je přímá závislost – ostatní jsou
-    # tam tranzitivní (#254). Maven ne: pom.xml a katalog verzí nemusí pokrýt build.gradle.
+    # ecosystems where the manifest or lockfile fully says what is a direct dependency – the rest
+    # are transitive there (#254). Not Maven: pom.xml and the version catalog may not cover build.gradle.
     known = {e for e, _n in direct_other} | {d.ecosystem for d in data.dependencies if d.direct}
     known |= ({"PyPI"} if direct_py else set()) | ({"npm"} if direct_npm else set())
     known.discard("Maven")
     unique: dict[tuple[str, str, str], Dependency] = {}
     scopes: dict[tuple[str, str, str], set[str]] = {}
-    nested: dict[tuple[str, str, str], bool] = {}  # všechny výskyty vnořené (package-lock)
+    nested: dict[tuple[str, str, str], bool] = {}  # all occurrences nested (package-lock)
     for d in data.dependencies:
         key = (d.ecosystem, d.name, d.version)
         scopes.setdefault(key, set()).add(d.scope)
@@ -1208,8 +1208,8 @@ def _merged_scope(
     dev_only: set[tuple[str, str]],
     runtime: set[tuple[str, str]],
 ) -> Scope:
-    """Běhová, je-li běhová v kterémkoli lockfilu; vývojová, jen když to říkají všechny.
-    U přímé závislosti bez údaje z lockfilu rozhodne manifest (devDependencies, dependency-groups…)."""
+    """Runtime if runtime in any lockfile; dev only when all of them say so.
+    For a direct dependency with no lockfile data the manifest decides (devDependencies, dependency-groups…)."""
     if "runtime" in seen:
         return "runtime"
     if seen == {"dev"}:
@@ -1239,7 +1239,7 @@ def _workflow_actions(files: list[str], read_text: ReadText) -> list[Dependency]
 def _runtime_names(
     files: list[str], read_text: ReadText, present: set[str]
 ) -> set[tuple[str, str]]:
-    """Přímé závislosti mimo vývojové sekce (aby `dev_only` nezahrnul i běhové)."""
+    """Direct dependencies outside dev sections (so `dev_only` does not include runtime ones too)."""
     out: set[tuple[str, str]] = set()
     for f in present:
         name = PurePosixPath(f).name
@@ -1274,7 +1274,7 @@ def _runtime_names(
     return out
 
 
-# ---------------------------------------------------------------------- síť
+# ------------------------------------------------------------------ network
 SEVERITY_MAP = {
     "CRITICAL": Severity.HIGH,
     "HIGH": Severity.HIGH,
@@ -1314,7 +1314,7 @@ async def osv_details(client: HttpClient, vuln_id: str, *, ttl: float) -> Vuln:
     sev_raw = str((body.get("database_specific") or {}).get("severity", "")).upper()
     severity = SEVERITY_MAP.get(sev_raw, Severity.MEDIUM)
     if vuln_id.startswith("MAL-"):
-        severity = Severity.HIGH  # škodlivý balíček – vždy high, ať OSV uvádí cokoli
+        severity = Severity.HIGH  # malicious package – always high, whatever OSV says
     ranges, versions = _affected(body)
     return Vuln(
         vuln_id,
@@ -1327,7 +1327,7 @@ async def osv_details(client: HttpClient, vuln_id: str, *, ttl: float) -> Vuln:
 
 
 def default_severity(vuln_id: str) -> Severity:
-    """Závažnost bez podrobností z OSV: škodlivé balíčky (`MAL-…`) high, ostatní medium."""
+    """Severity without OSV details: malicious packages (`MAL-…`) high, the rest medium."""
     return Severity.HIGH if vuln_id.startswith("MAL-") else Severity.MEDIUM
 
 
@@ -1337,7 +1337,7 @@ def _affected(
     dict[tuple[str, str], list[tuple[str, str | None, str | None]]],
     dict[tuple[str, str], list[str]],
 ]:
-    """Rozsahy zasažených verzí z `affected` (pro ekosystémy, kde OSV verze neporovnává)."""
+    """Affected version ranges from `affected` (for ecosystems where OSV does not compare versions)."""
     ranges: dict[tuple[str, str], list[tuple[str, str | None, str | None]]] = {}
     versions: dict[tuple[str, str], list[str]] = {}
     for affected in body.get("affected") or []:
@@ -1365,7 +1365,7 @@ def _affected(
 
 
 def _series(version: str) -> tuple[Version, Version] | None:
-    """`45` → [45, 46), `4.1` → [4.1, 4.2), `4.1.0` → [4.1.0, 4.1.0] (tag řady ukazuje na poslední)."""
+    """`45` → [45, 46), `4.1` → [4.1, 4.2), `4.1.0` → [4.1.0, 4.1.0] (a series tag points to the latest)."""
     parts = version.split(".")
     try:
         low = Version(version)
@@ -1378,8 +1378,8 @@ def _series(version: str) -> tuple[Version, Version] | None:
 
 
 def action_affected(dep: Dependency, vuln: Vuln) -> bool:
-    """Je verze akce (tag `v45` / `v4.1.0`) v rozsahu zranitelnosti? Tag řady (`v45`) ukazuje
-    na její poslední verzi, takže je zasažený jen tehdy, když oprava v téže řadě nevyšla."""
+    """Is the action version (tag `v45` / `v4.1.0`) in the vulnerable range? A series tag (`v45`)
+    points to its latest version, so it is affected only when no fix was released in that series."""
     key = (dep.ecosystem, dep.name.lower())
     listed = vuln.versions.get(key, [])
     if dep.version in listed or f"v{dep.version}" in listed:
@@ -1405,7 +1405,7 @@ def action_affected(dep: Dependency, vuln: Vuln) -> bool:
 
 
 def _fixed_versions(body: dict[str, Any]) -> dict[tuple[str, str], list[str]]:
-    """Verze, ve kterých je zranitelnost opravená (události `fixed` v rozsazích `affected`)."""
+    """Versions in which the vulnerability is fixed (`fixed` events in the `affected` ranges)."""
     result: dict[tuple[str, str], list[str]] = {}
     for affected in body.get("affected") or []:
         pkg = affected.get("package") or {}
@@ -1427,10 +1427,10 @@ def norm_name(ecosystem: str, name: str) -> str:
 
 
 def fixed_in(dep: Dependency, vulns: list[Vuln]) -> str | None:
-    """Nejnižší verze, která opravuje všechny zranitelnosti závislosti, kde oprava existuje.
+    """The lowest version that fixes all of the dependency's vulnerabilities that have a fix.
 
-    U každé zranitelnosti se bere nejnižší opravená verze vyšší než ta současná (jiná větev
-    vydání téže řady opravená být nemusí); výsledek je nejvyšší z nich. `None` = oprava neexistuje.
+    For each vulnerability the lowest fixed version above the current one is taken (another release
+    branch of the same series may not be fixed); the result is the highest of them. `None` = no fix.
     """
     sort_key: Callable[[str], Any] = maven_version_key if dep.ecosystem == "Maven" else _pep440_key
     current = sort_key(dep.version)
@@ -1455,7 +1455,7 @@ def _pep440_key(raw: str) -> Version | None:
 
 _MAVEN_VERSION = re.compile(r"(\d{1,18}+(?:\.\d{1,18}+){0,9}+)[.-]?+([A-Za-z0-9._-]{0,60}+)")
 _MAVEN_QUALIFIER = re.compile(r"([A-Za-z]*+)[.-]?+(\d*+)(.*+)")
-# pořadí kvalifikátorů podle Mavenu (ComparableVersion); neznámé (`jre`, `android`) jsou za `sp`
+# qualifier order per Maven (ComparableVersion); unknown ones (`jre`, `android`) come after `sp`
 _MAVEN_RANKS = {
     "alpha": 0,
     "a": 0,
@@ -1475,19 +1475,19 @@ _MAVEN_RANKS = {
 
 
 def maven_version_key(raw: str) -> tuple[tuple[int, ...], int, int, str] | None:
-    """Klíč pro porovnání verzí Mavenu i s kvalifikátorem (`31.0-jre`, `5.3.0.RELEASE`, `2.0-rc1`).
+    """Sort key for Maven versions, including qualifiers (`31.0-jre`, `5.3.0.RELEASE`, `2.0-rc1`).
 
-    Zjednodušené `ComparableVersion`: číselná část, pak pořadí kvalifikátoru a jeho číslo."""
+    Simplified `ComparableVersion`: numeric part, then qualifier rank and its number."""
     m = _MAVEN_VERSION.fullmatch(raw.strip())
     if m is None:
         return None
     release = tuple(int(p) for p in m.group(1).split("."))
     release = release + (0,) * (10 - len(release))
     q = _MAVEN_QUALIFIER.fullmatch(m.group(2).lower())
-    if q is None:  # pragma: no cover – vzor přijme každý řetězec
+    if q is None:  # pragma: no cover – the pattern accepts any string
         return None
     word, number, rest = q.groups()
-    if not word and number:  # `1.0-2` = sestavení po vydání
+    if not word and number:  # `1.0-2` = build after release
         return release, 7, int(number), rest
     return release, _MAVEN_RANKS.get(word, 8), int(number or 0), word + rest
 
@@ -1559,7 +1559,7 @@ async def enrich(
     want_registry: bool = False,
     max_details: int = 50,
 ) -> None:
-    """Doplní zranitelnosti (OSV batch) a zastaralé přímé závislosti. Chyby jen zaznamená."""
+    """Fill in vulnerabilities (OSV batch) and outdated direct dependencies. Errors are only recorded."""
     if want_vulns and (data.dependencies or data.actions):
         try:
             found = await osv_vulns(client, data.dependencies + data.actions, ttl=ttl)

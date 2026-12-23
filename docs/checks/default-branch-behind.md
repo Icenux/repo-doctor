@@ -1,15 +1,15 @@
-# default-branch-behind – Výchozí branche je pozadu za remote
+# default-branch-behind – Default branch is behind the remote
 
-**Kategorie:** Stav gitu · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Git state · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Porovná výchozí branch s jejím upstreamem podle posledního fetch (bez síťového dotazu). S `repo-doctor scan --fetch` se nejdřív udělá fetch.
+Compares the default branch with its upstream as of the last fetch (no network request). `repo-doctor scan --fetch` fetches first.
 
-## Proč to vadí
+## Why it matters
 
-Pracuješ nad starým stavem a riskuješ konflikty.
+You are working on an old state and risk conflicts.
 
-## Postup
+## Steps
 
 1. `git pull --ff-only`.

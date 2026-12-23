@@ -1,4 +1,4 @@
-/* repo-doctor – vizuální koncept „Triáž“ */
+/* repo-doctor – visual concept "Triage" */
 Screen {
     background: $background;
     color: $foreground;
@@ -6,13 +6,13 @@ Screen {
 
 .hidden { display: none; }
 
-/* Pozadí je vždy černé (#89): Textual na fokusu a při najetí přidává světlý nádech
-   (background-tint), z něhož se oblast přehledu zešedne.
-   Jen `*`: pravidla `*:focus`/`*:hover`/`*:focus-within` nutila při každé změně fokusu a najetí myší
-   přepočítat styly celé obrazovky (#126: sekání a CPU v Nastavení). */
+/* The background is always black (#89): on focus and hover Textual adds a light tint
+   (background-tint), which greys out the overview area.
+   Only `*`: the rules `*:focus`/`*:hover`/`*:focus-within` forced restyling the whole screen
+   on every focus change and mouse hover (#126: stutter and CPU in Settings). */
 * { background-tint: transparent; }
 
-/* panely */
+/* panels */
 .panel, #triage-panel, #diagnosis, #findings-panel, #rx-panel, #diff-panel, #card-header, #fix-header {
     border: round $rd-border;
     border-title-color: $accent;
@@ -30,7 +30,7 @@ Screen {
 #preview { height: 7; }
 #search { border: tall $accent; height: 3; margin: 0; }
 
-/* patička jako klávesové čepičky */
+/* footer as keycaps */
 Footer { background: $background; }
 FooterKey .footer-key--key { background: $accent; color: $background; text-style: bold; }
 FooterKey .footer-key--description { color: $rd-muted; }
@@ -51,10 +51,10 @@ Input.-textual-compact:focus { background: $rd-selection; }
 Input.-invalid, Input.-textual-compact.-invalid { color: $rd-high; }
 Select { width: 60; }
 .form Label, .dialog Label { color: $accent; }
-/* tabulka v posuvném formuláři (Nastavení): 1fr by z ní nechalo jen hlavičku */
+/* table in a scrolling form (Settings): 1fr would leave only its header */
 .form DataTable { height: auto; max-height: 12; }
 
-/* modální dialogy */
+/* modal dialogs */
 ModalScreen { align: center middle; background: $background 60%; }
 .dialog {
     width: 64;
@@ -79,7 +79,7 @@ Button { border: tall $rd-border; background: $panel; }
 Button:focus { border: tall $accent; text-style: bold; }
 Button.-primary { background: $accent 20%; }
 
-/* karta repa */
+/* repo card */
 #card-header { height: auto; max-height: 12; padding: 0 1; }
 #card-body { height: 1fr; }
 #findings-panel { width: 45%; min-width: 34; max-width: 72; }
@@ -87,7 +87,7 @@ Button.-primary { background: $accent 20%; }
 #findings-hint { height: 2; color: $rd-muted; padding: 0 1; }
 #diagnosis { width: 1fr; padding: 0 1; }
 
-/* léčba */
+/* treatment */
 #fix-header { height: auto; max-height: 6; padding: 0 1; }
 #fix-body { height: 1fr; }
 #rx-panel { width: 50%; min-width: 38; max-width: 84; }
@@ -97,7 +97,7 @@ Button.-primary { background: $accent 20%; }
 #diff-panel { width: 1fr; }
 #diff { padding: 0 1; }
 
-/* seznamové obrazovky */
+/* list screens */
 .page { height: 1fr; padding: 0 1; }
 .page-header { height: auto; padding: 0 1; color: $rd-muted; }
 #pub-steps { height: auto; margin: 1 0 0 0; }
@@ -114,7 +114,7 @@ Button.-primary { background: $accent 20%; }
 .form Input { width: 70; }
 .form .row { height: auto; }
 .form .error { color: $rd-high; }
-/* seznamy v Nastavení v plné výšce: posouvá se jen stránka, ne seznam v ní (#285) */
+/* lists in Settings at full height: only the page scrolls, not the list in it (#285) */
 #settings SelectionList { max-height: 999; }
 
 HelpScreen VerticalScroll { width: 90; max-width: 95%; height: 90%; border: round $accent; background: $panel; padding: 0 2; }
@@ -122,7 +122,7 @@ HelpScreen VerticalScroll { width: 90; max-width: 95%; height: 90%; border: roun
 .row { height: auto; }
 .row Input { width: 1fr; margin-right: 1; }
 .dialog Input { width: 100%; }
-/* dvě pole vedle sebe (uživatel / organizace): bez toho by první vzalo celou šířku */
+/* two fields side by side (user / organization): without this the first would take the full width */
 .dialog .row Input { width: 1fr; }
 Checkbox { border: none; padding: 0; background: $background 0%; margin-top: 1; }
 Checkbox:focus { border: none; background: $rd-selection; }

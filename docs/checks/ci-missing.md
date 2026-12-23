@@ -1,24 +1,24 @@
-# ci-missing – Chybí CI
+# ci-missing – No CI
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ano
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-Hledá `.github/workflows/`, `.gitlab-ci.yml`, `.forgejo/workflows/`, `.gitea/workflows/`, Woodpecker, Drone, CircleCI, Travis a Jenkinsfile.
+Looks for `.github/workflows/`, `.gitlab-ci.yml`, `.forgejo/workflows/`, `.gitea/workflows/`, Woodpecker, Drone, CircleCI, Travis and a Jenkinsfile.
 
-## Proč to vadí
+## Why it matters
 
-Bez CI se chyby a regresní problémy dostanou do hlavní větve bez povšimnutí.
+Without CI, bugs and regressions reach the main branch unnoticed.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Přidá `.github/workflows/ci.yml` s lintem a testy pro zjištěný jazyk; akce jsou připnuté na commit SHA.
+1. Adds `.github/workflows/ci.yml` with lint and tests for the detected language; the actions are pinned to a commit SHA.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Zkontroluj příkazy lintu a testů – CI se spustí po pushi větve.
+1. Check the lint and test commands – CI runs after the branch is pushed.
 
-## Postup
+## Steps
 
-1. Oprava (`f`) přidá `.github/workflows/ci.yml` podle ekosystému (lint + testy).
-2. Pro Forgejo/Gitea Actions soubor přesuň do `.forgejo/workflows/`.
+1. The fix (`f`) adds `.github/workflows/ci.yml` for the detected ecosystem (lint + tests).
+2. For Forgejo/Gitea Actions, move the file to `.forgejo/workflows/`.

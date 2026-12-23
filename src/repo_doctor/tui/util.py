@@ -1,4 +1,4 @@
-"""Drobné pomocné funkce pro TUI (formátování, systémové akce)."""
+"""Small helper functions for the TUI (formatting, system actions)."""
 
 from __future__ import annotations
 
@@ -12,54 +12,53 @@ from pathlib import Path
 from rich.style import Style
 from rich.text import Text
 
-from repo_doctor.i18n import _
 from repo_doctor.models import RepoResult, RepoState
 
 
 def relative_time(when: datetime | None, now: datetime) -> str:
     if when is None:
-        return _("bez commitu")
+        return "no commit"
     seconds = (now - when).total_seconds()
     if seconds < 3600:
-        return _("před chvílí")
+        return "just now"
     hours = int(seconds // 3600)
     if hours < 24:
-        return _("před {hours} h").format(hours=hours)
+        return f"{hours} h ago"
     days = int(seconds // 86400)
     if days == 1:
-        return _("včera")
+        return "yesterday"
     if days < 60:
-        return _("před {days} dny").format(days=days)
+        return f"{days} days ago"
     months = days // 30
     if months < 24:
-        return _("před {months} měs.").format(months=months)
-    return _("před {v} lety").format(v=days // 365)
+        return f"{months} mo. ago"
+    return f"{days // 365} years ago"
 
 
 def short_age(when: datetime | None, now: datetime) -> str:
-    """Krátké stáří posledního commitu do tabulky: dnes, včera, před 6 d, před 3 týd…"""
+    """Short age of the last commit for the table: today, yesterday, 6 d ago, 3 wk ago…"""
     if when is None:
-        return _("bez commitu")
+        return "no commit"
     days = int((now - when).total_seconds() // 86400)
     if days <= 0:
-        return _("dnes")
+        return "today"
     if days == 1:
-        return _("včera")
+        return "yesterday"
     if days < 14:
-        return _("před {n} d").format(n=days)
+        return f"{days}d ago"
     if days < 60:
-        return _("před {n} týd").format(n=days // 7)
+        return f"{days // 7}w ago"
     if days < 730:
-        return _("před {n} měs").format(n=days // 30)
-    return _("před {n} r").format(n=days // 365)
+        return f"{days // 30}mo ago"
+    return f"{days // 365}y ago"
 
 
 def remote_parts(state: RepoState) -> list[str]:
-    """Stav vůči remotu ve sloupci GIT (#285).
+    """State against the remote in the GIT column (#285).
 
-    `↓N ↑N` = aktuální větev vůči sledované větvi, stejná čísla jako `↓ ↑` v Synchronizaci;
-    `⎇N` = nepushnuté commity v ostatních lokálních větvích. Bez sledované větve (a u výsledku
-    ze starší verze) `↑N` = nepushnuté commity ve všech větvích."""
+    `↓N ↑N` = current branch against the tracked branch, the same numbers as `↓ ↑` in Sync;
+    `⎇N` = unpushed commits in other local branches. Without a tracked branch (and for a result
+    from an older version) `↑N` = unpushed commits in all branches."""
     if state.ahead is None or state.behind is None:
         return [f"↑{state.unpushed}"] if state.unpushed else []
     parts = []
@@ -76,9 +75,9 @@ def git_state(repo: RepoResult) -> str:
     if repo.untrusted_owner:
         return "safe.dir ✗"
     if repo.stale_copy is not None:
-        return _("kopie ✗")
+        return "copy ✗"
     if repo.hosting_only:
-        return _("jen na hostingu")
+        return "hosting only"
     parts = []
     if repo.state.uncommitted:
         parts.append(f"~{repo.state.uncommitted}")
@@ -86,10 +85,10 @@ def git_state(repo: RepoResult) -> str:
     if repo.state.detached:
         parts.append("detached")
     if not repo.remotes:
-        parts.append(_("bez remote"))
+        parts.append("no remote")
     if not parts and repo.archived:
-        parts.append(_("archiv"))
-    return " ".join(parts) or _("čisté")
+        parts.append("archive")
+    return " ".join(parts) or "clean"
 
 
 def home_path(path: str) -> str:
@@ -98,7 +97,7 @@ def home_path(path: str) -> str:
 
 
 def printable(text: str) -> str:
-    """Text z hostingu bez řídicích znaků (C0, C1, ESC…), aby nešlo posílat sekvence do terminálu."""
+    """Text from the hosting without control characters (C0, C1, ESC…), so no sequences can be sent to the terminal."""
     return "".join(c if c.isprintable() else "?" for c in text)
 
 
@@ -117,8 +116,8 @@ def pad(text: Text | str, width: int, style: Style | str | None = None) -> Text:
     return t
 
 
-# Editory, které Nastavení nabídne, pokud jsou v PATH: (příkaz, název, grafický).
-# Grafický se spouští na pozadí, terminálový pozastaví TUI, dokud ho nezavřeš.
+# Editors offered by Settings if they are in PATH: (command, name, graphical).
+# A graphical one starts in the background, a terminal one suspends the TUI until you close it.
 KNOWN_EDITORS: tuple[tuple[str, str, bool], ...] = (
     ("nvim", "Neovim", False),
     ("vim", "Vim", False),
@@ -141,22 +140,22 @@ GUI_EDITORS = {cmd for cmd, _label, gui in KNOWN_EDITORS if gui}
 
 
 def available_editors() -> list[tuple[str, str]]:
-    """Nainstalované známé editory jako (příkaz, popisek) – pro výběr v Nastavení."""
+    """Installed known editors as (command, label) – for the choice in Settings."""
     return [
-        (cmd, f"{label} ({cmd})" + (_(" · okno") if gui else ""))
+        (cmd, f"{label} ({cmd})" + (" · window" if gui else ""))
         for cmd, label, gui in KNOWN_EDITORS
         if shutil.which(cmd)
     ]
 
 
 def resolve_editor(editor: str | None) -> tuple[str, str]:
-    """Jaký editor se spustí a proč: (příkaz, odkud). Pořadí: Nastavení, $VISUAL, $EDITOR, vi."""
+    """Which editor starts and why: (command, source). Order: Settings, $VISUAL, $EDITOR, vi."""
     if editor:
-        return editor, _("Nastavení")
+        return editor, "Settings"
     for var in ("VISUAL", "EDITOR"):
         if value := os.environ.get(var):
             return value, f"${var}"
-    return "vi", _("výchozí")
+    return "vi", "default"
 
 
 def editor_installed(editor: str) -> bool:
@@ -200,7 +199,7 @@ def editor_command(editor: str | None, path: Path, line: int | None) -> list[str
 
 
 def open_in_editor_detached(cmd: list[str]) -> None:
-    """Grafický editor: spustit na pozadí, TUI běží dál."""
+    """Graphical editor: start in the background, the TUI keeps running."""
     subprocess.Popen(
         cmd,
         stdin=subprocess.DEVNULL,

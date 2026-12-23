@@ -1,4 +1,4 @@
-"""Datové modely jádra (pydantic v2). Nezávislé na UI."""
+"""Core data models (pydantic v2). Independent of the UI."""
 
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
-from repo_doctor.i18n import _
 
 
 class Severity(StrEnum):
@@ -37,8 +35,8 @@ class Severity(StrEnum):
         return cls(aliases.get(value.lower(), value.lower()))
 
 
-# Jak moc si je kontrola nálezem jistá (#252). Odhad se ukáže, ale pásmo HIGH neurčí.
-# (Bez docstringu: ten by se propsal do JSON schématu reportu, které je anglicky.)
+# How sure a check is about a finding (#252). A guess is shown, but does not set the HIGH band.
+# (No docstring: it would end up in the report's JSON schema.)
 class Confidence(StrEnum):
     CERTAIN = "certain"
     LIKELY = "likely"
@@ -51,9 +49,9 @@ class Confidence(StrEnum):
     @property
     def label(self) -> str:
         return {
-            "certain": _("jistý"),
-            "likely": _("pravděpodobný"),
-            "guess": _("odhad"),
+            "certain": "certain",
+            "likely": "likely",
+            "guess": "guess",
         }[self.value]
 
 
@@ -66,10 +64,10 @@ class Category(StrEnum):
     @property
     def label(self) -> str:
         return {
-            "security": _("Bezpečnost"),
-            "maintenance": _("Údržba"),
-            "git": _("Stav gitu"),
-            "forge": _("Hosting"),
+            "security": "Security",
+            "maintenance": "Maintenance",
+            "git": "Git state",
+            "forge": "Hosting",
         }[self.value]
 
 
@@ -93,7 +91,7 @@ class Location(BaseModel):
 
 
 class Finding(BaseModel):
-    """Jeden nález. `snippet` je vždy už maskovaný – surové tajemství model nikdy nenese."""
+    """One finding. `snippet` is always already masked – the model never carries a raw secret."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -102,8 +100,9 @@ class Finding(BaseModel):
     category: Category
     title: str
     message: str
-    # jistota nálezu (#252); výchozí „jistý“ = chování kontrol před zavedením jistoty.
-    # Do otisku nevstupuje – allowlist platí dál, i když se jistota změní.
+    # confidence of the finding (#252); the default "certain" = check behaviour before
+    # confidence existed. Not part of the fingerprint – the allowlist keeps working even if
+    # the confidence changes.
     confidence: Confidence = Confidence.CERTAIN
     location: Location = Field(default_factory=Location)
     snippet: str | None = None
@@ -114,18 +113,18 @@ class Finding(BaseModel):
 
     @property
     def sets_band(self) -> bool:
-        """Nález smí určit pásmo (skóre 1–39 a skupinu HIGH v triáži): jen jistý a pravděpodobný."""
+        """May the finding set the band (score 1–39, HIGH triage group)? Only certain and likely."""
         return self.confidence is not Confidence.GUESS
 
     @property
     def band_severity(self) -> Severity:
-        """Závažnost pro pásmo: HIGH odhad se počítá jako MED (ukazuje se dál jako HIGH)."""
+        """Severity for the band: a HIGH guess counts as MED (it is still shown as HIGH)."""
         if self.severity is Severity.HIGH and not self.sets_band:
             return Severity.MEDIUM
         return self.severity
 
     def fingerprint(self, repo_name: str) -> str:
-        """Stabilní hash nálezu pro allowlist (nezávislý na čísle řádku)."""
+        """Stable hash of the finding for the allowlist (independent of the line number)."""
         raw = "\0".join(
             [self.check_id, repo_name, self.location.path or "", self.key or self.message]
         )
@@ -134,10 +133,10 @@ class Finding(BaseModel):
 
 class RemoteInfo(BaseModel):
     name: str
-    url: str  # redigovaná (bez přihlašovacích údajů)
+    url: str  # redacted (no credentials)
     host: str | None = None
     owner_path: str | None = None
-    forge: str | None = None  # název připojeného hostingu
+    forge: str | None = None  # name of the connected hosting
 
 
 class RepoState(BaseModel):
@@ -146,16 +145,16 @@ class RepoState(BaseModel):
     head: str | None = None
     default_branch: str | None = None
     uncommitted: int = 0
-    unpushed: int = 0  # nepushnuté commity ve všech lokálních větvích (`Git.unpushed_total`)
-    # aktuální větev vůči sledované větvi při skenu (`Git.tracking`, stejně jako Synchronizace);
-    # None = bez sledované větve, detached HEAD, nebo výsledek ze starší verze
+    unpushed: int = 0  # unpushed commits in all local branches (`Git.unpushed_total`)
+    # current branch vs. its upstream at scan time (`Git.tracking`, same as Sync);
+    # None = no upstream, detached HEAD, or a result from an older version
     upstream: str | None = None
     ahead: int | None = None
     behind: int | None = None
     last_commit: datetime | None = None
-    pulse: list[int] = Field(default_factory=list)  # commity za den, nejstarší první
+    pulse: list[int] = Field(default_factory=list)  # commits per day, oldest first
     commit_count: int = 0
-    root_commit: str | None = None  # nejstarší kořenový commit HEAD (duplicitní klony bez remote)
+    root_commit: str | None = None  # oldest root commit of HEAD (duplicate clones without a remote)
 
 
 class LanguageShare(BaseModel):
@@ -166,8 +165,8 @@ class LanguageShare(BaseModel):
 class EcosystemInfo(BaseModel):
     name: str  # python, node, rust, go
     managers: list[str] = Field(default_factory=list)  # uv, npm, pnpm, cargo…
-    direct: int = 0  # přímé závislosti
-    total: int = 0  # všechny (z lockfilu)
+    direct: int = 0  # direct dependencies
+    total: int = 0  # all (from the lockfile)
 
 
 class AuthorCount(BaseModel):
@@ -176,11 +175,11 @@ class AuthorCount(BaseModel):
 
 
 class RepoDetails(BaseModel):
-    """Popis repa pro kartu a reporty (offline z gitu; `forge_*` z API hostingu)."""
+    """Repo details for the card and reports (offline from git; `forge_*` from the hosting API)."""
 
-    languages: list[LanguageShare] = Field(default_factory=list)  # sestupně podle velikosti
+    languages: list[LanguageShare] = Field(default_factory=list)  # largest first
     files: int | None = None
-    worktree_bytes: int | None = None  # součet velikostí souborů v HEAD
+    worktree_bytes: int | None = None  # total size of the files in HEAD
     git_bytes: int | None = None  # objekty v .git
     ecosystems: list[EcosystemInfo] = Field(default_factory=list)
     license: str | None = None
@@ -216,19 +215,20 @@ class RepoResult(BaseModel):
     state: RepoState = Field(default_factory=RepoState)
     findings: list[Finding] = Field(default_factory=list)
     allowlisted: int = 0
-    # nálezy skryté allowlistem (#301): karta repa je ukáže ve sbalené skupině, do skóre nejdou
+    # findings hidden by the allowlist (#301): the repo card shows them in a collapsed group,
+    # they do not count toward the score
     hidden: list[Finding] = Field(default_factory=list)
-    hidden_fakes: int = 0  # zjevně vymyšlené hodnoty od gitleaksu, které se nehlásí
-    skipped: dict[str, str] = Field(default_factory=dict)  # check_id → důvod
+    hidden_fakes: int = 0  # obviously made-up values from gitleaks, which are not reported
+    skipped: dict[str, str] = Field(default_factory=dict)  # check_id → reason
     errors: dict[str, str] = Field(default_factory=dict)
     forge_info: dict[str, str | int | bool | None] = Field(default_factory=dict)
     details: RepoDetails = Field(default_factory=RepoDetails)
-    score: int | None = 100  # None = repo nešlo zkontrolovat (např. nedůvěryhodný vlastník)
-    untrusted_owner: bool = False  # git odmítl repo kvůli safe.directory
-    # repo jen na hostingu: `path` je kopie v mezipaměti, léčba ani jiné zápisy se nenabízejí
+    score: int | None = 100  # None = the repo could not be checked (e.g. untrusted owner)
+    untrusted_owner: bool = False  # git refused the repo because of safe.directory
+    # repo only on the hosting: `path` is a cached copy, no fixes or other writes are offered
     hosting_only: bool = False
-    # kopii repa z hostingu nešlo před skenem aktualizovat: repo se nekontrolovalo (skóre None),
-    # aby výsledek nebyl ze starého commitu; text = proč
+    # the hosting copy of the repo could not be updated before the scan: the repo was not
+    # checked (score None), so the result is not from an old commit; text = why
     stale_copy: str | None = None
     duration_ms: int = 0
 
@@ -246,7 +246,7 @@ class RepoResult(BaseModel):
 
     @property
     def worst_band(self) -> Severity | None:
-        """Nejzávažnější nález pro pásmo – HIGH odhad repo do skupiny HIGH nedá (#252)."""
+        """Worst finding for the band – a HIGH guess does not put the repo in HIGH (#252)."""
         if not self.findings:
             return None
         return max((f.band_severity for f in self.findings), key=lambda s: s.rank)
@@ -262,16 +262,16 @@ class ScanSummary(BaseModel):
 class ScanResult(BaseModel):
     schema_version: int = 1
     tool_version: str = ""
-    # jazyk textů nálezů (#230): zprávy se skládají při skenu, uložený sken v jiném jazyce
-    # se proto nesmí ukázat (prázdné = neznámý, starší cache)
-    language: str = ""
+    # language of the finding texts (#230): always "en"; kept for saved scans and JSON
+    # reports, so that scans saved in Czech by older versions are not shown
+    language: str = "en"
     started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     finished_at: datetime | None = None
     offline: bool = False
     roots: list[str] = Field(default_factory=list)
     repos: list[RepoResult] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
-    # problémy podle hostingu (název → zprávy), ukazuje je obrazovka Hostingy
+    # problems per hosting (name → messages), shown on the Hostings screen
     hosting_issues: dict[str, list[str]] = Field(default_factory=dict)
     cancelled: bool = False
 
@@ -289,28 +289,28 @@ class ScanResult(BaseModel):
 
 
 class FileChange(BaseModel):
-    """Jedna změna souboru. Operace se vyhodnocují až nad aktuálním obsahem (kvůli řetězení)."""
+    """One file change. Operations are evaluated against the current content (for chaining)."""
 
     path: str
     action: Literal["create", "append", "untrack", "replace"]
     content: str = ""
-    header: str = ""  # komentář nad doplněným blokem (append)
-    old: str | None = None  # obsah v HEAD – pro náhled diffu
-    # `create` nad souborem, který založila dřívější oprava ve stejné větvi (#192): připoj
-    # `extend`, je-li poslední klíč nejvyšší úrovně `extend_after_key` (YAML seznam)
+    header: str = ""  # comment above the appended block (append)
+    old: str | None = None  # content in HEAD – for the diff preview
+    # `create` on a file created by an earlier fix in the same branch (#192): append
+    # `extend` if the last top-level key is `extend_after_key` (YAML list)
     extend: str = ""
     extend_after_key: str = ""
 
     def result(self, current: str | None, *, created_in_batch: bool = False) -> str | None:
-        """Nový obsah souboru; `None` = odstranit z indexu (soubor na disku zůstává).
+        """New file content; `None` = remove from the index (the file stays on disk).
 
-        `created_in_batch`: soubor v HEAD není, založila ho dřívější oprava téže léčby. Pak se
-        `create` neztratí, ale složí: ignore soubory dostanou chybějící řádky, ostatní `extend`.
+        `created_in_batch`: the file is not in HEAD, an earlier fix of the same batch created it.
+        Then `create` is not lost but merged: ignore files get the missing lines, others `extend`.
         """
         if self.action == "untrack":
             return None
         if self.action == "replace":
-            # celý nový obsah – jen pokud soubor od návrhu nikdo nezměnil
+            # the whole new content – only if nobody changed the file since the proposal
             if current == self.old:
                 return self.content
             return _replace_lossless(current, self.old, self.content)
@@ -318,7 +318,7 @@ class FileChange(BaseModel):
             if current is None:
                 return self.content
             if not created_in_batch:
-                return current  # existující soubor nepřepisujeme
+                return current  # do not overwrite an existing file
             if is_line_list(self.path):
                 return _merge_lines(current, self.content, "", ignore=True)
             if self.extend and last_top_level_key(current) == self.extend_after_key:
@@ -330,13 +330,13 @@ class FileChange(BaseModel):
 
 
 def line_ending(text: str) -> str:
-    """Konec řádku souboru: `\\r\\n`, má-li ho každý řádek, jinak `\\n`."""
+    """Line ending of the file: `\\r\\n` if every line has it, otherwise `\\n`."""
     crlf = text.count("\r\n")
     return "\r\n" if crlf and crlf == text.count("\n") else "\n"
 
 
 def decode_blob(blob: bytes | None) -> str | None:
-    """Obsah souboru pro léčbu: bajty mimo UTF-8 projdou beze ztráty (`surrogateescape`, #259)."""
+    """File content for fixes: non-UTF-8 bytes pass through losslessly (`surrogateescape`, #259)."""
     return blob.decode("utf-8", "surrogateescape") if blob is not None else None
 
 
@@ -345,22 +345,22 @@ def encode_text(text: str) -> bytes:
 
 
 def lossy(text: str) -> str:
-    """Podoba textu, jak ji vidí kontroly (`RepoContext.read_text`): bajty mimo UTF-8 jako U+FFFD.
+    """The text as checks see it (`RepoContext.read_text`): non-UTF-8 bytes as U+FFFD.
 
-    Obsah souborů v léčbě nese bajty mimo UTF-8 jako `surrogateescape` (#259)."""
+    File content in fixes carries non-UTF-8 bytes as `surrogateescape` (#259)."""
     return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def _replace_lossless(current: str | None, old: str | None, content: str) -> str | None:
-    """`replace` nad souborem s bajty mimo UTF-8 (#259): kontrola navrhla změnu nad podobou
-    s U+FFFD (`old`), soubor v gitu ale má původní bajty. Nezměněné řádky se převezmou
-    z `current` (bajty zůstanou), změněné z `content`. Když by změněný řádek bajty ztratil,
-    nebo se soubor od návrhu opravdu změnil, zůstane soubor beze změny."""
+    """`replace` on a file with non-UTF-8 bytes (#259): the check proposed a change against the
+    U+FFFD form (`old`), but the file in git has the original bytes. Unchanged lines are taken
+    from `current` (the bytes stay), changed ones from `content`. If a changed line would lose
+    bytes, or the file really changed since the proposal, the file is left unchanged."""
     if current is None or old is None or lossy(current) != old:
         return current
     cur_lines = current.splitlines(keepends=True)
     old_lines = old.splitlines(keepends=True)
-    if len(cur_lines) != len(old_lines):  # pragma: no cover - U+FFFD řádky nepřidává
+    if len(cur_lines) != len(old_lines):  # pragma: no cover - U+FFFD does not add lines
         return current
     new_lines = content.splitlines(keepends=True)
     out: list[str] = []
@@ -370,18 +370,18 @@ def _replace_lossless(current: str | None, old: str | None, content: str) -> str
             out.extend(cur_lines[i1:i2])
             continue
         if any(line != lossy(line) for line in cur_lines[i1:i2]):
-            return current  # změněný řádek nese bajty mimo UTF-8 – nepoškodit
+            return current  # the changed line carries non-UTF-8 bytes – do not damage it
         out.extend(new_lines[j1:j2])
     return "".join(out)
 
 
 def is_line_list(path: str) -> bool:
-    """Soubor je seznam řádků bez pořadí (`.gitignore`, `.dockerignore`…)."""
+    """The file is an unordered list of lines (`.gitignore`, `.dockerignore`…)."""
     return path.rsplit("/", 1)[-1].endswith("ignore")
 
 
 def last_top_level_key(text: str) -> str:
-    """Poslední klíč nejvyšší úrovně YAML (bez komentářů a položek seznamu), jinak ""."""
+    """Last top-level YAML key (ignoring comments and list items), otherwise ""."""
     top = [
         line.split(":", 1)[0]
         for line in text.splitlines()
@@ -391,11 +391,11 @@ def last_top_level_key(text: str) -> str:
 
 
 def ignore_covers(have: str, new: str) -> bool:
-    """Pravidlo `have` v ignore souboru pokrývá `new` (`.env` pokrývá `/.env` i `.env/`).
+    """Rule `have` in an ignore file covers `new` (`.env` covers both `/.env` and `.env/`).
 
-    Jen jisté případy: stejný vzor, nebo `have` bez lomítka uvnitř (platí v každé složce),
-    jehož jméno nebo jednoduchý vzor s `*` odpovídá poslední části `new`. Pravidlo jen pro
-    složky (`x/`) nepokrývá `x`.
+    Only certain cases: the same pattern, or `have` without an inner slash (applies in every
+    folder) whose name or simple `*` pattern matches the last part of `new`. A rule for
+    folders only (`x/`) does not cover `x`.
     """
     have, new = have.strip(), new.strip()
     if have == new:
@@ -405,20 +405,20 @@ def ignore_covers(have: str, new: str) -> bool:
     if have.endswith("/") and not new.endswith("/"):
         return False
     have_name, new_name = have.rstrip("/"), new.rstrip("/")
-    if new_name == have_name:  # `x` pokrývá `x/`
+    if new_name == have_name:  # `x` covers `x/`
         return True
     if "/" in have_name or any(c in have_name for c in "[?\\") or "**" in have_name:
         return False
-    # vzor bez lomítka platí v každé složce: `.env` pokrývá `/config/.env`, `.env.*` i
-    # `/.env.production` (`*` uvnitř jedné části cesty znamená totéž co ve fnmatch)
+    # a pattern without a slash applies in every folder: `.env` covers `/config/.env`, `.env.*`
+    # covers `/.env.production` (`*` within one path part means the same as in fnmatch)
     return fnmatch.fnmatchcase(new_name.rsplit("/", 1)[-1], have_name)
 
 
 def _merge_lines(current: str | None, content: str, header: str, *, ignore: bool = False) -> str:
-    """Doplní řádky z `content`, které v souboru ještě nejsou (pod komentář `header`).
+    """Add lines from `content` that are not in the file yet (below the `header` comment).
 
-    `ignore`: soubor je seznam vzorů (`.gitignore`); vynechá se i vzor, který už pokrývá
-    jiný řádek (#213: `.env` z jedné opravy a `/.env` z druhé)."""
+    `ignore`: the file is a list of patterns (`.gitignore`); a pattern already covered by
+    another line is skipped too (#213: `.env` from one fix and `/.env` from another)."""
     lines = [line.strip() for line in (current or "").splitlines()]
     existing = set(lines)
     additions: list[str] = []
@@ -433,7 +433,7 @@ def _merge_lines(current: str | None, content: str, header: str, *, ignore: bool
     if not additions:
         return current if current is not None else ""
     base = current or ""
-    eol = line_ending(base)  # připsané řádky mají stejné konce jako soubor (#259)
+    eol = line_ending(base)  # appended lines use the file's line endings (#259)
     if base and not base.endswith("\n"):
         base += eol
     block = ([header] if header else []) + additions
@@ -442,21 +442,21 @@ def _merge_lines(current: str | None, content: str, header: str, *, ignore: bool
 
 
 class LocalAction(BaseModel):
-    """Změna jen v `.git/` repa uživatele (nic se necommituje), např. lokální `user.email`.
+    """A change only in the user's repo `.git/` (nothing is committed), e.g. a local `user.email`.
 
-    `display_old`/`display_new` jsou podoby pro náhled (např. maskovaný e-mail).
+    `display_old`/`display_new` are the forms shown in the preview (e.g. a masked e-mail).
     """
 
     kind: Literal["git_config", "hook"]
-    key: str  # klíč konfigurace, nebo název hooku (`pre-push`)
-    value: str  # nová hodnota, nebo obsah hooku
+    key: str  # config key, or hook name (`pre-push`)
+    value: str  # new value, or hook content
     description: str
     display_old: str | None = None
     display_new: str | None = None
 
 
 class Patch(BaseModel):
-    """Navržená oprava. Vygenerování patche nic nemění, aplikace je samostatný krok."""
+    """A proposed fix. Generating the patch changes nothing; applying it is a separate step."""
 
     check_id: str
     title: str
@@ -464,8 +464,8 @@ class Patch(BaseModel):
     changes: list[FileChange] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     local: list[LocalAction] = Field(default_factory=list)
-    variant: str = ""  # víc alternativ jedné kontroly (uživatel vybere jednu)
-    details: str = ""  # delší vysvětlení do těla commitu (a tím do popisu PR), ne do seznamu
+    variant: str = ""  # several alternatives of one check (the user picks one)
+    details: str = ""  # longer text for the commit body (and PR description), not the list
 
     @property
     def key(self) -> str:

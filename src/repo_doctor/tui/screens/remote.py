@@ -1,4 +1,4 @@
-"""Vzdálená repa: repa na hostinzích bez lokálního klonu a lokální repa bez známého remote."""
+"""Remote repos: repos on hostings without a local clone and local repos without a known remote."""
 
 from __future__ import annotations
 
@@ -14,12 +14,11 @@ from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
-from repo_doctor import czech
+from repo_doctor import words
 from repo_doctor.forges import ForgeManager
 from repo_doctor.forges.base import ForgeRepo
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.httpclient import HttpError
-from repo_doctor.i18n import _
 from repo_doctor.sshhelp import explain_ssh_error
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, deliver, notify_from_thread
@@ -71,15 +70,13 @@ class RemoteScreen(BaseScreen):
     async def load(self) -> None:
         app = self.rd
         if app.offline:
-            self.errors = [
-                _("Offline režim – seznam vzdálených rep není k dispozici (O ho vypne).")
-            ]
+            self.errors = ["Offline mode – the remote repo list is not available (O turns it off)."]
             self.loaded = True
             self.render_view()
             return
         if not app.config.forges:
             self.errors = [
-                _("Není připojený žádný hosting – přidej ho na obrazovce Hostingy ({key}).").format(
+                "No hosting is connected – add one on the Hostings screen ({key}).".format(
                     key=self.rd.key("screen_forges")
                 )
             ]
@@ -94,7 +91,7 @@ class RemoteScreen(BaseScreen):
         self.errors = [f"{name}: {reason}" for name, reason in mgr.unavailable.items()]
         local: set[tuple[str, str]] = set()
         for repo in app.result.repos:
-            if repo.hosting_only:  # kopie v mezipaměti není lokální klon
+            if repo.hosting_only:  # a cached copy is not a local clone
                 continue
             for remote in repo.remotes:
                 if remote.forge and remote.owner_path:
@@ -122,7 +119,7 @@ class RemoteScreen(BaseScreen):
             if repo.hosting_only:
                 continue
             if not repo.remotes:
-                out.append((repo.name, home_path(repo.path), _("bez remote")))
+                out.append((repo.name, home_path(repo.path), "no remote"))
                 continue
             unknown = any(f.check_id == "forge-unknown-remote" for f in repo.findings)
             for remote in repo.remotes:
@@ -136,16 +133,16 @@ class RemoteScreen(BaseScreen):
                         (
                             repo.name,
                             home_path(repo.path),
-                            _("{forge}: {owner_path} hosting nezná").format(
-                                forge=remote.forge, owner_path=remote.owner_path
-                            ),
+                            f"{remote.forge}: the hosting does not know {remote.owner_path}",
                         )
                     )
                     break
         return out
 
     def render_view(self) -> None:
-        if not self.is_attached:  # seznam doběhl až po zavření obrazovky – není co kreslit
+        if (
+            not self.is_attached
+        ):  # the list finished only after the screen was closed – nothing to draw
             return
         p = self.rd.palette
         page = self.query_one("#remote-page")
@@ -154,24 +151,26 @@ class RemoteScreen(BaseScreen):
         table.clear(columns=True)
         note = Text()
         if self.view == "missing":
-            page.border_title = _(" vzdálená repa · na hostingu bez lokálního klonu ")
-            # sloupec „stav“ byl skoro vždy prázdný (#285): archiv a fork jsou štítek u názvu
-            table.add_columns("hosting", _("repozitář"), _("viditelnost"), _("popis"))
+            page.border_title = " remote repos · on hosting without a local clone "
+            # the "state" column was almost always empty (#285): archive and fork are a tag next to the name
+            table.add_columns("hosting", "repository", "visibility", "description")
             if not self.loaded:
-                note.append(_("Načítám seznam repozitářů z hostingů…"), style=Style(color=p.muted))
+                note.append(
+                    "Loading the repository list from hostings…", style=Style(color=p.muted)
+                )
             rows: list[tuple[str, Text, Text]] = []
             for name, repo in self.missing:
                 vis = (
-                    Text(_("◉ veřejné"), style=Style(color=p.high))
+                    Text("◉ public", style=Style(color=p.high))
                     if not repo.private
-                    else Text(_("○ privátní"), style=Style(color=p.muted))
+                    else Text("○ private", style=Style(color=p.muted))
                 )
                 label = Text(repo.full_name)
-                tag = _("archiv") if repo.archived else ("fork" if repo.fork else "")
+                tag = "archive" if repo.archived else ("fork" if repo.fork else "")
                 if tag:
                     label.append(f" · {tag}", style=Style(color=p.muted))
                 rows.append((name, label, vis))
-            # popis dostane zbytek šířky řádku a když se nevejde, zkrátí se výpustkou (#285)
+            # the description gets the rest of the row width and when it does not fit, it is shortened with an ellipsis (#285)
             desc_w = self._desc_width(rows)
             for (name, label, vis), (_forge, repo) in zip(rows, self.missing, strict=True):
                 desc = Text(repo.description, style=Style(color=p.muted))
@@ -179,18 +178,16 @@ class RemoteScreen(BaseScreen):
                 table.add_row(name, label, vis, desc)
             if self.loaded and not self.missing and not self.errors:
                 note.append(
-                    _("Všechna repa z hostingů mají lokální klon. ✓"), style=Style(color=p.ok)
+                    "All repos from hostings have a local clone. ✓", style=Style(color=p.ok)
                 )
             elif self.missing:
                 note.append(
-                    _("{repos} bez lokálního klonu · c naklonuje vybrané · v přepne pohled").format(
-                        repos=czech.repositories(len(self.missing))
-                    ),
+                    f"{words.repositories(len(self.missing))} without a local clone · c clones the selected one · v switches the view",
                     style=Style(color=p.muted),
                 )
         else:
-            page.border_title = _(" vzdálená repa · lokální bez (známého) remote ")
-            table.add_columns(_("repozitář"), _("cesta"), _("problém"), "git")
+            page.border_title = " remote repos · local without a (known) remote "
+            table.add_columns("repository", "path", "problem", "git")
             orphans = self._orphans()
             for name, path, problem in orphans:
                 local = next((r for r in self.rd.result.repos if r.name == name), None)
@@ -201,26 +198,24 @@ class RemoteScreen(BaseScreen):
                     git_state(local) if local else "",
                 )
             note.append(
-                _(
-                    "{len} lokálních rep bez zálohy nebo s remote, který hosting nezná · v přepne pohled"
-                ).format(len=len(orphans)),
+                f"{len(orphans)} local repos without a backup or with a remote the hosting does not know · v switches the view",
                 style=Style(color=p.muted),
             )
-        if table.row_count:  # překreslení (načtení, změna šířky) kurzor nepřesune
+        if table.row_count:  # a redraw (loading, width change) does not move the cursor
             table.move_cursor(row=min(row, table.row_count - 1))
         for err in self.errors:
             note.append(f"\n! {err}", style=Style(color=p.med))
         self.query_one("#remote-note", Static).update(note)
 
     def _desc_width(self, rows: list[tuple[str, Text, Text]]) -> int:
-        """Kolik buněk zbývá na popis: šířka tabulky bez ostatních sloupců (každý má po
-        jedné buňce odsazení z obou stran) a bez místa pro svislý posuvník."""
+        """How many cells are left for the description: the table width without the other columns (each has
+        one cell of padding on both sides) and without room for the vertical scrollbar."""
         table = self.query_one(DataTable)
-        width = table.size.width or self.app.size.width - 4  # panel: rámeček a odsazení
+        width = table.size.width or self.app.size.width - 4  # panel: border and padding
         columns = [
             ["hosting", *(r[0] for r in rows)],
-            [_("repozitář"), *(r[1].plain for r in rows)],
-            [_("viditelnost"), *(r[2].plain for r in rows)],
+            ["repository", *(r[1].plain for r in rows)],
+            ["visibility", *(r[2].plain for r in rows)],
         ]
         used = sum(max(cell_len(c) for c in col) + 2 for col in columns)
         return max(10, width - used - 2 - 2)
@@ -231,13 +226,13 @@ class RemoteScreen(BaseScreen):
     def action_clone(self) -> None:
         if self.view != "missing" or not self.missing:
             self.notify(
-                _("Vyber repo v pohledu „na hostingu bez lokálního klonu“."), severity="warning"
+                "Select a repo in the “on hosting without a local clone” view.", severity="warning"
             )
             return
         roots = [r for r in self.rd.config.roots if r.enabled]
         if not roots:
             self.notify(
-                _("Není nastavená žádná sledovaná složka ({key}).").format(
+                "No watched folder is configured ({key}).".format(
                     key=self.rd.key("screen_folders")
                 ),
                 severity="warning",
@@ -256,22 +251,16 @@ class RemoteScreen(BaseScreen):
 
     @work(thread=True, group="clone")
     def do_clone(self, req: CloneRequest, forge: str, repo: ForgeRepo) -> None:
-        notify_from_thread(self, _("Klonuji {full_name}…").format(full_name=repo.full_name))
+        notify_from_thread(self, f"Cloning {repo.full_name}…")
         try:
             Git.clone(req.url, req.dest)
         except (GitError, FileExistsError) as err:
             if isinstance(err, GitError):
                 hint = explain_ssh_error(err.stderr, req.url)
-                msg = (
-                    _("{hint}\n(git: {v})").format(hint=hint, v=err.stderr[:200])
-                    if hint
-                    else err.stderr
-                )
+                msg = f"{hint}\n(git: {err.stderr[:200]})" if hint else err.stderr
             else:
                 msg = str(err)
-            notify_from_thread(
-                self, _("Klon selhal: {msg}").format(msg=msg), severity="error", timeout=10
-            )
+            notify_from_thread(self, f"Clone failed: {msg}", severity="error", timeout=10)
             return
         deliver(self, self._cloned, req.dest, forge, repo, closed=self._report_cloned)
 
@@ -283,9 +272,9 @@ class RemoteScreen(BaseScreen):
         self._report_cloned(dest, forge, repo)
 
     def _report_cloned(self, dest: Path, forge: str, repo: ForgeRepo) -> None:
-        """Hotový klon – oznámí se i po zavření obrazovky."""
+        """Finished clone – announced even after the screen is closed."""
         self.notify(
-            _("Naklonováno do {home_path}. {key} spustí sken.").format(
+            "Cloned into {home_path}. {key} starts a scan.".format(
                 home_path=home_path(str(dest)), key=self.rd.key("scan_all")
             )
         )

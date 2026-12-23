@@ -14,7 +14,7 @@ def test_basic_queries(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     g = Git(rb.path)
     assert g.is_repo()
-    assert g.head_sha() is None  # prázdné repo
+    assert g.head_sha() is None  # empty repo
     assert g.last_commit_ts() is None
     sha = rb.write("a.txt", "a").commit("one", ts=1_700_000_000)
     assert g.head_sha() == sha
@@ -164,7 +164,7 @@ def test_stream_lines_timeout(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("a.txt", "x").commit()
     g = Git(rb.path)
-    # alias spouští `sleep`, takže proces běží déle než limit
+    # the alias runs `sleep`, so the process runs longer than the limit
     with pytest.raises(GitTimeout):
         for _ in g.stream_lines("-c", "alias.slp=!sleep 5", "slp", timeout=0.3):
             pass
@@ -180,7 +180,7 @@ def test_branch_name_validation(tmp_path: Path) -> None:
     with pytest.raises(GitError):
         g.create_branch("--force", sha)
     g.create_branch("x/y", sha)
-    with pytest.raises(GitError):  # existující branch nikdy nepřepíše
+    with pytest.raises(GitError):  # never overwrites an existing branch
         g.create_branch("x/y", sha)
 
 
@@ -224,7 +224,7 @@ def test_fetch(tmp_path: Path) -> None:
 
 
 def test_repo_config_cannot_run_programs(tmp_path: Path) -> None:
-    """Cizí .git/config s filtrem/textconv nesmí při čtení nic spustit."""
+    """A foreign .git/config with a filter/textconv must not run anything on read."""
     rb = RepoBuilder.create(tmp_path / "r")
     marker = tmp_path / "PWNED"
     rb.write("a.txt", "hi\n").write(".gitattributes", "* filter=x diff=x\n").commit()

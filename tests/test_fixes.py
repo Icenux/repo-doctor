@@ -32,8 +32,8 @@ def messy_repo(tmp: Path) -> RepoBuilder:
     rb.write("main.py", "print(1)\n").write("util.py", "x=1\n").write(
         "pyproject.toml", "[project]\nname='m'\n"
     )
-    # heslo, ne jen zástupná hodnota: nález je HIGH a oprava připomene rotaci (#252)
-    rb.write(".env", "SECRET=kocour\n").write("Dockerfile", "FROM python:3.12\nUSER app\n")
+    # a password, not just a placeholder: the finding is HIGH and the fix reminds to rotate it (#252)
+    rb.write(".env", "SECRET=tomcat\n").write("Dockerfile", "FROM python:3.12\nUSER app\n")
     rb.write(".gitignore", "node_modules/\n")
     rb.commit("init")
     return rb
@@ -67,7 +67,7 @@ def test_apply_creates_branch_and_commits(tmp_path: Path) -> None:
     assert result.branch == "repo-doctor/fixes-2026-09-30"
     assert len(result.commits) == len(patches)
     after = rb.snapshot()
-    # pracovní strom, HEAD, index i aktuální branch beze změny; přibyla jen nová branch
+    # working tree, HEAD, index and the current branch unchanged; only a new branch was added
     for key in ("head", "symbolic", "status", "index", "files", "stash"):
         assert after[key] == before[key], key
     assert "refs/heads/repo-doctor/fixes-2026-09-30" in after["refs"]
@@ -77,9 +77,9 @@ def test_apply_creates_branch_and_commits(tmp_path: Path) -> None:
     branch = "repo-doctor/fixes-2026-09-30"
     gi = git(rb.path, "show", f"{branch}:.gitignore")
     assert gi.startswith("node_modules/\n")
-    assert "# repo-doctor: doplněno 2026-09-30\n.env\n" in gi
-    assert "/.env" not in gi  # `.env` už pokrývá i kořenový soubor (#213)
-    assert gi.count("\n.env\n") == 1  # bez duplicit
+    assert "# repo-doctor: added 2026-09-30\n.env\n" in gi
+    assert "/.env" not in gi  # `.env` already covers the root file too (#213)
+    assert gi.count("\n.env\n") == 1  # no duplicates
     files = git(rb.path, "ls-tree", "-r", "--name-only", branch).split()
     assert ".env" not in files
     assert {
@@ -89,12 +89,12 @@ def test_apply_creates_branch_and_commits(tmp_path: Path) -> None:
         ".github/workflows/ci.yml",
         ".dockerignore",
     } <= set(files)
-    assert (rb.path / ".env").exists()  # soubor na disku zůstal
+    assert (rb.path / ".env").exists()  # the file on disk stayed
     lic = git(rb.path, "show", f"{branch}:LICENSE")
     assert "Test Tester" in lic and "2026" in lic
     assert "ruff" in git(rb.path, "show", f"{branch}:.pre-commit-config.yaml")
-    assert any("rotuj" in n for n in result.notes)
-    # druhé spuštění ve stejný den → nová branch s příponou, stará zůstane
+    assert any("rotate" in n for n in result.notes)
+    # a second run on the same day → a new branch with a suffix, the old one stays
     result2 = apply(Git(rb.path), patches[:1], today=TODAY)
     assert result2.branch == "repo-doctor/fixes-2026-09-30-2"
 
@@ -104,14 +104,14 @@ def test_dirty_repo_refused(tmp_path: Path) -> None:
     rb.write("main.py", "changed\n")
     before = rb.snapshot()
     patches = plan(ctx(rb.path), _findings(rb.path))
-    with pytest.raises(FixRefused, match="necommitnuté"):
+    with pytest.raises(FixRefused, match="uncommitted"):
         apply(Git(rb.path), patches, today=TODAY)
     assert rb.snapshot() == before
 
 
 def test_refusals(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "empty")
-    with pytest.raises(FixRefused, match="žádná"):
+    with pytest.raises(FixRefused, match="No fix"):
         apply(Git(rb.path), [], today=TODAY)
     p = Patch(
         check_id="readme-missing",
@@ -122,7 +122,7 @@ def test_refusals(tmp_path: Path) -> None:
     with pytest.raises(FixRefused, match="commit"):
         apply(Git(rb.path), [p], today=TODAY)
     rb.write("README.md", "x").commit()
-    with pytest.raises(FixRefused, match="nic nemění"):
+    with pytest.raises(FixRefused, match="change nothing"):
         apply(Git(rb.path), [p], today=TODAY)
 
 
@@ -166,7 +166,7 @@ def test_render_diff() -> None:
 def test_templates_override(tmp_path: Path) -> None:
     tdir = tmp_path / "tpl"
     tdir.mkdir()
-    (tdir / "README.md").write_text("# $name vlastní\n")
+    (tdir / "README.md").write_text("# $name custom\n")
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("a", "a").commit()
     c = ctx(rb.path, Config(templates_dir=str(tdir), license="ISC"))
@@ -176,9 +176,9 @@ def test_templates_override(tmp_path: Path) -> None:
         if f.check_id in {"readme-missing", "license-missing", "ci-missing"}
     ]
     patches = {p.check_id: p for p in plan(c, findings)}
-    assert patches["readme-missing"].changes[0].content == "# r vlastní\n"
+    assert patches["readme-missing"].changes[0].content == "# r custom\n"
     assert "ISC License" in patches["license-missing"].changes[0].content
-    assert "Doplň lint" in patches["ci-missing"].changes[0].content
+    assert "Add the project lint" in patches["ci-missing"].changes[0].content
 
 
 def test_plan_ignores_unknown_and_nonfixable(tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-"""Léčba nepoškodí soubory a nabízí jen opravy, které jdou udělat (#259)."""
+"""Treatment does not damage files and offers only fixes that can actually be done (#259)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from repo_doctor import cli, fixes, i18n
+from repo_doctor import cli, fixes
 from repo_doctor.checks import all_checks
 from repo_doctor.checks.base import get_check
 from repo_doctor.checks.docker import add_user
@@ -60,7 +60,7 @@ def _status(path: Path) -> str:
 def _repo_with_remote(tmp: Path) -> RepoBuilder:
     rb = RepoBuilder.create(tmp / "r")
     rb.write("app.py", "x = 1\n").commit()
-    rb.remote("origin", "https://git.example.ts.net/nekdo/proj.git")
+    rb.remote("origin", "https://git.example.ts.net/someone/proj.git")
     return rb
 
 
@@ -78,9 +78,9 @@ def test_cli_fix_variant_is_accepted(tmp_path: Path, capsys: pytest.CaptureFixtu
 @pytest.mark.parametrize(
     ("value", "message"),
     [
-        ("prepush-guard:nic", "nemá variantu nic"),
-        ("prepush-guard", "kontrola:varianta"),
-        ("neexistuje:local", "Neznámé kontroly"),
+        ("prepush-guard:none", "has no variant none"),
+        ("prepush-guard", "check:variant"),
+        ("missing:local", "Unknown checks"),
     ],
 )
 def test_cli_fix_variant_rejects_bad_values(
@@ -91,7 +91,7 @@ def test_cli_fix_variant_rejects_bad_values(
     assert message in capsys.readouterr().err
 
 
-# ------------------------------------------------------------------ režim souboru
+# ------------------------------------------------------------------ file mode
 
 
 def test_fix_keeps_executable_bit(tmp_path: Path) -> None:
@@ -103,7 +103,7 @@ def test_fix_keeps_executable_bit(tmp_path: Path) -> None:
     branch = _apply(rb, _patch("line-endings", rb.path))
     assert _blob(rb, branch, "tool.sh") == b"echo hi\necho x\n"
     assert _mode(rb, branch, "tool.sh") == "100755"
-    assert _mode(rb, branch, ".gitattributes") == "100644"  # nový soubor
+    assert _mode(rb, branch, ".gitattributes") == "100644"  # new file
 
 
 def test_fix_never_rewrites_a_symlink(tmp_path: Path) -> None:
@@ -132,7 +132,7 @@ def test_fix_never_rewrites_a_symlink(tmp_path: Path) -> None:
     assert "b/link" not in preview and "+b" in preview and "link" in preview
 
 
-# ------------------------------------------------------------------ bajty a konce řádků
+# ------------------------------------------------------------------ bytes and line endings
 
 
 def test_fix_keeps_non_utf8_bytes_and_crlf(tmp_path: Path) -> None:
@@ -151,23 +151,23 @@ def test_fix_keeps_non_utf8_bytes_and_crlf(tmp_path: Path) -> None:
 
 
 def test_replace_keeps_bytes_or_leaves_file_alone() -> None:
-    current = "# caf\udce9\nFROM a\nCMD x\n"  # bajt 0xE9 jako surrogateescape
-    seen = "# caf�\nFROM a\nCMD x\n"  # jak soubor vidí kontrola
+    current = "# caf\udce9\nFROM a\nCMD x\n"  # byte 0xE9 as surrogateescape
+    seen = "# caf�\nFROM a\nCMD x\n"  # how the check sees the file
     change = FileChange(
         path="Dockerfile", action="replace", content=seen.replace("CMD", "USER u\nCMD"), old=seen
     )
     assert change.result(current) == "# caf\udce9\nFROM a\nUSER u\nCMD x\n"
-    # změna by přepsala řádek s bajtem mimo UTF-8 – soubor zůstane
+    # the change would rewrite a line with a non-UTF-8 byte – the file stays as is
     touching = FileChange(path="f", action="replace", content="# cafe\n", old="# caf�\n")
     assert touching.result("# caf\udce9\n") == "# caf\udce9\n"
-    # soubor se od návrhu změnil – nic se nepřepíše
-    assert change.result("jiný obsah\n") == "jiný obsah\n"
+    # the file changed since the proposal – nothing is rewritten
+    assert change.result("other content\n") == "other content\n"
 
 
 def test_append_uses_file_line_endings() -> None:
     change = FileChange(path=".gitignore", action="append", content=".env\ndist/", header="# rd")
     assert change.result("a\r\nb\r\n") == "a\r\nb\r\n\r\n# rd\r\n.env\r\ndist/\r\n"
-    assert change.result("a\nb\r\n") == "a\nb\r\n\n# rd\n.env\ndist/\n"  # smíšené → LF
+    assert change.result("a\nb\r\n") == "a\nb\r\n\n# rd\n.env\ndist/\n"  # mixed → LF
     assert change.result("a") == "a\n\n# rd\n.env\ndist/\n"
 
 
@@ -183,9 +183,11 @@ def test_line_endings_leaves_clean_tree_with_native_crlf(tmp_path: Path) -> None
     branch = _apply(rb, patch)
     attrs = _blob(rb, branch, ".gitattributes").decode()
     assert "*.bat text eol=crlf" in attrs
-    assert _blob(rb, branch, "run.bat") == b"echo hi\n"  # v gitu LF, na disku CRLF
-    assert _blob(rb, branch, "latin.txt") == b"caf\xe9\n"  # jiné kódování se převede po bajtech
-    assert _blob(rb, branch, "bin.dat") == b"\x00\xff\r\n"  # binární beze změny
+    assert _blob(rb, branch, "run.bat") == b"echo hi\n"  # LF in git, CRLF on disk
+    assert (
+        _blob(rb, branch, "latin.txt") == b"caf\xe9\n"
+    )  # other encodings are converted byte by byte
+    assert _blob(rb, branch, "bin.dat") == b"\x00\xff\r\n"  # binary unchanged
     clone = tmp_path / "clone"
     git(tmp_path, "clone", "-q", "-b", branch, str(rb.path), str(clone))
     assert _status(clone) == ""
@@ -230,7 +232,7 @@ def test_compose_fixable_only_where_fix_works(tmp_path: Path) -> None:
     assert found == {"mysql": False, "mongo": True, "pg": False}
     patch = _patch("compose-risks", rb.path)
     notes = " ".join(patch.notes)
-    assert "mysql" in notes and "hranatých závorkách" in notes
+    assert "mysql" in notes and "square brackets" in notes
     assert "pg" in notes and "host_ip" in notes and "mongo" not in notes
     branch = _apply(rb, patch)
     text = _blob(rb, branch, "compose.yaml").decode()
@@ -244,7 +246,7 @@ def test_db_port_fix_refuses_changes_outside_ports() -> None:
     text = 'services:\n  db:\n    image: x\n    command:\n      - "5432:5432"\n'
     plan = db_port_fix(text)
     assert plan.fixed == set() and plan.text == text
-    assert db_port_fix("- a\n").fixed == set()  # není mapa
+    assert db_port_fix("- a\n").fixed == set()  # not a mapping
 
 
 # ------------------------------------------------------------------ docker-hygiene USER
@@ -253,7 +255,7 @@ def test_db_port_fix_refuses_changes_outside_ports() -> None:
 def test_add_user_after_later_user_root() -> None:
     text = 'FROM alpine\nCMD ["sh"]\nUSER root\n'
     assert add_user(text) == 'FROM alpine\nCMD ["sh"]\nUSER root\nUSER 65534:65534\n'
-    # USER před CMD (a v dřívější fázi) nevadí – řádek jde před CMD
+    # USER before CMD (and in an earlier stage) is fine – the line goes before CMD
     staged = "FROM a AS b\nCMD x\nUSER root\nFROM c\nUSER root\nCMD y\n"
     assert add_user(staged).endswith("USER root\nUSER 65534:65534\nCMD y\n")
 
@@ -269,7 +271,7 @@ def test_docker_user_fix_removes_finding(tmp_path: Path) -> None:
     assert not [f for f in run("docker-hygiene", rb.path) if f.key.endswith(":user")]
 
 
-# ------------------------------------------------------------------ složený náhled
+# ------------------------------------------------------------------ composed preview
 
 
 def test_cli_preview_composes_patches_of_one_file(
@@ -281,7 +283,9 @@ def test_cli_preview_composes_patches_of_one_file(
     assert cli.main(["fix", str(rb.path), "--only", only]) == 0
     out = capsys.readouterr().out
     assert out.count("+++ b/.gitignore") == 1
-    assert "+/.env" not in out  # `.env` z první opravy ho pokrývá, ve větvi také není
+    assert (
+        "+/.env" not in out
+    )  # `.env` from the first fix covers it, it is not in the branch either
     assert cli.main(["fix", str(rb.path), "--only", only, "--apply"]) == 0
     capsys.readouterr()
     (branch,) = rb.git("branch", "--list", "--format=%(refname:short)", "repo-doctor/*").split()
@@ -290,38 +294,33 @@ def test_cli_preview_composes_patches_of_one_file(
     assert [line for line in ignore.splitlines() if line] == [x for x in added if x]
 
 
-# ------------------------------------------------------------------ popisy kontrol
-
-HEADER = {"cs": ("**Automatická oprava:**", "ne"), "en": ("**Automatic fix:**", "no")}
+# ------------------------------------------------------------------ check descriptions
 
 
-@pytest.mark.parametrize("lang", ["cs", "en"])
-def test_doc_header_matches_fixable(lang: str) -> None:
-    """Hlavička popisu (`Automatická oprava: ne`) odpovídá tomu, jestli kontrola opravu má."""
-    label, no = HEADER[lang]
+def test_doc_header_matches_fixable() -> None:
+    """The description header (`Automatic fix: no`) matches whether the check has a fix."""
+    label = "**Automatic fix:**"
     docs = Path(__file__).resolve().parents[1] / "docs" / "checks"
-    base = docs / "en" if lang == "en" else docs
     wrong = []
     for check in all_checks():
-        header = (base / f"{check.id}.md").read_text("utf-8").splitlines()[2]
+        header = (docs / f"{check.id}.md").read_text("utf-8").splitlines()[2]
         assert label in header, (check.id, header)
         value = header.split(label, 1)[1].strip()
-        if bool(re.match(rf"{no}\b", value)) == bool(check.fixable):
+        if bool(re.match(r"no\b", value)) == bool(check.fixable):
             wrong.append(f"{check.id}: {value}")
     assert not wrong
 
 
-# ------------------------------------------------------------------ skloňování
+# ------------------------------------------------------------------ plural forms
 
 
-@pytest.mark.parametrize(("n", "word"), [(1, "1 soubor)"), (2, "2 soubory)"), (5, "5 souborů)")])
-def test_dirty_count_is_declined(tmp_path: Path, n: int, word: str) -> None:
+@pytest.mark.parametrize(("n", "word"), [(1, "(1 file)"), (2, "(2 files)"), (5, "(5 files)")])
+def test_dirty_count_is_pluralized(tmp_path: Path, n: int, word: str) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     for i in range(n):
         rb.write(f"f{i}.txt", "a\n")
     rb.commit()
     for i in range(n):
         rb.write(f"f{i}.txt", "b\n")
-    i18n.set_language("cs")
     with pytest.raises(fixes.FixRefused, match=re.escape(word)):
         fixes.preflight(Git(rb.path))

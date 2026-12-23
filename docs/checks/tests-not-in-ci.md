@@ -1,25 +1,25 @@
-# tests-not-in-ci – Testy existují, ale CI je nespouští
+# tests-not-in-ci – Tests exist but CI does not run them
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Platí, když repo má testy i CI konfiguraci (`.github/workflows`, `.forgejo/workflows`, `.gitea/workflows`, `.gitlab-ci.yml`, `.woodpecker*`, `.circleci`, `Jenkinsfile`, `.travis.yml`…), ale v žádném z CI souborů není příkaz, který testy spouští (`pytest`, `tox`, `npm test`, `cargo test`, `go test`, `make test`, `gradle`, `mvn` a podobně). CI soubory skládané z jiných (`uses: ./…`, `include:`, `extends:`) nebo nečitelné se nehádají.
+Applies when the repository has both tests and a CI configuration (`.github/workflows`, `.forgejo/workflows`, `.gitea/workflows`, `.gitlab-ci.yml`, `.woodpecker*`, `.circleci`, `Jenkinsfile`, `.travis.yml`...) but none of the CI files contains a command that runs the tests (`pytest`, `tox`, `npm test`, `cargo test`, `go test`, `make test`, `gradle`, `mvn` and the like). CI files composed of others (`uses: ./...`, `include:`, `extends:`) or unreadable ones are not guessed at.
 
-Testy spouštěné nepřímo se dohledají v souborech task runnerů – jen jejich čtením, nic se nespouští:
+Tests run indirectly are traced through task runner files – only by reading them, nothing is executed:
 
-- `make cíl` (i `$(MAKE)`, `-C adresář`, `-f soubor`, výchozí cíl, závislosti cíle a `include`) – cíl v Makefile,
-- `npm run skript`, `npm test`, `pnpm`/`yarn`/`bun` `skript` (i `pre`/`post` skripty) – `scripts` v `package.json`,
-- `just recept` (i výchozí recept, závislosti a `alias`) – `justfile`.
+- `make target` (also `$(MAKE)`, `-C dir`, `-f file`, the default target, target prerequisites and `include`) – a target in the Makefile,
+- `npm run script`, `npm test`, `pnpm`/`yarn`/`bun` `script` (including `pre`/`post` scripts) – `scripts` in `package.json`,
+- `just recipe` (also the default recipe, dependencies and `alias`) – the `justfile`.
 
-Vede-li volání (přímo nebo přes další cíle) k příkazu s testy, CI testy spouští. `tox` a `nox` se počítají jako spouštění testů přímo i v cíli nebo skriptu. Hloubka zanoření (6), počet kroků (300) i velikost souboru (256 kB) jsou omezené, řádek delší než 4096 znaků (i spojený z pokračování `\`) se nečte; když CI spouští runner z podsložky (`working-directory`), zkusí se soubory runneru do hloubky 3. Makefile s testy nestačí: CI musí cíl s testy opravdu volat.
+If the call leads (directly or through further targets) to a test command, CI runs the tests. `tox` and `nox` count as running tests directly and inside a target or script too. Nesting depth (6), number of steps (300) and file size (256 kB) are limited, a line longer than 4096 characters (also one joined from `\` continuations) is not read; when CI runs the runner from a subfolder (`working-directory`), runner files down to depth 3 are tried. A Makefile with tests is not enough: CI must actually call the target that runs them.
 
-## Proč to vadí
+## Why it matters
 
-Testy, které CI nespouští, časem přestanou procházet a nikdo si toho nevšimne. Zelený odznak v repu pak jen tvrdí, že je vše v pořádku.
+Tests that CI does not run eventually stop passing and nobody notices. A green badge then merely claims everything is fine.
 
-## Postup
+## Steps
 
-1. Přidej krok s testy do CI konfigurace (např. `pytest`, `npm test`).
-2. Používáš-li vlastní skript nebo nástroj, který tento nález nepozná, dej nález do allowlistu.
-3. Ověř, že CI opravdu běží a je zelená (kontrola `forge-ci-failing`).
+1. Add a test step to the CI configuration (e.g. `pytest`, `npm test`).
+2. If you use a custom script or tool this check does not recognize, add the finding to the allowlist.
+3. Verify that CI really runs and is green (the `forge-ci-failing` check).

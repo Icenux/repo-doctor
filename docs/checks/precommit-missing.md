@@ -1,24 +1,24 @@
-# precommit-missing – Chybí pre-commit
+# precommit-missing – No pre-commit
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ano
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-Kontroluje existenci `.pre-commit-config.yaml`.
+Checks that `.pre-commit-config.yaml` exists.
 
-## Proč to vadí
+## Why it matters
 
-Pre-commit zachytí tajemství (gitleaks), velké soubory a formátovací chyby ještě před commitem.
+Pre-commit catches secrets (gitleaks), large files and formatting errors before the commit.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Přidá `.pre-commit-config.yaml` se základními hooky připnutými na commit SHA.
+1. Adds `.pre-commit-config.yaml` with basic hooks pinned to a commit SHA.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Hooky začnou platit po `pre-commit install` u každého, kdo repo používá.
+1. The hooks apply after `pre-commit install` for everyone using the repo.
 
-## Postup
+## Steps
 
-1. Oprava (`f`) přidá základní konfiguraci: gitleaks, trailing whitespace, end-of-file, velké soubory, detect-private-key a podle ekosystému ruff nebo eslint.
-2. Po checkoutu větve spusť `pre-commit install`.
+1. The fix (`f`) adds a basic configuration: gitleaks, trailing whitespace, end-of-file, large files, detect-private-key and, depending on the ecosystem, ruff or eslint.
+2. After checking out the branch, run `pre-commit install`.
