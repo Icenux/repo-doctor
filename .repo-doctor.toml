@@ -36,3 +36,18 @@ check = "secrets-history"
 hash = "f9c30f44f01a909b"
 reason = "fake password in history of the obvious-placeholder filter test (#74), the tree builds it at runtime"
 check = "secrets-history"
+
+[[allowlist]]
+hash = "f43a64b95732756c"
+reason = "single maintainer: GitHub does not let the author approve their own PR, so a required review would block every merge; merges happen only after green CI"
+check = "forge-branch-rules"
+
+[[allowlist]]
+hash = "819ae4035bcffee6"
+reason = "tag 0.4.0 is an old lightweight tag; re-tagging would trigger the release workflow, all later tags are signed"
+check = "unsigned-commits"
+
+[[allowlist]]
+hash = "5f96de6043d10d01"
+reason = "pre-push hook is the local privacy guard (privacy_guard.py), installed on purpose"
+check = "git-config-risks"
