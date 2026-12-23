@@ -1,6 +1,6 @@
 [project]
 name = "repo-doctor"
-version = "0.5.0"
+version = "0.5.1"
 description = "TUI for auditing and maintaining local git repositories (security, hygiene, git state, git hosting)."
 readme = "README.md"
 license = "MIT"

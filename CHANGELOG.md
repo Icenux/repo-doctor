@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [Unreleased]
 
+## [0.5.1] – 2026-12-23
+
 ### Added
 - **Ignored repos on the Dashboard (#299):** the `i` key (on the Dashboard and on the repo card) ignores a repo: its row is greyed out and in the triage it moves to the IGNORED group below NO FINDINGS. It only changes the look – the repo is still scanned and still shows its findings. Pressing `i` again cancels ignoring. The list is saved in `[ui] ignored_repos`; leaving a repo out of the scan is still done with `ignore_repos`.
 - **Hidden findings on the repo card (#301):** findings hidden by the allowlist are on the card in a collapsed HIDDEN (ALLOWLIST) group at the end of the list, greyed out and with the reason for hiding in the diagnosis. The `a` key brings a hidden finding back among the findings (removes it from the allowlist) and the score is recalculated. For a saved scan from an older version, hidden findings show up after scanning the repo (`r`).
@@ -18,6 +20,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 - **Scanning a repo (`r`) always checks the current version (#300):** it first fetches news from the remote (`git fetch`) and takes data from the hosting APIs fresh instead of from the cache. A copy of a repo that exists only on the hosting is downloaded again before every check, even in offline mode (that mode only turns off network checks – vulnerabilities and hosting APIs, not downloading the repo). An old commit is never passed off as the current state: when the copy can't be downloaded (hosting unavailable, no access), the repo isn't checked and both the card and the message say why. For a local clone that is behind its remote after fetching, `r` offers to catch up with a fast-forward (with a preview, default Cancel) and then checks the repo again; when catching up isn't possible (uncommitted changes, diverged history), it says why.
 - **config.toml edited outside the app:** a running TUI loads the change within two seconds (key bindings only after a restart) and reports an invalid file, keeping the current settings. Previously it didn't load the change and overwrote it with its old copy at the next save from the app (hiding a finding, ignoring a repo, Settings).
 - **`shell-risks` recognises `gradlew` from newer Gradle:** Gradle 9 writes `gradlew start up script for POSIX` into the header (previously `Gradle start up script`) and no longer calls the `GradleWrapperMain` class, so the generated launcher was judged as a hand-written script without `set -e`. Risky patterns are still looked for in it.
+
+### Security
+- **Dependencies:** mcp and mcp-types 2.4.1, pygments 2.21.1 (patch releases).
 
 ## [0.5.0] – 2026-12-18
 
