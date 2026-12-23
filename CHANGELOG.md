@@ -4,21 +4,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [Unreleased]
 
-### Added
-- **Hidden findings screen:** `h` on the repo card opens a screen with the findings hidden by the allowlist – what (check, finding, place), when it was hidden and why. `a` there returns the selected finding to the findings. The card shows the number of hidden findings in the findings title, in the hint and in the bar (before, they were in a collapsed group at the end of the list that was easy to miss). New allowlist entries record the date (`added` in config.toml); older entries show "not recorded".
-
-### Fixed
-- **Ignored repos are grey on the Dashboard (#299):** the row and the IGNORED group header used the dark green of the palette, which did not read as grey; they now use a real grey.
-- **The ignore key is in the bar:** the Dashboard bar shows `i ignore / unignore` and the repo card bar `i ignore repo` / `unignore repo`, so the action can be found without the help.
-
-### Fixed
-- **A short network hiccup no longer marks a hosting as unavailable:** requests to hosting APIs that fail with a connection error, a timeout or 502/503/504 are retried twice (after 0.5 s and 2 s). Before, one failed connection among the many parallel requests of a scan showed the repo as "unavailable: ConnectError" or "timeout" in the summary, although the hosting was fine. Requests that change something (POST, PATCH…) are repeated only when they surely did not reach the server (the connection was not established).
-
 ## [0.5.1] – 2026-12-23
 
 ### Added
 - **Ignored repos on the Dashboard (#299):** the `i` key (on the Dashboard and on the repo card) ignores a repo: its row is greyed out and in the triage it moves to the IGNORED group below NO FINDINGS. It only changes the look – the repo is still scanned and still shows its findings. Pressing `i` again cancels ignoring. The list is saved in `[ui] ignored_repos`; leaving a repo out of the scan is still done with `ignore_repos`.
-- **Hidden findings on the repo card (#301):** findings hidden by the allowlist are on the card in a collapsed HIDDEN (ALLOWLIST) group at the end of the list, greyed out and with the reason for hiding in the diagnosis. The `a` key brings a hidden finding back among the findings (removes it from the allowlist) and the score is recalculated. For a saved scan from an older version, hidden findings show up after scanning the repo (`r`).
+- **Hidden findings screen (#301):** `h` on the repo card opens a screen with the findings hidden by the allowlist – what (check, finding, place), when it was hidden and why. `a` there returns the selected finding to the findings. The card shows the number of hidden findings in the findings title, in the hint and in the bar. New allowlist entries record the date (`added` in config.toml); older entries show "not recorded".
 
 ### Changed
 - **repo-doctor is English-only:** the Czech interface and all translations were removed. Texts, reports, check documentation (`docs/checks/<id>.md`) and messages are in English.
@@ -27,6 +17,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 - **Language choice:** the `--lang` option, the `REPO_DOCTOR_LANG` variable and the language choice in Settings are gone; `[ui] language` in `config.toml` is ignored.
 
 ### Fixed
+- **Ignored repos are grey on the Dashboard (#299):** the row and the IGNORED group header used the dark green of the palette, which did not read as grey; they now use a real grey.
+- **The ignore key is in the bar:** the Dashboard bar shows `i ignore / unignore` and the repo card bar `i ignore repo` / `unignore repo`, so the action can be found without the help.
+- **A short network hiccup no longer marks a hosting as unavailable:** requests to hosting APIs that fail with a connection error, a timeout or 502/503/504 are retried twice (after 0.5 s and 2 s). Before, one failed connection among the many parallel requests of a scan showed the repo as "unavailable: ConnectError" or "timeout" in the summary, although the hosting was fine. Requests that change something (POST, PATCH…) are repeated only when they surely did not reach the server (the connection was not established).
 - **Scanning a repo (`r`) always checks the current version (#300):** it first fetches news from the remote (`git fetch`) and takes data from the hosting APIs fresh instead of from the cache. A copy of a repo that exists only on the hosting is downloaded again before every check, even in offline mode (that mode only turns off network checks – vulnerabilities and hosting APIs, not downloading the repo). An old commit is never passed off as the current state: when the copy can't be downloaded (hosting unavailable, no access), the repo isn't checked and both the card and the message say why. For a local clone that is behind its remote after fetching, `r` offers to catch up with a fast-forward (with a preview, default Cancel) and then checks the repo again; when catching up isn't possible (uncommitted changes, diverged history), it says why.
 - **config.toml edited outside the app:** a running TUI loads the change within two seconds (key bindings only after a restart) and reports an invalid file, keeping the current settings. Previously it didn't load the change and overwrote it with its old copy at the next save from the app (hiding a finding, ignoring a repo, Settings).
 - **`shell-risks` recognises `gradlew` from newer Gradle:** Gradle 9 writes `gradlew start up script for POSIX` into the header (previously `Gradle start up script`) and no longer calls the `GradleWrapperMain` class, so the generated launcher was judged as a hand-written script without `set -e`. Risky patterns are still looked for in it.

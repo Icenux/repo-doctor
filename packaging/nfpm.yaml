@@ -6,7 +6,7 @@ arch: amd64
 platform: linux
 version: ${VERSION}
 # package revision; reset to 1 with a new app version (same as pkgrel in aur/PKGBUILD.in)
-release: 2
+release: 3
 section: devel
 priority: optional
 maintainer: repo-doctor contributors <https://github.com/Icenux/repo-doctor>
