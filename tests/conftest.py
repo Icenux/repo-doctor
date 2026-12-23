@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from repo_doctor import netpolicy
+from repo_doctor import httpclient, netpolicy
 from repo_doctor.gitwrap import (
     _allow_protocols,
     configure_ssh,
@@ -26,6 +26,8 @@ def _isolated_env(
 ) -> Iterator[None]:
     """Every test has its own XDG directories and HOME and never touches the real configuration."""
     home = tmp_path_factory.mktemp("home")
+    # retries of transient HTTP failures without real pauses (tests mock the network)
+    monkeypatch.setattr(httpclient, "RETRY_DELAYS", (0.0, 0.0))
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(home / ".cache"))

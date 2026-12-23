@@ -56,6 +56,12 @@ class RateLimitError(HttpError):
     """Rate limit exhausted and waiting would take too long."""
 
 
+# Transient failures (network errors, timeouts, 502/503/504) are retried after these pauses.
+RETRY_DELAYS: tuple[float, ...] = (0.5, 2.0)
+RETRY_STATUS = frozenset({502, 503, 504})
+IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
 class UnavailableError(HttpError):
     """Instance unavailable (network, TLS, timeout, 5xx)."""
 
@@ -231,22 +237,37 @@ class HttpClient:
         self, method: str, url: str, *, headers: dict[str, str], content: bytes | None
     ) -> httpx.Response:
         attempts = 0
+        failures = 0
+        idempotent = method.upper() in IDEMPOTENT
         while True:
             attempts += 1
             try:
                 async with self._sem:
                     resp = await self._client.request(method, url, headers=headers, content=content)
-            except httpx.TimeoutException as err:
-                raise UnavailableError(
-                    "timeout while requesting {url}".format(url=url.split("?")[0]), url=url
-                ) from err
             except httpx.HTTPError as err:
+                # A short network hiccup (DNS, a dropped connection among many parallel requests)
+                # must not mark the whole repo's hosting as unavailable: retry with a pause.
+                # Non-idempotent requests only when the request surely did not leave (connect).
+                retry = idempotent or isinstance(err, httpx.ConnectError | httpx.ConnectTimeout)
+                if retry and failures < len(RETRY_DELAYS):
+                    await self._sleep(RETRY_DELAYS[failures])
+                    failures += 1
+                    continue
+                if isinstance(err, httpx.TimeoutException):
+                    raise UnavailableError(
+                        "timeout while requesting {url}".format(url=url.split("?")[0]), url=url
+                    ) from err
                 raise UnavailableError(
                     "unavailable: {error} ({url})".format(
                         error=type(err).__name__, url=url.split("?")[0]
                     ),
                     url=url,
                 ) from err
+            if idempotent and resp.status_code in RETRY_STATUS and failures < len(RETRY_DELAYS):
+                await resp.aclose()
+                await self._sleep(RETRY_DELAYS[failures])
+                failures += 1
+                continue
             wait = self._rate_limit_wait(resp)
             if wait is None:
                 return resp
