@@ -1,4 +1,4 @@
-"""Terminál užší než minimum (#220): místo rozsypaného rozložení srozumitelná hláška."""
+"""Terminal narrower than the minimum (#220): a clear message instead of a scattered layout."""
 
 from __future__ import annotations
 
@@ -7,13 +7,11 @@ from textual.containers import Center, Middle
 from textual.screen import Screen
 from textual.widgets import Static
 
-from repo_doctor.i18n import _
-
 MIN_WIDTH = 80
 
 
 class TooNarrowScreen(Screen[None]):
-    """Překryje aplikaci, dokud terminál nebude aspoň `MIN_WIDTH` sloupců široký."""
+    """Covers the application until the terminal is at least `MIN_WIDTH` columns wide."""
 
     DEFAULT_CSS = """
     TooNarrowScreen { align: center middle; }
@@ -30,10 +28,7 @@ class TooNarrowScreen(Screen[None]):
 
     @staticmethod
     def message(width: int) -> str:
-        return _(
-            "repo-doctor potřebuje terminál široký aspoň {min} sloupců (teď {width}).\n"
-            "Rozšiř okno nebo zmenši písmo – obrazovka se vrátí sama."
-        ).format(min=MIN_WIDTH, width=width)
+        return f"repo-doctor needs a terminal at least {MIN_WIDTH} columns wide (now {width}).\nWiden the window or make the font smaller – the screen comes back by itself."
 
     def update_width(self, width: int) -> None:
         self.width = width

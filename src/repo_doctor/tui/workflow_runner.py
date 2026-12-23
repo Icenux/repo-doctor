@@ -1,8 +1,8 @@
-"""Spouštění workflow léčby (#70) na pozadí aplikace a zápis jeho událostí do notifikací.
+"""Running treatment workflows (#70) in the application background and writing their events to notifications.
 
-Workflow běží v pracovním vlákně aplikace (ne obrazovky), takže přežije přechod mezi stránkami;
-zavřením aplikace se zastaví (`stop_all`) a opravná větev i PR zůstanou k ručnímu dokončení.
-Jedno repo = nejvýš jedno běžící workflow.
+The workflow runs in the application's worker thread (not the screen's), so it survives switching pages;
+closing the application stops it (`stop_all`) and the fix branch and PR stay for finishing by hand.
+One repo = at most one running workflow.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING
 
 from repo_doctor import notify, workflow
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.i18n import _
 from repo_doctor.inbox import Entry, Inbox
 from repo_doctor.models import Patch
 
@@ -31,9 +30,9 @@ class WorkflowRunner:
     def __init__(self, app: RepoDoctorApp, inbox: Inbox | None = None) -> None:
         self.app = app
         self.inbox = inbox or Inbox.load()
-        self.live: dict[str, str] = {}  # cesta repa → co workflow právě dělá
+        self.live: dict[str, str] = {}  # repo path → what the workflow is doing right now
         self._cancels: dict[str, threading.Event] = {}
-        self.sleep: workflow.Sleep | None = None  # testy podstrčí okamžité čekání
+        self.sleep: workflow.Sleep | None = None  # tests inject instant waiting
         self.timings: dict[str, float] = {}  # testy: poll / grace / timeout
 
     # ------------------------------------------------------------------ dotazy
@@ -44,7 +43,7 @@ class WorkflowRunner:
         repo = self.app.repo(path)
         return repo.name if repo else Path(path).name
 
-    # ------------------------------------------------------------------ spuštění
+    # ------------------------------------------------------------------ start
     def start_heal(self, path: str, patches: list[Patch]) -> bool:
         today = self.app.now().date() if self.app.now() else date.today()
         return self._start(
@@ -64,13 +63,13 @@ class WorkflowRunner:
             return False
         if self.active(path):
             self.app.notify(
-                _("Workflow tohoto repa už běží – průběh je v bloku Běží a čeká na Dashboardu."),
+                "A workflow for this repo is already running – progress is in Running and waiting on the Dashboard.",
                 severity="warning",
             )
             return False
         if self.app.offline:
             self.app.notify(
-                _("Workflow potřebuje hosting – vypni offline režim ({key}).").format(
+                "The workflow needs the host – turn off offline mode ({key}).".format(
                     key=self.app.key("toggle_offline")
                 ),
                 severity="warning",
@@ -78,7 +77,7 @@ class WorkflowRunner:
             return False
         cancel = threading.Event()
         self._cancels[path] = cancel
-        self.live[path] = _("startuje…")
+        self.live[path] = "starting…"
         ctx = workflow.Context(
             emit=partial(self._emit, path),
             transport=self.app.forge_transport,
@@ -99,7 +98,7 @@ class WorkflowRunner:
         for cancel in self._cancels.values():
             cancel.set()
 
-    # ------------------------------------------------------------------ vlákno
+    # ------------------------------------------------------------------ thread
     def _thread(
         self, path: str, job: Callable[[Git, workflow.Context], None], ctx: workflow.Context
     ) -> None:
@@ -111,44 +110,42 @@ class WorkflowRunner:
             final = final or event.final
             inner(event)
 
-        ctx.emit = emit  # sleduje, jestli workflow skončilo událostí
+        ctx.emit = emit  # tracks whether the workflow ended with an event
         try:
             job(Git(Path(path)), ctx)
         except GitError as err:
-            ctx.emit(
-                workflow.Event("refused", "error", _("git selhal: {err}").format(err=err.stderr))
-            )
-        except Exception as err:  # workflow nesmí skončit potichu
+            ctx.emit(workflow.Event("refused", "error", f"git failed: {err.stderr}"))
+        except Exception as err:  # the workflow must not end silently
             ctx.emit(
                 workflow.Event(
                     "refused",
                     "error",
-                    _("Workflow selhalo nečekanou chybou: {err}").format(
+                    "The workflow failed with an unexpected error: {err}".format(
                         err=f"{type(err).__name__}: {err}"
                     ),
                 )
             )
         else:
-            if not final:  # pragma: no cover - každá větev workflow končí událostí
-                ctx.emit(workflow.Event("refused", "warn", _("Workflow skončilo bez výsledku.")))
+            if not final:  # pragma: no cover - every workflow branch ends with an event
+                ctx.emit(workflow.Event("refused", "warn", "The workflow ended without a result."))
 
     def _emit(self, path: str, event: workflow.Event) -> None:
-        """Volá se z pracovního vlákna."""
+        """Called from the worker thread."""
         name = self.repo_name(path)
         entry: Entry | None = None
         if event.stored:
             entry = self.inbox.add(path, name, event.kind, event.level, event.text, event.url)
         if event.final and event.level in ("error", "warn") and self.app.config.notify.desktop:
             notify.send_desktop("repo-doctor", f"{name}: {event.text}")
-        with contextlib.suppress(RuntimeError):  # aplikace se mezitím zavřela
+        with contextlib.suppress(RuntimeError):  # the application closed in the meantime
             self.app.call_from_thread(self._ui, path, name, event, entry)
 
-    # ------------------------------------------------------------------ hlavní vlákno
+    # ------------------------------------------------------------------ main thread
     def _ui(self, path: str, name: str, event: workflow.Event, entry: Entry | None) -> None:
         if event.final:
             self.live.pop(path, None)
             self._cancels.pop(path, None)
-            # větev, PR i CI se mohly změnit: přehled je načte znovu (#215)
+            # branch, PR and CI may have changed: the overview reloads them (#215)
             self.app.publish_cache.pop(path, None)
             self.app.load_fix_branches([path])
         else:

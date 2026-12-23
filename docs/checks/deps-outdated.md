@@ -1,16 +1,16 @@
-# deps-outdated – Zastaralé závislosti
+# deps-outdated – Outdated dependencies
 
-**Kategorie:** Údržba · **Severity:** LOW (major MED) · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** LOW (major MED) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Pro přímé závislosti (Python z `pyproject.toml`/`requirements*.txt`, npm z `package.json`) zjistí nejnovější verzi z PyPI JSON API a npm registry a rozliší major / minor / patch. Výsledky registrů se cachují 24 h (`limits.registry_cache_hours`). Verze za horní mezí, kterou si projekt sám zapsal do `pyproject.toml` (`balicek<2`), se nehlásí – je odložená vědomě. V offline režimu je přeskočena.
+For direct dependencies (Python from `pyproject.toml`/`requirements*.txt`, npm from `package.json`) it looks up the latest version in the PyPI JSON API and the npm registry and tells major / minor / patch apart. Registry results are cached for 24 h (`limits.registry_cache_hours`). A version beyond an upper bound the project itself wrote into `pyproject.toml` (`package<2`) is not reported – it is held back on purpose. Skipped in offline mode.
 
-## Proč to vadí
+## Why it matters
 
-Staré verze se hůř aktualizují, čím déle se čeká; major skoky často nesou bezpečnostní opravy jen v nové řadě.
+Old versions get harder to update the longer you wait; major releases often ship security fixes only in the new line.
 
-## Postup
+## Steps
 
-1. Patch a minor aktualizace dělej pravidelně (Dependabot / Renovate).
-2. Major aktualizace plánuj s changelogem a testy.
+1. Apply patch and minor updates regularly (Dependabot / Renovate).
+2. Plan major updates with the changelog and tests.

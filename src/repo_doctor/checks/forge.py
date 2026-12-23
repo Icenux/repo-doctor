@@ -1,22 +1,21 @@
-"""Kontroly nad daty připojeného hostingu. Síť nevolají – data připraví scanner předem."""
+"""Checks over data from the connected hosting. They do not use the network – the scanner prepares the data in advance."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from repo_doctor import czech
+from repo_doctor import words
 from repo_doctor.checks.base import Check, RepoContext, SkipCheck, register
 from repo_doctor.forges.base import ForgeSnapshot, is_stale
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, Severity
 
 
 def _snapshot(repo: RepoContext, *, need_repo: bool = True) -> ForgeSnapshot:
     snap = repo.forge_snapshot
     if snap is None:
-        raise SkipCheck(repo.forge_status or _("remote nepatří k připojenému hostingu"))
+        raise SkipCheck(repo.forge_status or "the remote does not belong to a connected hosting")
     if need_repo and snap.repo is None:
-        raise SkipCheck(snap.missing_reason or _("repo na hostingu nenalezeno"))
+        raise SkipCheck(snap.missing_reason or "repo not found on the hosting")
     return snap
 
 
@@ -28,7 +27,7 @@ class ForgeCheck(Check):
 @register
 class ForgeUnknownRemote(ForgeCheck):
     id = "forge-unknown-remote"
-    title = N_("Remote ukazuje na neznámé repo")
+    title = "Remote points to an unknown repo"
     severity = Severity.MEDIUM
 
     def run(self, repo: RepoContext) -> list[Finding]:
@@ -37,16 +36,16 @@ class ForgeUnknownRemote(ForgeCheck):
             return []
         return [
             self.finding(
-                f"{snap.forge}:{snap.owner_path} – {snap.missing_reason or _('repo nenalezeno')}",
+                f"{snap.forge}:{snap.owner_path} – {snap.missing_reason or 'repo not found'}",
                 key=snap.owner_path,
             )
         ]
 
 
 def _behind_known_upstream(repo: RepoContext, branch: str, hosting_sha: str) -> bool:
-    """Lokální výchozí větev je jen pozadu za svým upstreamem a ten je přesně stav hostingu.
+    """The local default branch is only behind its upstream and that is exactly the hosting state.
 
-    Pak je příčina jediná (chybí pull) a hlásí ji `default-branch-behind` (#285)."""
+    Then there is a single cause (missing pull) and `default-branch-behind` reports it (#285)."""
     if branch != repo.default_branch:
         return False
     info = next((b for b in repo.git.branches() if b.name == branch), None)
@@ -67,21 +66,19 @@ def _behind_known_upstream(repo: RepoContext, branch: str, hosting_sha: str) -> 
 class ForgeMirrorDrift(ForgeCheck):
     id = "forge-mirror-drift"
     local_only = True
-    title = N_("Lokální výchozí branche se liší od hostingu")
+    title = "Local default branch differs from the hosting"
     severity = Severity.LOW
 
     def run(self, repo: RepoContext) -> list[Finding]:
         snap = _snapshot(repo)
-        assert snap.repo is not None  # noqa: S101 - zaručeno _snapshot
+        assert snap.repo is not None  # noqa: S101 - guaranteed by _snapshot
         remote_default = snap.repo.default_branch
         local_default = repo.default_branch
         findings = []
         if remote_default and local_default and remote_default != local_default:
             findings.append(
                 self.finding(
-                    _(
-                        "výchozí branche: lokálně {local_default}, na hostingu {remote_default}"
-                    ).format(local_default=local_default, remote_default=remote_default),
+                    f"default branch: {local_default} locally, {remote_default} on the hosting",
                     key="name",
                 )
             )
@@ -93,23 +90,16 @@ class ForgeMirrorDrift(ForgeCheck):
             if local_sha != snap.default_branch_sha:
                 if repo.git.ref_exists(snap.default_branch_sha):
                     ahead, behind = repo.git.ahead_behind(local_sha, snap.default_branch_sha)
-                    detail = _("lokálně +{ahead} / −{behind} commitů").format(
-                        ahead=ahead, behind=behind
-                    )
+                    detail = f"locally +{ahead} / −{behind} commits"
                     if ahead and not behind:
-                        return findings  # jen nepushnuté commity – hlásí `unpushed`
+                        return findings  # only unpushed commits – reported by `unpushed`
                     if not ahead and _behind_known_upstream(repo, branch, snap.default_branch_sha):
-                        return findings  # jen pozadu za stažený stav – hlásí default-branch-behind
+                        return findings  # only behind the fetched state – reported by default-branch-behind
                 else:
-                    detail = _("hosting má commity, které lokálně nejsou (chybí fetch)")
+                    detail = "the hosting has commits that are not here (fetch needed)"
                 findings.append(
                     self.finding(
-                        _("{branch}: lokálně {local}, na hostingu {remote} – {detail}").format(
-                            branch=branch,
-                            local=local_sha[:7],
-                            remote=snap.default_branch_sha[:7],
-                            detail=detail,
-                        ),
+                        f"{branch}: {local_sha[:7]} locally, {snap.default_branch_sha[:7]} on the hosting – {detail}",
                         key="sha",
                     )
                 )
@@ -119,20 +109,20 @@ class ForgeMirrorDrift(ForgeCheck):
 @register
 class ForgeCiFailing(ForgeCheck):
     id = "forge-ci-failing"
-    title = N_("CI na výchozí branchi selhává")
+    title = "CI fails on the default branch"
     severity = Severity.MEDIUM
 
     def run(self, repo: RepoContext) -> list[Finding]:
         snap = _snapshot(repo)
         if snap.ci is None or snap.ci.state == "unknown":
-            raise SkipCheck(_("stav CI se nepodařilo zjistit"))
+            raise SkipCheck("the CI status could not be determined")
         if snap.ci.state != "failure":
             return []
         number = f" (#{snap.ci.number})" if snap.ci.number else ""
         return [
             self.finding(
-                _("poslední běh CI na {ref} selhal{number}").format(
-                    ref=snap.ci.ref or _("výchozí branchi"), number=number
+                "the last CI run on {ref} failed{number}".format(
+                    ref=snap.ci.ref or "the default branch", number=number
                 ),
                 key="ci",
                 url=snap.ci.url,
@@ -143,21 +133,19 @@ class ForgeCiFailing(ForgeCheck):
 @register
 class ForgeNoBranchProtection(ForgeCheck):
     id = "forge-no-branch-protection"
-    title = N_("Výchozí branche bez ochrany")
+    title = "Default branch without protection"
     severity = Severity.LOW
 
     def run(self, repo: RepoContext) -> list[Finding]:
         snap = _snapshot(repo)
         if snap.protected is None:
-            raise SkipCheck(_("API hostingu ochranu větve nezjistí"))
+            raise SkipCheck("the hosting API cannot tell branch protection")
         if snap.protected or (snap.repo and snap.repo.archived):
             return []
         branch = snap.repo.default_branch if snap.repo else "?"
         return [
             self.finding(
-                _("výchozí branche {branch} nemá ochranu (force push, mazání)").format(
-                    branch=branch
-                ),
+                f"default branch {branch} has no protection (force push, deletion)",
                 key="protection",
             )
         ]
@@ -166,7 +154,7 @@ class ForgeNoBranchProtection(ForgeCheck):
 @register
 class ForgeSecurityAlerts(ForgeCheck):
     id = "forge-security-alerts"
-    title = N_("Otevřené bezpečnostní alerty")
+    title = "Open security alerts"
     severity = Severity.HIGH
 
     def run(self, repo: RepoContext) -> list[Finding]:
@@ -178,15 +166,15 @@ class ForgeSecurityAlerts(ForgeCheck):
         }
         if snap.alerts is None:
             if snap.alerts_off:
-                # API odpovědělo, že alerty jsou v repu vypnuté – to není chybějící oprávnění;
-                # zapnutí hlídá forge-security-features (#285)
+                # the API replied that alerts are disabled in the repo – that is not a missing permission;
+                # enabling them is watched by forge-security-features (#285)
                 raise SkipCheck(
-                    _("alerty jsou v repu vypnuté ({kinds}) – není co číst").format(
+                    "alerts are turned off in the repo ({kinds}) – there is nothing to read".format(
                         kinds=", ".join(labels.get(k, k) for k in sorted(snap.alerts_off))
                     )
                 )
             raise SkipCheck(
-                _("alerty nejsou dostupné (hosting je nepodporuje nebo token nemá oprávnění)")
+                "alerts are not available (the hosting does not support them or the token lacks permission)"
             )
         findings = []
         for kind, count in sorted(snap.alerts.items()):
@@ -194,12 +182,11 @@ class ForgeSecurityAlerts(ForgeCheck):
                 sev = Severity.HIGH if kind == "secret_scanning" else Severity.MEDIUM
                 findings.append(
                     self.finding(
-                        _("{count} ({kind})").format(
-                            count=czech.count(
+                        "{count} ({kind})".format(
+                            count=words.count(
                                 count,
-                                _("otevřený alert"),
-                                _("otevřené alerty"),
-                                _("otevřených alertů"),
+                                "open alert",
+                                "open alerts",
                             ),
                             kind=labels.get(kind, kind),
                         ),
@@ -214,7 +201,7 @@ class ForgeSecurityAlerts(ForgeCheck):
 @register
 class ForgeStalePrs(ForgeCheck):
     id = "forge-stale-prs"
-    title = N_("Neaktivní pull requesty a issues")
+    title = "Inactive pull requests and issues"
     severity = Severity.LOW
 
     def run(self, repo: RepoContext) -> list[Finding]:
@@ -227,14 +214,14 @@ class ForgeStalePrs(ForgeCheck):
         issues = [i for i in stale if i.kind == "issue"]
         parts = []
         if prs:
-            parts.append(
-                czech.count(len(prs), _("otevřený PR"), _("otevřené PR"), _("otevřených PR"))
-            )
+            parts.append(words.count(len(prs), "open PR", "open PRs"))
         if issues:
-            parts.append(czech.count(len(issues), _("issue"), _("issues"), _("issues")))
+            parts.append(words.count(len(issues), "issue", "issues"))
         return [
             self.finding(
-                _("{join} bez aktivity {days}+ dní").format(join=_(" a ").join(parts), days=days),
+                "{join} without activity for {days}+ days".format(
+                    join=" and ".join(parts), days=days
+                ),
                 key="stale",
                 items=[f"#{i.number} {i.title[:60]}" for i in stale[:10]],
             )
@@ -245,7 +232,7 @@ class ForgeStalePrs(ForgeCheck):
 class ForgeArchivedActive(ForgeCheck):
     id = "forge-archived-active"
     local_only = True
-    title = N_("Archivované repo s lokální aktivitou")
+    title = "Archived repo with local activity"
     severity = Severity.MEDIUM
 
     def run(self, repo: RepoContext) -> list[Finding]:
@@ -263,7 +250,7 @@ class ForgeArchivedActive(ForgeCheck):
             return []
         return [
             self.finding(
-                _("repo je na hostingu archivované (jen pro čtení), ale lokálně má nové commity"),
+                "the repo is archived on the hosting (read only), but has new commits locally",
                 key="archived",
             )
         ]

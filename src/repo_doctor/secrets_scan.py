@@ -1,7 +1,7 @@
-"""Vestavěný skener tajemství (regexy + entropie) a volitelné napojení na gitleaks.
+"""Built-in secret scanner (regexes + entropy) and optional gitleaks integration.
 
-Surová hodnota tajemství nikdy neopustí tento modul: výsledkem je `SecretMatch` s maskovanou
-ukázkou a otiskem (sha256), podle kterého se nálezy deduplikují.
+The raw secret value never leaves this module: the result is a `SecretMatch` with a masked
+sample and a fingerprint (sha256) used to deduplicate findings.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 from repo_doctor.gitwrap import Git, GitError, git_env, run_process
-from repo_doctor.i18n import N_, _
 from repo_doctor.masking import mask
 from repo_doctor.models import Confidence
 
@@ -33,15 +32,15 @@ class Rule:
     group: int = 0
     min_entropy: float | None = None
     keywords: tuple[str, ...] = ()
-    config_only: bool = False  # jen v konfiguračních souborech (.env, yaml, ini…)
-    paths: re.Pattern[str] | None = None  # jen v souborech, jejichž cesta odpovídá
+    config_only: bool = False  # only in configuration files (.env, yaml, ini…)
+    paths: re.Pattern[str] | None = None  # only in files whose path matches
 
 
 def _r(pattern: str, flags: int = 0) -> re.Pattern[str]:
     return re.compile(pattern, flags)
 
 
-# Obecné tajemství (klíčové slovo + entropie): nejkratší hodnota a nejnižší entropie.
+# Generic secret (keyword + entropy): shortest value and lowest entropy.
 GENERIC_MIN_LEN = 12
 GENERIC_MIN_ENTROPY = 3.5
 
@@ -100,14 +99,14 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "anthropic-key",
-        N_("Anthropic API klíč"),
+        "Anthropic API key",
         _r(r"\b(sk-ant-[A-Za-z0-9]+-[A-Za-z0-9_\-]{32,})"),
         1,
         keywords=("sk-ant-",),
     ),
     Rule(
         "openai-key",
-        N_("OpenAI API klíč"),
+        "OpenAI API key",
         _r(r"\b(sk-(?:proj-|svcacct-|admin-)?(?!ant-)[A-Za-z0-9_\-]{32,})"),
         1,
         3.0,
@@ -115,22 +114,22 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "stripe-key",
-        N_("Stripe API klíč"),
+        "Stripe API key",
         _r(r"\b((?:sk|rk)_live_[A-Za-z0-9]{20,99})(?![A-Za-z0-9])"),
         1,
         keywords=("sk_live_", "rk_live_"),
     ),
     Rule(
         "google-api-key",
-        N_("Google API klíč"),
+        "Google API key",
         _r(r"\b(AIza[0-9A-Za-z_\-]{35})(?![0-9A-Za-z_\-])"),
         1,
         keywords=("AIza",),
     ),
     Rule(
-        # JSON klíč servisního účtu GCP: otisk z těla klíče, ne z pevné hlavičky
+        # GCP service account JSON key: fingerprint from the key body, not from the fixed header
         "gcp-service-account",
-        N_("Klíč servisního účtu Google Cloud"),
+        "Google Cloud service account key",
         _r(
             r'"private_key"\s*:\s*"-----BEGIN (?:RSA )?PRIVATE KEY-----(?:\\n)?([A-Za-z0-9+/=]{40,})'
         ),
@@ -139,7 +138,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "azure-storage-key",
-        N_("Azure klíč (storage / connection string)"),
+        "Azure key (storage / connection string)",
         _r(
             r"(?i)\b(?:AccountKey|SharedAccessKey)\s*=\s*([A-Za-z0-9+/]{40,100}={0,2})(?![A-Za-z0-9+/=])"
         ),
@@ -148,9 +147,9 @@ RULES: tuple[Rule, ...] = (
         ("accountkey", "sharedaccesskey"),
     ),
     Rule(
-        # samotný klíč účtu Azure Storage (64 bajtů v base64) na řádku se slovem azure/storage
+        # a bare Azure Storage account key (64 bytes in base64) on a line with the word azure/storage
         "azure-storage-key",
-        N_("Azure klíč (storage / connection string)"),
+        "Azure key (storage / connection string)",
         _r(r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{86}==)(?![A-Za-z0-9+/=])"),
         1,
         4.0,
@@ -172,7 +171,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "npmrc-auth",
-        N_("Přihlašovací údaj v .npmrc"),
+        "Credential in .npmrc",
         _r(r"(?i)(?<![A-Za-z0-9])_auth(?:Token)?\s*=\s*[\"']?([^\s\"'$]{12,200})"),
         1,
         keywords=("_auth",),
@@ -195,9 +194,9 @@ RULES: tuple[Rule, ...] = (
         keywords=("discord",),
     ),
     Rule(
-        # tvar tokenu bota není jednoznačný, proto jen na řádku se slovem discord
+        # the bot token format is ambiguous, so only on a line with the word discord
         "discord-token",
-        N_("Discord token bota"),
+        "Discord bot token",
         _r(
             r"\b([MNO][A-Za-z0-9_\-]{23,27}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,40})(?![A-Za-z0-9_\-])"
         ),
@@ -206,21 +205,21 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "telegram-bot-token",
-        N_("Telegram token bota"),
+        "Telegram bot token",
         _r(r"\b([0-9]{8,10}:AA[A-Za-z0-9_\-]{33})(?![A-Za-z0-9_\-])"),
         1,
         keywords=(":AA",),
     ),
     Rule(
         "sendgrid-key",
-        N_("SendGrid API klíč"),
+        "SendGrid API key",
         _r(r"\b(SG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-])"),
         1,
         keywords=("SG.",),
     ),
     Rule(
         "twilio-key",
-        N_("Twilio API klíč"),
+        "Twilio API key",
         _r(r"\b(SK[0-9a-fA-F]{32})\b"),
         1,
         3.0,
@@ -228,7 +227,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "twilio-key",
-        N_("Twilio API klíč"),
+        "Twilio API key",
         _r(r"(?i)twilio[A-Za-z0-9_]{0,20}token[\"']?\s*[:=]\s*[\"']?([a-f0-9]{32})\b"),
         1,
         3.0,
@@ -236,7 +235,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "mailgun-key",
-        N_("Mailgun API klíč"),
+        "Mailgun API key",
         _r(r"\b(key-[0-9a-f]{32})\b"),
         1,
         3.0,
@@ -244,7 +243,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "mailgun-key",
-        N_("Mailgun API klíč"),
+        "Mailgun API key",
         _r(
             r"(?i)mailgun[A-Za-z0-9_]{0,20}[\"']?\s*[:=]\s*[\"']?([0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{8})\b"
         ),
@@ -254,7 +253,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "tailscale-key",
-        N_("Tailscale klíč"),
+        "Tailscale key",
         _r(r"\b(tskey-[A-Za-z0-9]+-[A-Za-z0-9\-]{20,})"),
         1,
         keywords=("tskey-",),
@@ -269,15 +268,15 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "age-secret-key",
-        N_("Privátní klíč age"),
+        "age private key",
         _r(r"\b(AGE-SECRET-KEY-1[0-9A-Z]{58})\b"),
         1,
         keywords=("AGE-SECRET-KEY-",),
     ),
     Rule(
-        # .docker/config.json: "auth" je base64 z „uživatel:heslo“ (ověří se dekódováním)
+        # .docker/config.json: "auth" is base64 of "user:password" (verified by decoding)
         "docker-auth",
-        N_("Přihlašovací údaje k Docker registru"),
+        "Docker registry credentials",
         _r(r'"auth"\s*:\s*"([A-Za-z0-9+/]{12,}={0,2})"'),
         1,
         keywords=('"auth"',),
@@ -285,7 +284,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "private-key",
-        N_("Privátní klíč"),
+        "Private key",
         _r(r"(-----BEGIN (?:RSA |DSA |EC |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----)"),
         1,
         keywords=("PRIVATE KEY",),
@@ -297,11 +296,11 @@ RULES: tuple[Rule, ...] = (
         1,
         keywords=("eyJ",),
     ),
-    # heslo smí obsahovat `/` (#252); uživatel nesmí `:`, takže hranici určuje první
-    # dvojtečka a heslo končí prvním `@` – kvantifikátory se nepřekrývají (lineární)
+    # the password may contain `/` (#252); the user may not contain `:`, so the first colon
+    # is the boundary and the password ends at the first `@` – quantifiers do not overlap (linear)
     Rule(
         "connection-string",
-        N_("Connection string s heslem"),
+        "Connection string with a password",
         _r(
             r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql|sqlserver)://[^:/\s@\"']+:([^@\s\"']{4,})@"
         ),
@@ -310,7 +309,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "generic-secret",
-        N_("Obecné tajemství"),
+        "Generic secret",
         _r(
             r"(?i)(?<![A-Za-z0-9])(?:api[_-]?key|apikey|secret[_-]?key|client[_-]?secret|access[_-]?token|"
             r"auth[_-]?token|private[_-]?token|password|passwd|secret|token)\b[\"']?\s*[:=]\s*[\"']([^\"'\s]{12,200})[\"']"
@@ -321,7 +320,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "generic-secret",
-        N_("Obecné tajemství"),
+        "Generic secret",
         _r(
             r"(?i)^\s*(?:export\s+)?[\"']?[A-Za-z0-9_.-]*(?:api[_-]?key|apikey|secret|token|password|passwd)"
             r"[\"']?\s*[:=]\s*([^\"'\s#]{12,200})\s*(?:#.*)?$"
@@ -333,12 +332,12 @@ RULES: tuple[Rule, ...] = (
     ),
 )
 
-# klíčová slova malými písmeny předem (scan_line běží pro každý řádek každého souboru)
+# keywords lowercased up front (scan_line runs for every line of every file)
 RULE_KEYWORDS: tuple[tuple[Rule, tuple[str, ...]], ...] = tuple(
     (r, tuple(k.lower() for k in r.keywords)) for r in RULES
 )
-# Rychlé síto: řádek bez jediného klíčového slova nemůže odpovídat žádnému pravidlu
-# (platí jen, když mají klíčová slova všechna pravidla).
+# Quick sieve: a line without any keyword cannot match any rule
+# (only valid when all rules have keywords).
 ANY_KEYWORD: re.Pattern[str] | None = (
     re.compile("|".join(re.escape(k) for _, kws in RULE_KEYWORDS for k in kws))
     if all(kws for _, kws in RULE_KEYWORDS)
@@ -365,9 +364,9 @@ FIXTURE_DIRS = frozenset(
     {"fixtures", "__fixtures__", "testdata", "__snapshots__", "snapshots", "cassettes"}
 )
 SKIP_EXT = (".min.js", ".map", ".svg", ".lock")
-FIXTURE_EXT = (".snap",)  # snímky testů (Jest) se berou jako fixtury
-# Ve fixturách se hlásí jen pravidla s jednoznačným formátem (privátní klíč, tokeny s prefixem
-# poskytovatele). Obecná pravidla podle entropie či klíčového slova by tam dávala falešné poplachy.
+FIXTURE_EXT = (".snap",)  # test snapshots (Jest) count as fixtures
+# In fixtures only rules with an unambiguous format are reported (private key, tokens with a
+# provider prefix). Generic entropy or keyword rules would give false alarms there.
 FIXTURE_SKIP_RULES = frozenset({"generic-secret", "connection-string", "aws-secret-key", "jwt"})
 PLACEHOLDER = re.compile(
     r"(?i)((?<![a-z])(example|sample|dummy|placeholder|change[_-]?me|redacted|fake|test[_-]?key|todo|"
@@ -386,11 +385,13 @@ class SecretMatch:
     line: int
     commit: str | None = None
     commit_ts: int | None = None
-    fake: bool = False  # gitleaks: hodnota je zjevně vymyšlená (řada, perioda, zkrácený příklad)
-    # kde se našlo: "" = soubor (strom/historie), "message" = zpráva commitu, "tag" = anotace
-    # tagu, "stash" = uložený stash, "unreachable" = commit mimo větve (reflog, zahozené)
+    fake: bool = (
+        False  # gitleaks: the value is obviously made up (sequence, period, truncated example)
+    )
+    # where it was found: "" = file (tree/history), "message" = commit message, "tag" = tag
+    # annotation, "stash" = saved stash, "unreachable" = commit outside branches (reflog, dropped)
     source: str = ""
-    ref: str | None = None  # název tagu nebo stashe (stash@{0})
+    ref: str | None = None  # tag or stash name (stash@{0})
 
 
 def entropy(value: str) -> float:
@@ -402,41 +403,43 @@ def entropy(value: str) -> float:
 
 
 def is_skipped_path(path: str) -> bool:
-    """Soubory, které skener tajemství neprochází vůbec (lockfily, minifikace, mapy)."""
+    """Files the secret scanner skips entirely (lockfiles, minified files, source maps)."""
     name = PurePosixPath(path).name
     return name in LOCKFILES or name.endswith(SKIP_EXT)
 
 
 def is_fixture_path(path: str) -> bool:
-    """Testovací fixtury a snímky: hlásí se jen jednoznačné formáty (viz FIXTURE_SKIP_RULES)."""
+    """Test fixtures and snapshots: only unambiguous formats are reported (see FIXTURE_SKIP_RULES)."""
     p = PurePosixPath(path)
     return p.name.endswith(FIXTURE_EXT) or any(part in FIXTURE_DIRS for part in p.parts[:-1])
 
 
 def is_excluded_path(path: str) -> bool:
-    """Lockfily a fixtury – pro ostatní moduly (závislosti), které fixtury přeskakují celé."""
+    """Lockfiles and fixtures – for other modules (dependencies) that skip fixtures entirely."""
     return is_skipped_path(path) or is_fixture_path(path)
 
 
-SEQUENCE_RUN = 6  # tolik po sobě jdoucích znaků (123456, abcdef, zyxwvu) už není náhoda
-SEQUENCE_SHARE = 0.8  # řady musí tvořit aspoň tento podíl hodnoty (Company123456 zůstává nález)
-MAX_PERIOD = 4  # opakující se vzor typu zxyxzxyx…
+SEQUENCE_RUN = 6  # this many consecutive characters (123456, abcdef, zyxwvu) is no longer chance
+SEQUENCE_SHARE = (
+    0.8  # sequences must make up at least this share of the value (Company123456 stays a finding)
+)
+MAX_PERIOD = 4  # repeating pattern like zxyxzxyx…
 TRUNCATED_EXAMPLE = re.compile(r"[A-Za-z0-9_-]{0,12}(?:\.\.\.|…)[A-Za-z0-9_-]{0,12}")
-# Jen známé vendorské prefixy; obecné `Company_` či `Prod-` se neodřezává (skrylo by skutečné heslo).
+# Only known vendor prefixes; generic `Company_` or `Prod-` is not stripped (it would hide a real password).
 KEY_PREFIX = re.compile(
     r"sk-ant-api\d+-|sk-(?:proj|svcacct|admin)-|sk-|github_pat_|gh[pousr]_"
     r"|gl(?:pat|dt|rt|ptt|cbt)-|xox[abposr]-|xapp-|(?:sk|pk|rk)_(?:live|test)_|AIza"
     r"|do[opr]_v1_|npm_|pypi-AgE|SG\.|SK|key-|tskey-[A-Za-z0-9]+-|hf_|AGE-SECRET-KEY-1"
     r"|[0-9]{8,10}:AA"
 )
-# Tělo za vendorským prefixem generuje stroj: pár různých znaků (`xxxx-xxxx`) nebo opakovaný
-# úsek (`YOURTOKENHERE` dvakrát a víc) náhodou nevznikne, je to zástupná hodnota.
+# The body after a vendor prefix is machine-generated: a few distinct characters (`xxxx-xxxx`) or
+# a repeated chunk (`YOURTOKENHERE` twice or more) does not happen by chance, it is a placeholder.
 FAKE_BODY_MIN = 8
 FAKE_BODY_CHARS = 3
 
 
 def _sequence_share(value: str) -> float:
-    """Podíl znaků, které leží v souvislé vzestupné či sestupné řadě písmen nebo číslic (≥ SEQUENCE_RUN)."""
+    """Share of characters in a continuous ascending or descending run of letters or digits (≥ SEQUENCE_RUN)."""
     lowered = value.lower()
     n = len(lowered)
     if n < SEQUENCE_RUN:
@@ -462,7 +465,7 @@ def _sequence_share(value: str) -> float:
 
 
 def _is_interleaved(value: str) -> bool:
-    """Dvě řady přes sebe: `9f8e7d6c5b4a` (9876…) a (fedc…) na sudých a lichých místech."""
+    """Two interleaved sequences: `9f8e7d6c5b4a` (9876…) and (fedc…) at even and odd positions."""
     if len(value) < 2 * SEQUENCE_RUN:
         return False
     return all(_sequence_share(half) >= SEQUENCE_SHARE for half in (value[0::2], value[1::2]))
@@ -479,11 +482,12 @@ def _is_periodic(value: str, max_period: int = MAX_PERIOD) -> bool:
 
 
 def is_obvious_fake(value: str) -> bool:
-    """Celá hodnota je zjevně vymyšlená: `sk-abc...xyz`, `1234567890`, `abcdefgh`, `zxyxzxyx`, `9f8e7d6c5b4a`.
+    """The whole value is obviously made up: `sk-abc...xyz`, `1234567890`, `abcdefgh`, `zxyxzxyx`, `9f8e7d6c5b4a`.
 
-    Posuzuje se hodnota jako celek, ne podřetězec: reálné heslo `Company123456` se dál hlásí.
-    Řada či perioda se hledá i v těle za známým vendorským prefixem (`sk-ant-api03-AbCdEf…`), jinak
-    by prefix podíl řady zředil pod práh a testovací hodnoty by se hlásily jako nález.
+    The value is judged as a whole, not a substring: a real password `Company123456` is still
+    reported. A sequence or period is also looked for in the body after a known vendor prefix
+    (`sk-ant-api03-AbCdEf…`), otherwise the prefix would dilute the sequence share below the
+    threshold and test values would be reported as findings.
     """
     if TRUNCATED_EXAMPLE.fullmatch(value) is not None:
         return True
@@ -498,9 +502,9 @@ def is_obvious_fake(value: str) -> bool:
 
 
 def _is_fake_body(body: str) -> bool:
-    """Tělo tokenu za vendorským prefixem: `xxxxxxxx-xxxx`, `YOURTOKENHERE` opakované (#266).
+    """Token body after a vendor prefix: `xxxxxxxx-xxxx`, `YOURTOKENHERE` repeated (#266).
 
-    Lidské heslo smí být periodické (`hunter2hunter2`), proto jen za prefixem poskytovatele.
+    A human password may be periodic (`hunter2hunter2`), so only after a provider prefix.
     """
     if len(body) < FAKE_BODY_MIN:
         return False
@@ -513,9 +517,9 @@ def _looks_placeholder(value: str) -> bool:
     return len(set(value)) <= 3
 
 
-# Název klíče místo klíče: jen malá písmena ve slovech oddělených `-`/`_` (bez číslic) a jedno
-# ze slov je klíčové – `anthropic-key`, `github_token`, `db-password` (mapování názvů pravidel,
-# konfigurace odkazující na jiný klíč). Skutečné tajemství takhle nevypadá (#285).
+# A key name instead of a key: only lowercase letters in words separated by `-`/`_` (no digits)
+# and one of the words is a keyword – `anthropic-key`, `github_token`, `db-password` (rule name
+# mappings, configuration referring to another key). A real secret does not look like this (#285).
 _KEY_NAME = re.compile(r"[a-z]+(?:[-_][a-z]+){0,3}")
 _KEY_WORDS = frozenset(
     {"key", "keys", "secret", "secrets", "token", "tokens", "password", "passwd", "pass",
@@ -528,9 +532,9 @@ def _looks_key_name(value: str) -> bool:
 
 
 def not_a_generic_secret(value: str) -> bool:
-    """Hodnota obecného pravidla, která tajemstvím zjevně není: zástupná (`change-me-…`,
-    `your-…-here`, `example`, `xxxx`) nebo název jiného klíče (`anthropic-key`). Platí stejně
-    pro vestavěný skener (strom i historie) i pro nálezy gitleaks (#285)."""
+    """A generic-rule value that is obviously not a secret: a placeholder (`change-me-…`,
+    `your-…-here`, `example`, `xxxx`) or the name of another key (`anthropic-key`). Applies
+    equally to the built-in scanner (tree and history) and to gitleaks findings (#285)."""
     return _looks_placeholder(value) or _looks_key_name(value)
 
 
@@ -539,11 +543,12 @@ FINGERPRINT_SALT = b"repo-doctor/secret-fingerprint/v2"
 
 @lru_cache(maxsize=2048)
 def fingerprint(value: str) -> str:
-    """Stabilní otisk tajemství (pro deduplikaci a allowlist).
+    """Stable secret fingerprint (for deduplication and the allowlist).
 
-    Používá scrypt s pevnou solí: otisk je stejný na všech strojích (allowlist
-    v `.repo-doctor.toml` se commituje), ale ověřit kandidátní heslo stojí ~40 ms
-    místo mikrosekund u holého SHA-256 – slovníkový útok na sdílený report se nevyplatí.
+    Uses scrypt with a fixed salt: the fingerprint is the same on all machines (the allowlist
+    in `.repo-doctor.toml` is committed), but checking a candidate password costs ~40 ms
+    instead of microseconds with plain SHA-256 – a dictionary attack on a shared report
+    does not pay off.
     """
     return hashlib.scrypt(value.encode(), salt=FINGERPRINT_SALT, n=2**14, r=8, p=1, dklen=8).hex()
 
@@ -551,7 +556,7 @@ def fingerprint(value: str) -> str:
 CONFIG_FILE = re.compile(
     r"(?i)(^|/)(\.env[^/]*|[^/]*\.(env|ya?ml|ini|cfg|conf|properties|toml|tfvars))$"
 )
-# Placeholder filtr se týká jen pravidel bez pevného prefixu (u ghp_… apod. je shoda dost jistá).
+# The placeholder filter applies only to rules without a fixed prefix (for ghp_… etc. a match is certain enough).
 PLACEHOLDER_RULES = {
     "generic-secret",
     "connection-string",
@@ -562,7 +567,7 @@ PLACEHOLDER_RULES = {
     "npmrc-auth",
     "docker-auth",
 }
-# Hlavička privátního klíče je pevný text, ne hodnota k posouzení.
+# The private key header is fixed text, not a value to judge.
 NO_FAKE_FILTER = {"private-key"}
 DEFAULT_DB_PASSWORDS = {
     "postgres",
@@ -577,8 +582,8 @@ DEFAULT_DB_PASSWORDS = {
 }
 
 
-# Veřejně známé vývojové klíče (sha256, ne hodnota – ta by sama vypadala jako tajemství):
-# klíč účtu `devstoreaccount1` emulátoru Azure Storage (Azurite) veřejně uvedený Microsoftem.
+# Publicly known development keys (sha256, not the value – that would itself look like a secret):
+# the `devstoreaccount1` account key of the Azure Storage emulator (Azurite), published by Microsoft.
 PUBLIC_DEV_KEYS = frozenset({"0011cc25eb4320717494d2703e8cba85743e71b500283c21c8b88147992f9059"})
 
 
@@ -587,7 +592,7 @@ def _is_public_dev_key(value: str) -> bool:
 
 
 def _is_basic_auth(value: str) -> bool:
-    """Base64 z `uživatel:heslo` s neprázdným heslem (tvar `auth` v konfiguraci Dockeru)."""
+    """Base64 of `user:password` with a non-empty password (the `auth` form in Docker config)."""
     try:
         decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True).decode("utf-8")
     except (binascii.Error, UnicodeDecodeError):
@@ -628,9 +633,9 @@ def scan_line(
     *,
     fixture: bool = False,
 ) -> Iterator[SecretMatch]:
-    """Nejvýš jeden nález na řádek; specifická pravidla mají přednost před obecným.
+    """At most one finding per line; specific rules take precedence over the generic one.
 
-    `fixture=True` (testovací data): obecná pravidla se vynechají, jednoznačné formáty platí dál.
+    `fixture=True` (test data): generic rules are skipped, unambiguous formats still apply.
     """
     if any(marker in line for marker in ALLOW_MARKERS):
         return
@@ -651,7 +656,7 @@ def scan_line(
         if value is not None:
             yield SecretMatch(
                 rule=rule.id,
-                kind=_(rule.kind),
+                kind=rule.kind,
                 masked=mask(value),
                 fingerprint=fingerprint(value),
                 path=path,
@@ -670,10 +675,10 @@ def scan_text(text: str, path: str) -> list[SecretMatch]:
     elif lowered.endswith(".har"):
         found.extend(scan_har(text, path))
     fixture = is_fixture_path(path)
-    # surové řádky vždy – i notebook, kdyby se JSON četl jinak než v Jupyteru (nebo vůbec)
+    # always the raw lines – for a notebook too, in case the JSON is read differently than in Jupyter (or not at all)
     seen = {m.fingerprint for m in found}
     for i, line in enumerate(text.splitlines(), start=1):
-        if len(line) > 4000:  # minifikované řádky
+        if len(line) > 4000:  # minified lines
             continue
         for m in scan_line(line, path, i, fixture=fixture):
             if m.fingerprint not in seen:
@@ -692,10 +697,10 @@ def _strings(value: object) -> Iterator[str]:
 
 
 def notebook_text(text: str) -> Iterator[str]:
-    """Řádky zdrojů a textových výstupů buněk Jupyter notebooku (bez obrázků v base64).
+    """Lines of the sources and text outputs of Jupyter notebook cells (without base64 images).
 
-    V surovém JSON jsou uvozovky escapované (`\\"`) a výstupy rozsekané do polí, takže
-    řádková pravidla by tajemství v buňce nenašla.
+    In the raw JSON the quotes are escaped (`\\"`) and outputs are split into arrays, so
+    the line rules would not find a secret in a cell.
     """
     try:
         data = json.loads(text)
@@ -705,9 +710,9 @@ def notebook_text(text: str) -> Iterator[str]:
     for cell in cells if isinstance(cells, list) else []:
         if not isinstance(cell, dict):
             continue
-        # každé pole zvlášť: zdroj, text výstupu, traceback i každý MIME typ jsou samostatné
-        # texty (spojené bez oddělovače by slepily poslední řádek s prvním dalšího, #266);
-        # traceback jsou celé řádky bez `\n` na konci
+        # each array separately: source, output text, traceback and each MIME type are separate
+        # texts (joined without a separator, the last line would stick to the next one's first, #266);
+        # traceback entries are whole lines without a trailing `\n`
         groups = [list(_strings(cell.get("source")))]
         outputs = cell.get("outputs")
         for out in outputs if isinstance(outputs, list) else []:
@@ -729,7 +734,7 @@ def notebook_text(text: str) -> Iterator[str]:
 
 
 def scan_notebook(text: str, path: str) -> list[SecretMatch]:
-    """Notebook se skenuje po buňkách; číslo řádku v JSON nedává smysl, proto 0."""
+    """A notebook is scanned by cells; a line number in the JSON makes no sense, hence 0."""
     fixture = is_fixture_path(path)
     found: list[SecretMatch] = []
     for line in notebook_text(text):
@@ -738,16 +743,16 @@ def scan_notebook(text: str, path: str) -> list[SecretMatch]:
     return found
 
 
-# Binární soubor (spustitelný, .pyc, databáze…): tajemství bývá v tisknutelných úsecích ASCII
-# jako v `strings`. Jedna třída znaků s jedním kvantifikátorem – lineární; dlouhé úseky se
-# krájí na okna s překryvem delším než nejdelší token, aby se tajemství na hranici nerozdělilo.
+# Binary file (executable, .pyc, database…): secrets sit in printable ASCII runs, as with
+# `strings`. One character class with one quantifier – linear; long runs are cut into windows
+# overlapping by more than the longest token, so a secret on a boundary is not split.
 BINARY_RUN = re.compile(rb"[\t\x20-\x7e]{8,}")
 BINARY_WINDOW = 1000
 BINARY_OVERLAP = 300
 
 
 def binary_strings(data: bytes) -> Iterator[str]:
-    """Tisknutelné úseky binárního souboru (aspoň 8 znaků), dlouhé po oknech s překryvem."""
+    """Printable runs of a binary file (at least 8 characters), long ones in overlapping windows."""
     for m in BINARY_RUN.finditer(data):
         run = m.group(0).decode("ascii")
         if len(run) <= BINARY_WINDOW:
@@ -758,7 +763,7 @@ def binary_strings(data: bytes) -> Iterator[str]:
 
 
 def scan_binary(data: bytes, path: str) -> list[SecretMatch]:
-    """Tajemství v tisknutelných úsecích binárního souboru (#266); řádek nedává smysl, proto 0."""
+    """Secrets in printable runs of a binary file (#266); a line number makes no sense, hence 0."""
     if is_skipped_path(path):
         return []
     fixture = is_fixture_path(path)
@@ -790,7 +795,7 @@ HAR_MIN_ENTROPY = 3.0
 
 
 def _har_values(name: str, value: str) -> Iterator[str]:
-    """Hodnoty k posouzení z hlavičky: bez schématu (`Bearer`), cookies po jednotlivých párech."""
+    """Values to judge from a header: without the scheme (`Bearer`), cookies pair by pair."""
     lowered = name.lower()
     if lowered in ("cookie", "set-cookie"):
         pairs = value.split(";") if lowered == "cookie" else value.split(";")[:1]
@@ -836,7 +841,7 @@ def _har_credential(value: str) -> bool:
 
 
 def scan_har(text: str, path: str) -> list[SecretMatch]:
-    """Záznam síťového provozu z prohlížeče (.har): hlavičky Authorization, cookies, API klíče."""
+    """Browser network traffic recording (.har): Authorization headers, cookies, API keys."""
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
@@ -853,7 +858,7 @@ def scan_har(text: str, path: str) -> list[SecretMatch]:
         found.append(
             SecretMatch(
                 rule="har-credential",
-                kind=_("Přihlašovací údaj v záznamu HAR ({header})").format(header=name),
+                kind=f"Credential in a HAR recording ({name})",
                 masked=mask(value),
                 fingerprint=fp,
                 path=path,
@@ -863,7 +868,7 @@ def scan_har(text: str, path: str) -> list[SecretMatch]:
     return found
 
 
-# V diffu historie je HAR rozsekaný po řádcích: `"name": "Authorization",` a pod ním `"value": …`.
+# In a history diff a HAR is split into lines: `"name": "Authorization",` and below it `"value": …`.
 HAR_NAME = re.compile(r'"name"\s*:\s*"([A-Za-z-]+)"')
 HAR_VALUE = re.compile(r'"value"\s*:\s*"((?:[^"\\]|\\.){1,4000})"')
 
@@ -871,7 +876,7 @@ HAR_VALUE = re.compile(r'"value"\s*:\s*"((?:[^"\\]|\\.){1,4000})"')
 def _har_line(
     line: str, path: str, lineno: int, pending: str | None
 ) -> tuple[str | None, list[SecretMatch]]:
-    """Jeden řádek HAR z diffu; vrací hlavičku čekající na hodnotu a nálezy."""
+    """One HAR line from a diff; returns the header awaiting a value and the findings."""
     name_m = HAR_NAME.search(line)
     name = name_m.group(1) if name_m else pending
     if name is None or name.lower() not in HAR_HEADERS:
@@ -886,7 +891,7 @@ def _har_line(
     found = [
         SecretMatch(
             rule="har-credential",
-            kind=_("Přihlašovací údaj v záznamu HAR ({header})").format(header=name),
+            kind=f"Credential in a HAR recording ({name})",
             masked=mask(v),
             fingerprint=fingerprint(v),
             path=path,
@@ -899,7 +904,7 @@ def _har_line(
 
 
 def _notebook_line(line: str) -> str:
-    """Řádek notebooku v diffu je JSON řetězec (`"api_key = \\"…\\"\\n",`) – rozbalí ho."""
+    """A notebook line in a diff is a JSON string (`"api_key = \\"…\\"\\n",`) – unwrap it."""
     stripped = line.strip().rstrip(",")
     if len(stripped) >= 2 and stripped[0] == '"' and stripped[-1] == '"':
         try:
@@ -918,7 +923,7 @@ class HistoryScan:
 
 
 def _header_path(target: str) -> str | None:
-    target = target.rstrip("\t")  # git přidá TAB za názvy s mezerami
+    target = target.rstrip("\t")  # git appends a TAB after names with spaces
     if target == "/dev/null":
         return None
     if target.startswith('"') and target.endswith('"'):
@@ -927,10 +932,10 @@ def _header_path(target: str) -> str | None:
 
 
 def parse_log_patch(lines: Iterable[str]) -> Iterator[SecretMatch]:
-    """Parsuje `git log -p -U0 --format=%x00commit %H %ct` a skenuje přidané řádky.
+    """Parse `git log -p -U0 --format=%x00commit %H %ct` and scan the added lines.
 
-    Hlavičky `---`/`+++` se berou jen mezi `diff --git` a prvním `@@` – přidaný řádek
-    začínající na `++ ` by se jinak spletl s hlavičkou souboru.
+    `---`/`+++` headers are taken only between `diff --git` and the first `@@` – an added line
+    starting with `++ ` would otherwise be mistaken for a file header.
     """
     commit: str | None = None
     commit_ts: int | None = None
@@ -996,9 +1001,9 @@ def _exec(cmd: list[str], timeout: float, env: dict[str, str] | None = None) -> 
     run_process(cmd, timeout=timeout, env=git_env(env))
 
 
-# gitleaks pojmenuje pravidla anglicky (aws-access-token, gcp-api-key…); v nálezu chceme
-# stejný přeložený název jako u vestavěného skeneru (#199). Výslovná tabulka RuleID → vlastní
-# pravidlo: shoda ID nestačí, `github-pat` v gitleaks je klasický `ghp_…`, u nás `github_pat_…`
+# gitleaks has its own rule IDs (aws-access-token, gcp-api-key…); the finding should carry the
+# same name as with the built-in scanner (#199). An explicit RuleID → own rule table: matching
+# IDs are not enough, `github-pat` in gitleaks is the classic `ghp_…`, ours is `github_pat_…`
 # (#213).
 GITLEAKS_RULES = {
     "github-pat": "github-token",
@@ -1017,7 +1022,7 @@ GITLEAKS_RULES = {
     "slack-legacy-bot-token": "slack-token",
     "slack-legacy-workspace-token": "slack-token",
     "slack-webhook-url": "slack-webhook",
-    "anthropic-api-key": "anthropic-key",  # repo-doctor:allow (název pravidla)
+    "anthropic-api-key": "anthropic-key",  # repo-doctor:allow (rule name)
     "anthropic-admin-api-key": "anthropic-key",  # repo-doctor:allow
     "openai-api-key": "openai-key",
     "stripe-access-token": "stripe-key",
@@ -1035,7 +1040,7 @@ GITLEAKS_RULES = {
     "generic-api-key": "generic-secret",
     "hashicorp-tf-api-token": "generic-secret",
 }
-# celé rodiny pravidel gitleaks se stejným významem (gitlab-pat, gitlab-ptt…)
+# whole gitleaks rule families with the same meaning (gitlab-pat, gitlab-ptt…)
 GITLEAKS_FAMILIES = {
     "gitlab-": "gitlab-token",
     "digitalocean-": "digitalocean-token",
@@ -1045,18 +1050,18 @@ GITLEAKS_FAMILIES = {
 
 
 def gitleaks_rule(rule_id: str) -> str | None:
-    """Vlastní pravidlo odpovídající RuleID z gitleaks, None pro neznámé."""
+    """Own rule matching a gitleaks RuleID, None for unknown ones."""
     if rule_id in GITLEAKS_RULES:
         return GITLEAKS_RULES[rule_id]
     return next((own for pre, own in GITLEAKS_FAMILIES.items() if rule_id.startswith(pre)), None)
 
 
 OWN_RULE_IDS = frozenset(r.id for r in RULES)
-# Obecná pravidla (klíčové slovo + entropie, bez pevného formátu) – stejná, jaká se ve
-# fixturách vynechávají. Ostatní pravidla mají jednoznačný formát poskytovatele.
+# Generic rules (keyword + entropy, no fixed format) – the same ones skipped in fixtures.
+# The other rules have an unambiguous provider format.
 GENERIC_RULES = FIXTURE_SKIP_RULES
-# Kde tajemství bývá ukázka (#252): návody, příklady a testy. Nález se nezahazuje, jen má
-# nižší jistotu.
+# Where a secret is usually a sample (#252): guides, examples and tests. The finding is not
+# dropped, it only gets lower confidence.
 EXAMPLE_DIRS = frozenset(
     {
         "doc", "docs", "documentation", "example", "examples", "sample", "samples", "demo",
@@ -1068,12 +1073,12 @@ TEST_FILE = re.compile(r"(?i)^(?:test_.+|.+_test|.+[._-](?:test|spec))\.[a-z0-9]
 
 
 def own_rule(rule_id: str) -> str | None:
-    """Vestavěné pravidlo k nálezu (vlastní ID, nebo RuleID z gitleaks); None pro neznámé."""
+    """Built-in rule for a finding (own ID, or a gitleaks RuleID); None for unknown ones."""
     return rule_id if rule_id in OWN_RULE_IDS else gitleaks_rule(rule_id)
 
 
 def is_example_path(path: str) -> bool:
-    """Soubor v návodu, příkladech nebo testech, nebo text v Markdownu / reStructuredTextu."""
+    """A file in guides, examples or tests, or text in Markdown / reStructuredText."""
     if not path:
         return False
     p = PurePosixPath(path)
@@ -1084,13 +1089,13 @@ def is_example_path(path: str) -> bool:
 
 
 def match_confidence(rule_id: str, path: str) -> Confidence:
-    """Jistota nálezu tajemství (#252), stejná pro gitleaks i vestavěný skener.
+    """Confidence of a secret finding (#252), the same for gitleaks and the built-in scanner.
 
-    Jednoznačný formát poskytovatele (token s prefixem, privátní klíč) je jistý; obecné
-    pravidlo podle klíčového slova a entropie pravděpodobné. V návodu, příkladu nebo testu
-    o stupeň níž – formát poskytovatele ale zůstává aspoň pravděpodobný: skutečný token
-    vložený do README je běžný únik a gitleaks i skener zjevné výmysly už odfiltrovaly.
-    Neznámé pravidlo gitleaks se bere jako obecné.
+    An unambiguous provider format (prefixed token, private key) is certain; a generic
+    keyword-and-entropy rule is likely. In a guide, example or test one level lower – but a
+    provider format stays at least likely: a real token pasted into a README is a common leak,
+    and gitleaks and the scanner have already filtered out obvious fakes.
+    An unknown gitleaks rule is treated as generic.
     """
     own = own_rule(rule_id)
     specific = own is not None and own not in GENERIC_RULES
@@ -1102,15 +1107,16 @@ def match_confidence(rule_id: str, path: str) -> Confidence:
 def merge_gitleaks(
     builtin: Iterable[SecretMatch], found: Iterable[SecretMatch]
 ) -> list[SecretMatch]:
-    """Nálezy gitleaks, které vestavěný skener nemá (#266).
+    """gitleaks findings that the built-in scanner does not have (#266).
 
-    Vestavěný skener běží vždy, takže jeho pravidla platí s gitleaksem i bez něj stejně;
-    gitleaks přidá jen svá další pravidla. Vynechá se:
-    - stejné tajemství (otisk), které už vestavěný skener našel,
-    - nález na stejném řádku (soubor, řádek, commit) jako vestavěné pravidlo, pokud je obecný
-      nebo stejného druhu (neznámé pravidlo gitleaks zůstává: může jít o jiné tajemství) – jinak by `.npmrc`, `.docker/config.json` či Azure měly
-      druhý nález s názvem „Obecné tajemství“; jiný jednoznačný formát na řádku zůstává,
-    - obecné pravidlo ve fixturách, kde ho vestavěný skener také vynechává.
+    The built-in scanner always runs, so its rules apply the same with or without gitleaks;
+    gitleaks only adds its extra rules. Skipped are:
+    - the same secret (fingerprint) the built-in scanner already found,
+    - a finding on the same line (file, line, commit) as a built-in rule if it is generic
+      or of the same kind (an unknown gitleaks rule stays: it may be a different secret) –
+      otherwise `.npmrc`, `.docker/config.json` or Azure would get a second finding named
+      "Generic secret"; another unambiguous format on the line stays,
+    - a generic rule in fixtures, where the built-in scanner skips it too.
     """
     fps: set[str] = set()
     lines: dict[tuple[str, int, str | None], set[str]] = {}
@@ -1133,21 +1139,22 @@ def merge_gitleaks(
 
 
 def gitleaks_kind(rule_id: str) -> str:
-    """Přeložený druh tajemství pro RuleID z gitleaks."""
+    """Secret kind name for a gitleaks RuleID."""
     target = gitleaks_rule(rule_id)
     if target is not None:
-        return _(next(r.kind for r in RULES if r.id == target))
-    return _("Tajemství (pravidlo gitleaks {rule})").format(rule=rule_id)
+        return next(r.kind for r in RULES if r.id == target)
+    return f"Secret (gitleaks rule {rule_id})"
 
 
 def _report_line(
     repo: Path, item: dict[str, object], blobs: dict[tuple[str, str], list[str]]
 ) -> str:
-    """Řádek nálezu: gitleaks pole `Line` nedává (ověřeno na 8.30), čte se tedy sám.
+    """The finding's line: gitleaks does not fill the `Line` field (checked on 8.30), so read it here.
 
-    Bez commitu z pracovního stromu, s commitem ze souboru v tom commitu (`git cat-file`),
-    jinak by `repo-doctor:allow` na commitnutém řádku v historii neplatil (#266). Nejde-li
-    řádek přečíst, vrátí "" a nález zůstane (radši nález navíc než schované tajemství).
+    Without a commit from the working tree, with a commit from the file in that commit
+    (`git cat-file`), otherwise `repo-doctor:allow` on a committed line in history would not
+    apply (#266). If the line cannot be read, return "" and the finding stays (better an extra
+    finding than a hidden secret).
     """
     try:
         number = int(str(item.get("StartLine") or 0))
@@ -1182,13 +1189,13 @@ GITLEAKS_CONFIG = ".gitleaks.toml"
 
 
 def link_farm(repo: Path, farm: Path, files: Iterable[str]) -> list[str]:
-    """Složka `farm` se symlinky na běžné soubory `files` z repa (relativní cesty).
+    """A `farm` folder with symlinks to the regular `files` of the repo (relative paths).
 
-    gitleaks bez gitu (`--no-git`) jinak prochází celý pracovní strom včetně ignorovaných
-    složek (`node_modules`, `build`, `.gradle`, `.venv`…), u velkých rep i desítky minut
-    (#285). Přes symlinky dostane jen soubory, které prochází vestavěný skener. Symlinky
-    a submoduly z repa se nepropojí (gitleaks je nesleduje ani bez farmy), cesta mimo repo
-    taky ne. Vrací propojené cesty."""
+    Without git (`--no-git`) gitleaks otherwise walks the whole working tree including ignored
+    folders (`node_modules`, `build`, `.gradle`, `.venv`…), which takes tens of minutes for
+    large repos (#285). Through the symlinks it only gets the files the built-in scanner walks.
+    Symlinks and submodules from the repo are not linked (gitleaks does not follow them even
+    without the farm), nor is a path outside the repo. Returns the linked paths."""
     import os
     import stat
 
@@ -1197,7 +1204,7 @@ def link_farm(repo: Path, farm: Path, files: Iterable[str]) -> list[str]:
     wanted = list(files)
     config = root / GITLEAKS_CONFIG
     if GITLEAKS_CONFIG not in wanted and config.is_file() and not config.is_symlink():
-        wanted.append(GITLEAKS_CONFIG)  # gitleaks čte konfiguraci z cílové složky
+        wanted.append(GITLEAKS_CONFIG)  # gitleaks reads its configuration from the target folder
     for rel in wanted:
         parts = PurePosixPath(rel).parts
         if not parts or PurePosixPath(rel).is_absolute() or ".." in parts:
@@ -1223,10 +1230,10 @@ def run_gitleaks(
     max_mb: int | None = None,
     files: Iterable[str] | None = None,
 ) -> list[SecretMatch]:
-    """Spustí gitleaks a výsledky okamžitě maskuje. Report jde do soukromého dočasného souboru.
+    """Run gitleaks and mask the results immediately. The report goes to a private temporary file.
 
-    `files` (jen bez historie) omezí sken na tyto soubory repa – sledované a nesledované
-    neignorované, stejně jako vestavěný skener; bez nich gitleaks projde celou složku."""
+    `files` (only without history) limits the scan to these repo files – tracked and untracked
+    non-ignored, same as the built-in scanner; without them gitleaks walks the whole folder."""
     with tempfile.TemporaryDirectory(prefix="repo-doctor-gl-") as tmp:
         report = Path(tmp) / "report.json"
         source = repo
@@ -1254,10 +1261,10 @@ def run_gitleaks(
         if not history:
             cmd.append("--no-git")
         if farm is not None:
-            cmd.append("--follow-symlinks")  # jen symlinky farmy, ty vedou do repa
+            cmd.append("--follow-symlinks")  # only the farm symlinks, which lead into the repo
         if max_mb is not None:
             cmd += ["--max-target-megabytes", str(max_mb)]
-        # gitleaks volá `git log -p` sám – přebijeme filtry/textconv z konfigurace repa
+        # gitleaks runs `git log -p` itself – override filters/textconv from the repo config
         _exec(cmd, timeout, Git(repo).hardening_env())
         try:
             data = json.loads(report.read_text("utf-8") or "[]")
@@ -1268,7 +1275,7 @@ def run_gitleaks(
     for item in data if isinstance(data, list) else []:
         if not isinstance(item, dict):
             continue
-        # gitleaks sám zná jen `gitleaks:allow`; `repo-doctor:allow` platí stejně jako bez něj
+        # gitleaks itself only knows `gitleaks:allow`; `repo-doctor:allow` applies just as without it
         line = item.get("Line") or _report_line(repo, item, blobs)
         context = f"{line}\n{item.get('Match') or ''}"
         if any(marker in context for marker in ALLOW_MARKERS):
@@ -1287,7 +1294,7 @@ def run_gitleaks(
         file = str(item.get("File", ""))
         link = str(item.get("SymlinkFile") or "")
         if farm is not None and link.startswith(f"{farm}/"):
-            file = link[len(str(farm)) + 1 :]  # cesta v repu = cesta symlinku ve farmě
+            file = link[len(str(farm)) + 1 :]  # path in the repo = symlink path in the farm
         else:
             for prefix in dict.fromkeys((str(repo), str(repo.resolve()))):
                 if file.startswith(f"{prefix}/"):
@@ -1306,7 +1313,7 @@ def run_gitleaks(
                 fake=rule_id not in NO_FAKE_FILTER
                 and (
                     is_obvious_fake(secret)
-                    # obecné a neznámé pravidlo gitleaks (stejně jako `match_confidence`)
+                    # generic and unknown gitleaks rules (same as `match_confidence`)
                     or (
                         (own_rule(rule_id) or "generic-secret") in GENERIC_RULES
                         and not_a_generic_secret(secret)

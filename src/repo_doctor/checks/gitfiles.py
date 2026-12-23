@@ -1,7 +1,7 @@
-"""Podezřelé `.gitmodules` a `.gitattributes` (`gitmodules-gitattributes`).
+"""Suspicious `.gitmodules` and `.gitattributes` (`gitmodules-gitattributes`).
 
-Obsah, který může při běžné práci s gitem (klon se submoduly, checkout, diff, merge) vést
-ke spuštění cizího kódu nebo k zápisu mimo repo. Jen čtení, nic se nespouští.
+Content that can lead to running foreign code or writing outside the repo during ordinary git
+work (clone with submodules, checkout, diff, merge). Read-only, nothing is run.
 """
 
 from __future__ import annotations
@@ -12,12 +12,11 @@ from pathlib import PurePosixPath
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.git_config import HARMLESS_MERGE_DRIVERS
 from repo_doctor.gitwrap import GitError
-from repo_doctor.i18n import N_, _
 from repo_doctor.masking import redact_url_credentials
 from repo_doctor.models import Category, Finding, Severity
 
 MAX_FINDINGS = 50
-# vestavěné ovladače gitu bez externího programu (diff jen hlavičky bloků, merge interní)
+# git's built-in drivers without an external program (diff only hunk headers, merge internal)
 BUILTIN_DIFF = {
     "ada", "bash", "bibtex", "cpp", "csharp", "css", "dts", "elixir", "fortran", "fountain",
     "golang", "html", "java", "kotlin", "markdown", "matlab", "objc", "pascal", "perl", "php",
@@ -33,23 +32,23 @@ def _parts(path: str) -> list[str]:
 
 
 def path_problem(path: str) -> str | None:
-    """Proč je cesta (nebo jméno) submodulu nebezpečná, jinak None."""
+    """Why a submodule path (or name) is dangerous, otherwise None."""
     if path.startswith("-"):
-        return _("začíná pomlčkou (git ji může přečíst jako volbu)")
+        return "starts with a dash (git may read it as an option)"
     if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[\\/]", path):
-        return _("je absolutní")
+        return "is absolute"
     parts = _parts(path)
     if ".." in parts:
-        return _("obsahuje „..“ (zápis mimo repo)")
+        return "contains “..” (writes outside the repository)"
     if any(p.lower().rstrip(". ") == ".git" for p in parts):
-        return _("vede do .git (přepis konfigurace nebo hooků)")
+        return "leads into .git (overwrites configuration or hooks)"
     return None
 
 
 @register
 class GitFilesRisks(Check):
     id = "gitmodules-gitattributes"
-    title = N_("Podezřelé .gitmodules a .gitattributes")
+    title = "Suspicious .gitmodules and .gitattributes"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -65,7 +64,7 @@ class GitFilesRisks(Check):
     # -- .gitmodules ------------------------------------------------------
     def _gitmodules(self, repo: RepoContext) -> list[Finding]:
         try:
-            # verze z indexu (jako ji uvidí klon), ne soubor ve stromu – ten může být symlink
+            # the version from the index (as a clone sees it), not the file in the tree – that may be a symlink
             out = repo.git.run("config", "--blob", ":.gitmodules", "--null", "--list", check=False)
         except GitError:
             return []
@@ -82,9 +81,9 @@ class GitFilesRisks(Check):
                 if problem:
                     out_findings.append(
                         self.finding(
-                            _("Submodul „{name}“: {what} {value} {problem}.").format(
+                            "Submodule “{name}”: {what} {value} {problem}.".format(
                                 name=name,
-                                what=_("jméno") if what == "name" else _("cesta"),
+                                what="name" if what == "name" else "path",
                                 value=value,
                                 problem=problem,
                             ),
@@ -99,9 +98,7 @@ class GitFilesRisks(Check):
                 severity, message = url_problem
                 out_findings.append(
                     self.finding(
-                        _("Submodul „{name}“: URL {url} – {problem}.").format(
-                            name=name, url=redact_url_credentials(url), problem=message
-                        ),
+                        f"Submodule “{name}”: URL {redact_url_credentials(url)} – {message}.",
                         severity=severity,
                         path=".gitmodules",
                         key=f"gitmodules:url:{name}",
@@ -111,11 +108,11 @@ class GitFilesRisks(Check):
             if update.startswith("!"):
                 out_findings.append(
                     self.finding(
-                        _(
-                            "Submodul „{name}“: update = {value} – vlastní příkaz při "
-                            "`git submodule update` (git ho z .gitmodules nepřebírá, "
-                            "ale někdo ho může chtít nastavit ručně)."
-                        ).format(name=name, value=update),
+                        (
+                            f"Submodule “{name}”: update = {update} – a custom command for "
+                            "`git submodule update` (git does not take it from .gitmodules, "
+                            "but someone may want you to configure it by hand)."
+                        ),
                         path=".gitmodules",
                         key=f"gitmodules:update:{name}",
                     )
@@ -148,17 +145,11 @@ class GitFilesRisks(Check):
                 seen.add((kind, driver))
                 defined, entries = _driver_config(repo, kind, driver)
                 if kind == "merge" and _harmless_merge(driver, entries):
-                    continue  # `merge=ours` s ovladačem `true`: git nic cizího nespustí
+                    continue  # `merge=ours` with the `true` driver: git runs nothing foreign
                 if defined:
-                    message = _(
-                        "{attr}={driver}: ovladač je nastavený v konfiguraci gitu ({where}) "
-                        "a git ho spustí při {when}"
-                    )
+                    message = "{attr}={driver}: the driver is set in the git configuration ({where}) and git runs it on {when}"
                 else:
-                    message = _(
-                        "{attr}={driver}: vlastní ovladač; sám nic nespustí, dokud ho někdo "
-                        "nenastaví v konfiguraci gitu – nenastavuj ho podle návodu z cizího repa"
-                    )
+                    message = "{attr}={driver}: a custom driver; it runs nothing until someone sets it in the git configuration – do not set it up following instructions from someone else's repository"
                 out.append(
                     self.finding(
                         message.format(
@@ -175,20 +166,20 @@ class GitFilesRisks(Check):
 
 def _when(kind: str) -> str:
     return {
-        "filter": _("checkoutu a přidání souborů"),
-        "diff": _("diffu"),
-        "merge": _("merge"),
+        "filter": "checkout and when adding files",
+        "diff": "diff",
+        "merge": "merge",
     }[kind]
 
 
 def _driver_config(
     repo: RepoContext, kind: str, driver: str
 ) -> tuple[str | None, list[tuple[str, str | None]]]:
-    """Nastavení ovladače v lokální a globální konfiguraci.
+    """Driver settings in the local and global configuration.
 
-    Vrací rozsah, kde je ovladač nastavený (první z `local`, `global`, jinak None), a všechny
-    jeho příkazové volby z obou rozsahů. `--local`/`--global` čtou jen daný soubor, takže je
-    neovlivní neutralizace přes `-c`."""
+    Returns the scope where the driver is set (first of `local`, `global`, otherwise None) and all
+    its command options from both scopes. `--local`/`--global` read only the given file, so
+    neutralisation via `-c` does not affect them."""
     pattern = (
         "^" + re.escape(f"{kind}.{driver}.") + "(clean|smudge|process|command|textconv|driver)$"
     )
@@ -209,9 +200,9 @@ def _driver_config(
 
 
 def _harmless_merge(driver: str, entries: list[tuple[str, str | None]]) -> bool:
-    """Ovladač merge nastavený jen jako `driver = true`/`false` (#273), nic jiného.
+    """Merge driver set only as `driver = true`/`false` (#273), nothing else.
 
-    Nenastavený ovladač výjimku nemá (hlásí se jako LOW: návod z repa by ho mohl nastavit)."""
+    An unset driver gets no exception (reported as LOW: instructions in the repo could set it)."""
     return bool(entries) and all(
         key == f"merge.{driver.lower()}.driver" and value in HARMLESS_MERGE_DRIVERS
         for key, value in entries
@@ -223,9 +214,12 @@ def _url_problem(url: str) -> tuple[Severity, str] | None:
         return None
     low = url.lower()
     if url.startswith("-"):
-        return Severity.HIGH, _("začíná pomlčkou, git ji může předat jako volbu (spuštění příkazu)")
+        return Severity.HIGH, "starts with a dash, git may pass it on as an option (runs a command)"
     if low.startswith("ext::"):
-        return Severity.HIGH, _("protokol ext:: spouští libovolný příkaz")
+        return Severity.HIGH, "the ext:: protocol runs an arbitrary command"
     if low.startswith("file://") or url.startswith("/"):
-        return Severity.MEDIUM, _("místní soubor (file://) – klon čte z disku mimo repo")
+        return (
+            Severity.MEDIUM,
+            "local file (file://) – the clone reads from disk outside the repository",
+        )
     return None

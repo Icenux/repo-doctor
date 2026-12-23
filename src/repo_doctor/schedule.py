@@ -1,7 +1,7 @@
-"""Plánovaný sken přes **uživatelský** systemd timer (nic jako root).
+"""Scheduled scan via a **user** systemd timer (nothing as root).
 
-`~/.config/systemd/user/repo-doctor.{service,timer}` spouští `repo-doctor scan --scheduled`.
-Bez systemd (Termux, macOS…) se plánování neinstaluje a vypíše se řádek pro cron.
+`~/.config/systemd/user/repo-doctor.{service,timer}` runs `repo-doctor scan --scheduled`.
+Without systemd (Termux, macOS…) no schedule is installed and a cron line is printed instead.
 """
 
 from __future__ import annotations
@@ -16,8 +16,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from repo_doctor.i18n import _
-
 Interval = Literal["daily", "weekly"]
 UNIT = "repo-doctor"
 Runner = Callable[[list[str]], "subprocess.CompletedProcess[str]"]
@@ -25,7 +23,7 @@ _TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
 class ScheduleError(Exception):
-    """Plánování nejde nastavit; zpráva je pro uživatele."""
+    """Scheduling cannot be set up; the message is meant for the user."""
 
 
 def unit_dir() -> Path:
@@ -38,7 +36,7 @@ def executable() -> str:
     found = shutil.which("repo-doctor")
     if found:
         return found
-    if getattr(sys, "frozen", False):  # sestavená aplikace: sys.executable je přímo binárka
+    if getattr(sys, "frozen", False):  # built application: sys.executable is the binary itself
         return sys.executable
     return f"{sys.executable} -m repo_doctor"
 
@@ -62,9 +60,7 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def parse_time(value: str) -> tuple[int, int]:
     m = _TIME.match(value.strip())
     if not m:
-        raise ScheduleError(
-            _("neplatný čas {value!r} – zadej HH:MM v rozsahu 00:00–23:59").format(value=value)
-        )
+        raise ScheduleError(f"invalid time {value!r} – enter HH:MM in the range 00:00–23:59")
     return int(m.group(1)), int(m.group(2))
 
 
@@ -77,16 +73,12 @@ def parse_calendar(value: str | None) -> tuple[Interval, str] | None:
 
 
 def describe(value: str | None) -> str:
-    """Čitelný popis rozvrhu timeru (`týdně v pondělí 08:00`)."""
+    """Readable description of the timer schedule (`weekly on Monday at 08:00`)."""
     parsed = parse_calendar(value)
     if parsed is None:
         return value or "?"
     interval, time = parsed
-    return (
-        _("týdně v pondělí {time}").format(time=time)
-        if interval == "weekly"
-        else _("denně {time}").format(time=time)
-    )
+    return f"weekly on Monday at {time}" if interval == "weekly" else f"daily at {time}"
 
 
 def on_calendar(interval: Interval, time: str) -> str:
@@ -103,7 +95,7 @@ def cron_line(interval: Interval, time: str) -> str:
 
 def service_text() -> str:
     return (
-        "[Unit]\n" + _("Description=repo-doctor – plánovaný sken repozitářů\n\n") + "[Service]\n"
+        "[Unit]\n" + "Description=repo-doctor – scheduled repository scan\n\n" + "[Service]\n"
         "Type=oneshot\n"
         f"ExecStart={executable()} scan --scheduled\n"
         "Nice=10\n"
@@ -113,7 +105,7 @@ def service_text() -> str:
 
 def timer_text(interval: Interval, time: str) -> str:
     return (
-        "[Unit]\n" + _("Description=repo-doctor – plánovaný sken repozitářů\n\n") + "[Timer]\n"
+        "[Unit]\n" + "Description=repo-doctor – scheduled repository scan\n\n" + "[Timer]\n"
         f"OnCalendar={on_calendar(interval, time)}\n"
         "Persistent=true\n"
         "RandomizedDelaySec=10min\n\n"
@@ -126,14 +118,11 @@ def install(
     interval: Interval = "weekly", time: str = "08:00", runner: Runner | None = None
 ) -> list[Path]:
     if interval not in ("daily", "weekly"):
-        raise ScheduleError(_("interval musí být daily nebo weekly"))
+        raise ScheduleError("interval must be daily or weekly")
     run = runner or _run
     if not systemd_available(run):
         raise ScheduleError(
-            _(
-                "Uživatelský systemd tu není k dispozici – plánování se nenainstaluje. "
-                "Do crontab -e můžeš přidat:\n  {line}"
-            ).format(line=cron_line(interval, time))
+            f"User systemd is not available here – scheduling will not be installed. You can add this to crontab -e:\n  {cron_line(interval, time)}"
         )
     directory = unit_dir()
     directory.mkdir(parents=True, exist_ok=True)

@@ -1,5 +1,5 @@
-"""Kvalita a zdraví projektu: testy, lint, verze runtime, projektové dokumenty, aktualizační
-bot a funkčnost odkazů v README. Vše se zjišťuje ze souborů, nic se nespouští."""
+"""Project quality and health: tests, lint, runtime versions, project documents, update
+bot and working links in the README. Everything is read from files, nothing is executed."""
 
 from __future__ import annotations
 
@@ -12,13 +12,14 @@ from urllib.parse import unquote
 from repo_doctor.checks import task_runners
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.task_runners import TaskResolver
-from repo_doctor.czech import count
 from repo_doctor.ecosystem import Ecosystem
 from repo_doctor.eol import runtime_eol, suggested_runtime
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity
+from repo_doctor.words import count
 
-SOURCE_MIN = 5  # pod tímto počtem zdrojáků je repo skript/hračka a kontroly kódu mlčí
+SOURCE_MIN = (
+    5  # below this number of source files the repo is a script/toy and code checks stay silent
+)
 MAX_LINKS = 25
 
 _SOURCE_EXT: dict[Ecosystem, tuple[str, ...]] = {
@@ -56,7 +57,7 @@ def _sources(repo: RepoContext, eco: Ecosystem) -> list[str]:
 def _has_tests(repo: RepoContext) -> bool:
     if any(_is_test(f) and not _is_vendored(f) for f in repo.tracked_files):
         return True
-    # Rust má testy často přímo ve zdrojácích
+    # Rust often has tests directly in the source files
     for f in repo.tracked_files:
         if f.endswith(".rs"):
             text = repo.read_text(f)
@@ -66,7 +67,7 @@ def _has_tests(repo: RepoContext) -> bool:
 
 
 def _code_ecosystems(repo: RepoContext) -> list[Ecosystem]:
-    """Ekosystémy s dost zdrojáky na to, aby se kontroly kódu vyplatily."""
+    """Ecosystems with enough source files for code checks to be worthwhile."""
     return [e for e in _SOURCE_EXT if e in repo.ecosystems and len(_sources(repo, e)) >= SOURCE_MIN]
 
 
@@ -77,7 +78,7 @@ def _text(repo: RepoContext, *names: str) -> str:
 @register
 class TestsMissing(Check):
     id = "tests-missing"
-    title = N_("Projekt bez testů")
+    title = "Project without tests"
     severity = Severity.LOW
     category = Category.MAINTENANCE
 
@@ -88,10 +89,8 @@ class TestsMissing(Check):
         total = sum(len(_sources(repo, e)) for e in ecos)
         return [
             self.finding(
-                _("Je tu {files}, ale žádné testy (adresář tests/, test_*.py, *.test.ts…).").format(
-                    files=count(
-                        total, _("zdrojový soubor"), _("zdrojové soubory"), _("zdrojových souborů")
-                    )
+                "There are {files} but no tests (a tests/ directory, test_*.py, *.test.ts…).".format(
+                    files=count(total, "source file", "source files")
                 ),
                 key="tests",
                 files=total,
@@ -122,7 +121,7 @@ _REUSED = re.compile(r"^\s*(uses:\s*\./|include:|extends:|workflow_call)", re.MU
 @register
 class TestsNotInCi(Check):
     id = "tests-not-in-ci"
-    title = N_("Testy existují, ale CI je nespouští")
+    title = "Tests exist but CI does not run them"
     severity = Severity.LOW
     category = Category.MAINTENANCE
 
@@ -140,9 +139,9 @@ class TestsNotInCi(Check):
         for path in ci:
             text = repo.read_text(path)
             if text is None or _TEST_CMD.search(text) or _REUSED.search(text):
-                return []  # nečitelné nebo složené z jiných souborů → nehádáme
+                return []  # unreadable or composed of other files → no guessing
             texts.append(text)
-        # testy spouštěné nepřímo: `make cíl`, `npm run skript`, `just recept` (jen čtení souborů)
+        # tests run indirectly: `make target`, `npm run script`, `just recipe` (reading files only)
         resolver = TaskResolver(
             repo.tracked_set,
             lambda rel: repo.read_text(rel, limit_kb=task_runners.MAX_KB),
@@ -152,7 +151,7 @@ class TestsNotInCi(Check):
             return []
         return [
             self.finding(
-                _("Repo má testy, ale v CI konfiguraci není žádný příkaz, který je spouští."),
+                "The repo has tests, but no command in the CI configuration runs them.",
                 path=ci[0],
                 key="ci-tests",
             )
@@ -195,14 +194,14 @@ BIOME_JSON = """\
 @register
 class LintConfigMissing(Check):
     id = "lint-config-missing"
-    title = N_("Chybí konfigurace linteru nebo formátovače")
+    title = "Linter or formatter configuration missing"
     severity = Severity.LOW
     category = Category.MAINTENANCE
     fixable = True
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """Konfigurace bez závislostí v repu: `ruff.toml` (Python) a `biome.json` (Node) –
-        oba nástroje mají výchozí pravidla vestavěná, soubor nic neimportuje."""
+        """Configuration without dependencies in the repo: `ruff.toml` (Python) and `biome.json` (Node) –
+        both tools have built-in default rules, the file imports nothing."""
         keys = {f.key for f in findings}
         changes = []
         if "python" in keys:
@@ -227,13 +226,11 @@ class LintConfigMissing(Check):
             return None
         return Patch(
             check_id=self.id,
-            title=_("Konfigurace linteru a formátovače"),
+            title="Linter and formatter configuration",
             summary=", ".join(c.path for c in changes),
             changes=changes,
             notes=[
-                _(
-                    "Nástroj spustíš jako ruff check / ruff format (Python) a biome check (Node); do CI nebo pre-commitu ho přidej podle zvyklostí projektu."
-                )
+                "Run the tool as ruff check / ruff format (Python) and biome check (Node); add it to CI or pre-commit the way the project does things."
             ],
         )
 
@@ -249,9 +246,7 @@ class LintConfigMissing(Check):
         ):
             findings.append(
                 self.finding(
-                    _(
-                        "Python projekt bez konfigurace linteru či formátovače (ruff, flake8, black…)."
-                    ),
+                    "Python project without a linter or formatter configuration (ruff, flake8, black…).",
                     key="python",
                 )
             )
@@ -262,9 +257,7 @@ class LintConfigMissing(Check):
         ):
             findings.append(
                 self.finding(
-                    _(
-                        "Node projekt bez konfigurace linteru či formátovače (eslint, prettier, biome)."
-                    ),
+                    "Node project without a linter or formatter configuration (eslint, prettier, biome).",
                     key="node",
                 )
             )
@@ -286,7 +279,7 @@ _FROM_RUNTIME = {
 
 
 def _runtime_hint(repo: RepoContext, kind: str) -> str | None:
-    """Verze jazyka, kterou projekt už používá v Dockerfile (např. `FROM python:3.12-slim`)."""
+    """Language version the project already uses in its Dockerfile (e.g. `FROM python:3.12-slim`)."""
     for path in repo.tracked_files:
         if path.rsplit("/", 1)[-1].lower().startswith("dockerfile"):
             m = _FROM_RUNTIME[kind].search(repo.read_text(path) or "")
@@ -298,13 +291,13 @@ def _runtime_hint(repo: RepoContext, kind: str) -> str | None:
 @register
 class RuntimeUnpinned(Check):
     id = "runtime-unpinned"
-    title = N_("Nepřipnutá verze jazyka")
+    title = "Language version not pinned"
     severity = Severity.LOW
     category = Category.MAINTENANCE
-    fixable = True  # jen chybějící pin; verze bez podpory (EOL) je ruční krok
+    fixable = True  # only a missing pin; an unsupported (EOL) version is a manual step
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """`.python-version` / `.nvmrc` s verzí z Dockerfile, jinak s doporučenou řadou."""
+        """`.python-version` / `.nvmrc` with the version from the Dockerfile, otherwise the recommended series."""
         today = repo.now.date()
         changes = []
         parts = []
@@ -324,13 +317,11 @@ class RuntimeUnpinned(Check):
             return None
         return Patch(
             check_id=self.id,
-            title=_("Připnout verzi jazyka"),
+            title="Pin the language version",
             summary=", ".join(parts),
             changes=changes,
             notes=[
-                _(
-                    "Zkontroluj, že verze odpovídá té, na které projekt vyvíjíš a testuješ (verze z Dockerfile, jinak nejnovější řada s podporou, která je venku aspoň rok, u Node LTS)."
-                )
+                "Check that the version matches the one you develop and test the project on (the version from the Dockerfile, otherwise the newest supported series out for at least a year, LTS for Node)."
             ],
         )
 
@@ -347,10 +338,7 @@ class RuntimeUnpinned(Check):
         ):
             findings.append(
                 self.finding(
-                    _(
-                        "Není určená podporovaná verze Pythonu "
-                        "(requires-python, .python-version nebo .tool-versions)."
-                    ),
+                    "No supported Python version is declared (requires-python, .python-version or .tool-versions).",
                     key="python",
                     fixable=True,
                 )
@@ -360,9 +348,7 @@ class RuntimeUnpinned(Check):
         ):
             findings.append(
                 self.finding(
-                    _(
-                        "Není určená verze Node.js (engines v package.json, .nvmrc nebo .tool-versions)."
-                    ),
+                    "No Node.js version is declared (engines in package.json, .nvmrc or .tool-versions).",
                     key="node",
                     fixable=True,
                 )
@@ -371,7 +357,7 @@ class RuntimeUnpinned(Check):
         return findings
 
     def _eol(self, repo: RepoContext) -> list[Finding]:
-        """Připnutá verze jazyka, která už nemá podporu (přibalená tabulka, bez sítě)."""
+        """A pinned language version that is no longer supported (bundled table, no network)."""
         out: list[Finding] = []
         today = repo.now.date()
         for kind, label in (("python", "Python"), ("node", "Node.js")):
@@ -381,10 +367,8 @@ class RuntimeUnpinned(Check):
                     continue
                 out.append(
                     self.finding(
-                        _(
-                            "{path} připíná {lang} {series}, který od {date} nedostává bezpečnostní opravy."
-                        ).format(path=path, lang=label, series=hit[0], date=hit[1].isoformat()),
-                        title=_("Verze jazyka bez podpory"),
+                        f"{path} pins {label} {hit[0]}, which has not received security fixes since {hit[1].isoformat()}.",
+                        title="Unsupported language version",
                         severity=Severity.MEDIUM,
                         path=path,
                         key=f"{kind}-eol:{path}",
@@ -392,7 +376,7 @@ class RuntimeUnpinned(Check):
                         series=hit[0],
                     )
                 )
-                break  # jedna připnutá verze na jazyk stačí
+                break  # one pinned version per language is enough
         return out
 
 
@@ -404,12 +388,12 @@ _MISE = {
     "python": re.compile(r"""^\s*python\s*=\s*["']([0-9][^"']*)["']""", re.M),
     "node": re.compile(r"""^\s*node\s*=\s*["']v?([0-9][^"']*)["']""", re.M),
 }
-# engines.node jen s jednou řadou (`16`, `16.x`, `^16.2`, `~16`), rozsahy `>=` se nehodnotí
+# engines.node only with a single series (`16`, `16.x`, `^16.2`, `~16`), `>=` ranges are not rated
 _ENGINES_NODE = re.compile(r"^[\^~]?v?(\d+)(?:\.(?:x|\d+))*(?:\.x)?$")
 
 
 def _runtime_pins(repo: RepoContext, kind: str) -> Iterator[tuple[str, str]]:
-    """(soubor, verze) připnutých verzí jazyka v kořeni repa."""
+    """(file, version) of pinned language versions in the repo root."""
 
     def first(path: str) -> str:
         lines = (repo.read_text(path) or "").strip().splitlines()
@@ -457,7 +441,7 @@ def _has_file(repo: RepoContext, prefixes: tuple[str, ...], dirs: tuple[str, ...
 @register
 class ProjectDocsMissing(Check):
     id = "project-docs-missing"
-    title = N_("Chybí projektové dokumenty")
+    title = "Project documents missing"
     severity = Severity.LOW
     category = Category.MAINTENANCE
 
@@ -470,18 +454,14 @@ class ProjectDocsMissing(Check):
         ):
             findings.append(
                 self.finding(
-                    _(
-                        "Repo má tagy (poslední {tag}), ale žádný CHANGELOG ani poznámky k vydání."
-                    ).format(tag=tag[0]),
+                    f"The repo has tags (latest {tag[0]}) but no CHANGELOG or release notes.",
                     key="changelog",
                 )
             )
         if repo.visibility == "public" and not _has_file(repo, ("security",), dirs):
             findings.append(
                 self.finding(
-                    _(
-                        "Veřejné repo bez SECURITY.md: nahlašovatelé zranitelností nevědí, kam psát."
-                    ),
+                    "Public repo without SECURITY.md: people who find a vulnerability do not know where to report it.",
                     key="security",
                 )
             )
@@ -489,8 +469,8 @@ class ProjectDocsMissing(Check):
         if len(authors) >= 3 and not _has_file(repo, ("contributing",), dirs):
             findings.append(
                 self.finding(
-                    _("Do repa přispívá {people}, ale chybí CONTRIBUTING.").format(
-                        people=count(len(authors), _("člověk"), _("lidé"), _("lidí"))
+                    "{people} contribute to the repo, but there is no CONTRIBUTING.".format(
+                        people=count(len(authors), "person", "people")
                     ),
                     key="contributing",
                 )
@@ -532,7 +512,9 @@ _DEPENDABOT_ECOSYSTEMS = (
     (re.compile(r"(^|/)[^/]+\.csproj$"), "nuget"),
     (re.compile(r"(^|/)pubspec\.yaml$"), "pub"),
 )
-MAX_BOT_DIRS = 10  # víc adresářů s manifesty: jen kořen a nejmělčí, zbytek ručně
+MAX_BOT_DIRS = (
+    10  # more directories with manifests: only the root and the shallowest, the rest by hand
+)
 RENOVATE_JSON = """\
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
@@ -542,13 +524,13 @@ RENOVATE_JSON = """\
 
 
 def dependabot_yaml(tracked: list[str]) -> str:
-    """`.github/dependabot.yml` pro manifesty v repu (týdně, i GitHub Actions)."""
+    """`.github/dependabot.yml` for the manifests in the repo (weekly, GitHub Actions too)."""
     entries: list[tuple[str, str]] = []
     for path in sorted(tracked, key=lambda p: (p.count("/"), p)):
         if _is_vendored(path) or "/node_modules/" in f"/{path}":
             continue
         if any(ord(ch) < 0x20 or ch == "\x7f" for ch in path):
-            continue  # název z cizího repa se do YAML nevkládá, nejde-li ho bezpečně zapsat
+            continue  # a name from someone else's repo is not put into YAML unless it can be written safely
         for pattern, eco in _DEPENDABOT_ECOSYSTEMS:
             if pattern.search(path):
                 folder = "/" + path.rsplit("/", 1)[0] if "/" in path else "/"
@@ -559,12 +541,12 @@ def dependabot_yaml(tracked: list[str]) -> str:
     entries = [(e, d) for e, d in entries if not (e == "pip" and ("uv", d) in entries)]
     if any(p.startswith(".github/workflows/") for p in tracked):
         entries.append(("github-actions", "/"))
-    lines = [_("# repo-doctor: týdenní aktualizace závislostí"), "version: 2", "updates:"]
+    lines = ["# repo-doctor: weekly dependency updates", "version: 2", "updates:"]
     for eco, folder in entries:
         lines += [
             f"  - package-ecosystem: {json.dumps(eco)}",
-            # JSON řetězec je platný YAML skalár v uvozovkách: `"`, `\\` ani `#` z názvu
-            # adresáře nic nevloží
+            # A JSON string is a valid quoted YAML scalar: `"`, `\\` or `#` from the directory
+            # name inject nothing
             f"    directory: {json.dumps(folder, ensure_ascii=False)}",
             "    schedule:",
             '      interval: "weekly"',
@@ -575,27 +557,25 @@ def dependabot_yaml(tracked: list[str]) -> str:
 @register
 class DependencyBotMissing(Check):
     id = "dependency-bot-missing"
-    title = N_("Bez automatických aktualizací závislostí")
+    title = "No automated dependency updates"
     severity = Severity.LOW
     category = Category.MAINTENANCE
     fixable = True
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """Dependabot u rep na GitHubu, Renovate jinde (Forgejo, GitLab, vlastní server)."""
+        """Dependabot for repos on GitHub, Renovate elsewhere (Forgejo, GitLab, own server)."""
         if not findings:
             return None
         github = any("github.com" in url for url in repo.git.remotes().values())
         if github:
             path, content = ".github/dependabot.yml", dependabot_yaml(repo.tracked_files)
-            note = _("Dependabot zapne GitHub sám, jakmile soubor dorazí na výchozí větev.")
+            note = "GitHub turns Dependabot on by itself once the file reaches the default branch."
         else:
             path, content = "renovate.json", RENOVATE_JSON
-            note = _(
-                "Renovate musí na hostingu běžet (aplikace Renovate, Forgejo/GitLab runner nebo vlastní instance) – soubor jen určuje pravidla."
-            )
+            note = "Renovate has to run on the host (the Renovate app, a Forgejo/GitLab runner or your own instance) – the file only sets the rules."
         return Patch(
             check_id=self.id,
-            title=_("Automatické aktualizace závislostí"),
+            title="Automatic dependency updates",
             summary=path,
             changes=[
                 FileChange(path=path, action="create", content=content, old=repo.read_text(path))
@@ -613,17 +593,14 @@ class DependencyBotMissing(Check):
             return []
         return [
             self.finding(
-                _(
-                    "Repo má závislosti, ale žádný Dependabot ani Renovate, "
-                    "takže aktualizace a bezpečnostní opravy hlídá jen člověk."
-                ),
+                "The repo has dependencies but neither Dependabot nor Renovate, so updates and security fixes depend on a human remembering.",
                 key="bot",
             )
         ]
 
 
-# README je cizí vstup: všechno je omezené (délka štítku, cíle, řádku, souboru, počtu odkazů),
-# aby žádný vzor nemohl projít celý soubor znovu pro každou závorku.
+# The README is foreign input: everything is limited (label, target, line, file length, link count),
+# so that no pattern can go through the whole file again for every bracket.
 README_MAX_KB = 256
 README_MAX_LINE = 1000
 README_MAX_CANDIDATES = 500
@@ -634,7 +611,7 @@ _SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#)")
 @register
 class ReadmeLinksBroken(Check):
     id = "readme-links-broken"
-    title = N_("Rozbité odkazy v README")
+    title = "Broken links in README"
     severity = Severity.LOW
     category = Category.MAINTENANCE
 
@@ -662,9 +639,7 @@ class ReadmeLinksBroken(Check):
                 if not self._exists(repo, target):
                     findings.append(
                         self.finding(
-                            _("Odkaz na „{target}“ vede na soubor, který v repu není.").format(
-                                target=target[:200]
-                            ),
+                            f'The link to "{target[:200]}" leads to a file that is not in the repo.',
                             path=readme,
                             key=f"link:{readme}:{target}",
                         )
@@ -675,7 +650,7 @@ class ReadmeLinksBroken(Check):
 
     @staticmethod
     def _links(text: str) -> Iterator[str]:
-        """Cíle odkazů po řádcích, mimo bloky kódu (``` a ~~~); řádky jsou zpracované jen jednou."""
+        """Link targets by line, outside code blocks (``` and ~~~); each line is processed only once."""
         fence: str | None = None
         for line in text.splitlines():
             marker = line.lstrip()[:3]
@@ -687,7 +662,7 @@ class ReadmeLinksBroken(Check):
 
     @staticmethod
     def _local_target(raw: str) -> str | None:
-        """Cesta uvnitř repa z odkazu; `None` pro URL, kotvy, absolutní a ven mířící cesty."""
+        """Path inside the repo from a link; `None` for URLs, anchors, absolute and outward paths."""
         if _SCHEME.match(raw) or "\\" in raw:
             return None
         path = unquote(raw.split("#", 1)[0].split("?", 1)[0])
@@ -704,8 +679,8 @@ class ReadmeLinksBroken(Check):
 
     @staticmethod
     def _exists(repo: RepoContext, target: str) -> bool:
-        """Existence podle seznamu souborů (sledované i nesledované neignorované), bez disku:
-        cíl odkazu je text z cizího README a čtenáři na hostingu uvidí jen to, co je v gitu."""
+        """Existence by the file list (tracked and untracked non-ignored), without the disk:
+        the link target is text from a foreign README and readers on the hosting see only what is in git."""
         files = repo.all_files
         if target in repo.all_files_set:
             return True

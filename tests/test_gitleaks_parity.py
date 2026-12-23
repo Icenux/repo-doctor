@@ -1,4 +1,4 @@
-"""Nálezy s gitleaksem a s vestavěným skenerem se shodují (#213)."""
+"""Findings with gitleaks and with the built-in scanner match (#213)."""
 
 from __future__ import annotations
 
@@ -19,15 +19,15 @@ from tests.helpers import run
 @pytest.mark.parametrize(
     ("rule", "own"),
     [
-        ("github-pat", "github-token"),  # klasický ghp_…, ne github_pat_…
+        ("github-pat", "github-token"),  # classic ghp_…, not github_pat_…
         ("github-fine-grained-pat", "github-pat"),
         ("github-oauth", "github-token"),
         ("aws-access-token", "aws-access-key"),
         ("gitlab-ptt", "gitlab-token"),
         ("slack-webhook-url", "slack-webhook"),
         ("generic-api-key", "generic-secret"),
-        ("neco-noveho", None),
-        ("github-neco", None),  # rodina se nehádá podle prefixu
+        ("something-new", None),
+        ("github-something", None),  # the family is not guessed from the prefix
     ],
 )
 def test_gitleaks_rule_table(rule: str, own: str | None) -> None:
@@ -58,8 +58,8 @@ def test_both_scanners_find_the_same(tmp_path: Path, monkeypatch: pytest.MonkeyP
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write(".env", f"GITHUB_TOKEN={token}\nDATABASE_URL={db}\n").commit()
     builtin = run("secrets-tree", rb.path)
-    assert {f.kind for f in builtin} == {"GitHub token", "Connection string s heslem"}
-    # výchozí pravidla gitleaks heslo v connection stringu nehledají
+    assert {f.kind for f in builtin} == {"GitHub token", "Connection string with a password"}
+    # the default gitleaks rules do not look for a password in a connection string
     leak = {
         "RuleID": "github-pat",
         "File": str(rb.path) + "/.env",
@@ -79,11 +79,11 @@ def test_both_scanners_find_the_same(tmp_path: Path, monkeypatch: pytest.MonkeyP
         (".env.*", "/.env.production", True),
         ("node_modules", "node_modules/", True),
         ("node_modules/", "/node_modules/", True),
-        ("node_modules/", "node_modules", False),  # jen složky ≠ i soubory
-        ("/.env", ".env", False),  # kořen nepokrývá podsložky
+        ("node_modules/", "node_modules", False),  # directories only ≠ files too
+        ("/.env", ".env", False),  # the root does not cover subdirectories
         ("config/.env", "/.env", False),
         ("!.env", "/.env", False),
-        ("[ab].env", "/a.env", False),  # složitější vzory neposuzujeme
+        ("[ab].env", "/a.env", False),  # we do not judge more complex patterns
     ],
 )
 def test_ignore_covers(have: str, new: str, covered: bool) -> None:
@@ -94,4 +94,4 @@ def test_append_skips_covered_ignore_pattern() -> None:
     change = FileChange(path=".gitignore", action="append", content="/.env\n", header="# x")
     assert change.result(".env\n") == ".env\n"
     other = FileChange(path="notes.txt", action="append", content="/.env\n")
-    assert other.result(".env\n") == ".env\n\n/.env\n"  # jen ignore soubory
+    assert other.result(".env\n") == ".env\n\n/.env\n"  # ignore files only

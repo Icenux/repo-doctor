@@ -1,6 +1,6 @@
-"""Asynchronní HTTP klient: omezený souběh, cache s TTL a ETagem, stránkování, rate-limit.
+"""Async HTTP client: limited concurrency, cache with TTL and ETag, pagination, rate limit.
 
-Nikdy neloguje ani necachuje hlavičky (tedy ani tokeny). Chyby nesou jen URL bez query.
+Never logs or caches headers (so no tokens either). Errors carry only the URL without the query.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from typing import Any
 import httpx
 
 from repo_doctor import __version__, netpolicy
-from repo_doctor.i18n import _
 from repo_doctor.masking import redact
 from repo_doctor.paths import ensure_private_dir
 
@@ -36,17 +35,17 @@ class HttpError(Exception):
     ) -> None:
         self.status = status
         self.url = url.split("?", 1)[0]
-        # zpráva hostingu z těla chyby (např. proč organizace token odmítla), redigovaná
+        # hosting message from the error body (e.g. why the organization rejected the token), redacted
         self.detail = redact(detail)
         super().__init__(redact(message))
 
 
 class AuthError(HttpError):
-    """401 – neplatný nebo expirovaný token."""
+    """401 – invalid or expired token."""
 
 
 class ForbiddenError(HttpError):
-    """403 – token nemá oprávnění."""
+    """403 – the token lacks permission."""
 
 
 class NotFoundError(HttpError):
@@ -54,15 +53,15 @@ class NotFoundError(HttpError):
 
 
 class RateLimitError(HttpError):
-    """Vyčerpaný rate-limit a čekání by trvalo příliš dlouho."""
+    """Rate limit exhausted and waiting would take too long."""
 
 
 class UnavailableError(HttpError):
-    """Instance nedostupná (síť, TLS, timeout, 5xx)."""
+    """Instance unavailable (network, TLS, timeout, 5xx)."""
 
 
 class InsecureHostError(HttpError):
-    """Požadavek přes nešifrovaný http na host, který není v `allow_http_hosts`."""
+    """Request over unencrypted http to a host that is not in `allow_http_hosts`."""
 
 
 @dataclass
@@ -75,7 +74,7 @@ class CachedResponse:
 
 
 class ResponseCache:
-    """Cache odpovědí v paměti a volitelně na disku (JSON soubory, práva 0600)."""
+    """Response cache in memory and optionally on disk (JSON files, mode 0600)."""
 
     def __init__(self, directory: Path | None = None) -> None:
         self.directory = directory
@@ -117,8 +116,8 @@ class ResponseCache:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(json.dumps(entry.__dict__))
             tmp.replace(file)
-        except OSError as err:  # pragma: no cover - cache je jen optimalizace
-            log.debug("cache nelze zapsat: %s", err)
+        except OSError as err:  # pragma: no cover - the cache is only an optimisation
+            log.debug("cannot write cache: %s", err)
 
 
 SENSITIVE_HEADERS = ("authorization", "private-token", "job-token", "cookie")
@@ -142,7 +141,7 @@ def _parse_link_next(header: str | None) -> str | None:
 
 
 def _error_detail(resp: httpx.Response) -> str:
-    """Zpráva z těla chyby API (`message`), zkrácená; prázdná, pokud tělo není JSON."""
+    """Message from the API error body (`message`), shortened; empty if the body is not JSON."""
     try:
         body = resp.json()
     except ValueError:
@@ -181,8 +180,8 @@ class HttpClient:
         self.namespace = namespace
         self.cache = cache or ResponseCache()
         self.ttl = ttl
-        # True = odpověď z mezipaměti se nevrací bez dotazu (ETag ji levně ověří), ukládá se dál;
-        # sken jednoho repa chce čerstvý stav hostingu (#300)
+        # True = a cached response is not returned without a request (the ETag checks it cheaply),
+        # it is still stored; a scan of a single repo wants fresh hosting state (#300)
         self.revalidate = False
         self.max_rate_wait = max_rate_wait
         self._sleep = sleep
@@ -199,18 +198,16 @@ class HttpClient:
         )
 
     async def _guard_credentials(self, request: httpx.Request) -> None:
-        """Přihlašovací hlavičky smí odejít jen na origin hostingu (ne po přesměrování jinam).
+        """Credential headers may only go to the hosting origin (not elsewhere after a redirect).
 
-        httpx při přesměrování na cizí origin maže jen `Authorization`, ne např. GitLabí
-        `PRIVATE-TOKEN` – proto to hlídáme sami u každého požadavku.
+        On a redirect to a foreign origin httpx strips only `Authorization`, not e.g. GitLab's
+        `PRIVATE-TOKEN` – so we guard it ourselves on every request.
         """
         if request.url.scheme == "http" and not netpolicy.policy().allows_host(request.url.host):
-            # Nešifrovaný http jen na hosty z `allow_http_hosts` – platí i pro přesměrování,
-            # takže token ani jiná data nikdy neodejdou po http jinam.
+            # Unencrypted http only to hosts from `allow_http_hosts` – this applies to redirects too,
+            # so neither the token nor other data ever leave over http elsewhere.
             raise InsecureHostError(
-                _("http://{host} není v allow_http_hosts – nešifrované spojení odmítnuto").format(
-                    host=request.url.host
-                ),
+                f"http://{request.url.host} is not in allow_http_hosts – unencrypted connection refused",
                 url=str(request.url),
             )
         if self._origin is not None and _origin(request.url) != self._origin:
@@ -241,11 +238,11 @@ class HttpClient:
                     resp = await self._client.request(method, url, headers=headers, content=content)
             except httpx.TimeoutException as err:
                 raise UnavailableError(
-                    _("časový limit při dotazu na {url}").format(url=url.split("?")[0]), url=url
+                    "timeout while requesting {url}".format(url=url.split("?")[0]), url=url
                 ) from err
             except httpx.HTTPError as err:
                 raise UnavailableError(
-                    _("nedostupné: {error} ({url})").format(
+                    "unavailable: {error} ({url})".format(
                         error=type(err).__name__, url=url.split("?")[0]
                     ),
                     url=url,
@@ -255,7 +252,7 @@ class HttpClient:
                 return resp
             if wait > self.max_rate_wait or attempts > 2:
                 raise RateLimitError(
-                    _("vyčerpaný rate-limit (další pokus za {wait:.0f} s)").format(wait=wait),
+                    f"rate limit exhausted (next attempt in {wait:.0f} s)",
                     status=resp.status_code,
                     url=url,
                 )
@@ -291,27 +288,26 @@ class HttpClient:
             return
         short = url.split("?")[0]
         if status == 401:
-            raise AuthError(_("neplatný nebo expirovaný token (401)"), status=status, url=url)
+            raise AuthError("invalid or expired token (401)", status=status, url=url)
         if status == 403:
             detail = _error_detail(resp)
             raise ForbiddenError(
-                _("přístup odepřen (403) – {short}").format(short=short)
-                + (f": {detail}" if detail else ""),
+                f"access denied (403) – {short}" + (f": {detail}" if detail else ""),
                 status=status,
                 url=url,
                 detail=detail,
             )
         if status == 404:
-            # `detail` (zpráva API) jen pro kód, do textu chyby nepatří – 404 je běžný stav
+            # `detail` (API message) is only for code, it does not belong in the error text – 404 is a normal state
             raise NotFoundError(
-                _("nenalezeno (404) – {short}").format(short=short),
+                f"not found (404) – {short}",
                 status=status,
                 url=url,
                 detail=_error_detail(resp),
             )
         if status >= 500:
             raise UnavailableError(
-                _("chyba serveru {status} – {short}").format(status=status, short=short),
+                f"server error {status} – {short}",
                 status=status,
                 url=url,
             )
@@ -329,7 +325,7 @@ class HttpClient:
         json_body: Any = None,
         ttl: float | None = None,
     ) -> tuple[Any, str | None]:
-        """Vrátí (tělo, url další stránky). Odpovědi se cachují podle TTL a revalidují ETagem."""
+        """Return (body, next page url). Responses are cached by TTL and revalidated with the ETag."""
         full = self._url(url)
         if params:
             full = str(httpx.URL(full).copy_merge_params(dict(params)))
@@ -356,7 +352,7 @@ class HttpClient:
             body = resp.json() if resp.content else None
         except ValueError as err:
             raise HttpError(
-                _("neplatná JSON odpověď – {url}").format(url=full.split("?")[0]), url=full
+                "invalid JSON response – {url}".format(url=full.split("?")[0]), url=full
             ) from err
         link_next = _parse_link_next(resp.headers.get("link"))
         if ttl > 0:
@@ -385,7 +381,7 @@ class HttpClient:
         items_key: str | None = None,
         ttl: float | None = None,
     ) -> list[Any]:
-        """Projde stránky podle hlavičky Link (rel="next")."""
+        """Walk the pages following the Link header (rel="next")."""
         items: list[Any] = []
         next_url: str | None = url
         next_params = params
@@ -402,6 +398,6 @@ class HttpClient:
                 and self._origin is not None
                 and _origin(httpx.URL(link)) != self._origin
             ):
-                break  # stránkování mimo hosting nenásledujeme
+                break  # we do not follow pagination off the hosting
             next_url, next_params = link, None
         return items

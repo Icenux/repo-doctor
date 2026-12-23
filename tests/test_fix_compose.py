@@ -1,4 +1,4 @@
-"""Opravy, které sahají na stejný soubor, se v jedné léčbě skládají (#192)."""
+"""Fixes that touch the same file are combined in one treatment (#192)."""
 
 from __future__ import annotations
 
@@ -40,13 +40,13 @@ def test_env_committed_and_gitignore_missing_compose(tmp_path: Path, reverse: bo
     assert result.unchanged == []
     ignore = git(rb.path, "show", f"{result.branch}:.gitignore")
     lines = {line.strip() for line in ignore.splitlines()}
-    assert ".env" in lines and "__pycache__/" in lines  # obojí, v libovolném pořadí
+    assert ".env" in lines and "__pycache__/" in lines  # both, in any order
     assert len([line for line in ignore.splitlines() if line.strip() == ".env"]) == 1
 
 
 def test_precommit_and_prepush_compose(tmp_path: Path) -> None:
     rb = _repo_without_gitignore(tmp_path)
-    rb.git("remote", "add", "origin", "https://git.example.ts.net/nekdo/proj.git")
+    rb.git("remote", "add", "origin", "https://git.example.ts.net/someone/proj.git")
     found = [f for f in _findings(rb.path) if f.check_id in {"precommit-missing", "prepush-guard"}]
     patches = [
         p
@@ -60,11 +60,11 @@ def test_precommit_and_prepush_compose(tmp_path: Path) -> None:
     assert cfg.count("repos:") == 1 and "gitleaks" in cfg
     from repo_doctor.checks.prepush import precommit_protects
 
-    assert precommit_protects(cfg)  # blok hlídače se připojil k vygenerovanému souboru
+    assert precommit_protects(cfg)  # the guard block was appended to the generated file
 
 
 def test_existing_file_is_not_merged(tmp_path: Path) -> None:
-    # soubor, který už je v HEAD, `create` dál nepřepisuje ani nedoplňuje
+    # a file that is already in HEAD is not overwritten or extended by `create`
     change = FileChange(path=".gitignore", action="create", content="a\nb\n")
     assert change.result("x\n") == "x\n"
     assert change.result("x\n", created_in_batch=True) == "x\n\na\nb\n"
@@ -81,7 +81,7 @@ def test_fix_without_change_is_reported(tmp_path: Path) -> None:
     patches = [
         Patch(
             check_id="gitignore-incomplete",
-            title="Doplnit .gitignore",
+            title="Update .gitignore",
             summary="",
             changes=[FileChange(path=".gitignore", action="append", content=".env")],
         ),
@@ -94,6 +94,6 @@ def test_fix_without_change_is_reported(tmp_path: Path) -> None:
     ]
     result = apply(Git(rb.path), patches, today=TODAY)
     assert [c for c, _ in result.commits] == ["readme-missing"]
-    assert result.unchanged == [("gitignore-incomplete", "Doplnit .gitignore")]
+    assert result.unchanged == [("gitignore-incomplete", "Update .gitignore")]
     note = unchanged_note(result)
-    assert note is not None and "Doplnit .gitignore (gitignore-incomplete)" in note
+    assert note is not None and "Update .gitignore (gitignore-incomplete)" in note

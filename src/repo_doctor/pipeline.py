@@ -1,12 +1,14 @@
-"""Průběh CI jako graf jobů: závislosti (`needs`) z workflow a rozložení do sloupců.
+"""CI run as a job graph: dependencies (`needs`) from the workflow and layout into columns.
 
-Čistá logika bez UI a sítě. Hosting dodá joby (`CIJob`); GitHub závislosti nevrací, proto se čtou
-z workflow souboru na commitu PR (`attach_needs`, jen `yaml.safe_load`, nic se nespouští).
-`layout` rozdělí joby po workflow/pipeline a každou skupinu do sloupců:
+Pure logic without UI or network. The hosting provides jobs (`CIJob`); GitHub does not return
+dependencies, so they are read from the workflow file at the PR commit (`attach_needs`, only
+`yaml.safe_load`, nothing is executed). `layout` splits jobs by workflow/pipeline and each group
+into columns:
 
-- jsou-li závislosti: sloupec = nejdelší cesta, zdroje se posunou co nejblíž svým následníkům
-  (kratší spojnice) a nadbytečné hrany (přímá, i když vede cesta přes jiné joby) se vynechají;
-- jinak podle stage (GitLab), a bez obojího je jediný sloupec.
+- with dependencies: column = longest path, sources move as close to their successors as
+  possible (shorter connectors) and redundant edges (a direct one when a path through other jobs
+  also exists) are left out;
+- otherwise by stage (GitLab), and without either there is a single column.
 """
 
 from __future__ import annotations
@@ -23,14 +25,16 @@ MAX_WORKFLOW_BYTES = 256 * 1024
 
 @dataclass
 class Graph:
-    """Jedna skupina jobů (workflow / pipeline) připravená k vykreslení."""
+    """One group of jobs (workflow / pipeline) ready to be drawn."""
 
     title: str
     jobs: list[CIJob]
-    columns: list[list[int]] = field(default_factory=list)  # indexy do `jobs`
-    column_titles: list[str] = field(default_factory=list)  # např. názvy stages; jinak prázdné
-    edges: list[tuple[int, int]] = field(default_factory=list)  # zdroj → cíl, sousední sloupce
-    long_edges: list[tuple[int, int]] = field(default_factory=list)  # přes víc sloupců, nekreslí se
+    columns: list[list[int]] = field(default_factory=list)  # indices into `jobs`
+    column_titles: list[str] = field(default_factory=list)  # e.g. stage names; otherwise empty
+    edges: list[tuple[int, int]] = field(default_factory=list)  # source → target, adjacent columns
+    long_edges: list[tuple[int, int]] = field(
+        default_factory=list
+    )  # across several columns, not drawn
 
     def column_of(self, index: int) -> int:
         for i, col in enumerate(self.columns):
@@ -39,11 +43,11 @@ class Graph:
         raise ValueError(index)
 
 
-# ---------------------------------------------------------------------------- závislosti z YAML
+# ------------------------------------------------------------------------ dependencies from YAML
 
 
 def parse_needs(text: str) -> dict[str, tuple[str, list[str]]]:
-    """`{id jobu: (zobrazený název, [id jobů, na kterých závisí])}` z workflow YAML."""
+    """`{job id: (display name, [ids of jobs it depends on])}` from workflow YAML."""
     try:
         data = yaml.safe_load(text)
     except (yaml.YAMLError, RecursionError, ValueError, TypeError, MemoryError):
@@ -67,19 +71,19 @@ def parse_needs(text: str) -> dict[str, tuple[str, list[str]]]:
 
 
 def _belongs(api_name: str, label: str) -> bool:
-    """Patří job z API (`test (3.12)`, `caller / inner`) k jobu `label` z YAML?"""
+    """Does a job from the API (`test (3.12)`, `caller / inner`) belong to job `label` from YAML?"""
     return api_name == label or api_name.startswith((f"{label} (", f"{label} / "))
 
 
 def attach_needs(jobs: list[CIJob], read: Callable[[str], str | None]) -> None:
-    """Doplní `needs` jobům podle jejich workflow souboru (`read(cesta)` vrací text nebo None)."""
+    """Fill in `needs` of jobs from their workflow file (`read(path)` returns text or None)."""
     for path in dict.fromkeys(j.workflow_path for j in jobs if j.workflow_path):
         text = read(path)
         if not text or len(text) > MAX_WORKFLOW_BYTES:
             continue
         spec = parse_needs(text)
         mine = [j for j in jobs if j.workflow_path == path]
-        owner: dict[str, str] = {}  # název jobu z API → id v YAML (nejdelší shoda vyhrává)
+        owner: dict[str, str] = {}  # job name from API → id in YAML (longest match wins)
         for job in mine:
             best = ""
             for job_id, (name, _needs) in spec.items():
@@ -91,12 +95,12 @@ def attach_needs(jobs: list[CIJob], read: Callable[[str], str | None]) -> None:
                 job.needs += [m.name for m in mine if owner.get(m.name) == need_id]
 
 
-# ---------------------------------------------------------------------------- rozložení
+# ---------------------------------------------------------------------------- layout
 
 
 def _levels(n: int, preds: list[set[int]]) -> list[int]:
     level = [0] * n
-    state = [0] * n  # 0 nenavštíveno, 1 rozpracováno (cyklus se ignoruje), 2 hotovo
+    state = [0] * n  # 0 unvisited, 1 in progress (cycles are ignored), 2 done
 
     def visit(i: int) -> int:
         if state[i] == 2:
@@ -114,7 +118,7 @@ def _levels(n: int, preds: list[set[int]]) -> list[int]:
 
 
 def _reduce(n: int, preds: list[set[int]]) -> list[set[int]]:
-    """Odstraní hrany, které už vyplývají z cesty přes jiné joby (tranzitivní redukce)."""
+    """Remove edges already implied by a path through other jobs (transitive reduction)."""
     ancestors: list[set[int] | None] = [None] * n
 
     def anc(i: int, seen: frozenset[int] = frozenset()) -> set[int]:
@@ -135,7 +139,7 @@ def _reduce(n: int, preds: list[set[int]]) -> list[set[int]]:
 
 
 def build(jobs: list[CIJob], title: str = "") -> Graph:
-    """Sloupce a hrany jedné skupiny jobů."""
+    """Columns and edges of one group of jobs."""
     n = len(jobs)
     index = {j.name: i for i, j in enumerate(jobs)}
     preds = [{index[d] for d in j.needs if d in index and d != j.name} for j in jobs]
@@ -146,7 +150,7 @@ def build(jobs: list[CIJob], title: str = "") -> Graph:
         for d, ps in enumerate(preds):
             for p in ps:
                 succs[p].add(d)
-        for i in sorted(range(n), key=lambda k: -level[k]):  # jen směrem doprava, k následníkům
+        for i in sorted(range(n), key=lambda k: -level[k]):  # only to the right, towards successors
             if succs[i]:
                 level[i] = max(level[i], min(level[s] for s in succs[i]) - 1)
         used = sorted(set(level))
@@ -168,7 +172,7 @@ def build(jobs: list[CIJob], title: str = "") -> Graph:
 
 
 def layout(jobs: list[CIJob]) -> list[Graph]:
-    """Graf pro každý workflow / pipeline zvlášť, v pořadí prvního výskytu."""
+    """A graph for each workflow / pipeline separately, in order of first appearance."""
     groups: dict[str, list[CIJob]] = {}
     for job in jobs:
         groups.setdefault(job.workflow, []).append(job)

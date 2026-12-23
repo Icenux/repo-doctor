@@ -6,7 +6,7 @@ finds security and hygiene problems, produces a clear report and can **safely** 
 fixes – always as commits on a new branch that you review yourself – and, on request,
 push them, open a PR/MR and merge it.
 
-![Dashboard / triage](docs/screenshots/triaz.svg)
+![Dashboard / triage](docs/screenshots/triage.svg)
 
 📖 **[User guide (wiki)](https://github.com/Icenux/repo-doctor/wiki)**: all screens with screenshots, checks, configuration and FAQ.
 
@@ -487,85 +487,84 @@ An invalid or conflicting mapping is reported at startup with a clear error
 
 ## Checks
 
-The documentation of each check is in `docs/checks/<id>.md` (Czech) and in English in
-[`docs/checks/en/`](docs/checks/en/) (`repo-doctor explain <id>` shows the one in the interface language).
+The documentation of each check is in [`docs/checks/<id>.md`](docs/checks/) (`repo-doctor explain <id>` shows it).
 
 | ID | Category | Severity | Automatic fix | Network / host |
 |---|---|---|---|---|
-| [`autorun-files`](docs/checks/en/autorun-files.md) | Security | MED |  |  |
-| [`ci-security`](docs/checks/en/ci-security.md) | Security | MED | ✓ |  |
-| [`code-risks`](docs/checks/en/code-risks.md) | Security | MED |  |  |
-| [`compose-risks`](docs/checks/en/compose-risks.md) | Security | MED | ✓ |  |
-| [`deps-install-scripts`](docs/checks/en/deps-install-scripts.md) | Security | LOW |  |  |
-| [`deps-lock-drift`](docs/checks/en/deps-lock-drift.md) | Security | MED |  |  |
-| [`deps-lockfile-missing`](docs/checks/en/deps-lockfile-missing.md) | Security | MED |  |  |
-| [`deps-vulnerable`](docs/checks/en/deps-vulnerable.md) | Security | HIGH | ✓ | network |
-| [`docker-hygiene`](docs/checks/en/docker-hygiene.md) | Security | MED | ✓ |  |
-| [`email-exposure`](docs/checks/en/email-exposure.md) | Security | MED | ✓ | network |
-| [`env-committed`](docs/checks/en/env-committed.md) | Security | HIGH | ✓ |  |
-| [`git-config-risks`](docs/checks/en/git-config-risks.md) | Security | MED |  |  |
-| [`gitmodules-gitattributes`](docs/checks/en/gitmodules-gitattributes.md) | Security | MED |  |  |
-| [`iac-risks`](docs/checks/en/iac-risks.md) | Security | MED |  |  |
-| [`js-risks`](docs/checks/en/js-risks.md) | Security | MED |  |  |
-| [`personal-data`](docs/checks/en/personal-data.md) | Security | LOW |  |  |
-| [`prepush-guard`](docs/checks/en/prepush-guard.md) | Security | LOW | ✓ |  |
-| [`public-sensitive`](docs/checks/en/public-sensitive.md) | Security | HIGH |  | network |
-| [`python-risks`](docs/checks/en/python-risks.md) | Security | MED |  |  |
-| [`secrets-history`](docs/checks/en/secrets-history.md) | Security | HIGH |  |  |
-| [`secrets-tree`](docs/checks/en/secrets-tree.md) | Security | HIGH |  |  |
-| [`shell-risks`](docs/checks/en/shell-risks.md) | Security | MED |  |  |
-| [`unsigned-commits`](docs/checks/en/unsigned-commits.md) | Security | LOW |  |  |
-| [`trojan-source`](docs/checks/en/trojan-source.md) | Security | MED |  |  |
-| [`supply-chain`](docs/checks/en/supply-chain.md) | Security | MED |  |  |
-| [`broken-symlinks`](docs/checks/en/broken-symlinks.md) | Maintenance | LOW |  |  |
-| [`case-collisions`](docs/checks/en/case-collisions.md) | Maintenance | MED |  |  |
-| [`ci-missing`](docs/checks/en/ci-missing.md) | Maintenance | LOW | ✓ |  |
-| [`committed-artifacts`](docs/checks/en/committed-artifacts.md) | Maintenance | MED | ✓ |  |
-| [`conflict-markers`](docs/checks/en/conflict-markers.md) | Maintenance | MED |  |  |
-| [`dependency-bot-missing`](docs/checks/en/dependency-bot-missing.md) | Maintenance | LOW | ✓ |  |
-| [`deps-outdated`](docs/checks/en/deps-outdated.md) | Maintenance | LOW |  | network |
-| [`deps-unmaintained`](docs/checks/en/deps-unmaintained.md) | Maintenance | MED |  | network |
-| [`deps-unpinned`](docs/checks/en/deps-unpinned.md) | Maintenance | LOW |  |  |
-| [`disk-usage`](docs/checks/en/disk-usage.md) | Maintenance | LOW |  |  |
-| [`gitignore-incomplete`](docs/checks/en/gitignore-incomplete.md) | Maintenance | MED | ✓ |  |
-| [`gitignore-missing`](docs/checks/en/gitignore-missing.md) | Maintenance | MED | ✓ |  |
-| [`large-files`](docs/checks/en/large-files.md) | Maintenance | MED |  |  |
-| [`lfs-not-applied`](docs/checks/en/lfs-not-applied.md) | Maintenance | MED |  |  |
-| [`license-compat`](docs/checks/en/license-compat.md) | Maintenance | LOW |  | network |
-| [`license-missing`](docs/checks/en/license-missing.md) | Maintenance | LOW | ✓ |  |
-| [`line-endings`](docs/checks/en/line-endings.md) | Maintenance | LOW | ✓ |  |
-| [`lint-config-missing`](docs/checks/en/lint-config-missing.md) | Maintenance | LOW | ✓ |  |
-| [`precommit-missing`](docs/checks/en/precommit-missing.md) | Maintenance | LOW | ✓ |  |
-| [`project-docs-missing`](docs/checks/en/project-docs-missing.md) | Maintenance | LOW |  |  |
-| [`readme-links-broken`](docs/checks/en/readme-links-broken.md) | Maintenance | LOW |  |  |
-| [`readme-missing`](docs/checks/en/readme-missing.md) | Maintenance | LOW | ✓ |  |
-| [`runtime-unpinned`](docs/checks/en/runtime-unpinned.md) | Maintenance | LOW | ✓ |  |
-| [`scan-incomplete`](docs/checks/en/scan-incomplete.md) | Maintenance (Security for security checks) | LOW (MEDIUM for security checks) |  |  |
-| [`tests-missing`](docs/checks/en/tests-missing.md) | Maintenance | LOW |  |  |
-| [`tests-not-in-ci`](docs/checks/en/tests-not-in-ci.md) | Maintenance | LOW |  |  |
-| [`default-branch-behind`](docs/checks/en/default-branch-behind.md) | Git state | LOW |  |  |
-| [`detached-head`](docs/checks/en/detached-head.md) | Git state | LOW |  |  |
-| [`duplicate-clone`](docs/checks/en/duplicate-clone.md) | Git state | LOW |  |  |
-| [`no-remote`](docs/checks/en/no-remote.md) | Git state | MED |  |  |
-| [`stale-branches`](docs/checks/en/stale-branches.md) | Git state | LOW |  |  |
-| [`stashes`](docs/checks/en/stashes.md) | Git state | LOW |  |  |
-| [`submodule-state`](docs/checks/en/submodule-state.md) | Git state | MED |  |  |
-| [`uncommitted`](docs/checks/en/uncommitted.md) | Git state | LOW |  |  |
-| [`unpushed`](docs/checks/en/unpushed.md) | Git state | MED |  |  |
-| [`unsafe-ownership`](docs/checks/en/unsafe-ownership.md) | Git state | LOW |  |  |
-| [`forge-access`](docs/checks/en/forge-access.md) | Hosting | MED |  | host |
-| [`forge-actions-settings`](docs/checks/en/forge-actions-settings.md) | Hosting | MED |  | host |
-| [`forge-archived-active`](docs/checks/en/forge-archived-active.md) | Hosting | MED |  | host |
-| [`forge-branch-rules`](docs/checks/en/forge-branch-rules.md) | Hosting | MED |  | host |
-| [`forge-ci-failing`](docs/checks/en/forge-ci-failing.md) | Hosting | MED |  | host |
-| [`forge-mirror-drift`](docs/checks/en/forge-mirror-drift.md) | Hosting | LOW |  | host |
-| [`forge-no-branch-protection`](docs/checks/en/forge-no-branch-protection.md) | Hosting | LOW |  | host |
-| [`forge-security-alerts`](docs/checks/en/forge-security-alerts.md) | Hosting | HIGH |  | host |
-| [`forge-security-features`](docs/checks/en/forge-security-features.md) | Hosting | MED |  | host |
-| [`forge-stale-prs`](docs/checks/en/forge-stale-prs.md) | Hosting | LOW |  | host |
-| [`forge-unknown-remote`](docs/checks/en/forge-unknown-remote.md) | Hosting | MED |  | host |
+| [`autorun-files`](docs/checks/autorun-files.md) | Security | MED |  |  |
+| [`ci-security`](docs/checks/ci-security.md) | Security | MED | ✓ |  |
+| [`code-risks`](docs/checks/code-risks.md) | Security | MED |  |  |
+| [`compose-risks`](docs/checks/compose-risks.md) | Security | MED | ✓ |  |
+| [`deps-install-scripts`](docs/checks/deps-install-scripts.md) | Security | LOW |  |  |
+| [`deps-lock-drift`](docs/checks/deps-lock-drift.md) | Security | MED |  |  |
+| [`deps-lockfile-missing`](docs/checks/deps-lockfile-missing.md) | Security | MED |  |  |
+| [`deps-vulnerable`](docs/checks/deps-vulnerable.md) | Security | HIGH | ✓ | network |
+| [`docker-hygiene`](docs/checks/docker-hygiene.md) | Security | MED | ✓ |  |
+| [`email-exposure`](docs/checks/email-exposure.md) | Security | MED | ✓ | network |
+| [`env-committed`](docs/checks/env-committed.md) | Security | HIGH | ✓ |  |
+| [`git-config-risks`](docs/checks/git-config-risks.md) | Security | MED |  |  |
+| [`gitmodules-gitattributes`](docs/checks/gitmodules-gitattributes.md) | Security | MED |  |  |
+| [`iac-risks`](docs/checks/iac-risks.md) | Security | MED |  |  |
+| [`js-risks`](docs/checks/js-risks.md) | Security | MED |  |  |
+| [`personal-data`](docs/checks/personal-data.md) | Security | LOW |  |  |
+| [`prepush-guard`](docs/checks/prepush-guard.md) | Security | LOW | ✓ |  |
+| [`public-sensitive`](docs/checks/public-sensitive.md) | Security | HIGH |  | network |
+| [`python-risks`](docs/checks/python-risks.md) | Security | MED |  |  |
+| [`secrets-history`](docs/checks/secrets-history.md) | Security | HIGH |  |  |
+| [`secrets-tree`](docs/checks/secrets-tree.md) | Security | HIGH |  |  |
+| [`shell-risks`](docs/checks/shell-risks.md) | Security | MED |  |  |
+| [`unsigned-commits`](docs/checks/unsigned-commits.md) | Security | LOW |  |  |
+| [`trojan-source`](docs/checks/trojan-source.md) | Security | MED |  |  |
+| [`supply-chain`](docs/checks/supply-chain.md) | Security | MED |  |  |
+| [`broken-symlinks`](docs/checks/broken-symlinks.md) | Maintenance | LOW |  |  |
+| [`case-collisions`](docs/checks/case-collisions.md) | Maintenance | MED |  |  |
+| [`ci-missing`](docs/checks/ci-missing.md) | Maintenance | LOW | ✓ |  |
+| [`committed-artifacts`](docs/checks/committed-artifacts.md) | Maintenance | MED | ✓ |  |
+| [`conflict-markers`](docs/checks/conflict-markers.md) | Maintenance | MED |  |  |
+| [`dependency-bot-missing`](docs/checks/dependency-bot-missing.md) | Maintenance | LOW | ✓ |  |
+| [`deps-outdated`](docs/checks/deps-outdated.md) | Maintenance | LOW |  | network |
+| [`deps-unmaintained`](docs/checks/deps-unmaintained.md) | Maintenance | MED |  | network |
+| [`deps-unpinned`](docs/checks/deps-unpinned.md) | Maintenance | LOW |  |  |
+| [`disk-usage`](docs/checks/disk-usage.md) | Maintenance | LOW |  |  |
+| [`gitignore-incomplete`](docs/checks/gitignore-incomplete.md) | Maintenance | MED | ✓ |  |
+| [`gitignore-missing`](docs/checks/gitignore-missing.md) | Maintenance | MED | ✓ |  |
+| [`large-files`](docs/checks/large-files.md) | Maintenance | MED |  |  |
+| [`lfs-not-applied`](docs/checks/lfs-not-applied.md) | Maintenance | MED |  |  |
+| [`license-compat`](docs/checks/license-compat.md) | Maintenance | LOW |  | network |
+| [`license-missing`](docs/checks/license-missing.md) | Maintenance | LOW | ✓ |  |
+| [`line-endings`](docs/checks/line-endings.md) | Maintenance | LOW | ✓ |  |
+| [`lint-config-missing`](docs/checks/lint-config-missing.md) | Maintenance | LOW | ✓ |  |
+| [`precommit-missing`](docs/checks/precommit-missing.md) | Maintenance | LOW | ✓ |  |
+| [`project-docs-missing`](docs/checks/project-docs-missing.md) | Maintenance | LOW |  |  |
+| [`readme-links-broken`](docs/checks/readme-links-broken.md) | Maintenance | LOW |  |  |
+| [`readme-missing`](docs/checks/readme-missing.md) | Maintenance | LOW | ✓ |  |
+| [`runtime-unpinned`](docs/checks/runtime-unpinned.md) | Maintenance | LOW | ✓ |  |
+| [`scan-incomplete`](docs/checks/scan-incomplete.md) | Maintenance (Security for security checks) | LOW (MEDIUM for security checks) |  |  |
+| [`tests-missing`](docs/checks/tests-missing.md) | Maintenance | LOW |  |  |
+| [`tests-not-in-ci`](docs/checks/tests-not-in-ci.md) | Maintenance | LOW |  |  |
+| [`default-branch-behind`](docs/checks/default-branch-behind.md) | Git state | LOW |  |  |
+| [`detached-head`](docs/checks/detached-head.md) | Git state | LOW |  |  |
+| [`duplicate-clone`](docs/checks/duplicate-clone.md) | Git state | LOW |  |  |
+| [`no-remote`](docs/checks/no-remote.md) | Git state | MED |  |  |
+| [`stale-branches`](docs/checks/stale-branches.md) | Git state | LOW |  |  |
+| [`stashes`](docs/checks/stashes.md) | Git state | LOW |  |  |
+| [`submodule-state`](docs/checks/submodule-state.md) | Git state | MED |  |  |
+| [`uncommitted`](docs/checks/uncommitted.md) | Git state | LOW |  |  |
+| [`unpushed`](docs/checks/unpushed.md) | Git state | MED |  |  |
+| [`unsafe-ownership`](docs/checks/unsafe-ownership.md) | Git state | LOW |  |  |
+| [`forge-access`](docs/checks/forge-access.md) | Hosting | MED |  | host |
+| [`forge-actions-settings`](docs/checks/forge-actions-settings.md) | Hosting | MED |  | host |
+| [`forge-archived-active`](docs/checks/forge-archived-active.md) | Hosting | MED |  | host |
+| [`forge-branch-rules`](docs/checks/forge-branch-rules.md) | Hosting | MED |  | host |
+| [`forge-ci-failing`](docs/checks/forge-ci-failing.md) | Hosting | MED |  | host |
+| [`forge-mirror-drift`](docs/checks/forge-mirror-drift.md) | Hosting | LOW |  | host |
+| [`forge-no-branch-protection`](docs/checks/forge-no-branch-protection.md) | Hosting | LOW |  | host |
+| [`forge-security-alerts`](docs/checks/forge-security-alerts.md) | Hosting | HIGH |  | host |
+| [`forge-security-features`](docs/checks/forge-security-features.md) | Hosting | MED |  | host |
+| [`forge-stale-prs`](docs/checks/forge-stale-prs.md) | Hosting | LOW |  | host |
+| [`forge-unknown-remote`](docs/checks/forge-unknown-remote.md) | Hosting | MED |  | host |
 
-Details for each check: `repo-doctor explain <id>` or [`docs/checks/en/`](docs/checks/en/).
+Details for each check: `repo-doctor explain <id>` or [`docs/checks/`](docs/checks/).
 
 ## Configuration
 
@@ -640,13 +639,12 @@ writes = []               # enabled write tools: "fix_branch" | "allowlist" | "s
 check = true              # once a day the TUI checks GitHub Releases for a new version
 
 my_emails = ["user@user.abc"]   # your other addresses for the email-exposure check
-my_terms = ["User", "nekdo", "git.example.ts.net"]   # your name, login, machines for personal-data (global config only)
+my_terms = ["User", "someone", "git.example.ts.net"]   # your name, login, machines for personal-data (global config only)
 ssh_batch_mode = true     # false = don't add `-o BatchMode=yes` (custom SSH wrapper)
 hide_fake_secrets = true  # false = also report obviously made-up values (abcdef…, 123456…) found by gitleaks
 
 [ui]
 scan_on_start = false     # true = scan right after the TUI starts
-language = "auto"         # auto (by LANG) | cs | en; one-off --lang or REPO_DOCTOR_LANG
 editor = "nvim"            # the o key on the repo card; unset: $VISUAL / $EDITOR / vi
 show_preview = true       # preview below the Dashboard list; the v key toggles it and saves it here
 ignored_repos = []        # repos the i key ignored: greyed out in the IGNORED group, still scanned (unlike ignore_repos)

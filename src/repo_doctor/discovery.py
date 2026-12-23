@@ -1,4 +1,4 @@
-"""Vyhledání git repozitářů ve sledovaných složkách."""
+"""Finding git repositories in the watched folders."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from functools import lru_cache
 from pathlib import Path
 
 from repo_doctor.config import RootConfig
-from repo_doctor.i18n import _
 
 SKIP_DIRS = frozenset(
     {
@@ -51,8 +50,8 @@ SKIP_DIRS = frozenset(
 @dataclass(frozen=True)
 class DiscoveredRepo:
     path: Path  # realpath
-    root: str  # cesta sledované složky, jak je v konfiguraci
-    display: str  # cesta, jak ji uživatel zná (pod rootem)
+    root: str  # path of the watched folder as written in the config
+    display: str  # path as the user knows it (under the root)
 
     @property
     def name(self) -> str:
@@ -68,7 +67,7 @@ class DiscoveryResult:
 
 @lru_cache(maxsize=256)
 def _glob_regex(pattern: str) -> re.Pattern[str]:
-    """Převede glob s `**` na regex (porovnává se s relativní cestou s `/`)."""
+    """Convert a glob with `**` to a regex (matched against the relative path with `/`)."""
     i, out = 0, []
     while i < len(pattern):
         c = pattern[i]
@@ -104,12 +103,12 @@ def matches_any(rel_path: str, patterns: Iterable[str]) -> bool:
         if not p:
             continue
         regex = _glob_regex(p.rstrip("/"))
-        # vzor bez lomítka se porovná i jen s názvem (jako .gitignore)
+        # a pattern without a slash is also matched against the name alone (like .gitignore)
         if regex.fullmatch(rel) or regex.fullmatch(rel + "/"):
             return True
         if "/" not in p.rstrip("/") and regex.fullmatch(rel.rsplit("/", 1)[-1]):
             return True
-        # adresář odpovídající vzoru s koncovým `/**`
+        # directory matching a pattern with a trailing `/**`
         if p.endswith("/**") and _glob_regex(p[:-3]).fullmatch(rel):
             return True
     return False
@@ -140,13 +139,11 @@ def discover(
         base = root.expanded
         count = 0
         if not base.exists():
-            result.warnings.append(
-                _("Složka {path} neexistuje – přeskočena.").format(path=root.path)
-            )
+            result.warnings.append(f"Folder {root.path} does not exist – skipped.")
             result.per_root[root.path] = 0
             continue
         if not base.is_dir():
-            result.warnings.append(_("{path} není složka – přeskočena.").format(path=root.path))
+            result.warnings.append(f"{root.path} is not a folder – skipped.")
             result.per_root[root.path] = 0
             continue
         visited_dirs: set[str] = set()
@@ -174,27 +171,21 @@ def discover(
                 result.repos.append(
                     DiscoveredRepo(path=Path(real), root=root.path, display=str(current))
                 )
-                continue  # do repa nevstupujeme (submoduly a vnořená repa patří rodiči)
+                continue  # we do not descend into a repo (submodules and nested repos belong to the parent)
             if depth >= root.depth:
                 continue
             try:
                 entries = sorted(os.scandir(current), key=lambda e: e.name, reverse=True)
             except PermissionError:
-                result.warnings.append(
-                    _("Nedostatečná oprávnění: {current}").format(current=current)
-                )
+                result.warnings.append(f"Insufficient permissions: {current}")
                 continue
             except OSError as err:
-                result.warnings.append(
-                    _("Nelze číst {current}: {strerror}").format(
-                        current=current, strerror=err.strerror
-                    )
-                )
+                result.warnings.append(f"Cannot read {current}: {err.strerror}")
                 continue
             for entry in entries:
                 if entry.name == ".git":
                     continue
-                # build/, env/, vendor/… přeskakujeme, ledaže jsou samy git repem
+                # build/, env/, vendor/… are skipped unless they are git repos themselves
                 if entry.name in SKIP_DIRS and not _is_repo_dir(Path(entry.path)):
                     continue
                 try:
@@ -212,7 +203,7 @@ def discover(
 
 
 def suggest_depth(base: Path, max_depth: int = 5) -> tuple[int, int]:
-    """Návrh hloubky pro průvodce: (nejmenší hloubka pokrývající nalezená repa, počet repozitářů)."""
+    """Suggested depth for the wizard: (smallest depth covering the repos found, number of repositories)."""
     found = discover([RootConfig(path=str(base), depth=max_depth)])
     if not found.repos:
         return (3, 0)

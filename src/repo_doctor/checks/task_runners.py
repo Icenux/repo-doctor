@@ -1,9 +1,9 @@
-"""Nepřímé spouštění testů přes task runnery (`make`, `npm run`, `just`) pro `tests-not-in-ci`.
+"""Indirect test runs through task runners (`make`, `npm run`, `just`) for `tests-not-in-ci`.
 
-CI často testy nespouští přímo, ale přes cíl v Makefile, skript v `package.json` nebo recept
-v `justfile`. Tady se ty soubory jen čtou a hledá se, kam volání vede – nic se nespouští.
-Všechno je omezené (hloubka, počet kroků, velikost a počet souborů), aby cizí repo nemohlo
-kontrolu zacyklit ani zahltit.
+CI often does not run tests directly but through a Makefile target, a `package.json` script or a
+`justfile` recipe. These files are only read here, looking for where the call leads – nothing is run.
+Everything is limited (depth, number of steps, size and number of files), so that a foreign repo
+cannot loop or flood the check.
 """
 
 from __future__ import annotations
@@ -16,35 +16,37 @@ import shlex
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
-MAX_DEPTH = 6  # cíl → cíl → … (make test → $(MAKE) unit → go test)
-MAX_STEPS = 300  # celkem vyhodnocených cílů/skriptů/receptů na jedno CI
-MAX_KB = 256  # větší Makefile/package.json/justfile se nečte
-MAX_FALLBACK = 10  # kolik souborů daného typu se zkusí, když CI nespouští runner z kořene
-MAX_INCLUDES = 20  # `include` v Makefile
-MAX_ARGS = 20  # argumentů jednoho volání
-MAX_LINE = 4096  # delší řádek (i spojený z pokračování `\`) se nečte – vyrobený obsah
+MAX_DEPTH = 6  # target → target → … (make test → $(MAKE) unit → go test)
+MAX_STEPS = 300  # total evaluated targets/scripts/recipes per CI
+MAX_KB = 256  # a larger Makefile/package.json/justfile is not read
+MAX_FALLBACK = (
+    10  # how many files of a type are tried when CI does not run the runner from the root
+)
+MAX_INCLUDES = 20  # `include` in a Makefile
+MAX_ARGS = 20  # arguments of a single call
+MAX_LINE = 4096  # a longer line (also joined from `\` continuations) is not read – crafted content
 
 MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 JUSTFILES = ("justfile", "Justfile", ".justfile", "JUSTFILE")
 
-# Konec jednoho příkazu v shellu (a v textu CI): oddělovače, roury, komentář, uvozovky.
+# End of one shell command (and in CI text): separators, pipes, comment, quotes.
 _START = r"(?:^|(?<=[\s;&|(`'\"]))"
-_END = r"(?![\w:=./-])"  # `make:` (klíč v YAML), `make.sh`, `npm-run-all` nejsou volání
+_END = r"(?![\w:=./-])"  # `make:` (YAML key), `make.sh`, `npm-run-all` are not calls
 _ARGS = r"((?:(?:[ \t]|\\\n)+[^\s;&|)#`'\"<>]+)*)"
 _MAKE_CALL = re.compile(_START + r"(?:\$\(MAKE\)|\$\{MAKE\}|g?make" + _END + ")" + _ARGS, re.M)
 _PKG_CALL = re.compile(_START + r"(npm|pnpm|yarn|bun)" + _END + _ARGS, re.M)
 _JUST_CALL = re.compile(_START + r"just" + _END + _ARGS, re.M)
 
-# Výrazy nad řádky souborů (cizí repo = nedůvěryhodný vstup): žádné dvě sousední opakované části
-# nesmí umět pohltit stejné znaky, jinak se na vyrobeném řádku (tisíce mezer) zaseknou (#265).
-# Mezery okolo jmen a `:` se neřeší výrazem, ale až `split()`/`strip()` nad skupinami.
+# Patterns over file lines (foreign repo = untrusted input): no two adjacent repeated parts
+# may be able to consume the same characters, otherwise they hang on a crafted line (thousands of spaces) (#265).
+# Spaces around names and `:` are not handled by the pattern but by `split()`/`strip()` on the groups.
 _MAKE_RULE = re.compile(r"^([^\t#\s=:][^=:#]*+)::?(?!=)(.*)$")
 _MAKE_INCLUDE = re.compile(r"^-?s?include\s++(\S.*)$")
-# jméno receptu, za ním parametry (bez `:` a `=`) a `:`, ne `:=` (přiřazení)
+# recipe name, followed by parameters (without `:` and `=`) and `:`, not `:=` (assignment)
 _JUST_RECIPE = re.compile(r"^@?([A-Za-z_][\w-]*+)(?=[\s:])[^:=]*+:(?!=)(.*)$")
 _JUST_ALIAS = re.compile(r"^alias\s+([A-Za-z_][\w-]*)\s*:=\s*([A-Za-z_][\w-]*)")
 
-# volby s hodnotou v dalším argumentu
+# options with a value in the next argument
 _MAKE_DIR_OPTS = frozenset({"-C", "--directory"})
 _MAKE_FILE_OPTS = frozenset({"-f", "--file", "--makefile"})
 _MAKE_VALUE_OPTS = frozenset({"-I", "--include-dir", "-o", "--old-file", "-W", "--what-if"})
@@ -68,7 +70,7 @@ class _Justfile:
 
 
 def _join(base: str, rel: str) -> str | None:
-    """Cesta v repu (`base` je adresář, "" = kořen); ven z repa nebo absolutní → None."""
+    """Path in the repo (`base` is a directory, "" = root); out of the repo or absolute → None."""
     if not rel or rel.startswith("/") or "$" in rel:
         return None
     path = posixpath.normpath(posixpath.join(base, rel)) if base else posixpath.normpath(rel)
@@ -93,7 +95,7 @@ def _tokens(args: str) -> list[str]:
 
 
 class TaskResolver:
-    """Zjistí, jestli text (CI, recept, skript) nepřímo vede ke spuštění testů."""
+    """Finds out whether a text (CI, recipe, script) indirectly leads to running tests."""
 
     def __init__(
         self,
@@ -110,10 +112,10 @@ class TaskResolver:
         self._justfiles: dict[str, _Justfile | None] = {}
         self._scripts: dict[str, dict[str, str] | None] = {}
 
-    # ------------------------------------------------------------------ obecně
+    # ------------------------------------------------------------------ general
 
     def runs_tests(self, text: str, base: str = "", depth: int = 0) -> bool:
-        """`text` spouští testy přímo, nebo přes make/npm/just (do hloubky `MAX_DEPTH`)."""
+        """`text` runs tests directly or via make/npm/just (down to depth `MAX_DEPTH`)."""
         if self._is_test(text):
             return True
         if depth >= MAX_DEPTH:
@@ -131,7 +133,7 @@ class TaskResolver:
         return False
 
     def _calls(self, text: str, base: str, depth: int) -> Iterator[tuple[str, str, str]]:
-        """(druh, soubor, cíl) pro každé volání runneru v textu."""
+        """(kind, file, target) for every runner call in the text."""
         for m in _MAKE_CALL.finditer(text):
             yield from self._make_call(_tokens(m.group(1)), base, top=depth == 0)
         for m in _PKG_CALL.finditer(text):
@@ -147,7 +149,7 @@ class TaskResolver:
         return self._just_recipe(where, name, depth)
 
     def _candidates(self, base: str, names: tuple[str, ...], top: bool) -> list[str]:
-        """Soubor runneru v `base`; z CI (bez známého adresáře) i v podsložkách."""
+        """Runner file in `base`; from CI (without a known directory) also in subfolders."""
         for n in names:
             path = f"{base}/{n}" if base else n
             if path in self._files:
@@ -205,7 +207,7 @@ class TaskResolver:
     def _makefile(self, path: str) -> _Makefile | None:
         if path in self._makefiles:
             return self._makefiles[path]
-        self._makefiles[path] = None  # ochrana proti cyklu `include`
+        self._makefiles[path] = None  # protection against an `include` cycle
         mk = _Makefile()
         self._parse_make(path, mk, [0])
         self._makefiles[path] = mk
@@ -218,7 +220,7 @@ class TaskResolver:
         lines = text.replace("\\\n", " ").splitlines()
         current: list[str] = []
         for line in lines:
-            if len(line) > MAX_LINE:  # dlouhé pravidlo ani řádek receptu se nehodnotí
+            if len(line) > MAX_LINE:  # a long rule or recipe line is not evaluated
                 if not line.startswith("\t"):
                     current = []
                 continue
@@ -238,7 +240,7 @@ class TaskResolver:
                         self._parse_make(f, mk, included)
                 continue
             rule = _MAKE_RULE.match(line)
-            # `$(warning …: …)` a podobné řádky nejsou pravidla, i když mají dvojtečku
+            # `$(warning …: …)` and similar lines are not rules even though they contain a colon
             if not rule or any(c in rule.group(1) for c in "$\"'(),"):
                 current = []
                 continue
@@ -319,7 +321,7 @@ class TaskResolver:
         elif tool == "npm":
             script = "test" if words[0] in _NPM_TEST else ""
         else:
-            script = words[0]  # yarn/pnpm/bun <skript> – platí, jen pokud skript existuje
+            script = words[0]  # yarn/pnpm/bun <script> – applies only if the script exists
         if not script:
             return
         for pj in self._candidates(directory, ("package.json",), top and directory == base):
@@ -428,7 +430,7 @@ class TaskResolver:
         jf = self._justfile(path)
         if jf is None:
             return False
-        name = recipe or jf.default  # `just` bez argumentu spustí první recept
+        name = recipe or jf.default  # `just` without an argument runs the first recipe
         if not name or name not in jf.recipes:
             return False
         deps, body = jf.recipes[name]

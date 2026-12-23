@@ -1,4 +1,4 @@
-"""Hlavička „vitální funkce“: počty, zdraví, aktivita a průběh skenu."""
+"""The "vital signs" header: counts, health, activity and scan progress."""
 
 from __future__ import annotations
 
@@ -10,23 +10,22 @@ from rich.style import Style
 from rich.text import Text
 from textual.widgets import Static
 
-from repo_doctor.czech import plural
-from repo_doctor.i18n import _
 from repo_doctor.models import ScanResult, Severity
 from repo_doctor.notify import RunState
 from repo_doctor.scoring import gauge
 from repo_doctor.tui.theme import Palette
+from repo_doctor.words import plural
 
-# Braille body: [sloupec][řádek] -> bit; v jedné buňce je tak 2×4 podbuněk pro „tečky“.
+# Braille dots: [column][row] -> bit; one cell thus has 2×4 sub-cells for "dots".
 _BRAILLE = ((0x01, 0x02, 0x04, 0x40), (0x08, 0x10, 0x20, 0x80))
 _TICKS_PER_CELL = 2
 
 
 def scan_dots(width: int, frame: int) -> list[int]:
-    """Masky braille teček pro každou buňku pruhu; tečky letí zprava doleva, každá po své dráze.
+    """Braille dot masks for each cell of the bar; the dots fly from right to left, each on its own track.
 
-    Dráhy (řádek, rychlost, posun) jsou pevně dané šířkou pruhu, takže poloha je čistá funkce
-    snímku – v jednom sloupci jich tak může být víc, jinde žádná.
+    The tracks (row, speed, offset) are fixed by the bar width, so the position is a pure function
+    of the frame – one column can thus have several of them, another none.
     """
     rng = random.Random(width)  # noqa: S311 – vzhled animace, ne kryptografie
     span = width * _TICKS_PER_CELL
@@ -40,9 +39,9 @@ def scan_dots(width: int, frame: int) -> list[int]:
 
 
 def scan_bar(width: int, done: int, total: int, frame: int, p: Palette) -> Text:
-    """Ukazatel průběhu skenu: vyplněná část je jednolitě zelená, tečky letí jen v pravé části.
+    """Scan progress indicator: the filled part is solid green, the dots fly only in the right part.
 
-    Animace nesmí prostupovat do zeleného pruhu, který se posouvá zleva doprava (#89).
+    The animation must not bleed into the green bar that moves from left to right (#89).
     """
     filled = round(width * done / total) if total else 0
     t = Text()
@@ -56,7 +55,7 @@ def scan_bar(width: int, done: int, total: int, frame: int, p: Palette) -> Text:
 
 
 def line_width(t: Text) -> int:
-    """Šířka posledního řádku textu (v buňkách terminálu)."""
+    """Width of the last line of text (in terminal cells)."""
     return Text(t.plain.rsplit("\n", 1)[-1]).cell_len
 
 
@@ -66,10 +65,10 @@ def hosting_issue_text(
     room: int,
     forge_labels: Mapping[str, str] | None = None,
 ) -> Text:
-    """Konkrétní problém hostingu z posledního skenu, ne jen název hostingu.
+    """A specific hosting problem from the last scan, not just the hosting name.
 
-    Ukáže první problém celým textem (zkrácený na místo v řádku) a počet dalších; všechny jsou
-    v detailu na obrazovce Hostingy a v upozornění po skenu.
+    Shows the first problem in full (shortened to fit the line) and the count of the others; all of them are
+    in the detail on the Hostings screen and in the notice after the scan.
     """
     labels = forge_labels or {}
     issues = [
@@ -79,12 +78,8 @@ def hosting_issue_text(
     ]
     label, issue = issues[0]
     rest = len(issues) - 1
-    tail = (
-        _(" (+{n} {word})").format(n=rest, word=plural(rest, _("další"), _("další"), _("dalších")))
-        if rest
-        else ""
-    )
-    head = _(" · ⚠ {label}: ").format(label=label)
+    tail = " (+{n} {word})".format(n=rest, word=plural(rest, "more", "more")) if rest else ""
+    head = f" · ⚠ {label}: "
     body = Text(issue)
     body.truncate(max(8, room - len(head) - len(tail)), overflow="ellipsis")
     t = Text(head, style=Style(color=p.high, bold=True))
@@ -95,13 +90,13 @@ def hosting_issue_text(
 
 
 def activity_summary(result: ScanResult, p: Palette, room: int, *, wide: bool) -> Text:
-    """„aktivní 8/23“: repa s commitem za posledních 30 dní.
+    """`active 8/23`: repos with a commit in the last 30 days.
 
-    Počet „bez tepu“ tu není (#285): pojem nebyl srozumitelný a stáří posledního commitu
-    ukazuje sloupec AKTIVITA (nad `limits.no_pulse_days` výstražnou barvou)."""
+    The "no pulse" count is not here (#285): the term was not clear and the age of the last commit
+    is shown in the ACTIVITY column (above `limits.no_pulse_days` in a warning colour)."""
     active = sum(1 for r in result.repos if sum(r.state.pulse))
     t = Text("    " if wide else "  ")
-    t.append(_("aktivní "), style=Style(color=p.muted))
+    t.append("active ", style=Style(color=p.muted))
     t.append(f"{active}/{len(result.repos)}", style=Style(color=p.text, bold=True))
     return t if t.cell_len <= room else Text()
 
@@ -123,7 +118,7 @@ def vitals_text(
 ) -> Text:
     s = result.summary(no_pulse_days)
     t = Text()
-    t.append(_("{repos} repozitářů").format(repos=s.repos), style=Style(color=p.text, bold=True))
+    t.append(f"{s.repos} repositories", style=Style(color=p.text, bold=True))
     wide = width >= 96
     gap = "    " if wide else "  "
     t.append(gap)
@@ -133,7 +128,7 @@ def vitals_text(
         t.append(f"{sev.symbol} {sev.short} {n}", style=style)
         t.append("   " if wide else "  ")
     t.append("  " if wide else "")
-    t.append(_("zdraví "), style=Style(color=p.muted))
+    t.append("health ", style=Style(color=p.muted))
     blocks = 10 if width >= 90 else 5
     t.append(gauge(s.health, blocks), style=Style(color=p.score(s.health)))
     t.append(f" {s.health}", style=Style(color=p.score(s.health), bold=True))
@@ -141,43 +136,43 @@ def vitals_text(
     t.append("\n")
     if scanning:
         bar_w = 20 if width >= 90 else 10
-        t.append(_("sken "), style=Style(color=p.muted))
+        t.append("scan ", style=Style(color=p.muted))
         t.append_text(scan_bar(bar_w, done, total, frame, p))
         t.append(f" {done}/{total}", style=Style(color=p.text))
         if current:
             t.append("   › ", style=Style(color=p.muted))
             t.append(current, style=Style(color=p.text))
-        t.append(_("   {v} zruší sken").format(v=keys[1]), style=Style(color=p.dim))
+        t.append(f"   {keys[1]} cancels the scan", style=Style(color=p.dim))
     else:
         when = result.finished_at
         if when is not None:
             local = when.astimezone()
             dur = (when - result.started_at).total_seconds()
             t.append(
-                _("poslední sken {local:%-d. %-m. %H:%M}").format(local=local),
+                f"last scan {local:%b %-d %H:%M}",
                 style=Style(color=p.muted),
             )
             t.append(f" · {dur:.0f} s", style=Style(color=p.dim))
         else:
-            t.append(_("zatím bez skenu"), style=Style(color=p.muted))
+            t.append("no scan yet", style=Style(color=p.muted))
         if result.cancelled:
-            t.append(_(" · přerušený"), style=Style(color=p.med))
+            t.append(" · interrupted", style=Style(color=p.med))
         if result.hosting_issues:
             t.append_text(hosting_issue_text(result, p, width - line_width(t), forge_labels))
         elif result.warnings:
             t.append(
-                _(" · ⚠ {len} upozornění").format(len=len(result.warnings)),
+                f" · ⚠ {len(result.warnings)} {plural(len(result.warnings), 'warning', 'warnings')}",
                 style=Style(color=p.med),
             )
         if scheduled is not None:
             try:
                 at = datetime.fromisoformat(scheduled.ts).astimezone()
-                label = at.strftime(_("%-d. %-m. %H:%M"))
+                label = at.strftime("%b %-d %H:%M")
             except ValueError:
                 label = "?"
-            t.append(_(" · plánovaný {label}").format(label=label), style=Style(color=p.muted))
+            t.append(f" · scheduled {label}", style=Style(color=p.muted))
             t.append(
-                _(" ⚠ změny") if scheduled.changes else _(" beze změn"),
+                " ⚠ changes" if scheduled.changes else " no changes",
                 style=Style(color=p.med if scheduled.changes else p.dim),
             )
     t.truncate(width * 2, overflow="ellipsis")

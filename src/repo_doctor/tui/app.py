@@ -1,4 +1,4 @@
-"""Hlavní Textual aplikace repo-doctor."""
+"""Main Textual application of repo-doctor."""
 
 from __future__ import annotations
 
@@ -18,11 +18,9 @@ from textual.binding import Binding
 from textual.notifications import SeverityLevel
 from textual.worker import Worker, WorkerState
 
-from repo_doctor import gitwrap, history, netpolicy, paths
+from repo_doctor import gitwrap, history, netpolicy, paths, words
 from repo_doctor.config import Config, ConfigError, ConfigStore, RootConfig
-from repo_doctor.czech import plural
 from repo_doctor.gitwrap import configure_ssh
-from repo_doctor.i18n import _, language
 from repo_doctor.keymap import (
     BY_ID,
     KeymapError,
@@ -38,6 +36,7 @@ from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.commands import RepoCommands
 from repo_doctor.tui.next_step import FixBranch
 from repo_doctor.tui.theme import PALETTE, THEME, THEME_NAME, Palette
+from repo_doctor.words import plural
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
@@ -49,20 +48,20 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class StatusMessage:
-    """Řádek ve stavovém řádku nad klávesami (#214) – výsledek poslední akce."""
+    """Line in the status line above the keys (#214) – the result of the last action."""
 
     text: str
     level: str = "information"  # information, ok, warning, error, progress
     title: str = ""
 
     @property
-    def message(self) -> str:  # stejné jméno jako u Textual Notification (testy, výpisy)
+    def message(self) -> str:  # same name as Textual Notification (tests, listings)
         return self.text
 
 
 ScannerFactory = Callable[[Config, ScanOptions, Callable[[ScanEvent], None]], Scanner]
 TERMINAL_WORKER_STATES = {WorkerState.SUCCESS, WorkerState.ERROR, WorkerState.CANCELLED}
-CONFIG_WATCH_INTERVAL = 2.0  # s mezi kontrolami, jestli se config.toml nezměnil zvenku
+CONFIG_WATCH_INTERVAL = 2.0  # seconds between checks whether config.toml changed from outside
 
 
 class RepoDoctorApp(App[int]):
@@ -75,12 +74,12 @@ class RepoDoctorApp(App[int]):
         Binding(
             BY_ID["command_palette"].key,
             "command_palette",
-            _("paleta"),
+            "palette",
             show=False,
             priority=True,
             id="command_palette",
         ),
-        Binding(BY_ID["quit"].key, "quit", _("konec"), show=False, priority=True, id="quit"),
+        Binding(BY_ID["quit"].key, "quit", "quit", show=False, priority=True, id="quit"),
     ]
 
     def __init__(
@@ -104,10 +103,10 @@ class RepoDoctorApp(App[int]):
         super().__init__()
         from repo_doctor import schedule
 
-        # install/remove/status plánovaného skenu (testy podstrčí náhradu bez systemd)
+        # install/remove/status of the scheduled scan (tests inject a replacement without systemd)
         self.schedule_backend: Any = schedule_backend or schedule
         install_log_redaction()
-        gitwrap.reset_abort()  # předchozí instance mohla spouštění zastavit
+        gitwrap.reset_abort()  # a previous instance may have stopped running commands
         self.store = store or ConfigStore()
         self.config_error: str | None = None
         try:
@@ -125,30 +124,31 @@ class RepoDoctorApp(App[int]):
         self.scanner_factory = scanner_factory
         self.forge_transport = forge_transport
         self.result: ScanResult = initial_result or ScanResult()
-        # uložený sken v jiném jazyce (texty nálezů se skládají při skenu) se neukáže –
-        # TUI místo něj hned po startu skenuje znovu (#230)
+        # a saved scan in another language (finding texts are built during the scan, e.g. by an older
+        # version) is not shown –
+        # the TUI scans again right after start instead (#230)
         self.stale_cache = False
-        # složky z příkazové řádky: uložený sken patří jiným složkám
+        # folders from the command line: the saved scan belongs to other folders
         if initial_result is None and load_cache and not roots_override:
-            cached = history.load_last_scan(language=language())
+            cached = history.load_last_scan(language="en")
             if cached is not None:
                 self.result = cached
             else:
                 self.stale_cache = history.load_last_scan() is not None
         from repo_doctor import notify
 
-        # poslední plánovaný běh (pro přehled); v testech se nečte
+        # last scheduled run (for the overview); not read in tests
         self.scheduled: notify.RunState | None = notify.load_state() if load_cache else None
         from repo_doctor import update
 
-        # upozornění na novou verzi (síť); v testech jen podstrčená náhrada
+        # new version notice (network); in tests only an injected replacement
         self.update_checker = update_checker or (update.notice if load_cache else None)
         from repo_doctor import tools
 
-        # stav a instalace volitelných nástrojů (testy podstrčí náhradu)
+        # state and installation of optional tools (tests inject a replacement)
         self.tools_backend: Any = tools_backend or tools
         self.tools_hint = load_cache if tools_hint is None else tools_hint
-        # změna „od včerejška“ patří uloženým složkám, ne jednorázovému skenu z příkazové řádky
+        # the change "since yesterday" belongs to the saved folders, not to a one-off command-line scan
         if history_delta is not None:
             self.history_delta = history_delta
         else:
@@ -161,10 +161,10 @@ class RepoDoctorApp(App[int]):
         self.selected_path: str | None = None
         from repo_doctor.tui.workflow_runner import WorkflowRunner
 
-        # workflow „vyléčit a dotáhnout do mergi“ (#70) a jeho notifikace
+        # workflow "treat and carry through to merge" (#70) and its notifications
         self.workflows = WorkflowRunner(self)
-        # pro „Další krok“ na přehledu (#215): opravné větve (načtené ve vlákně)
-        # a poslední stav ze stránky Odeslání oprav (PR, CI)
+        # for "Next step" on the overview (#215): fix branches (loaded in a thread)
+        # and the last state from the Publishing fixes page (PR, CI)
         self.fix_branches: dict[str, FixBranch] = {}
         self.publish_cache: dict[str, PublishStatus] = {}
         self.keymap_error: str | None = None
@@ -172,15 +172,15 @@ class RepoDoctorApp(App[int]):
         self.register_theme(THEME)
         self.theme = THEME_NAME
         self._dashboard: DashboardScreen | None = None
-        # stavový řádek (#214): výsledky akcí místo vyskakovacích hlášek
+        # status line (#214): action results instead of pop-up messages
         self.status_log: list[StatusMessage] = []
-        # Úklid (#285): spočítané velikosti platí do dalšího skenu, úklidu nebo načtení znovu
+        # Cleanup (#285): computed sizes are valid until the next scan, cleanup or reload
         self.cleanup_cache: list[Any] | None = None
 
-    # ------------------------------------------------------------------ stavový řádek
+    # ------------------------------------------------------------------ status line
     def get_system_commands(self, screen: Screen[Any]) -> Iterable[SystemCommand]:
-        """Systémové příkazy palety bez „Theme“: styly repo-doctoru znají jen vlastní téma
-        a s jiným by aplikace spadla na chybějící proměnné."""
+        """System commands of the palette without "Theme": repo-doctor styles know only their own theme
+        and with another one the application would crash on missing variables."""
         return (c for c in super().get_system_commands(screen) if c.title != "Theme")
 
     def notify(
@@ -192,16 +192,16 @@ class RepoDoctorApp(App[int]):
         timeout: float | None = None,
         markup: bool = True,
     ) -> None:
-        """Hlášky jdou do stavového řádku; vyskakovací zůstává jen chyba (a dlouhý text).
+        """Messages go to the status line; only errors (and long texts) stay as pop-ups.
 
-        Bez stavového řádku (dialog, start) se ukáže klasická vyskakovací hláška."""
+        Without a status line (dialog, start) a classic pop-up message is shown."""
         bar = self._status_bar()
         plain = _plain(message, markup)
         if severity != "error" and bar is not None:
             self.status_log.append(StatusMessage(plain, severity, title))
             del self.status_log[:-50]
             bar.render_bar()
-            # víceřádkový nebo příliš dlouhý text by se v jednom řádku ztratil
+            # a multi-line or too long text would get lost in a single line
             if "\n" not in plain and len(plain) + 4 <= max(20, bar.size.width or self.size.width):
                 return
         super().notify(
@@ -221,9 +221,9 @@ class RepoDoctorApp(App[int]):
             return None
 
     def status_message(self) -> StatusMessage | None:
-        """Co ukázat ve stavovém řádku: průběh skenu, jinak poslední hláška."""
+        """What to show in the status line: scan progress, otherwise the last message."""
         if self.scanning:
-            done = _("Skenuji {done}/{total}").format(done=self.scan_done, total=self.scan_total)
+            done = f"Scanning {self.scan_done}/{self.scan_total}"
             return StatusMessage(
                 f"{done} · {self.scan_current}" if self.scan_current else done, "progress"
             )
@@ -233,7 +233,7 @@ class RepoDoctorApp(App[int]):
         return default() if callable(default) else None
 
     def refresh_chrome(self) -> None:
-        """Překreslí horní lištu a stavový řádek aktuální obrazovky."""
+        """Redraws the top bar and the status line of the current screen."""
         from repo_doctor.tui.widgets.chrome import TopBar
         from repo_doctor.tui.widgets.keybar import KeyBar
 
@@ -281,7 +281,7 @@ class RepoDoctorApp(App[int]):
         self._check_width(event.size.width)
 
     def _check_width(self, width: int) -> None:
-        """Pod minimální šířkou překryje aplikaci hláška (#220), po rozšíření zmizí."""
+        """Below the minimum width a message covers the application (#220), it disappears once widened."""
         from repo_doctor.tui.screens.narrow import MIN_WIDTH, TooNarrowScreen
 
         try:
@@ -297,7 +297,7 @@ class RepoDoctorApp(App[int]):
             self.push_screen(TooNarrowScreen(width))
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Přes hlášku o úzkém terminálu (#220) projde jen ukončení."""
+        """Only quitting gets through the narrow-terminal message (#220)."""
         from repo_doctor.tui.screens.narrow import TooNarrowScreen
 
         try:
@@ -319,17 +319,17 @@ class RepoDoctorApp(App[int]):
             self.keymap_error = str(err)
             self.notify(
                 str(err),
-                title=_("Chyba v [keys] – používám výchozí zkratky"),
+                title="Error in [keys] – using default shortcuts",
                 severity="error",
                 timeout=20,
             )
         if self.config_error:
             self.notify(
-                self.config_error, title=_("Neplatná konfigurace"), severity="error", timeout=20
+                self.config_error, title="Invalid configuration", severity="error", timeout=20
             )
         from repo_doctor.tui.screens.dashboard import DashboardScreen
 
-        # config.toml upravený zvenku (editor, MCP server) se načte bez restartu
+        # config.toml edited from outside (editor, MCP server) is loaded without a restart
         self.set_interval(CONFIG_WATCH_INTERVAL, self.reload_config_from_disk)
         self._dashboard = DashboardScreen()
         self.push_screen(self._dashboard)
@@ -348,7 +348,7 @@ class RepoDoctorApp(App[int]):
             self.run_worker(self._hint_tools, thread=True, group="tools", exit_on_error=False)
 
     def load_fix_branches(self, paths: list[str] | None = None) -> None:
-        """Ve vlákně zjistí opravné větve rep (jen čtení refů); přehled pak ukáže další krok."""
+        """Finds the repos' fix branches in a thread (reads refs only); the overview then shows the next step."""
         from repo_doctor import publish
 
         repos = [
@@ -381,7 +381,7 @@ class RepoDoctorApp(App[int]):
         self._refresh_views()
 
     def remember_publish(self, path: str, status: PublishStatus) -> None:
-        """Stav ze stránky Odeslání oprav – přehled z něj ukáže PR a CI (#215)."""
+        """State from the Publishing fixes page – the overview shows PR and CI from it (#215)."""
         self.publish_cache[path] = status
         if status.branch:
             pushed = status.pushed if status.remote else None
@@ -390,16 +390,16 @@ class RepoDoctorApp(App[int]):
             self.fix_branches.pop(path, None)
 
     def _hint_tools(self) -> None:
-        """Jednou upozorní, že sken tajemství by byl s gitleaks přesnější."""
+        """Notes once that the secret scan would be more accurate with gitleaks."""
         marker = paths.cache_dir() / "tools-hint"
         if marker.exists() or self.tools_backend.find("gitleaks") is not None:
             return
         self.call_from_thread(
             self.notify,
-            _(
-                "Sken tajemství bude rychlejší a přesnější s gitleaks – doinstaluješ ho na obrazovce Nástroje (klávesa {key})."
-            ).format(key=self.key("screen_tools")),
-            title=_("Tip"),
+            "The secret scan is faster and more accurate with gitleaks – install it on the Tools screen (key {key}).".format(
+                key=self.key("screen_tools")
+            ),
+            title="Tip",
             timeout=12,
         )
         try:
@@ -409,16 +409,16 @@ class RepoDoctorApp(App[int]):
             pass
 
     def _check_update(self) -> None:
-        if self.update_checker is None:  # pragma: no cover - hlídá on_mount
+        if self.update_checker is None:  # pragma: no cover - guarded by on_mount
             return
         message = self.update_checker()
         if message:
-            self.call_from_thread(self.notify, message, title=_("Nová verze"), timeout=15)
+            self.call_from_thread(self.notify, message, title="New version", timeout=15)
 
     @property
     def dashboard(self) -> DashboardScreen:
-        if self._dashboard is None:  # pragma: no cover - vzniká v on_mount
-            raise RuntimeError(_("dashboard ještě neexistuje"))
+        if self._dashboard is None:  # pragma: no cover - created in on_mount
+            raise RuntimeError("the dashboard does not exist yet")
         return self._dashboard
 
     # ------------------------------------------------------------------ konfigurace
@@ -443,9 +443,9 @@ class RepoDoctorApp(App[int]):
         return Scanner(self.config, options, on_event=self._on_scan_event, net=net)
 
     def reload_config_from_disk(self) -> None:
-        """Načte config.toml znovu, když ho mezitím změnil někdo jiný než aplikace.
+        """Reloads config.toml when someone other than the application changed it in the meantime.
 
-        Neplatný soubor ohlásí jednou a dál platí dosavadní konfigurace."""
+        An invalid file is reported once and the current configuration stays in effect."""
         try:
             config = self.store.reload_if_changed()
         except ConfigError as err:
@@ -453,7 +453,7 @@ class RepoDoctorApp(App[int]):
                 self._config_reload_error = str(err)
                 self.notify(
                     str(err),
-                    title=_("config.toml je neplatný – platí dosavadní nastavení"),
+                    title="config.toml is invalid – the previous settings still apply",
                     severity="error",
                     timeout=20,
                 )
@@ -464,22 +464,22 @@ class RepoDoctorApp(App[int]):
         keys_changed = config.keys != self.config.keys
         self.config_changed(config)
         self.notify(
-            _("config.toml se změnil – nastavení načteno znovu.")
-            + (_(" Změněné zkratky platí po restartu.") if keys_changed else "")
+            "config.toml changed – settings reloaded."
+            + (" Changed shortcuts apply after a restart." if keys_changed else "")
         )
 
     def start_scan(self, repo_path: str | None = None, *, fetch: bool = False) -> None:
-        self.reload_config_from_disk()  # sken vždy s aktuální konfigurací
+        self.reload_config_from_disk()  # always scan with the current configuration
         if self.scanning:
             self.notify(
-                _("Sken už běží ({key} ho zruší).").format(key=self.key("cancel_scan")),
+                "A scan is already running ({key} cancels it).".format(key=self.key("cancel_scan")),
                 severity="warning",
             )
             return
         roots = self.roots
         if not roots:
             self.notify(
-                _("Nejsou nastavené žádné složky – přidej je na obrazovce Složky ({key}).").format(
+                "No folders are configured – add them on the Folders screen ({key}).".format(
                     key=self.key("screen_folders")
                 ),
                 severity="warning",
@@ -487,21 +487,21 @@ class RepoDoctorApp(App[int]):
             return
         if fetch and self.offline:
             self.notify(
-                _("Fetch potřebuje síť – vypni offline režim ({key}).").format(
+                "Fetch needs the network – turn off offline mode ({key}).".format(
                     key=self.key("toggle_offline")
                 ),
                 severity="warning",
             )
             return
-        # fetch mění jen remote-tracking refy (stejně jako CLI `scan --fetch`); sken jednoho
-        # repa je důkladný (#300): fetch, kopie z hostingu srovnaná s hostingem, API bez mezipaměti
+        # fetch changes only remote-tracking refs (same as CLI `scan --fetch`); a scan of a single
+        # repo is thorough (#300): fetch, hosting copy compared with the hosting, API without cache
         single = repo_path is not None
         options = ScanOptions(
             offline=self.offline,
             now=None,
             fetch=fetch or single,
             fresh=single and not self.offline,
-            git_online=single,  # aktuální verzi repa stáhne vždy, i v offline režimu
+            git_online=single,  # always fetches the current version of the repo, even in offline mode
         )
         self.scanner = self._make_scanner(options)
         self.scan_done, self.scan_total, self.scan_current = 0, 0, ""
@@ -535,7 +535,7 @@ class RepoDoctorApp(App[int]):
             self.result = result
             self._results_changed(None)
             try:
-                # jednorázové složky z příkazové řádky: poslední sken ani historie se nemění
+                # one-off folders from the command line: neither the last scan nor the history changes
                 if not self.roots_override:
                     history.save_last_scan(result)
                     history.record(
@@ -545,9 +545,7 @@ class RepoDoctorApp(App[int]):
                     )
                     self.history_delta = history.previous_delta()
             except OSError as err:  # pragma: no cover
-                self.notify(
-                    _("Výsledek skenu nejde uložit: {err}").format(err=err), severity="warning"
-                )
+                self.notify(f"Cannot save the scan result: {err}", severity="warning")
         else:
             self.result.warnings = result.warnings or self.result.warnings
         if not full and not cancelled:
@@ -558,21 +556,17 @@ class RepoDoctorApp(App[int]):
         if full and not cancelled:
             self.load_fix_branches()
         if cancelled:
-            self.notify(_("Sken zrušen – zobrazuji dosavadní výsledky."), severity="warning")
+            self.notify("Scan cancelled – showing results so far.", severity="warning")
         else:
             n = sum(len(r.findings) for r in result.repos)
             self.notify(
-                _("Sken dokončen: {len} repozitářů, {n} nálezů.").format(
-                    len=len(result.repos), n=n
-                ),
+                f"Scan finished: {len(result.repos)} repositories, {n} findings.",
                 title="repo-doctor",
             )
             labels = self.config.forge_labels()
             for forge, issues in sorted(result.hosting_issues.items()):
                 self.notify(
-                    _(
-                        "Hosting {forge}: {issue}\nVše na obrazovce Hostingy (klávesa {key})."
-                    ).format(
+                    "Hosting {forge}: {issue}\nAll of them on the Hostings screen (key {key}).".format(
                         forge=labels.get(forge, forge),
                         issue=issues[0],
                         key=self.key("screen_forges"),
@@ -583,8 +577,8 @@ class RepoDoctorApp(App[int]):
             failed = [r.name for r in result.repos if "fetch" in r.errors]
             if (fetch or not full) and failed:
                 self.notify(
-                    _("Fetch selhal u {len} rep ({join}{v}) – důvod je v kartě repa.").format(
-                        len=len(failed),
+                    "Fetch failed for {n} ({join}{v}) – the reason is in the repo card.".format(
+                        n=words.repos(len(failed)),
                         join=", ".join(failed[:3]),
                         v="…" if len(failed) > 3 else "",
                     ),
@@ -593,50 +587,44 @@ class RepoDoctorApp(App[int]):
                 )
 
     async def _single_scan_notes(self, result: ScanResult) -> None:
-        """Po skenu jednoho repa (#300): kontrolovat se má aktuální verze repa.
+        """After a scan of a single repo (#300): the current version of the repo should be checked.
 
-        Kopii z hostingu sken stáhl sám (selže-li to, karta řekne proč). Lokální klon pozadu za
-        remotem nabídne dohnat fast-forwardem a pak ho zkontroluje znovu."""
+        The scan fetched the hosting copy itself (if that fails, the card says why). A local clone behind
+        the remote is offered a fast-forward catch-up and is then checked again."""
         for repo in result.repos:
             if repo.stale_copy is not None:
                 self.notify(
-                    _("{name}: aktuální verzi nejde stáhnout – {reason}.").format(
-                        name=repo.name, reason=repo.stale_copy
-                    ),
+                    f"{repo.name}: the current version can't be downloaded – {repo.stale_copy}.",
                     severity="error",
                     timeout=15,
                 )
                 continue
             if self.offline:
                 self.notify(
-                    _(
-                        "{name}: aktuální verze stažena, síťové kontroly (zranitelnosti, "
-                        "hosting) jsou v offline režimu vypnuté – {key} ho vypne."
-                    ).format(name=repo.name, key=self.key("toggle_offline")),
+                    "{name}: current version downloaded; network checks (vulnerabilities, hosting) are off in offline mode – {key} turns it off.".format(
+                        name=repo.name, key=self.key("toggle_offline")
+                    ),
                     timeout=10,
                 )
             if repo.state.behind and not repo.hosting_only:
                 await self._offer_catch_up(repo)
 
     async def _offer_catch_up(self, repo: RepoResult) -> None:
-        """Lokální větev je pozadu za remotem: nabídne dohnání a nový sken (výchozí Zrušit)."""
-        from repo_doctor import czech, sync
+        """The local branch is behind the remote: offers catching up and a new scan (default Cancel)."""
+        from repo_doctor import sync, words
         from repo_doctor.tui.screens.dialogs import ConfirmDialog
 
         st = await asyncio.to_thread(sync.status, Path(repo.path))
         behind = repo.state.behind or 0
         lag = plural(
             behind,
-            _("{name}: lokální větev je o {n} commit pozadu za remotem"),
-            _("{name}: lokální větev je o {n} commity pozadu za remotem"),
-            _("{name}: lokální větev je o {n} commitů pozadu za remotem"),
+            "{name}: the local branch is {n} commit behind the remote",
+            "{name}: the local branch is {n} commits behind the remote",
         ).format(name=repo.name, n=behind)
         if not st.can_fast_forward:
             self.notify(
                 lag
-                + _(" a sama dohnat nejde ({reason}). Nálezy jsou z lokálního stavu.").format(
-                    reason=st.reason or st.state
-                ),
+                + f" and can't be caught up automatically ({st.reason or st.state}). Findings reflect the local state.",
                 severity="warning",
                 timeout=15,
             )
@@ -644,18 +632,13 @@ class RepoDoctorApp(App[int]):
         p = self.palette
         body = Text(lag + ".\n\n", style=Style(color=p.text))
         body.append(
-            _("Dohnat {branch} ← {upstream} ({files}) a zkontrolovat aktuální verzi?\n").format(
-                branch=st.branch, upstream=st.upstream, files=czech.files(len(st.files))
-            ),
+            f"Catch up {st.branch} ← {st.upstream} ({words.files(len(st.files))}) and check the current version?\n",
             style=Style(color=p.text),
         )
         if st.kept:
             body.append(f"{sync.kept_note(st.kept)}\n", style=Style(color=p.med))
         body.append(
-            _(
-                "\nJen fast-forward (git merge --ff-only): žádný merge commit, rebase, reset "
-                "ani push. Hooky se nespouští.\n"
-            ),
+            "\nFast-forward only (git merge --ff-only): no merge commit, rebase, reset or push. Hooks don't run.\n",
             style=Style(color=p.muted),
         )
 
@@ -664,30 +647,26 @@ class RepoDoctorApp(App[int]):
                 self.run_worker(self._catch_up(repo.path), group="sync-apply", exclusive=True)
             else:
                 self.notify(
-                    _("{name}: nedoháněno – nálezy jsou z lokálního stavu.").format(name=repo.name),
+                    f"{repo.name}: not caught up – findings reflect the local state.",
                     severity="warning",
                 )
 
-        self.push_screen(
-            ConfirmDialog(_("Dohnat a skenovat"), body, confirm_label=_("Dohnat")), done
-        )
+        self.push_screen(ConfirmDialog("Catch up and scan", body, confirm_label="Catch up"), done)
 
     async def _catch_up(self, path: str) -> None:
         from repo_doctor import sync
 
         result = await asyncio.to_thread(sync.fast_forward, [Path(path)])
         if result.skipped:
-            self.notify(
-                _("Dohnat nešlo: {reason}").format(reason=result.skipped[0][1]), severity="error"
-            )
+            self.notify(f"Catching up failed: {result.skipped[0][1]}", severity="error")
             return
         for _path, files in result.restored:
             self.notify(sync.restored_note(files), severity="warning")
         self.start_scan(path)
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
-        # `_scan` překresluje ještě za běhu workeru (`scanning` je tehdy True) – po jeho skutečném
-        # skončení proto musí následovat poslední překreslení, jinak zůstane hlavička „skenuje“.
+        # `_scan` redraws while the worker is still running (`scanning` is True then) – after it really
+        # finishes, a last redraw must follow, otherwise the header stays at "scanning".
         if event.worker is self.scan_worker and event.state in TERMINAL_WORKER_STATES:
             self._refresh_views()
 
@@ -697,7 +676,7 @@ class RepoDoctorApp(App[int]):
         elif event.kind == "check":
             self.scan_current = f"{event.repo} · {event.check}"
         elif event.kind == "mirror":
-            self.scan_current = _("stahuji z hostingu: {repo}").format(repo=event.repo)
+            self.scan_current = f"downloading from the hosting: {event.repo}"
         elif event.kind == "repo_done" and event.result is not None:
             self.scan_done = event.done
             self._upsert(event.result)
@@ -705,10 +684,10 @@ class RepoDoctorApp(App[int]):
         self._refresh_views(throttle=event.kind == "check")
 
     def _results_changed(self, paths: set[str] | None) -> None:
-        """Výsledky rep se změnily (sken) – otevřené obrazovky repa se překreslí z nových dat.
+        """Repo results changed (scan) – open repo screens are redrawn from the new data.
 
-        Karta repa jinak ukazovala nálezy z doby otevření a s léčbou (ta čte aktuální
-        výsledky) se rozcházela (#230). `None` = změnilo se všechno (celý sken)."""
+        Otherwise the repo card showed findings from the time it was opened and disagreed with
+        treatment (which reads current results) (#230). `None` = everything changed (full scan)."""
         self.cleanup_cache = None
         for screen in self.screen_stack:
             hook = getattr(screen, "on_results_changed", None)
@@ -735,11 +714,11 @@ class RepoDoctorApp(App[int]):
         super().exit(result, return_code, message)
 
     def on_inbox_changed(self) -> None:
-        """Notifikace nebo průběh workflow se změnily – přehled je překreslí."""
+        """Notifications or workflow progress changed – the overview redraws them."""
         self._refresh_views()
 
     def stop_work(self) -> None:
-        """Zastaví veškerou práci na pozadí, aby proces po zavření nečekal na sken."""
+        """Stops all background work so the process does not wait for the scan after closing."""
         self.workflows.stop_all()
         if self.scanner is not None:
             self.scanner.cancel()
@@ -747,13 +726,13 @@ class RepoDoctorApp(App[int]):
 
     def cancel_scan(self) -> None:
         if not self.scanning or self.scanner is None:
-            self.notify(_("Žádný sken neběží."))
+            self.notify("No scan is running.")
             return
         self.scanner.cancel()
 
     # ------------------------------------------------------------------ akce
     def help_context(self) -> str:
-        """Kontext nejvyšší obrazovky, která má vlastní nápovědu (dialogy se řídí podkladem)."""
+        """Context of the topmost screen that has its own help (dialogs follow the screen below)."""
         for screen in reversed(self.screen_stack):
             context = getattr(screen, "help_context", None)
             if isinstance(context, str):
@@ -782,12 +761,12 @@ class RepoDoctorApp(App[int]):
 
     def action_scan_repo(self) -> None:
         if self.selected_path is None:
-            self.notify(_("Není vybrané žádné repo."), severity="warning")
+            self.notify("No repo is selected.", severity="warning")
             return
         self.start_scan(self.selected_path)
 
     def toggle_ignored(self, repo: RepoResult) -> None:
-        """Ignorovat repo / zrušit ignorování (#299): jen vzhled Dashboardu, uloží se do `[ui]`."""
+        """Ignore repo / stop ignoring (#299): only the Dashboard look, saved in `[ui]`."""
         ignored = list(self.config.ui.ignored_repos)
         now_ignored = repo.path not in ignored
         if now_ignored:
@@ -802,12 +781,9 @@ class RepoDoctorApp(App[int]):
         self.config_changed(config)
         key = self.key("ignore_repo")
         self.notify(
-            _(
-                "{name} ignorováno – na Dashboardu šedě ve skupině IGNOROVANÁ, skenuje se dál. "
-                "{key} ignorování zruší."
-            ).format(name=repo.name, key=key)
+            f"{repo.name} ignored – greyed out in the IGNORED group on the Dashboard, still scanned. {key} undoes it."
             if now_ignored
-            else _("{name} už není ignorováno.").format(name=repo.name)
+            else f"{repo.name} is no longer ignored."
         )
 
     def action_cancel_scan(self) -> None:
@@ -816,9 +792,9 @@ class RepoDoctorApp(App[int]):
     def action_toggle_offline(self) -> None:
         self.offline = not self.offline
         self.result.offline = self.offline
-        state = _("zapnutý – síťové kontroly budou přeskočeny") if self.offline else _("vypnutý")
+        state = "on – network checks will be skipped" if self.offline else "off"
         self.notify(
-            _("Offline režim {state}. {key} spustí nový sken.").format(
+            "Offline mode {state}. {key} starts a new scan.".format(
                 state=state, key=self.key("scan_all")
             )
         )
@@ -834,9 +810,7 @@ class RepoDoctorApp(App[int]):
         from repo_doctor.tui.screens.wizard import WizardScreen
 
         if isinstance(self.screen, WizardScreen):
-            self.notify(
-                _("Nejdřív dokonči průvodce (ctrl+s) nebo ho přeskoč (esc)."), severity="warning"
-            )
+            self.notify("Finish the wizard first (ctrl+s) or skip it (esc).", severity="warning")
             return True
         return False
 
@@ -847,7 +821,7 @@ class RepoDoctorApp(App[int]):
             return
 
         if isinstance(self.screen, DashboardScreen):
-            self.notify(_("Aplikaci ukončíš klávesou {key}.").format(key=self.key("quit")))
+            self.notify("Quit the application with {key}.".format(key=self.key("quit")))
         elif len(self.screen_stack) > 1:
             self.pop_screen()
 
@@ -861,7 +835,7 @@ class RepoDoctorApp(App[int]):
             self.pop_screen()
 
     def go_home(self) -> bool:
-        """Vrátí se na přehled (v průvodci ne). Vrací, zda se to povedlo."""
+        """Returns to the overview (not in the wizard). Returns whether it succeeded."""
         if self._in_wizard():
             return False
         self._pop_to_dashboard()
@@ -900,15 +874,14 @@ class RepoDoctorApp(App[int]):
             self.push_screen(DetailScreen(path))
 
     def refuse_hosting_only(self, path: str) -> bool:
-        """Repo jen z hostingu (kopie v mezipaměti) – zápis odmítne s návodem. True = odmítnuto."""
+        """Repo only on the hosting (cached copy) – refuses writing with instructions. True = refused."""
         repo = self.repo(path)
         if repo is None or not repo.hosting_only:
             return False
         self.notify(
-            _(
-                "{name} je jen na hostingu – sken běžel nad kopií v mezipaměti. Pro léčbu nebo "
-                "push ho naklonuj (Vzdálená repa, {key})."
-            ).format(name=repo.name, key=self.key("screen_remote")),
+            "{name} exists only on the hosting – it was scanned from a cached copy. Clone it to fix or push (Remote repos, {key}).".format(
+                name=repo.name, key=self.key("screen_remote")
+            ),
             severity="warning",
             timeout=8,
         )
@@ -932,7 +905,7 @@ class RepoDoctorApp(App[int]):
 
 
 def _plain(message: str, markup: bool) -> str:
-    """Text hlášky bez Rich značek (stavový řádek je obyčejný text)."""
+    """Message text without Rich markup (the status line is plain text)."""
     if not markup:
         return str(message)
     from rich.errors import MarkupError
@@ -956,7 +929,7 @@ def run(roots_override: list[str] | None) -> int:
     except KeymapError as err:
         print(err, file=sys.stderr)
         print(
-            _("Oprav sekci [keys] v {config_file}").format(config_file=paths.config_file()),
+            f"Fix the [keys] section in {paths.config_file()}",
             file=sys.stderr,
         )
         return 2

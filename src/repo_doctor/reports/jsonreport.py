@@ -1,4 +1,4 @@
-"""JSON report se stabilním, verzovaným schématem (`schema_version`)."""
+"""JSON report with a stable, versioned schema (`schema_version`)."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from repo_doctor.models import (
 )
 from repo_doctor.scoring import band
 
-# 2: `repos[].band` je podle nejzávažnějšího nálezu (#73)
-# 3: `findings[].confidence`; HIGH nález s jistotou „guess“ pásmo HIGH neurčí (#252);
-#    `repos[].groups` – skupiny stejných nálezů (#255, přidáno ve stejné nevydané verzi 3)
+# 2: `repos[].band` follows the most severe finding (#73)
+# 3: `findings[].confidence`; a HIGH "guess" finding does not set the HIGH band (#252);
+#    `repos[].groups` – groups of identical findings (#255, added in the same unreleased version 3)
 SCHEMA_VERSION = 3
 
 
@@ -96,9 +96,9 @@ class JRepo(BaseModel):
     name: str
     path: str
     root: str
-    score: int | None  # null = repo nešlo zkontrolovat
+    score: int | None  # null = the repo could not be checked
     untrusted_owner: bool
-    hosting_only: bool  # repo jen na hostingu, `path` je kopie v mezipaměti
+    hosting_only: bool  # repo only on the hosting, `path` is a cached copy
     band: str = Field(
         description="Triage group by the most severe finding; a HIGH guess counts as medium"
     )
@@ -237,7 +237,7 @@ def build(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None =
 
 def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None = None) -> str:
     text = build(result, no_pulse_days=no_pulse_days, now=now).model_dump_json(indent=2)
-    # tep (30 čísel) na jeden řádek – jinak by tvořil většinu souboru
+    # pulse (30 numbers) on one line – otherwise it would make up most of the file
     text = _PULSE.sub(
         lambda m: m.group(1) + "[" + ", ".join(m.group(2).split()).replace(",,", ",") + "]", text
     )

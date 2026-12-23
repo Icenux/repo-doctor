@@ -1,19 +1,19 @@
-# js-risks – Rizikové vzory v JavaScriptu a TypeScriptu
+# js-risks – Risky patterns in JavaScript and TypeScript
 
-**Kategorie:** Bezpečnost · **Severity:** MED (některá pravidla LOW) · **Automatická oprava:** ne
+**Category:** Security · **Severity:** MED (some rules LOW) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Čte `*.js`, `*.jsx`, `*.mjs`, `*.cjs`, `*.ts`, `*.tsx` po řádcích (bez `*.min.js`, `*.d.ts`, testů a `node_modules`; komentáře a řádky nad 1000 znaků se přeskakují). Hledá: `eval()`/`new Function()`, `exec()`/`execSync()` se skládaným příkazem (zřetězení nebo šablona s `${}`), `.innerHTML =` a `document.write()`, `rejectUnauthorized: false` a `NODE_TLS_REJECT_UNAUTHORIZED=0`, JWT s algoritmem `none` kdekoli v seznamu (`algorithms: ["HS256", "none"]`), CORS s libovolným původem (`origin: "*"` nebo `origin: true`, i hlavička `Access-Control-Allow-Origin: *`), který ve stejném objektu nebo bloku `{…}` povoluje přihlašovací údaje (`credentials: true`, `Access-Control-Allow-Credentials: true`), a `shell: true` v souboru, který importuje `child_process` (`require("child_process")`, `from "node:child_process"`; zmínka v komentáři nestačí) (MED), `dangerouslySetInnerHTML` a zapomenutý `debugger` (LOW).
+Reads `*.js`, `*.jsx`, `*.mjs`, `*.cjs`, `*.ts`, `*.tsx` line by line (excluding `*.min.js`, `*.d.ts`, tests and `node_modules`; comments and lines over 1000 characters are skipped). Looks for: `eval()`/`new Function()`, `exec()`/`execSync()` with a composed command (concatenation or a `${}` template), `.innerHTML =` and `document.write()`, `rejectUnauthorized: false` and `NODE_TLS_REJECT_UNAUTHORIZED=0`, JWT with the `none` algorithm anywhere in the list (`algorithms: ["HS256", "none"]`), CORS with any origin (`origin: "*"` or `origin: true`, also the `Access-Control-Allow-Origin: *` header) that allows credentials in the same object or `{…}` block (`credentials: true`, `Access-Control-Allow-Credentials: true`), and `shell: true` in a file that imports `child_process` (`require("child_process")`, `from "node:child_process"`; a mention in a comment is not enough) (MED), `dangerouslySetInnerHTML` and a leftover `debugger` (LOW).
 
-Každý nález nese pravidlo (`kind`, stejný název jako v klíči nálezu, např. `exec-concat`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+Each finding carries its rule (`kind`, the same name as in the finding key, e.g. `exec-concat`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
 
-## Proč to vadí
+## Why it matters
 
-Skládání příkazů a HTML z neověřeného textu je klasické vstřikování příkazů a XSS. Vypnuté ověření TLS dovolí podvrhnout server. `dangerouslySetInnerHTML` je v pořádku jen pro obsah, který nikdy nepochází od uživatele.
+Building commands and HTML from unchecked text is classic command injection and XSS. Disabled TLS verification lets a server be impersonated. `dangerouslySetInnerHTML` is fine only for content that never comes from a user.
 
-## Postup
+## Steps
 
-1. Příkazy spouštěj přes `execFile`/`spawn` se seznamem argumentů.
-2. Do DOMu vkládej `textContent` nebo sanitizovaný HTML (DOMPurify).
-3. TLS nikdy nevypínej, místo toho přidej vlastní CA do úložiště důvěry.
+1. Run commands through `execFile`/`spawn` with an argument list.
+2. Insert `textContent` or sanitized HTML (DOMPurify) into the DOM.
+3. Never disable TLS; add your own CA to the trust store instead.

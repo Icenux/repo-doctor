@@ -1,4 +1,4 @@
-"""`http://` jen pro hosty z `allow_http_hosts` (0.2.0, část A)."""
+"""`http://` only for hosts from `allow_http_hosts` (0.2.0, part A)."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="git http-backen
         "[fd7a:115c:a1e0::1]",
         "100.64.0.0/10",
         "fd7a:115c:a1e0::/48",
-        "Žluťoučký.cz",
+        "Bücher.example",
     ],
 )
 def test_valid_entries(entry: str) -> None:
@@ -45,17 +45,17 @@ def test_valid_entries(entry: str) -> None:
 @pytest.mark.parametrize(
     ("entry", "message"),
     [
-        ("*", "všechny hosty"),
-        ("*.net", "celé TLD"),
-        ("git.*.net", "jen jako prefix"),
-        ("host.example:3000", "port se neuvádí"),
-        ("http://host.example", "jen host"),
-        ("0.0.0.0/0", "celý internet"),
+        ("*", "all hosts"),
+        ("*.net", "whole TLD"),
+        ("git.*.net", "only be used as the prefix"),
+        ("host.example:3000", "do not give a port"),
+        ("http://host.example", "host only"),
+        ("0.0.0.0/0", "whole internet"),
         ("100.64.0.0/33", "CIDR"),
-        ("100.1", "neplatný"),
-        ("0x64.1.1.1", "neplatný"),
-        ("bad_host!", "neplatný"),
-        ("", "prázdná"),
+        ("100.1", "invalid"),
+        ("0x64.1.1.1", "invalid"),
+        ("bad_host!", "invalid"),
+        ("", "empty"),
     ],
 )
 def test_invalid_entries(entry: str, message: str) -> None:
@@ -74,7 +74,7 @@ def test_default_is_empty_and_repo_overrides_cannot_set_it(tmp_path: Path) -> No
         load_repo_overrides(tmp_path)
 
 
-# ------------------------------------------------------------------ párování
+# ------------------------------------------------------------------ matching
 @pytest.mark.parametrize(
     ("host", "expected"),
     [
@@ -91,14 +91,14 @@ def test_default_is_empty_and_repo_overrides_cannot_set_it(tmp_path: Path) -> No
         ("100.101", False),
         ("[fd7a:115c:a1e0::5]", True),
         ("fd7a:115c:a1e1::5", False),
-        ("žluťoučký.cz", True),
-        ("ŽLUŤOUČKÝ.CZ", True),
-        ("xn--luouk-uva4it5a4g.cz", True),
+        ("bücher.example", True),
+        ("BÜCHER.EXAMPLE", True),
+        ("xn--bcher-kva.example", True),
         ("", False),
     ],
 )
 def test_host_matching(host: str, expected: bool) -> None:
-    policy = HttpHostPolicy(["*.ts.net", "100.64.0.0/10", "fd7a:115c:a1e0::/48", "žluťoučký.cz"])
+    policy = HttpHostPolicy(["*.ts.net", "100.64.0.0/10", "fd7a:115c:a1e0::/48", "bücher.example"])
     assert policy.allows_host(host) is expected
 
 
@@ -114,11 +114,11 @@ def test_http_allowed_for_needs_all_http_urls_on_list() -> None:
     assert http_allowed_for(["http://git.a.ts.net/x.git"])
     assert http_allowed_for(["http://git.a.ts.net/x.git", "https://github.com/o/r.git"])
     assert not http_allowed_for(["http://git.a.ts.net/x.git", "http://evil.example/x.git"])
-    assert not http_allowed_for(["https://github.com/o/r.git"])  # bez http nic nepřidávat
+    assert not http_allowed_for(["https://github.com/o/r.git"])  # without http add nothing
     assert not http_allowed_for([])
 
 
-# ------------------------------------------------------------------ fetch přes http
+# ------------------------------------------------------------------ fetch over http
 @pytest.fixture
 def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
@@ -128,16 +128,16 @@ def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def served(tmp_path: Path, no_proxy: None) -> Iterator[tuple[GitHttpServer, RepoBuilder]]:
-    """Bare upstream servírovaný přes http a lokální klon s novým commitem k fetchnutí."""
+    """A bare upstream served over http and a local clone with a new commit to fetch."""
     srv_root = tmp_path / "srv"
     srv_root.mkdir()
     work = RepoBuilder.create(tmp_path / "work")
     work.write("a.txt", "a").commit("init")
     git(srv_root, "clone", "-q", "--bare", str(work.path), "up.git")
-    victim = RepoBuilder.create(tmp_path / "projekty" / "obet")
+    victim = RepoBuilder.create(tmp_path / "projects" / "victim")
     git(victim.path, "fetch", "-q", str(srv_root / "up.git"), "main")
     git(victim.path, "reset", "-q", "--hard", "FETCH_HEAD")
-    work.write("b.txt", "b").commit("druhý")
+    work.write("b.txt", "b").commit("second")
     git(work.path, "push", "-q", str(srv_root / "up.git"), "main")
     with git_http_server(srv_root) as server:
         victim.remote("origin", server.url("up.git"))
@@ -161,10 +161,10 @@ def test_fetch_over_http_refused_without_allowlist(
     server, victim = served
     with pytest.raises(GitError) as exc:
         Git(victim.path).fetch(timeout=30)
-    assert server.requests == []  # nic neodešlo
+    assert server.requests == []  # nothing was sent
     msg = explain_ssh_error(exc.value.stderr)
-    assert msg is not None and "nepovolený protokol http" in msg
-    assert "allow_http_hosts" in msg and "bez portu a bez http://" in msg
+    assert msg is not None and "disallowed protocol http" in msg
+    assert "allow_http_hosts" in msg and "without a port and without http://" in msg
 
 
 def test_second_remote_on_other_host_disables_http(
@@ -172,7 +172,7 @@ def test_second_remote_on_other_host_disables_http(
 ) -> None:
     server, victim = served
     netpolicy.configure(["127.0.0.1"])
-    victim.remote("zaloha", f"http://nepovoleny.example:{server.port}/up.git")
+    victim.remote("backup", f"http://disallowed.example:{server.port}/up.git")
     with pytest.raises(GitError) as exc:
         Git(victim.path).fetch(timeout=30)
     assert "transport 'http' not allowed" in exc.value.stderr
@@ -185,7 +185,7 @@ def test_legacy_remotes_file_is_evaluated(
     server, victim = served
     netpolicy.configure(["127.0.0.1"])
     victim.git("remote", "rename", "origin", "tail")
-    # fetch bez argumentu jde na „origin“ – tady definovaný jen starým souborem .git/remotes
+    # fetch without an argument goes to "origin" – here defined only by the old .git/remotes file
     legacy = victim.path / ".git" / "remotes"
     legacy.mkdir()
     (legacy / "origin").write_text(f"URL: http://localhost:{server.port}/up.git\n")
@@ -200,7 +200,7 @@ def test_insteadof_rewrite_to_other_host_is_evaluated(
 ) -> None:
     server, victim = served
     netpolicy.configure(["127.0.0.1"])
-    # lokální konfigurace cizího repa přepíše povolenou URL na nepovolený host
+    # the local config of a foreign repo rewrites the allowed URL to a disallowed host
     git(
         victim.path,
         "config",
@@ -221,8 +221,8 @@ def test_redirect_from_allowed_to_other_host_is_refused(
         server.redirect_to = f"http://localhost:{other.port}"
         with pytest.raises(GitError):
             Git(victim.path).fetch(timeout=30)
-        assert server.requests  # první požadavek odešel na povolený host
-        assert other.requests == []  # přesměrování na jiný host se nenásledovalo
+        assert server.requests  # the first request went to the allowed host
+        assert other.requests == []  # a redirect to another host was not followed
 
 
 def test_local_followredirects_cannot_reenable_redirects(
@@ -246,7 +246,7 @@ def test_repo_doctor_toml_cannot_allow_http(
     (victim.path / ".repo-doctor.toml").write_text('allow_http_hosts = ["127.0.0.1"]\n')
     cli.main(["scan", str(victim.path.parent), "--fetch", "--report", "json"])
     err = capsys.readouterr().err
-    assert "nepovolený protokol http" in err
+    assert "disallowed protocol http" in err
     assert server.requests == []
 
 
@@ -270,26 +270,26 @@ def test_scan_fetch_cli_with_allowlist_in_config(
     paths.config_file().parent.mkdir(parents=True, exist_ok=True)
     paths.config_file().write_text('allow_http_hosts = ["127.0.0.1"]\n')
     cli.main(["scan", str(victim.path.parent), "--fetch", "--report", "json"])
-    assert "fetch obet" not in capsys.readouterr().err
+    assert "fetch victim" not in capsys.readouterr().err
     assert git(victim.path, "rev-parse", "origin/main").strip() == _upstream_head(server)
 
 
-# ------------------------------------------------------------------ HTTP API hostingů
+# ------------------------------------------------------------------ hosting HTTP APIs
 def _forgejo(url: str) -> ForgeConfig:
-    return ForgeConfig(name="domaci", type="forgejo", url=url, token_env="TEST_FORGE_TOKEN")
+    return ForgeConfig(name="home", type="forgejo", url=url, token_env="TEST_FORGE_TOKEN")
 
 
 def test_insecure_forge_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TEST_FORGE_TOKEN", "tok-" + "x" * 20)
     fc = _forgejo("http://git.tailnet.ts.net:3000")
     assert insecure_reason(fc) is not None
-    # návod nese klávesu z keymapu a hodnotu k vložení (#68), bez klávesy odkazuje na config.toml
+    # the advice carries the key from the keymap and the value to enter (#68), without a key it refers to config.toml
     with_key = insecure_reason(fc, "4")
-    assert with_key is not None and "v Nastavení (klávesa 4)" in with_key
+    assert with_key is not None and "in Settings (key 4)" in with_key
     assert "host git.tailnet.ts.net" in with_key and "git.tailnet.ts.net:3000" not in with_key
-    assert "v Nastavení nebo v config.toml" in (insecure_reason(fc) or "")
+    assert "in Settings or in config.toml" in (insecure_reason(fc) or "")
     mgr = ForgeManager.from_config(Config(forges=[fc]))
-    assert "allow_http_hosts" in mgr.unavailable["domaci"]
+    assert "allow_http_hosts" in mgr.unavailable["home"]
     netpolicy.configure(["*.ts.net"])
     assert insecure_reason(fc) is None
     assert insecure_reason(_forgejo("https://git.example.com")) is None
@@ -348,11 +348,11 @@ async def test_redirect_to_unlisted_http_host_is_blocked() -> None:
 def test_forges_test_cli_reports_insecure_forge(capsys: pytest.CaptureFixture[str]) -> None:
     paths.config_file().parent.mkdir(parents=True, exist_ok=True)
     paths.config_file().write_text(
-        '[[forges]]\nname = "domaci"\ntype = "forgejo"\nurl = "http://git.tailnet.ts.net:3000"\n'
+        '[[forges]]\nname = "home"\ntype = "forgejo"\nurl = "http://git.tailnet.ts.net:3000"\n'
     )
     assert cli.main(["forges", "test"]) == 1
     out = capsys.readouterr().out
-    assert "✗ domaci" in out and "allow_http_hosts" in out
+    assert "✗ home" in out and "allow_http_hosts" in out
 
 
 # ------------------------------------------------------------------ TUI
@@ -364,7 +364,7 @@ async def test_wizard_offers_http_allow_with_risk_explanation(tmp_path: Path) ->
     from tests.sample import sample_result
     from tests.tui_helpers import fake_factory, make_app
 
-    root = tmp_path / "repa"
+    root = tmp_path / "repos"
     RepoBuilder.create(root / "r1")
     app = make_app(tmp_path, config=None, scanner_factory=fake_factory(sample_result().repos[:1]))
     async with app.run_test(size=(120, 40)) as pilot:
@@ -377,7 +377,7 @@ async def test_wizard_offers_http_allow_with_risk_explanation(tmp_path: Path) ->
         dialog = app.screen
         assert isinstance(dialog, ForgeDialog)
         dialog.query_one("#type").value = "forgejo"  # type: ignore[attr-defined]
-        dialog.query_one("#name").value = "domaci"  # type: ignore[attr-defined]
+        dialog.query_one("#name").value = "home"  # type: ignore[attr-defined]
         dialog.query_one("#url").value = "http://git.tailnet.ts.net:3000"  # type: ignore[attr-defined]
         await pilot.pause()
         dialog.action_save()
@@ -385,8 +385,8 @@ async def test_wizard_offers_http_allow_with_risk_explanation(tmp_path: Path) ->
         confirm = app.screen
         assert isinstance(confirm, ConfirmDialog)
         body = str(confirm.body)
-        assert "bez šifrování" in body and "Tailscale" in body
-        assert app.focused is not None and app.focused.id == "cancel"  # výchozí volba Zrušit
+        assert "unencrypted" in body and "Tailscale" in body
+        assert app.focused is not None and app.focused.id == "cancel"  # default choice Cancel
         await pilot.press("tab", "enter")
         await pilot.pause()
         assert isinstance(app.screen, WizardScreen)
@@ -415,22 +415,22 @@ async def test_forges_screen_rejects_unlisted_http_and_notes_allowed(tmp_path: P
         await pilot.pause()
         dialog.action_save()
         await pilot.pause()
-        assert isinstance(app.screen, ConfirmDialog)  # i tady nabídka povolit host (#68)
-        await pilot.press("enter")  # výchozí volba je Zrušit
+        assert isinstance(app.screen, ConfirmDialog)  # here too an offer to allow the host (#68)
+        await pilot.press("enter")  # the default choice is Cancel
         await pilot.pause()
-        assert app.screen_stack[-1] is dialog  # neuloženo
+        assert app.screen_stack[-1] is dialog  # not saved
         error = str(dialog.query_one("#error").render())
-        # návod: kde (klávesa z keymapu), jak se pole jmenuje v UI i v configu a co vložit
-        assert "allow_http_hosts" in error and "Hosty s povoleným nešifrovaným http" in error
-        assert f"(klávesa {app.key('screen_settings')})" in error
-        assert "host git.tailnet.ts.net" in error and "bez portu" in error
+        # advice: where (key from the keymap), what the field is called in the UI and in the config, and what to enter
+        assert "allow_http_hosts" in error and "Hosts with unencrypted http allowed" in error
+        assert f"(key {app.key('screen_settings')})" in error
+        assert "host git.tailnet.ts.net" in error and "without a port" in error
         await pilot.press("escape")
     assert app.config.forges == []
     assert app.config.allow_http_hosts == []
 
     cfg = (
         'allow_http_hosts = ["*.ts.net"]\n'
-        '[[forges]]\nname = "domaci"\ntype = "gitea"\nurl = "http://git.tailnet.ts.net"\n'
+        '[[forges]]\nname = "home"\ntype = "gitea"\nurl = "http://git.tailnet.ts.net"\n'
     )
     app = make_app(tmp_path, config=cfg)
     async with app.run_test(size=(140, 40)) as pilot:
@@ -438,7 +438,7 @@ async def test_forges_screen_rejects_unlisted_http_and_notes_allowed(tmp_path: P
         await pilot.press("2")
         await pilot.pause()
         detail = str(app.screen.query_one("#forge-detail").render())
-        assert "nešifrované spojení, povoleno v allow_http_hosts" in detail
+        assert "unencrypted connection, allowed in allow_http_hosts" in detail
 
 
 async def test_forges_screen_add_dialog_allows_http_host_after_confirmation(
@@ -458,17 +458,17 @@ async def test_forges_screen_add_dialog_allows_http_host_after_confirmation(
         dialog = app.screen
         assert isinstance(dialog, ForgeDialog)
         dialog.query_one("#type").value = "forgejo"  # type: ignore[attr-defined]
-        dialog.query_one("#name").value = "domaci"  # type: ignore[attr-defined]
+        dialog.query_one("#name").value = "home"  # type: ignore[attr-defined]
         dialog.query_one("#url").value = "http://100.101.102.103:3000"  # type: ignore[attr-defined]
         await pilot.pause()
         dialog.action_save()
         await pilot.pause()
         assert isinstance(app.screen, ConfirmDialog)
-        await pilot.press("tab", "enter")  # Povolit http pro tento host
+        await pilot.press("tab", "enter")  # Allow http for this host
         await pilot.pause()
         assert not isinstance(app.screen, ForgeDialog)
-    assert app.config.allow_http_hosts == ["100.101.102.103"]  # jen host, bez portu
-    assert [f.name for f in app.config.forges] == ["domaci"]
+    assert app.config.allow_http_hosts == ["100.101.102.103"]  # host only, without a port
+    assert [f.name for f in app.config.forges] == ["home"]
     assert netpolicy.policy().allows_host("100.101.102.103")
     cfg = ConfigStore(tmp_path / "config.toml").load()
     assert cfg.allow_http_hosts == ["100.101.102.103"]
@@ -487,7 +487,7 @@ async def test_settings_validates_allow_http_hosts(tmp_path: Path) -> None:
         field = app.screen.query_one("#allow_http_hosts", Input)
         field.value = "*"
         await pilot.pause()
-        assert "všechny hosty" in str(app.screen.query_one("#settings-error").render())
+        assert "all hosts" in str(app.screen.query_one("#settings-error").render())
         assert app.config.allow_http_hosts == []
         field.value = "*.ts.net, 100.64.0.0/10"
         await pilot.pause()

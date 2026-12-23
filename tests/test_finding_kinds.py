@@ -1,8 +1,8 @@
-"""Pravidlo (`kind`) u nálezů kontrol s víc pravidly (#277).
+"""The rule (`kind`) on findings of checks with several rules (#277).
 
-Seskupení nálezů (`grouping`) spojuje nálezy téže kontroly, téhož `kind` a názvu – bez `kind`
-by různá pravidla jedné kontroly skončila v jednom řádku. `kind` do otisku nevstupuje: klíče
-a otisky nálezů musí zůstat stejné, jinak by uložený allowlist přestal skrývat, co skrýval."""
+Finding grouping (`grouping`) joins findings of the same check, the same `kind` and title – without `kind`
+different rules of one check would end up in one row. `kind` is not part of the fingerprint: finding keys
+and fingerprints must stay the same, otherwise a saved allowlist would stop hiding what it hid."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from tests.test_checks_static import (
 )
 from tests.test_iac import ANSIBLE_PLAY, K8S_RISKY, TF
 
-# Jen text pro detektory – nic se nesestavuje ani nespouští.
+# Just text for the detectors – nothing is built or run.
 DOCKERFILE = """\
 FROM python:3.8-slim AS build
 FROM alpine
@@ -47,8 +47,8 @@ CHECKS = (
     "iac-risks",
 )
 
-# Klíče nálezů z ukázkového repa před zavedením `kind` (vygenerováno z kódu před #277).
-# Otisk je funkcí kontroly, názvu repa, cesty a klíče – stejné klíče = stejné otisky.
+# Finding keys from the sample repo before `kind` was introduced (generated from the code before #277).
+# The fingerprint is a function of the check, repo name, path and key – same keys = same fingerprints.
 KEYS = {
     "python-risks": [
         "py:bare-except:app/risky.py",
@@ -171,7 +171,7 @@ def test_every_finding_names_its_rule(findings: dict[str, list[Finding]], check:
     found = findings[check]
     assert len(found) >= 2, check
     assert all(f.kind for f in found), [f.key for f in found if not f.kind]
-    # kind je stabilní identifikátor pravidla, nezávislý na jazyku
+    # kind is a stable rule identifier, independent of the wording
     assert all(f.kind and f.kind.isascii() and " " not in f.kind for f in found)
     assert len({f.kind for f in found}) >= 2, check
 

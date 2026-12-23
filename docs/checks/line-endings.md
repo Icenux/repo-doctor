@@ -1,22 +1,22 @@
-# line-endings – Nejednotné konce řádků
+# line-endings – Inconsistent line endings
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ano
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-Používá `git ls-files --eol` (stav v indexu, tedy to, co se commituje). Hlásí soubory se smíšenými konci řádků (LF i CRLF v jednom souboru) a repa, kde je část textových souborů v CRLF a část v LF, aniž by `.gitattributes` určoval pravidlo (`text`, `eol`). Soubory `.bat`, `.cmd`, `.ps1`, `.sln`, `.vbs`, `.reg` mohou CRLF mít legitimně.
+Uses `git ls-files --eol` (the index state, i.e. what gets committed). Reports files with mixed line endings (both LF and CRLF in one file) and repositories where some text files are CRLF and others LF without a `.gitattributes` rule (`text`, `eol`). `.bat`, `.cmd`, `.ps1`, `.sln`, `.vbs` and `.reg` files may legitimately use CRLF.
 
-## Proč to vadí
+## Why it matters
 
-Smíšené konce řádků dělají v diffech šum (celý soubor „změněn“), lámou shell skripty (`\r` za shebangem) a vedou ke zbytečným konfliktům mezi systémy.
+Mixed line endings add diff noise (the whole file shows as changed), break shell scripts (a `\r` after the shebang) and cause needless conflicts between systems.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Přidá do `.gitattributes` `* text=auto` a převede textové soubory s CRLF nebo smíšenými konci řádků na LF (jako `git add --renormalize`).
+1. Adds `* text=auto` to `.gitattributes` and converts text files with CRLF or mixed line endings to LF (like `git add --renormalize`).
 
-## Postup
+## Steps
 
-1. Přidej do `.gitattributes` pravidlo: `* text=auto` (případně `*.sh text eol=lf`).
-2. Sjednoť existující soubory: `git add --renormalize .` a commit.
-3. Soubory se smíšenými konci oprav v editoru nebo `dos2unix`/`unix2dos`.
-4. Léčba (`f`, `repo-doctor fix`) doplní `* text=auto` (a `eol=crlf` pro `.bat`, `.cmd`, `.ps1`… v repu) a v opravné větvi převede soubory s CRLF a smíšenými konci na LF. Nativní CRLF soubory uloží v gitu s LF a na disku jim CRLF zůstane (`eol=crlf`), takže pracovní strom je po sloučení čistý. Převádí po bajtech bez ohledu na kódování; binární soubory (s nulovým bajtem) nechá být a nad 500 soubory přidá jen `.gitattributes`.
+1. Add a rule to `.gitattributes`: `* text=auto` (or `*.sh text eol=lf`).
+2. Normalize existing files: `git add --renormalize .` and commit.
+3. Fix files with mixed endings in your editor or with `dos2unix`/`unix2dos`.
+4. The fix (`f`, `repo-doctor fix`) adds `* text=auto` (and `eol=crlf` for `.bat`, `.cmd`, `.ps1`… present in the repo) and converts files with CRLF and mixed endings to LF on a fix branch. Native CRLF files are stored with LF in git and keep CRLF on disk (`eol=crlf`), so the working tree stays clean after the merge. It converts byte by byte regardless of the encoding; binary files (with a NUL byte) are left alone and above 500 files it only adds `.gitattributes`.

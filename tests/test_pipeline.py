@@ -1,4 +1,4 @@
-"""Graf průběhu CI: závislosti z workflow YAML a rozložení jobů do sloupců."""
+"""CI run graph: dependencies from workflow YAML and the layout of jobs into columns."""
 
 from __future__ import annotations
 
@@ -54,13 +54,13 @@ def test_attach_needs_matches_matrix_and_reusable_jobs() -> None:
         job("build", workflow_path="ci.yml"),
         job("deploy", workflow_path="ci.yml"),
         job("docs / render", workflow_path="ci.yml"),
-        job("jiný", workflow_path="neexistuje.yml"),
+        job("other", workflow_path="missing.yml"),
     ]
     attach_needs(jobs, lambda path: WORKFLOW if path == "ci.yml" else None)
     by = {j.name: j.needs for j in jobs}
     assert by["lint"] == [] and by["Testy (3.12)"] == ["lint"]
     assert by["build"] == ["lint", "Testy (3.12)", "Testy (3.13)"]
-    assert by["deploy"] == ["build"] and by["docs / render"] == [] and by["jiný"] == []
+    assert by["deploy"] == ["build"] and by["docs / render"] == [] and by["other"] == []
 
 
 def test_attach_needs_ignores_oversized_or_broken_files() -> None:
@@ -79,13 +79,13 @@ def test_columns_follow_the_longest_path_and_drop_redundant_edges() -> None:
         ("lint", "test"),
         ("test", "build"),
         ("build", "deploy"),
-    ]  # lint → build vyplývá z cesty přes test
+    ]  # lint → build follows from the path through test
     assert g.long_edges == []
 
 
 def test_independent_job_moves_next_to_its_successor() -> None:
     g = build([job("a"), job("b", "a"), job("x"), job("c", "b", "x")])
-    assert names(g) == [["a"], ["b", "x"], ["c"]]  # x není ve sloupci 0, ale hned před c
+    assert names(g) == [["a"], ["b", "x"], ["c"]]  # x is not in column 0 but right before c
     assert g.long_edges == []
 
 
@@ -117,7 +117,7 @@ def test_layout_groups_by_workflow() -> None:
 
 
 def test_parse_needs_survives_hostile_yaml() -> None:
-    assert parse_needs("a: &a [*a]\n") == {}  # odkaz sám na sebe
+    assert parse_needs("a: &a [*a]\n") == {}  # a reference to itself
     assert parse_needs("jobs:\n  x:\n    needs: {1: 2}\n") == {"x": ("x", [])}
-    deep = "[" * 50_000 + "]" * 50_000  # hluboké vnoření nesmí shodit skenování
+    deep = "[" * 50_000 + "]" * 50_000  # deep nesting must not crash the scan
     assert parse_needs(deep) == {}

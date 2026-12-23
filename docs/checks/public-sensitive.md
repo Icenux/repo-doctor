@@ -1,17 +1,17 @@
-# public-sensitive – Veřejné repo obsahuje konfiguraci infrastruktury
+# public-sensitive – Public repo contains infrastructure configuration
 
-**Kategorie:** Bezpečnost · **Severity:** HIGH · **Automatická oprava:** ne
+**Category:** Security · **Severity:** HIGH · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Pokud je repo na hostingu veřejné (zjištěno přes API připojeného hostingu, u GitHubu i neautentizovaným dotazem), hledá v konfiguračních souborech privátní IP adresy (10/8, 172.16/12, 192.168/16), Tailscale adresy 100.64.0.0/10, hostname `*.ts.net`, inventáře (Ansible `hosts.yml`, `inventory`), `*.tfstate`, kubeconfig a WireGuard konfigurace (hledá v nich adresy; samotné soubory se stavem Terraformu, kubeconfig a klíči WireGuardu hlásí `env-committed` v každém repu). Bez znalosti viditelnosti je kontrola přeskočena.
+If the repo is public on the hosting (detected through the connected hosting's API, for GitHub also with an unauthenticated request), it looks in configuration files for private IP addresses (10/8, 172.16/12, 192.168/16), Tailscale addresses 100.64.0.0/10, `*.ts.net` hostnames, inventories (Ansible `hosts.yml`, `inventory`), `*.tfstate`, kubeconfig and WireGuard configurations (it looks for addresses in them; the Terraform state, kubeconfig and WireGuard key files themselves are reported by `env-committed` in every repo). Without knowing the visibility, the check is skipped.
 
-## Proč to vadí
+## Why it matters
 
-Mapa vnitřní sítě usnadňuje útočníkovi průzkum. Tailscale hostname prozrazuje název tailnetu a stroje.
+A map of the internal network makes reconnaissance easier for an attacker. A Tailscale hostname reveals the name of the tailnet and the machine.
 
-## Postup
+## Steps
 
-1. Rozhodni, jestli má být repo veřejné. Pokud ne, přepni ho na hostingu na privátní.
-2. Jinak přesuň inventář a adresy do privátního repa nebo šablon s proměnnými.
-3. Z historie je odstraníš jako u `secrets-history`.
+1. Decide whether the repo should be public. If not, make it private on the hosting.
+2. Otherwise move the inventory and addresses to a private repo or to templates with variables.
+3. Remove them from history as for `secrets-history`.

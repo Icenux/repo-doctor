@@ -1,17 +1,17 @@
-# project-docs-missing – Chybí projektové dokumenty
+# project-docs-missing – Project documents missing
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Tři nezávislé podnálezy: **changelog** (repo má tagy, ale žádný `CHANGELOG*`, `HISTORY*`, `NEWS*`, `CHANGES*` ani `RELEASES*` v kořeni, `.github/`, `docs/` nebo `.gitlab/`), **security** (veřejné repo bez `SECURITY.md`; platí jen když hosting potvrdí viditelnost) a **contributing** (aspoň 3 lidé, ale žádný `CONTRIBUTING*`). Počítají se lidé, ne varianty jména: roboti (`dependabot[bot]`, Renovate…) se vynechají a jako jeden člověk se berou commity se stejnou adresou, stejným jménem (bez diakritiky a velikosti písmen) nebo s `noreply` adresou, jejíž login odpovídá jménu; platí i `.mailmap`. Stejný počet ukazuje detail repa (autoři).
+Three independent sub-findings: **changelog** (the repo has tags but no `CHANGELOG*`, `HISTORY*`, `NEWS*`, `CHANGES*` or `RELEASES*` in the root, `.github/`, `docs/` or `.gitlab/`), **security** (a public repository without `SECURITY.md`; only when the hosting confirms visibility) and **contributing** (at least 3 people but no `CONTRIBUTING*`). People are counted, not name variants: bots (`dependabot[bot]`, Renovate…) are left out, and commits with the same address, the same name (ignoring diacritics and case) or a `noreply` address whose login matches the name count as one person; `.mailmap` applies too. The repo details (authors) show the same number.
 
-## Proč to vadí
+## Why it matters
 
-Bez changelogu uživatelé nevědí, co se ve vydání změnilo. Bez SECURITY.md nemá kdo nahlásit zranitelnost, kam napsat, a tak ji zveřejní nebo mlčí. Bez CONTRIBUTING musí každý nový přispěvatel hádat pravidla.
+Without a changelog users do not know what changed in a release. Without SECURITY.md anyone who finds a vulnerability has nowhere to report it, so they publish it or stay silent. Without CONTRIBUTING every new contributor has to guess the rules.
 
-## Postup
+## Steps
 
-1. Changelog veď ve formátu Keep a Changelog, krátce a po vydáních.
-2. `SECURITY.md`: kam hlásit (e-mail, privátní advisory) a jak rychle odpovídáš.
-3. `CONTRIBUTING.md`: jak spustit testy, styl kódu, jak poslat PR.
+1. Keep the changelog in Keep a Changelog format, short and per release.
+2. `SECURITY.md`: where to report (e-mail, private advisory) and how fast you respond.
+3. `CONTRIBUTING.md`: how to run tests, code style, how to send a PR.

@@ -1,4 +1,4 @@
-"""Sestavená aplikace nesmí podprocesům vnutit své přibalené knihovny."""
+"""The built application must not force its bundled libraries on subprocesses."""
 
 from __future__ import annotations
 

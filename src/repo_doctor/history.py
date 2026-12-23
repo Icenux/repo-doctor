@@ -1,4 +1,4 @@
-"""Poslední sken (cache) a historie skenů pro panel „Od včerejška“."""
+"""The last scan (cache) and the scan history for the "Since yesterday" panel."""
 
 from __future__ import annotations
 
@@ -31,10 +31,10 @@ def save_last_scan(result: ScanResult, file: Path | None = None) -> Path:
 
 
 def load_last_scan(file: Path | None = None, *, language: str | None = None) -> ScanResult | None:
-    """Poslední uložený sken; s `language` jen tehdy, když jsou jeho texty v tomto jazyce.
+    """The last saved scan; with `language` only if its texts are in that language.
 
-    Texty nálezů se skládají při skenu. Do cache píše TUI, plánovaný sken i MCP server –
-    každý může běžet v jiném jazyce, takže sken v jiném (nebo neznámém) jazyce je zastaralý (#230).
+    Finding texts are composed at scan time. Older versions could write the cache in Czech,
+    so a scan in another (or unknown) language is stale (#230).
     """
     file = file or paths.last_scan_file()
     try:
@@ -44,6 +44,11 @@ def load_last_scan(file: Path | None = None, *, language: str | None = None) -> 
     if language is not None and result.language != language:
         return None
     return result
+
+
+def load_current_scan(file: Path | None = None) -> ScanResult | None:
+    """The last saved scan, unless it was written in another language by an older version."""
+    return load_last_scan(file, language="en")
 
 
 def record(
@@ -80,7 +85,7 @@ def entries(directory: Path | None = None) -> list[HistoryEntry]:
 
 
 def delta(current: HistoryEntry, previous: HistoryEntry | None) -> dict[str, int]:
-    """Změna oproti předchozímu skenu: {'high': +2, 'low': -5, 'no_pulse': +1}."""
+    """Change against the previous scan: {'high': +2, 'low': -5, 'no_pulse': +1}."""
     if previous is None:
         return {}
     out: dict[str, int] = {}

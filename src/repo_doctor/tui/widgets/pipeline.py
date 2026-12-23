@@ -1,8 +1,8 @@
-"""Průběh CI jako graf jobů po vzoru GitHub Actions (uzly ve sloupcích, spojnice, kroky).
+"""CI progress as a job graph in the style of GitHub Actions (nodes in columns, connectors, steps).
 
-Widget jen kreslí hotové `pipeline.Graph`; zdroj dat a závislosti řeší `repo_doctor.pipeline`.
-Ikony a barvy odpovídají GitHub Actions: ✓ prošel, ✗ selhal, točící se spinner běží,
-○ čeká, ⊘ přeskočen nebo zrušen. Vybraný job se rozbalí na kroky (⏎).
+The widget only draws a finished `pipeline.Graph`; the data source and dependencies are handled by `repo_doctor.pipeline`.
+Icons and colours match GitHub Actions: ✓ passed, ✗ failed, a spinning spinner running,
+○ waiting, ⊘ skipped or cancelled. The selected job expands into steps (⏎).
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ from textual.widget import Widget
 
 from repo_doctor import pipeline
 from repo_doctor.forges.base import CIJob, JobState
-from repo_doctor.i18n import _
 from repo_doctor.tui.util import printable
 
 if TYPE_CHECKING:
@@ -26,7 +25,7 @@ if TYPE_CHECKING:
 
 SPINNER = "◐◓◑◒"
 MIN_WIDTH, MAX_WIDTH = 16, 40
-# směry spojnic: nahoru, doprava, dolů, doleva
+# connector directions: up, right, down, left
 N, E, S, W = 1, 2, 4, 8
 LINES = {
     N: "│", S: "│", N | S: "│", E: "─", W: "─", E | W: "─",
@@ -35,7 +34,7 @@ LINES = {
 }  # fmt: skip
 
 Cell = tuple[str, Style | None]
-Key = tuple[int, int]  # (graf, job v grafu)
+Key = tuple[int, int]  # (graph, job in the graph)
 
 
 def duration(seconds: float) -> str:
@@ -58,7 +57,7 @@ def fit(text: str, width: int) -> str:
 
 
 class PipelineView(Widget, can_focus=True):
-    """Graf jobů; šipky a j/k vybírají, ⏎ rozbalí kroky jobu."""
+    """Job graph; arrows and j/k select, ⏎ expands the job's steps."""
 
     DEFAULT_CSS = "PipelineView { width: auto; height: auto; }"
     BINDINGS = [
@@ -96,8 +95,8 @@ class PipelineView(Widget, can_focus=True):
             self._rebuild()
 
     def set_jobs(self, jobs: list[CIJob], empty: str = "") -> None:
-        """Nový stav CI; výběr a rozbalené joby se drží podle názvu. `empty` = text místo
-        prázdného grafu (proč joby chybí, #200)."""
+        """New CI state; the selection and expanded jobs are kept by name. `empty` = text instead of
+        an empty graph (why the jobs are missing, #200)."""
         self.empty = empty
         keep = self.selected_job
         self.graphs = pipeline.layout(jobs)
@@ -171,7 +170,7 @@ class PipelineView(Widget, can_focus=True):
         if region is not None and isinstance(parent, Widget):
             self.call_after_refresh(parent.scroll_to_region, region, animate=False)
 
-    # ------------------------------------------------------------------ kreslení
+    # ------------------------------------------------------------------ drawing
     def _rebuild(self) -> None:
         if not self.graphs and self.empty:
             self._text = Text(self.empty, style=Style(color=self.rd.palette.muted))
@@ -206,7 +205,7 @@ class PipelineView(Widget, can_focus=True):
         rects: dict[Key, Region] = {}
 
         def put(x: int, y: int, text: str, style: Style | None = None) -> None:
-            for i, ch in enumerate(printable(text)):  # názvy jobů a kroků dodává hosting
+            for i, ch in enumerate(printable(text)):  # job and step names come from the hosting
                 cells[(x + i, y)] = (ch, style)
 
         def link(a: tuple[int, int], b: tuple[int, int]) -> None:
@@ -223,7 +222,7 @@ class PipelineView(Widget, can_focus=True):
                 put(0, y, g.title, Style(color=p.accent, bold=True))
                 y += 1
             if any(g.column_titles):
-                y += 1  # řádek se jmény stages
+                y += 1  # line with the stage names
             top = y
             widths: list[int] = []
             heights: dict[int, int] = {}
@@ -285,7 +284,7 @@ class PipelineView(Widget, can_focus=True):
                     row = cy + 2
                     if ji in long_for:
                         after = ", ".join(g.jobs[s].name for s, d in g.long_edges if d == ji)
-                        put(x + 2, row, fit(_("↳ po {need}").format(need=after), inner), dim)
+                        put(x + 2, row, fit(f"↳ after {after}", inner), dim)
                         row += 1
                     if self._job_key(job) in self.expanded:
                         for st in job.steps:
@@ -303,7 +302,7 @@ class PipelineView(Widget, can_focus=True):
                             row += 1
                     cy += h + 1
                 height_total = max(height_total, cy - 1)
-            # spojnice mezi sousedními sloupci
+            # connectors between neighbouring columns
             for c in range(len(g.columns) - 1):
                 chans = sorted(
                     {d for _s, d in g.edges if g.column_of(d) == c + 1}, key=lambda d: title_row[d]

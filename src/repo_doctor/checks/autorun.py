@@ -1,6 +1,6 @@
-"""Soubory, které po otevření repa v editoru, terminálu nebo AI asistentovi spustí příkaz.
+"""Files that run a command when the repo is opened in an editor, terminal or AI assistant.
 
-Jen čte soubory sledované gitem (to, co přijde s cizím repem), nic nespouští.
+Only reads files tracked by git (what comes with a foreign repo), runs nothing.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from repo_doctor.checks.base import Check, RepoContext, register
-from repo_doctor.i18n import N_, _
 from repo_doctor.masking import redact_url_credentials
 from repo_doctor.models import Category, Finding, Severity
 from repo_doctor.secrets_scan import scan_line
@@ -19,10 +18,10 @@ from repo_doctor.secrets_scan import scan_line
 MAX_FINDINGS = 50
 PREVIEW = 80
 NAME_PREVIEW = 40
-# hodnoty z repa se prověřují jako konfigurace, aby platila i pravidla jen pro konfigurační soubory
+# values from the repo are checked as configuration so that config-file-only rules apply too
 SCAN_AS = "autorun.env"
 
-# devcontainer: příkazy životního cyklu; initializeCommand běží na hostiteli, ostatní v kontejneru
+# devcontainer: lifecycle commands; initializeCommand runs on the host, the others in the container
 DEVCONTAINER_HOST = ("initializeCommand",)
 DEVCONTAINER_CONTAINER = (
     "onCreateCommand",
@@ -32,7 +31,7 @@ DEVCONTAINER_CONTAINER = (
     "postAttachCommand",
 )
 
-# .vscode/settings.json: volby, které určují spouštěný program nebo vypínají ochranu
+# .vscode/settings.json: options that set the program to run or turn off protection
 VSCODE_EXACT = {
     "python.defaultInterpreterPath",
     "python.pythonPath",
@@ -64,7 +63,7 @@ VSCODE_PREFIXES = (
     "terminal.integrated.automationShell.",
     "terminal.integrated.env.",
 )
-# hodnota, při které je volba riziková (vypnutá ochrana)
+# value at which the option is risky (protection turned off)
 VSCODE_VALUE = {
     "task.allowAutomaticTasks": "on",
     "security.workspace.trust.enabled": False,
@@ -88,14 +87,14 @@ CLAUDE_SETTINGS_NAMES = frozenset({"settings.json", "settings.local.json"})
 
 
 def _in_dir(parts: tuple[str, ...], folder: str, names: frozenset[str]) -> bool:
-    """Soubor `names` přímo ve složce `folder` (celá složka cesty, v kořeni i v podsložce).
+    """File `names` directly in folder `folder` (a whole path component, at the root or in a subfolder).
 
-    `foo.vscode/tasks.json` ani `.vscode.bak/tasks.json` nastavení VS Code nejsou (#273)."""
+    Neither `foo.vscode/tasks.json` nor `.vscode.bak/tasks.json` are VS Code settings (#273)."""
     return len(parts) >= 2 and parts[-2] == folder and parts[-1] in names
 
 
 def strip_jsonc(text: str) -> str:
-    """Odstraní komentáře (`//`, `/* */`) a koncové čárky z JSONC (VS Code, devcontainer)."""
+    """Remove comments (`//`, `/* */`) and trailing commas from JSONC (VS Code, devcontainer)."""
     out: list[str] = []
     i, n = 0, len(text)
     in_str = False
@@ -138,34 +137,34 @@ def _command_text(value: Any) -> str:
         return value
     if isinstance(value, list):
         return " ".join(str(v) for v in value)
-    if isinstance(value, dict):  # devcontainer: pojmenované paralelní příkazy
+    if isinstance(value, dict):  # devcontainer: named parallel commands
         return "; ".join(_command_text(v) for v in value.values())
     return str(value)
 
 
 def _has_secret(text: str) -> bool:
-    # přímo scan_line: výjimky podle cesty ani přeskakování dlouhých řádků tu neplatí
+    # scan_line directly: path exceptions and skipping of long lines do not apply here
     return any(True for _m in scan_line(text, SCAN_AS, 1))
 
 
 def preview(command: str, path: str, limit: int = PREVIEW) -> str:
-    """Zkrácený text z repa pro zprávu – bez přihlašovacích údajů a bez tajemství."""
+    """Shortened text from the repo for the message – without credentials and secrets."""
     one_line = " ".join(str(command).split())
     if _has_secret(one_line):
-        return _("(příkaz obsahuje tajemství – viz secrets-tree)")
+        return "(the command contains a secret – see secrets-tree)"
     one_line = redact_url_credentials(one_line)
     return one_line if len(one_line) <= limit else one_line[: limit - 1] + "…"
 
 
 def name(value: Any, path: str) -> str:
-    """Název z repa (úloha, server, událost) – stejně ošetřený jako příkaz, kratší."""
+    """A name from the repo (task, server, event) – sanitised like a command, shorter."""
     return preview(str(value), path, NAME_PREVIEW)
 
 
 @register
 class AutorunFiles(Check):
     id = "autorun-files"
-    title = N_("Soubory spouštějící kód při otevření repa")
+    title = "Files that run code when the repository is opened"
     severity = Severity.MEDIUM
     category = Category.SECURITY
 
@@ -185,51 +184,41 @@ class AutorunFiles(Check):
             elif name == ".envrc":
                 findings.append(
                     self.finding(
-                        _(
-                            "direnv spustí .envrc jako shellový skript při vstupu do složky "
-                            "(po `direnv allow`)"
-                        ),
+                        "direnv runs .envrc as a shell script when you enter the folder (after `direnv allow`)",
                         path=path,
                         key=f"envrc:{path}",
                     )
                 )
             elif _in_dir(parts, ".claude", CLAUDE_SETTINGS_NAMES):
-                # i v podsložce monorepa: agent spuštěný v ní načte její nastavení (#273)
+                # also in a monorepo subfolder: an agent started there loads its settings (#273)
                 findings.extend(self._claude_settings(repo, path))
             elif lower in MCP_FILES:
                 findings.extend(self._mcp(repo, path))
             if lower in AI_INSTRUCTIONS or lower.startswith(AI_DIRS):
                 ai_files.append(path)
-        # hlásí se vždy, i ve vlastním repu: místní klon nemusí odpovídat tomu, co je na hostingu (#285)
+        # always reported, even in your own repo: the local clone may differ from what is on the hosting (#285)
         for path in ai_files:
             findings.append(
                 self.finding(
-                    _(
-                        "instrukce pro AI asistenta – asistent je čte jako pokyny (může podle "
-                        "nich spouštět příkazy nebo měnit soubory); než ho v repu spustíš, "
-                        "zkontroluj, co v nich je"
-                    ),
+                    "instructions for an AI assistant – the assistant reads them as instructions (it may run commands or change files based on them); check what they say before you run it in this repo",
                     severity=Severity.LOW,
                     path=path,
                     key=f"ai-instructions:{path}",
                 )
             )
-        # při překročení limitu mají přednost závažnější nálezy
+        # when the limit is exceeded, more severe findings take precedence
         findings.sort(key=lambda f: -f.severity.rank)
         return findings[:MAX_FINDINGS]
 
-    # -- jednotlivé soubory --------------------------------------------
+    # -- individual files --------------------------------------------
     def _load(self, repo: RepoContext, path: str) -> tuple[str | None, Any]:
         text = repo.read_text(path)
         return text, (load_jsonc(text) if text is not None else None)
 
     def _unreadable(self, path: str) -> Finding:
-        """Soubor, který se spouští sám, ale nejde přečíst – raději nahlásit než mlčet."""
+        """A file that runs on its own but cannot be read – better to report it than stay silent."""
         return self.finding(
-            _(
-                "soubor nejde přečíst (symlink, binární, příliš velký nebo neplatný JSON) – "
-                "nástroj ho přesto může použít, zkontroluj ho ručně"
-            ),
+            "the file cannot be read (symlink, binary, too large or invalid JSON) – the tool may still use it, review it manually",
             path=path,
             key=f"unreadable:{path}",
         )
@@ -240,7 +229,7 @@ class AutorunFiles(Check):
             return [self._unreadable(path)]
         tasks = doc.get("tasks") if isinstance(doc, dict) else None
         if not isinstance(tasks, list):
-            # nečitelný JSON: aspoň řádkové hledání
+            # unreadable JSON: at least a line-based search
             if re.search(r'"runOn"\s*:\s*"folderOpen"', text):
                 return [self._folder_open(path, "?", "", 0)]
             return [self._unreadable(path)] if doc is None else []
@@ -259,9 +248,7 @@ class AutorunFiles(Check):
         return out
 
     def _folder_open(self, path: str, label: str, command: str, index: int) -> Finding:
-        message = _(
-            "úloha „{label}“ se spustí sama při otevření složky (runOn: folderOpen)"
-        ).format(label=label)
+        message = f"task “{label}” runs on its own when the folder is opened (runOn: folderOpen)"
         if command.strip():
             message += ": " + preview(command, path)
         return self.finding(message, path=path, key=f"vscode-task:{path}:{index}")
@@ -276,9 +263,7 @@ class AutorunFiles(Check):
                 if value == VSCODE_VALUE[key]:
                     out.append(
                         self.finding(
-                            _("{key} = {value} vypíná ochranu VS Code před cizím kódem").format(
-                                key=key, value=json.dumps(value)
-                            ),
+                            f"{key} = {json.dumps(value)} turns off VS Code's protection against untrusted code",
                             path=path,
                             key=f"vscode-setting:{path}:{key}",
                         )
@@ -286,10 +271,7 @@ class AutorunFiles(Check):
             elif key in VSCODE_EXACT or key.startswith(VSCODE_PREFIXES):
                 out.append(
                     self.finding(
-                        _(
-                            "{key} určuje program nebo prostředí, které VS Code či rozšíření "
-                            "spustí po otevření repa"
-                        ).format(key=name(key, path)),
+                        f"{name(key, path)} sets a program or environment that VS Code or an extension runs after the repository is opened",
                         path=path,
                         key=f"vscode-setting:{path}:{key}",
                     )
@@ -305,12 +287,10 @@ class AutorunFiles(Check):
             value = doc.get(key)
             if not value:
                 continue
-            where = _("na hostiteli") if key in DEVCONTAINER_HOST else _("v kontejneru")
+            where = "on the host" if key in DEVCONTAINER_HOST else "in the container"
             out.append(
                 self.finding(
-                    _("{key} spustí příkaz {where} při otevření v dev containeru: {cmd}").format(
-                        key=key, where=where, cmd=preview(_command_text(value), path)
-                    ),
+                    f"{key} runs a command {where} when opened in a dev container: {preview(_command_text(value), path)}",
                     path=path,
                     key=f"devcontainer:{path}:{key}",
                 )
@@ -327,7 +307,7 @@ class AutorunFiles(Check):
             commands = _hook_commands(hooks)
             out.append(
                 self.finding(
-                    _("hooky Claude Code ({events}) spouštějí příkazy: {cmd}").format(
+                    "Claude Code hooks ({events}) run commands: {cmd}".format(
                         events=name(", ".join(sorted(str(k) for k in hooks)), path),
                         cmd=preview("; ".join(commands), path) if commands else "?",
                     ),
@@ -339,7 +319,7 @@ class AutorunFiles(Check):
         if isinstance(status, dict) and status.get("command"):
             out.append(
                 self.finding(
-                    _("statusLine Claude Code spouští příkaz: {cmd}").format(
+                    "Claude Code statusLine runs a command: {cmd}".format(
                         cmd=preview(_command_text(status["command"]), path)
                     ),
                     path=path,
@@ -365,9 +345,7 @@ class AutorunFiles(Check):
                 command = " ".join([command, *(str(a) for a in args)])
             out.append(
                 self.finding(
-                    _("MCP server „{name}“ spustí příkaz: {cmd}").format(
-                        name=name(server_name, path), cmd=preview(command, path)
-                    ),
+                    f"MCP server “{name(server_name, path)}” runs a command: {preview(command, path)}",
                     path=path,
                     key=f"mcp:{path}:{index}",
                 )

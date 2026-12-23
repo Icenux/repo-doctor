@@ -1,4 +1,4 @@
-"""Konec podpory jazyků a základních image podle přibalené tabulky `data/eol.json` (offline)."""
+"""End of life of language runtimes and base images from the bundled table `data/eol.json` (offline)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _series(kind: str, version: str) -> str | None:
 
 
 def runtime_eol(kind: str, version: str, today: date) -> tuple[str, date] | None:
-    """(řada, datum konce podpory), je-li verze jazyka `kind` ke dni `today` bez podpory."""
+    """(series, end-of-life date) if version of runtime `kind` is unsupported as of `today`."""
     series = _series(kind, version)
     raw = (_table().get("runtimes", {}).get(kind) or {}).get(series or "")
     if not series or not isinstance(raw, str):
@@ -39,7 +39,7 @@ def runtime_eol(kind: str, version: str, today: date) -> tuple[str, date] | None
 
 
 def image_eol(image: str, today: date) -> tuple[str, date] | None:
-    """(image:řada, datum) pro základní image bez podpory, např. `python:3.8-slim`, `ubuntu:18.04`."""
+    """(image:series, date) for an unsupported base image, e.g. `python:3.8-slim`, `ubuntu:18.04`."""
     ref = image.split("@", 1)[0]
     name, _, tag = ref.rpartition(":") if ":" in ref.rsplit("/", 1)[-1] else (ref, "", "")
     base = name.rsplit("/", 1)[-1].lower()
@@ -47,12 +47,12 @@ def image_eol(image: str, today: date) -> tuple[str, date] | None:
         ("library/", "docker.io/library/", "index.docker.io/library/")
     )
     if not official or name.count("/") > (2 if name.startswith(("docker.io", "index.")) else 1):
-        return None  # jen oficiální image z Docker Hubu
+        return None  # official Docker Hub images only
     if not tag:
         return None
     images = _table().get("images", {})
     entry = images.get(base)
-    if isinstance(entry, str):  # odkaz na tabulku jazyka (python, node)
+    if isinstance(entry, str):  # reference to a runtime table (python, node)
         kind = entry.rsplit(".", 1)[-1]
         hit = runtime_eol(kind, tag, today)
         return (f"{base}:{hit[0]}", hit[1]) if hit else None
@@ -69,8 +69,8 @@ def image_eol(image: str, today: date) -> tuple[str, date] | None:
 
 
 def suggested_runtime(kind: str, today: date) -> str | None:
-    """Řada jazyka pro nový pin (#196): nejnovější s podporou, která je venku aspoň rok
-    (Python, podpora 5 let) nebo půl roku a je LTS (sudá řada Node, podpora ~3 roky)."""
+    """Runtime series for a new pin (#196): the newest supported one that has been out for at least
+    a year (Python, 5 years of support) or half a year and is LTS (even Node series, ~3 years of support)."""
     table = _table().get("runtimes", {}).get(kind) or {}
     best: tuple[tuple[int, ...], str] | None = None
     for series, raw in table.items():

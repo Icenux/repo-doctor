@@ -1,26 +1,26 @@
-# lint-config-missing – Chybí konfigurace linteru nebo formátovače
+# lint-config-missing – Linter or formatter configuration missing
 
-**Kategorie:** Údržba · **Severity:** LOW · **Automatická oprava:** ano
+**Category:** Maintenance · **Severity:** LOW · **Automatic fix:** yes
 
-## Co kontrola hledá
+## What the check looks for
 
-Platí pro Python a Node projekty s aspoň 5 zdrojovými soubory. Python: hledá `[tool.ruff]`, `[tool.black]`, `[tool.flake8]`, `[tool.pylint]`, `[tool.isort]` v `pyproject.toml`, soubory `ruff.toml`, `.flake8`, `.pylintrc`, sekce v `setup.cfg` a `tox.ini`. Node: `eslint.config.*`, `.eslintrc*`, `biome.json`, `.prettierrc*`, `deno.json`, klíče `eslintConfig` a `prettier` v `package.json`. Za konfiguraci se počítá i odpovídající hook v `.pre-commit-config.yaml`.
+Applies to Python and Node projects with at least 5 source files. Python: looks for `[tool.ruff]`, `[tool.black]`, `[tool.flake8]`, `[tool.pylint]`, `[tool.isort]` in `pyproject.toml`, the files `ruff.toml`, `.flake8`, `.pylintrc` and sections in `setup.cfg` and `tox.ini`. Node: `eslint.config.*`, `.eslintrc*`, `biome.json`, `.prettierrc*`, `deno.json`, the `eslintConfig` and `prettier` keys in `package.json`. A matching hook in `.pre-commit-config.yaml` also counts.
 
-## Proč to vadí
+## Why it matters
 
-Bez společného linteru a formátovače se styl liší soubor od souboru, chyby typu nepoužitá proměnná se najdou až při běhu a diffy jsou plné přeformátování.
+Without a shared linter and formatter the style differs from file to file, mistakes such as unused variables are found only at run time and diffs are full of reformatting.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Přidá konfiguraci linteru a formátovače: pro Python `ruff` v `pyproject.toml`, pro Node `biome.json`.
+1. Adds a linter and formatter configuration: `ruff` in `pyproject.toml` for Python, `biome.json` for Node.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Spouštění nástroje přidej do CI nebo pre-commitu podle zvyklostí projektu.
+1. Add running the tool to CI or pre-commit as the project does.
 
-## Postup
+## Steps
 
-1. Python: přidej `[tool.ruff]` do `pyproject.toml` (`ruff check` + `ruff format`).
-2. Node: `npm init @eslint/config` nebo `biome init`.
-3. Spouštěj ho v pre-commit a v CI, ať ho nikdo neobchází.
-4. Léčba (`f`, `repo-doctor fix`) přidá `ruff.toml` (Python) nebo `biome.json` (Node): oba nástroje mají pravidla vestavěná a soubor nic neimportuje, takže nepotřebuje žádnou další závislost v repu.
+1. Python: add `[tool.ruff]` to `pyproject.toml` (`ruff check` + `ruff format`).
+2. Node: `npm init @eslint/config` or `biome init`.
+3. Run it in pre-commit and in CI so nobody bypasses it.
+4. The fix (`f`, `repo-doctor fix`) adds `ruff.toml` (Python) or `biome.json` (Node): both tools have their rules built in and the file imports nothing, so it needs no extra dependency in the repo.

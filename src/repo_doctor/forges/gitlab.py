@@ -36,7 +36,6 @@ from repo_doctor.forges.base import (
     webhook_from_url,
 )
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
-from repo_doctor.i18n import _
 
 BROAD_SCOPES = {
     "api",
@@ -58,7 +57,7 @@ def auth_headers(token: str | None) -> dict[str, str]:
 
 
 def _size_kb(d: dict[str, object]) -> int | None:
-    """`statistics.repository_size` (bajty) vrací GitLab jen se `statistics=true` a právy."""
+    """GitLab returns `statistics.repository_size` (bytes) only with `statistics=true` and rights."""
     size = opt_int(sub_dict(d, "statistics").get("repository_size"))
     return size // 1024 if size is not None else None
 
@@ -67,7 +66,7 @@ MAINTAINER = 40
 
 
 def _admin(d: dict[str, object]) -> bool | None:
-    """Maintainer nebo vlastník (projekt i skupina) – jen ti vidí nastavení projektu."""
+    """Maintainer or owner (project or group) – only they see the project settings."""
     perms = sub_dict(d, "permissions")
     if not perms:
         return None
@@ -136,7 +135,7 @@ def _mr(d: dict[str, object]) -> PullRequestInfo:
     legacy = str(d.get("merge_status") or "")
     mergeable: bool | None
     if detailed in ("mergeable", "ci_still_running", "ci_must_pass") or legacy == "can_be_merged":
-        mergeable = True  # CI vyhodnocuje publish zvlášť
+        mergeable = True  # publish evaluates CI separately
     elif detailed in ("checking", "unchecked", "preparing") or legacy in ("checking", "unchecked"):
         mergeable = None
     else:
@@ -191,8 +190,8 @@ class GitLabForge(Forge):
         ) if protected is not None else None
 
     async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
-        """Chráněná větev a tagy, deploy klíče a webhooky (jen maintainer). Povinné schválení
-        a podpisy jsou v placených verzích – zůstávají neznámé."""
+        """Protected branch and tags, deploy keys and webhooks (maintainer only). Required
+        approvals and signatures are in paid tiers – they stay unknown."""
         sec = SecuritySettings()
         unsupported = unsupported_reason(self.kind)
         for part in (PART_FEATURES, PART_ACTIONS, PART_COLLABORATORS):
@@ -213,7 +212,7 @@ class GitLabForge(Forge):
                     force_push_blocked=not force if isinstance(force, bool) else None,
                 )
             except NotFoundError:
-                pass  # větev není chráněná – hlásí forge-no-branch-protection
+                pass  # branch not protected – reported by forge-no-branch-protection
             except ForbiddenError:
                 sec.skipped[PART_RULES] = no_admin_reason()
         try:
@@ -232,7 +231,7 @@ class GitLabForge(Forge):
             sec.skipped[PART_KEYS] = no_admin_reason()
         try:
             hooks = await self.client.paginate(f"{base}/hooks", params={"per_page": 100})
-            # token webhooku GitLab nevrací – has_secret zůstává neznámé
+            # GitLab does not return the webhook token – has_secret stays unknown
             sec.webhooks = [
                 w
                 for h in hooks
@@ -335,7 +334,7 @@ class GitLabForge(Forge):
         p = items[0]
         checks: list[CICheck] = []
         graph: list[CIJob] = []
-        title = _("Pipeline #{number}").format(number=p.get("iid") or p.get("id") or "")
+        title = "Pipeline #{number}".format(number=p.get("iid") or p.get("id") or "")
         try:
             jobs = await self.client.get_json(
                 f"/projects/{_pid(repo)}/pipelines/{p.get('id')}/jobs",
@@ -374,7 +373,8 @@ class GitLabForge(Forge):
         )
 
     async def merge_pr(self, repo: ForgeRepo, pr: PullRequestInfo, method: str | None) -> None:
-        # metodu merge (merge commit / rebase / ff) má GitLab v nastavení projektu, volit jde jen squash
+        # GitLab keeps the merge method (merge commit / rebase / ff) in the project settings;
+        # only squash can be chosen
         await self.client.request_json(
             "PUT",
             f"/projects/{_pid(repo)}/merge_requests/{pr.number}/merge",
@@ -403,26 +403,23 @@ class GitLabForge(Forge):
                     scopes = [str(s) for s in token_info.get("scopes", [])]
                 except HttpError:
                     warnings.append(
-                        _("rozsah tokenu nejde ověřit (starší GitLab nebo jiný typ tokenu)")
+                        "the token scope cannot be verified (older GitLab or another token type)"
                     )
             elif self.config.user:
                 users = await self.client.get_json("/users", params={"username": self.config.user})
                 user = users[0] if users else {}
-                warnings.append(_("bez tokenu: jen veřejné projekty"))
+                warnings.append("no token: public projects only")
             else:
-                return ConnectionReport(
-                    False, error=_("bez tokenu je potřeba vyplnit uživatele nebo skupinu")
-                )
+                return ConnectionReport(False, error="without a token, fill in a user or group")
             repos = await self.list_repos()
         except HttpError as err:
             return ConnectionReport(False, error=str(err))
         broad = sorted(set(scopes) & BROAD_SCOPES)
         if broad:
             warnings.append(
-                _(
-                    "token má zbytečně široká práva ({scopes}); pro sken stačí read_api "
-                    "(PR a merge z odeslání oprav potřebují api)"
-                ).format(scopes=", ".join(broad))
+                "the token has unnecessarily broad permissions ({scopes}); read_api is enough for a scan (PRs and merges from sending fixes need api)".format(
+                    scopes=", ".join(broad)
+                )
             )
         return ConnectionReport(
             True,

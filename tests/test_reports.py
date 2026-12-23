@@ -45,7 +45,7 @@ def test_json_schema_stable() -> None:
 def test_schema_file_up_to_date() -> None:
     path = Path(__file__).parent.parent / "docs" / "report-schema.json"
     assert path.read_text("utf-8") == schema_text(), (
-        "spusť: uv run python -m repo_doctor.reports.jsonreport > docs/report-schema.json"
+        "run: python -m repo_doctor.reports.jsonreport > docs/report-schema.json"
     )
 
 
@@ -54,11 +54,11 @@ def test_reports_never_contain_secrets(fmt: str) -> None:
     secret = fake_aws_key(42)
     register_secret(secret)
     result = sample_result()
-    # simulace chyby: tajemství proteklo do textu varování – musí být i tak zamaskované
-    result.warnings.append(f"chyba při čtení {secret}")
+    # simulated bug: a secret leaked into a warning text – it must still be masked
+    result.warnings.append(f"error while reading {secret}")
     text = render(result, fmt, now=NOW)  # type: ignore[arg-type]
     assert secret not in text
-    assert "AKIA…(20 znaků)" in text
+    assert "AKIA…(20 characters)" in text
 
 
 def test_html_escapes_and_is_self_contained() -> None:
@@ -67,7 +67,7 @@ def test_html_escapes_and_is_self_contained() -> None:
     html = render(result, "html", now=NOW)
     assert "<script>alert(1)</script>" not in html
     assert "http://" not in html.replace("http-equiv", "")
-    assert "https://" not in html.split("<main>")[0]  # žádné externí zdroje v hlavičce
+    assert "https://" not in html.split("<main>")[0]  # no external resources in the head
     assert "prefers-color-scheme:dark" in html
 
 
@@ -78,15 +78,15 @@ def _narrow_css(page: str) -> str:
 
 
 def test_html_narrow_screen_keeps_places_of_a_group() -> None:
-    """Pod 640 px se sloupec „kde“ (i se seznamem míst skupiny) přesune pod nález (#277)."""
+    """Below 640 px the "where" column (with the group's list of places) moves under the finding (#277)."""
     page = render(grouped_result(), "html", now=NOW)
     assert "<details class=places>" in page
     narrow = _narrow_css(page)
-    assert "nth-child(4)" not in narrow  # čtvrtý sloupec se neschovává
+    assert "nth-child(4)" not in narrow  # the fourth column is not hidden
     assert re.search(r"tr\.f>td:nth-child\(n\+3\)\{grid-column:1/-1", narrow)
-    # řádek skrytý filtrem zůstane skrytý (mřížka nesmí přebít `.hidden`)
+    # a row hidden by the filter stays hidden (the grid must not override `.hidden`)
     assert "tr.f:not(.hidden){display:grid" in narrow
-    assert "<script src" not in page and "<link" not in page  # pořád bez externích zdrojů
+    assert "<script src" not in page and "<link" not in page  # still no external resources
 
 
 def test_markdown_code_span_keeps_backticks() -> None:

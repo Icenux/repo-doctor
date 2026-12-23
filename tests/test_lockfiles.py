@@ -1,8 +1,8 @@
-"""Oprava zranitelných závislostí (#71): čistě Pythonový přepis lockfilů, bez dalších nástrojů.
+"""Fixing vulnerable dependencies (#71): a pure-Python rewrite of lockfiles, without other tools.
 
-Fixtury v `tests/fixtures/lockfiles` jsou skutečné výstupy `uv lock` a `npm install
---package-lock-only` (verze připnuté přes `--upgrade-package X==Y`) a skutečné odpovědi PyPI/npm.
-Přepis musí dát **stejný text** jako skutečný nástroj.
+The fixtures in `tests/fixtures/lockfiles` are real outputs of `uv lock` and `npm install
+--package-lock-only` (versions pinned via `--upgrade-package X==Y`) and real PyPI/npm responses.
+The rewrite must give **the same text** as the real tool.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ UV_BUMPS = [("markupsafe", "2.1.3", "2.1.5"), ("idna", "3.4", "3.7"), ("pyyaml",
 
 
 class FixtureRegistry:
-    """Odpovědi registrů uložené v tests/fixtures (testy nikdy nevolají síť)."""
+    """Registry responses stored in tests/fixtures (tests never use the network)."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
@@ -63,7 +63,7 @@ def registry() -> FixtureRegistry:
     return FixtureRegistry()
 
 
-# ------------------------------------------------------------------ opravené verze z OSV
+# ------------------------------------------------------------------ fixed versions from OSV
 
 
 def _osv_vuln(fixed: list[str], name: str = "requests", eco: str = "PyPI") -> dict[str, object]:
@@ -109,7 +109,7 @@ def test_fixed_in_takes_lowest_fix_above_current_and_highest_over_vulns() -> Non
 def test_fixed_in_none_without_fix() -> None:
     assert D.fixed_in(_dep(), [_vuln()]) is None
     assert D.fixed_in(_dep(), [_vuln("2.1.0")]) is None
-    assert D.fixed_in(_dep("není-verze"), [_vuln("2.20.0")]) is None
+    assert D.fixed_in(_dep("not-a-version"), [_vuln("2.20.0")]) is None
     assert D.fixed_in(_dep(), [D.Vuln("X", Severity.LOW)]) is None
 
 
@@ -170,10 +170,10 @@ def test_uv_rewrite_is_identical_to_real_uv(registry: FixtureRegistry) -> None:
 
 def test_uv_refuses_when_format_cannot_be_reproduced(registry: FixtureRegistry) -> None:
     broken = UV_BEFORE.replace('upload-time = "2023-06-02T21:43:45.578Z"', 'upload-time = "x"')
-    with pytest.raises(Refused, match="formát nelze ověřit"):
+    with pytest.raises(Refused, match="the format cannot be verified"):
         pypi.update(broken, Target("markupsafe", "2.1.3", "2.1.5"), registry)
     other_python = UV_BEFORE.replace('requires-python = ">=3.12"', 'requires-python = ">=3.9"')
-    with pytest.raises(Refused, match="formát nelze ověřit"):
+    with pytest.raises(Refused, match="the format cannot be verified"):
         pypi.update(other_python, Target("markupsafe", "2.1.3", "2.1.5"), registry)
 
 
@@ -188,7 +188,7 @@ def test_uv_refuses_when_format_cannot_be_reproduced(registry: FixtureRegistry) 
                 "environments = [\"sys_platform == 'linux'\"]\nrequires-python",
                 1,
             ),
-            "prostředí",
+            "environments",
         ),
         (
             lambda t: t.replace(
@@ -197,7 +197,7 @@ def test_uv_refuses_when_format_cannot_be_reproduced(registry: FixtureRegistry) 
             ),
             "PyPI",
         ),
-        (lambda t: t.replace('version = "2.1.3"', 'version = "2.1.2"'), "není"),
+        (lambda t: t.replace('version = "2.1.3"', 'version = "2.1.2"'), "is not in the lockfile"),
     ],
 )
 def test_uv_refuses_unsupported_lockfiles(
@@ -209,7 +209,7 @@ def test_uv_refuses_unsupported_lockfiles(
 
 def test_uv_refuses_non_upgrades(registry: FixtureRegistry) -> None:
     for fixed in ("2.1.3", "2.1.0", "2.2.0rc1"):
-        with pytest.raises(Refused, match="není vyšší"):
+        with pytest.raises(Refused, match="is not a higher regular version"):
             pypi.update(UV_BEFORE, Target("markupsafe", "2.1.3", fixed), registry)
 
 
@@ -217,7 +217,7 @@ def test_uv_refuses_changed_dependencies(registry: FixtureRegistry) -> None:
     meta = json.loads((FIX / "pypi-idna-3.7.json").read_text())
     meta["info"]["requires_dist"] = ["certifi>=2020"]
     registry.overrides[("idna", "3.7")] = meta
-    with pytest.raises(Refused, match="jiné závislosti"):
+    with pytest.raises(Refused, match="different dependencies"):
         pypi.update(UV_BEFORE, Target("idna", "3.4", "3.7"), registry)
 
 
@@ -227,7 +227,7 @@ def test_uv_refuses_when_another_package_forbids_the_fix(registry: FixtureRegist
         'requires-dist = [\n    { name = "idna", specifier = "<3.5" },',
     )
     assert text != UV_BEFORE
-    with pytest.raises(Refused, match=r"app vyžaduje idna<3\.5"):
+    with pytest.raises(Refused, match=r"app requires idna<3\.5"):
         pypi.update(text, Target("idna", "3.4", "3.7"), registry)
 
 
@@ -242,7 +242,7 @@ def test_uv_registry_error_is_reported_not_raised(registry: FixtureRegistry) -> 
 def test_npm_rewrite_matches_real_npm(registry: FixtureRegistry) -> None:
     new, version = npm.update(NPM_BEFORE, Target("minimist", "1.2.0", "1.2.6"), registry)
     expected = json.loads((FIX / "npm-after.json").read_text())
-    expected["packages"][""]["dependencies"]["minimist"] = "^1.2.0"  # package.json se nemění
+    expected["packages"][""]["dependencies"]["minimist"] = "^1.2.0"  # package.json does not change
     assert json.loads(new) == expected and version == "1.2.6"
     assert new.endswith("}\n")
 
@@ -257,16 +257,16 @@ def _edit_npm(**changes: Any) -> str:
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        (NPM_BEFORE.replace("\n", "\r\n"), "formátování"),
+        (NPM_BEFORE.replace("\n", "\r\n"), "unusual formatting"),
         (NPM_BEFORE.replace('"lockfileVersion": 3', '"lockfileVersion": 2'), "lockfileVersion 3"),
-        ("{není json", "JSON"),
+        ("{not json", "JSON"),
         (
             _edit_npm(resolved="https://npm.corp.example/minimist/-/minimist-1.2.0.tgz"),
-            "registru npmjs.org",
+            "npmjs.org registry",
         ),
-        (_edit_npm(dependencies={"x": "1"}), "jiné závislosti"),
-        (_edit_npm(hasInstallScript=True), "instalační skripty"),
-        (_edit_npm(name="jiny"), "alias"),
+        (_edit_npm(dependencies={"x": "1"}), "different dependencies"),
+        (_edit_npm(hasInstallScript=True), "install scripts"),
+        (_edit_npm(name="other"), "alias"),
     ],
 )
 def test_npm_refuses_what_it_cannot_rewrite_safely(
@@ -279,12 +279,12 @@ def test_npm_refuses_what_it_cannot_rewrite_safely(
 def test_npm_refuses_when_dependent_forbids_fix(registry: FixtureRegistry) -> None:
     data = json.loads(NPM_BEFORE)
     data["packages"][""]["dependencies"]["minimist"] = "~1.1.0"
-    with pytest.raises(Refused, match=r"package\.json vyžaduje minimist ~1\.1\.0"):
+    with pytest.raises(Refused, match=r"package\.json requires minimist ~1\.1\.0"):
         npm.update(
             json.dumps(data, indent=2) + "\n", Target("minimist", "1.2.0", "1.2.6"), registry
         )
-    data["packages"][""]["dependencies"]["minimist"] = "npm:jiny@1"
-    with pytest.raises(Refused, match="nelze ověřit omezení"):
+    data["packages"][""]["dependencies"]["minimist"] = "npm:other@1"
+    with pytest.raises(Refused, match="cannot verify the constraint"):
         npm.update(
             json.dumps(data, indent=2) + "\n", Target("minimist", "1.2.0", "1.2.6"), registry
         )
@@ -310,18 +310,18 @@ def test_npm_updates_nested_copies_and_resolution(registry: FixtureRegistry) -> 
 
 def test_npm_refuses_deprecated_or_unverifiable_release(registry: FixtureRegistry) -> None:
     meta = json.loads((FIX / "npm-minimist-1.2.6.json").read_text())
-    registry.overrides[("minimist", "1.2.6")] = {**meta, "deprecated": "nepoužívat"}
-    with pytest.raises(Refused, match="zastaralá"):
+    registry.overrides[("minimist", "1.2.6")] = {**meta, "deprecated": "do not use"}
+    with pytest.raises(Refused, match="deprecated"):
         npm.update(NPM_BEFORE, Target("minimist", "1.2.0", "1.2.6"), registry)
     registry.overrides[("minimist", "1.2.6")] = {
         **meta,
         "dist": {"tarball": meta["dist"]["tarball"]},
     }
-    with pytest.raises(Refused, match="kontrolní součet"):
+    with pytest.raises(Refused, match="checksum"):
         npm.update(NPM_BEFORE, Target("minimist", "1.2.0", "1.2.6"), registry)
 
 
-# ------------------------------------------------------------------ update_lock a kontrola
+# ------------------------------------------------------------------ update_lock and the check
 
 
 def _repo(tmp_path: Path, name: str = "uv.lock", text: str = UV_BEFORE) -> RepoBuilder:
@@ -348,9 +348,12 @@ def test_update_lock_collects_upgrades_and_reasons(
     )
     assert update.upgraded == {"markupsafe": ("2.1.3", "2.1.5")} and update.content
     reasons = dict(update.unresolved)
-    assert "registr neodpověděl" in reasons["idna 3.4"] and "neplatný" in reasons["--evil 1.0.0"]
+    assert (
+        "the registry did not respond" in reasons["idna 3.4"]
+        and "invalid" in reasons["--evil 1.0.0"]
+    )
     missing = lockfiles.update_lock(
-        c.git, c.git.head_sha() or "", "nic.lock", [], registry=registry
+        c.git, c.git.head_sha() or "", "none.lock", [], registry=registry
     )
     assert missing.error
 
@@ -368,7 +371,7 @@ def test_finding_is_fixable_for_supported_lockfiles_with_fix(tmp_path: Path) -> 
     (nofix,) = run("deps-vulnerable", rb.path, deps=_data(fixed=()))
     assert not nofix.fixable and nofix.data["fixed_in"] == ""
     (cargo,) = run("deps-vulnerable", rb.path, deps=_data(source="Cargo.lock"))
-    assert not cargo.fixable  # Cargo.lock zatím neumíme
+    assert not cargo.fixable  # Cargo.lock is not supported yet
     (go,) = run("deps-vulnerable", rb.path, deps=_data(source="go.sum"))
     assert not go.fixable
 
@@ -401,7 +404,7 @@ def test_fix_creates_branch_with_rewritten_lockfile_only(
     result = apply(Git(rb.path), [patch], today=TODAY)
     assert result.branch == "repo-doctor/fixes-2026-11-02"
     assert "MarkupSafe-2.1.5" in git(rb.path, "show", f"{result.branch}:uv.lock")
-    assert (rb.path / "uv.lock").read_text() == UV_BEFORE  # pracovní strom zůstal
+    assert (rb.path / "uv.lock").read_text() == UV_BEFORE  # the working tree stayed
     assert git(rb.path, "status", "--porcelain").strip() == ""
 
 
@@ -415,23 +418,23 @@ def test_fix_without_changes_is_blocked_with_reason(
     assert check is not None
     findings: list[Finding] = run("deps-vulnerable", rb.path, deps=_data())
     patch = check.fix(ctx(rb.path), findings)
-    assert patch is not None and patch.changes == [] and patch.notes  # jen důvod (#201)
+    assert patch is not None and patch.changes == [] and patch.notes  # only the reason (#201)
     planned = plan_all(ctx(rb.path), findings)
     assert planned.patches == []
     (blocked,) = planned.blocked
     assert blocked.check_id == "deps-vulnerable" and "uv.lock" in blocked.reasons[0]
 
 
-# ------------------------------------------------------------------ síť
+# ------------------------------------------------------------------ network
 
 
 @respx.mock
 def test_http_registry_reads_pypi_and_npm_versions_and_maps_errors() -> None:
     respx.get("https://pypi.org/pypi/markupsafe/2.1.5/json").respond(json={"urls": []})
     respx.get("https://registry.npmjs.org/@scope%2Fpkg/1.0.0").respond(json={"version": "1.0.0"})
-    respx.get("https://pypi.org/pypi/nic/1.0/json").respond(404)
+    respx.get("https://pypi.org/pypi/nothing/1.0/json").respond(404)
     reg = lockfiles.HttpRegistry(ttl=0)
     assert reg.pypi_version("markupsafe", "2.1.5") == {"urls": []}
     assert reg.npm_version("@scope/pkg", "1.0.0") == {"version": "1.0.0"}
     with pytest.raises(RegistryError):
-        reg.pypi_version("nic", "1.0")
+        reg.pypi_version("nothing", "1.0")

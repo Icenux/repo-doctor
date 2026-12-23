@@ -1,272 +1,278 @@
 # Changelog
 
-Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze podle SemVer.
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow SemVer.
 
-## [Nevydáno]
+## [Unreleased]
 
-### Přidáno
-- **Ignorovaná repa na Dashboardu (#299):** klávesa `i` (na Dashboardu i na kartě repa) repo ignoruje: řádek zešedne a v triáži se přesune do skupiny IGNOROVANÁ pod BEZ NÁLEZŮ. Jde jen o vzhled – repo se dál skenuje a nálezy ukazuje. Znovu `i` ignorování zruší. Seznam se ukládá do `[ui] ignored_repos`; vynechání ze skenu zůstává na `ignore_repos`.
-- **Skryté nálezy na kartě repa (#301):** nálezy skryté allowlistem jsou na kartě ve sbalené skupině SKRYTÉ (ALLOWLIST) na konci seznamu, šedě a s důvodem skrytí v diagnóze. Klávesa `a` skrytý nález vrátí mezi nálezy (odebere ho z allowlistu) a skóre se přepočítá. U uloženého skenu ze starší verze se skryté nálezy ukážou po skenu repa (`r`).
+### Added
+- **Ignored repos on the Dashboard (#299):** the `i` key (on the Dashboard and on the repo card) ignores a repo: its row is greyed out and in the triage it moves to the IGNORED group below NO FINDINGS. It only changes the look – the repo is still scanned and still shows its findings. Pressing `i` again cancels ignoring. The list is saved in `[ui] ignored_repos`; leaving a repo out of the scan is still done with `ignore_repos`.
+- **Hidden findings on the repo card (#301):** findings hidden by the allowlist are on the card in a collapsed HIDDEN (ALLOWLIST) group at the end of the list, greyed out and with the reason for hiding in the diagnosis. The `a` key brings a hidden finding back among the findings (removes it from the allowlist) and the score is recalculated. For a saved scan from an older version, hidden findings show up after scanning the repo (`r`).
 
-### Opraveno
-- **Sken repa (`r`) kontroluje vždy aktuální verzi (#300):** nejdřív stáhne novinky z remotu (`git fetch`) a data z API hostingů bere čerstvá místo z mezipaměti. Kopii repa jen na hostingu stáhne znovu před každou kontrolou, i v offline režimu (ten vypíná jen síťové kontroly – zranitelnosti a API hostingů, stažení repa ne). Starý commit se nikdy nevydává za aktuální stav: když kopii stáhnout nejde (hosting nedostupný, chybí přístup), repo se nekontroluje a karta i hláška řeknou proč. U lokálního klonu, který je po stažení novinek pozadu za remotem, nabídne `r` dohnání fast-forwardem (s náhledem, výchozí Zrušit) a pak repo zkontroluje znovu; když dohnat nejde (neuložené změny, rozdělená historie), řekne proč.
-- **config.toml upravený mimo aplikaci:** běžící TUI změnu do dvou sekund načte (zkratky až po restartu) a neplatný soubor ohlásí, dosavadní nastavení zůstane. Dřív změnu nenačetla a při nejbližším uložení z aplikace (skrytí nálezu, ignorování repa, Nastavení) ji přepsala svou starou kopií.
-- **`shell-risks` poznává `gradlew` z novějšího Gradle:** Gradle 9 píše do hlavičky `gradlew start up script for POSIX` (dřív `Gradle start up script`) a třídu `GradleWrapperMain` už nevolá, takže vygenerovaný spouštěč se hodnotil jako ručně psaný skript bez `set -e`. Rizikové vzory se v něm hledají dál.
+### Changed
+- **repo-doctor is English-only:** the Czech interface and all translations were removed. Texts, reports, check documentation (`docs/checks/<id>.md`) and messages are in English.
+
+### Removed
+- **Language choice:** the `--lang` option, the `REPO_DOCTOR_LANG` variable and the language choice in Settings are gone; `[ui] language` in `config.toml` is ignored.
+
+### Fixed
+- **Scanning a repo (`r`) always checks the current version (#300):** it first fetches news from the remote (`git fetch`) and takes data from the hosting APIs fresh instead of from the cache. A copy of a repo that exists only on the hosting is downloaded again before every check, even in offline mode (that mode only turns off network checks – vulnerabilities and hosting APIs, not downloading the repo). An old commit is never passed off as the current state: when the copy can't be downloaded (hosting unavailable, no access), the repo isn't checked and both the card and the message say why. For a local clone that is behind its remote after fetching, `r` offers to catch up with a fast-forward (with a preview, default Cancel) and then checks the repo again; when catching up isn't possible (uncommitted changes, diverged history), it says why.
+- **config.toml edited outside the app:** a running TUI loads the change within two seconds (key bindings only after a restart) and reports an invalid file, keeping the current settings. Previously it didn't load the change and overwrote it with its old copy at the next save from the app (hiding a finding, ignoring a repo, Settings).
+- **`shell-risks` recognises `gradlew` from newer Gradle:** Gradle 9 writes `gradlew start up script for POSIX` into the header (previously `Gradle start up script`) and no longer calls the `GradleWrapperMain` class, so the generated launcher was judged as a hand-written script without `set -e`. Risky patterns are still looked for in it.
 
 ## [0.5.0] – 2026-12-18
 
-### Přidáno
-- **MCP server vidí stejná data jako TUI a JSON report (#285):** nálezy v `repo_findings` a `search_findings` mají pravidlo (`kind`), cestu, řádek, commit a jeho datum, data kontroly a výsledek ověření tokenu, pokud ho uživatel v aplikaci spustil; `repo_findings` vrací i skupiny stejných nálezů s otisky. Nový nástroj `repo_card` ukáže kartu repa: rozpad skóre po závažnostech se stropy kontrol a HIGH odhady, CI, ochranu větve, alerty, otevřené PR, jazyky, velikost, závislosti, historii, údaje z hostingu a přeskočené kontroly. `repo_status` přidává tep za 30 dní, stav proti sledované větvi (napřed/pozadu) a stav opravné větve, obojí jen z místních refů bez fetch. `last_scan_summary` počítá repa bez tepu, nezkontrolovaná a s neúplným skenem, problémy hostingů a rozdíl proti předchozímu zaznamenanému skenu (rozdíl jen tehdy, když server vidí všechna repa ze skenu – historie má součty za všechna a u omezeného rozsahu by prozradila pohyb v repech mimo něj). `list_repos` filtruje i repa bez remote, jen na hostingu a s neúplným skenem. Nové nástroje `allowlist_entries` (skryté nálezy s druhem důvodu a statistikou hlučných kontrol) a `setup_overview` (sledované složky, hostingy bez tokenů, volitelné nástroje, nastavení MCP). Vše jen pro čtení, s maskovanými tajemstvími i e-maily a v rozsahu sledovaných složek. Ověření tokenu, PR a CI opravné větve a seznam vzdálených rep bez klonu MCP schválně nenabízí, protože potřebují token u poskytovatele nebo hostingu.
-- **Skrytí náhledu na Dashboardu (#285):** klávesa `v` skryje náhled vybraného repa pod seznamem a seznam dostane jeho řádky; znovu `v` ho ukáže. Volba se uloží do `[ui] show_preview` (výchozí `true`), klávesa jde přemapovat v `[keys]` (`toggle_preview`) a je v liště kláves, nápovědě i příkazové paletě.
+### Added
+- **The MCP server sees the same data as the TUI and the JSON report (#285):** findings in `repo_findings` and `search_findings` have the rule (`kind`), path, line, commit and its date, check data and the result of token verification if the user ran it in the app; `repo_findings` also returns groups of identical findings with their fingerprints. A new tool `repo_card` shows the repo card: score breakdown by severity with per-check caps and HIGH guesses, CI, branch protection, alerts, open PRs, languages, size, dependencies, history, hosting data and skipped checks. `repo_status` adds the pulse over 30 days, the state against the upstream branch (ahead/behind) and the state of the fix branch, both only from local refs without a fetch. `last_scan_summary` counts repos without a pulse, unchecked repos and repos with an incomplete scan, hosting problems and the difference from the previous recorded scan (the difference only when the server sees all repos from the scan – the history has totals for all of them and with a limited scope it would reveal movement in repos outside it). `list_repos` also filters repos without a remote, repos only on the hosting and repos with an incomplete scan. New tools `allowlist_entries` (hidden findings with the kind of reason and statistics of noisy checks) and `setup_overview` (watched folders, hostings without tokens, optional tools, MCP settings). Everything is read-only, with masked secrets and e-mails, and limited to the watched folders. Token verification, PRs and CI of the fix branch and the list of remote repos without a clone are deliberately not offered over MCP, because they need a token at the provider or the hosting.
+- **Hiding the preview on the Dashboard (#285):** the `v` key hides the preview of the selected repo below the list and gives its rows to the list; pressing `v` again shows it. The choice is saved in `[ui] show_preview` (default `true`), the key can be remapped in `[keys]` (`toggle_preview`) and it is in the key bar, help and command palette.
 
-### Změněno
-- **Výchozí limit skenu historie je 120 s (dřív 60 s, #285):** gitleaks a vestavěný skener si limit `limits.history_timeout_s` dělí, gitleaks smí nejvýš polovinu. S původními 60 s by gitleaks dostal jen 30 s a na pomalejším nebo vytíženém stroji by nález „Neúplný sken“ přibyl i u rep, která dřív prošla. S 120 s má gitleaks stejných 60 s jako dosud a vestavěný skener svých 60 s k tomu.
-- **Dashboard místo Přehledu (#285):** první záložka se jmenuje Dashboard v obou jazycích – v liště záložek, drobečcích, nápovědě, příkazové paletě, popisech kláves (i v tabulkách README) a v hláškách, které obrazovku jmenují („Běží a čeká na Dashboardu“). Název aplikace vlevo v liště záložek zmizel na všech obrazovkách; uvolněné místo dostanou záložky, takže plné názvy se vejdou zhruba do 110 sloupců (dřív asi 125) a jen čísla zůstanou až pod 100 sloupci.
-- **Viditelnost ve vlastním sloupci (#285):** sloupec HOSTING ukazuje jen hosting a veřejné / soukromé / neznámá je v samostatném sloupci VIDITELNOST (anglicky VISIBILITY), oba zarovnané pod nadpisy. V užším terminálu seznam schová nejdřív Aktivitu, pak Hosting a nakonec Viditelnost – veřejné repo mluví o riziku, hosting je vidět i v levém panelu.
-- **Bez „bez tepu“ (#285):** nesrozumitelný počet „bez tepu N“ zmizel ze souhrnu na Dashboardu. Stáří posledního commitu dál ukazuje sloupec Aktivita (po `limits.no_pulse_days` dnech výstražnou barvou) a limit se v Nastavení jmenuje „neaktivní repo (dní bez commitu)“. Klíč `limits.no_pulse_days` i pole `no_pulse` v JSON reportu zůstávají beze změny.
-- **Filtr ▲ HIGH sedí se skupinou HIGH (#285):** filtr závažnosti v levém panelu počítá a filtruje stejně jako skupiny – HIGH nález s jistotou odhad se počítá jako MED. Dřív filtr ▲ HIGH ukázal o repo víc než skupina HIGH. Takové repo má ve sloupci ▲ otazník (např. `1?`), stejně jako `▲?` na kartě repa, takže je vidět, proč je ve skupině MED.
-- **Aktuální screenshot v README (#285):** obrázek Dashboardu v README je znovu vygenerovaný z ukázkových dat a ukazuje současný vzhled (záložka Dashboard bez názvu aplikace, barevný filtr, nové značky ve sloupci GIT). Starší obrázky ve `docs/screenshots/`, na které nic neodkazuje, jsou smazané. Ukázková data testů používají jako domovskou složku zástupného uživatele `user`, kterého kontrola osobních údajů bere jako neutrální, takže vlastní sken repa je už nehlásí.
+### Changed
+- **The default history scan limit is 120 s (previously 60 s, #285):** gitleaks and the built-in scanner share the `limits.history_timeout_s` limit, gitleaks may use at most half. With the original 60 s gitleaks would get only 30 s and on a slower or busy machine the "Incomplete scan" finding would appear even for repos that passed before. With 120 s gitleaks has the same 60 s as before and the built-in scanner gets its own 60 s on top.
+- **Dashboard instead of Overview (#285):** the first tab is called Dashboard – in the tab bar, breadcrumbs, help, command palette, key descriptions (also in the README tables) and in messages that name the screen ("Running, waiting on the Dashboard"). The app name on the left of the tab bar is gone on all screens; the freed space goes to the tabs, so full names fit into about 110 columns (previously about 125) and only numbers remain below 100 columns.
+- **Visibility in its own column (#285):** the HOSTING column shows only the hosting, and public / private / unknown is in a separate VISIBILITY column, both aligned under their headings. In a narrower terminal the list first hides Activity, then Hosting and finally Visibility – a public repo signals a risk, and the hosting is also visible in the left panel.
+- **No more "no pulse" (#285):** the confusing count "no pulse N" disappeared from the summary on the Dashboard. The age of the last commit is still shown in the Activity column (in a warning colour after `limits.no_pulse_days` days) and the limit is called "inactive repo (days without a commit)" in Settings. The `limits.no_pulse_days` key and the `no_pulse` field in the JSON report stay unchanged.
+- **The ▲ HIGH filter matches the HIGH group (#285):** the severity filter in the left panel counts and filters the same way as the groups – a HIGH finding with guess confidence counts as MED. Previously the ▲ HIGH filter showed one repo more than the HIGH group. Such a repo has a question mark in the ▲ column (e.g. `1?`), just like `▲?` on the repo card, so it is clear why it is in the MED group.
+- **Current screenshot in the README (#285):** the Dashboard image in the README is regenerated from sample data and shows the current look (Dashboard tab without the app name, coloured filter, new marks in the GIT column). Older images in `docs/screenshots/` that nothing links to are deleted. The test sample data uses a placeholder user `user` as the home folder, which the personal data check treats as neutral, so a scan of the project's own repo no longer reports them.
 
-### Opraveno
-- **`forge-ci-failing` nebere běhy, které pouští sám GitHub (#285):** za poslední běh CI na větvi se bral i „Graph Update“ grafu závislostí (událost `dynamic`). Když spadl na chybě u GitHubu, repo svítilo jako „CI selhalo“, i když vlastní CI prošlo.
-- **`deps-outdated` respektuje horní mez z `pyproject.toml` (#285):** verze za mezí, kterou si projekt zapsal sám (`balicek<2`), je odložená vědomě a jako zastaralá se nehlásí.
-- **Test instalace na Archu má obraz připnutý na digest (#285).**
-- **Vlastní repo podle vlastního skenu (#285):** sestavení vydání už nenechává token v `.git/config` (`persist-credentials: false`) a jeho obraz je připnutý na digest; test skrytých znaků Unicode je skládá z escape sekvencí, takže ve zdrojáku žádné nejsou; přibyl `SECURITY.md` s postupem soukromého nahlášení zranitelnosti; zámky závislostí jsou aktualizované (mj. sse-starlette 4, mypy 2.5, uvicorn 0.58).
-- **Stav vůči remotu na Dashboardu a v Synchronizaci (#285):** sloupec GIT ukazoval jako `↑N` součet nepushnutých commitů ve všech lokálních větvích z doby skenu, Synchronizace aktuální větev vůči sledované větvi, živě. U téhož repa tak Dashboard hlásil `↑45` a Synchronizace „pozadu o 25, napřed 0“. Obojí teď počítá jedna funkce: `↓N ↑N` ve sloupci GIT je aktuální větev vůči sledované větvi (podle posledního fetch, stejná čísla jako `↓ ↑` v Synchronizaci a v `repo-doctor sync`), nepushnuté commity v ostatních větvích jsou zvlášť jako `⎇N`. Měří se vždy vůči remotu, který má větev nastavený, i když má repo víc remotů. Po fetch nebo dohnání v Synchronizaci převezme Dashboard živý stav. JSON report má ve `state` nová pole `upstream`, `ahead` a `behind` (`schema_version` zůstává 3).
-- **Sken tajemství v aktuálních souborech u velkých rep (#285):** `gitleaks` procházel celý pracovní strom včetně ignorovaných složek (`node_modules`, `build`, `.gradle`, `.venv`…) a u velkých rep nedoběhl ani za 900 s, i když se jeho nálezy z těch složek stejně zahazovaly. Teď dostane jen sledované a nesledované neignorované soubory, stejně jako vestavěný skener, takže sken trvá úměrně sledovanému obsahu. Nálezy ve sledovaných souborech i jejich otisky se nemění.
-- **Dvojí „Nekompletní sken“ u timeoutu historie (#285):** gitleaks spotřeboval celý `limits.history_timeout_s`, vestavěný skener pak začínal bez času a oba přidaly nález se stejným otiskem. Oba skenery mají teď společný limit: gitleaks smí použít nejvýš polovinu, vestavěný skener zbytek. Za časový limit je jediný nález, ve kterém je, který skener nedoběhl.
-- **Barvy filtru závažnosti (#285):** řádky ▲ HIGH / ◆ MED / ● LOW ve filtru v levém panelu mají barvy závažnosti (značka i popisek) jako zbytek aplikace.
-- **Tvary podle čísla u tajemství (#285):** anglicky stálo „1 secrets by hand“ ve sloupci Další krok, v náhledu i ve stavovém řádku karty repa („1 secrets have to be replaced“) a „5 PR waiting for CI“ v řádku „Co teď“. Jednotné a množné číslo mají teď vlastní texty v obou jazycích.
-- **Přesnost kontrol podle auditu skutečného repa (#285):**
-  - `email-exposure`: hlásila jen adresu z `git config`. Druhou osobní adresu téhož člověka na jiné doméně, použitou pod variantami jeho jména, nenašla. Teď se za tvoje jména berou i login z noreply adresy hostingu a jména u commitů s tvou nebo noreply adresou, porovnávaná bez diakritiky a oddělovačů. Adresa na jiné doméně, která se v historii objevuje jen pod tvými jmény, je zvláštní nález „Další osobní adresa“ (LOW, pravděpodobný). Adresa, kterou používá i někdo jiný, a roboti se nehlásí. Commity se počítají i z tagů, nejen z remote větví.
-  - `forge-security-features`: když GitHub stav funkcí nevrátil (token bez práv správce), kontrola mlčela, jako by bylo vše zapnuté. Teď si stav zjistí i bez práv správce z API alertů („Dependabot alerts are disabled“, „Secret scanning is disabled“). Co ani tak zjistit nejde, je přeskočené s důvodem, nebo k nálezům přibude upozornění na neúplný sken. `forge-security-alerts` u alertů vypnutých v repu neříká „token nemá oprávnění“, ale že jsou vypnuté.
-  - `project-docs-missing` a detail repa: „přispívají 4 lidé“ byl jeden člověk pod třemi variantami jména a adresy plus `dependabot[bot]`. Autoři se teď počítají jako lidé: bez robotů, sloučení podle adresy, jména a loginu z noreply adresy a podle `.mailmap`. Kontrola i detail repa používají stejnou funkci.
-  - `forge-mirror-drift` už nehlásí znovu totéž co `default-branch-behind`, když je lokální výchozí větev jen pozadu za staženým `origin/…` a ten odpovídá hostingu. Rozjeté větve a hosting napřed před staženým stavem hlásí dál.
-  - `autorun-files`: text nálezu u instrukcí pro AI asistenta (`CLAUDE.md`, `AGENTS.md`…) je neutrální a hodí se pro vlastní i cizí repo: „než asistenta v repu spustíš, zkontroluj, co v nich je“. Hlásí se dál i ve vlastním repu.
-  - `deps-install-scripts`: shoda čísla ve větě („1 dependency runs“, „2 závislosti spouštějí“). Volitelný balíček jen pro některé systémy (`fsevents`) se počítá dál, ve zprávě je ale označený `(jen darwin)`.
-  - `secrets-tree` a `secrets-history`: „Obecné tajemství“ HIGH u hodnot, které tajemstvím zjevně nejsou. Šlo o mapování názvů pravidel (`"anthropic-api-key": "anthropic-key"`) a o zástupné `change-me-in-production` v testu. Zástupné hodnoty se poznají i s pomlčkou (`change-me`, `replace-me`). Název jiného klíče (jen malá písmena ve slovech, bez číslic, jedno slovo `key`/`token`/`secret`…) obecné pravidlo nehlásí, a to ve stromu i v historii (i v commitech mimo větve). Stejné hodnoty od gitleaksu se počítají mezi skryté vymyšlené. Obecné tajemství v ukázce (odhad, „vypadá jako ukázka“) má závažnost LOW místo HIGH. Formát poskytovatele zůstává HIGH i v návodu.
-  - `license-compat` hlásil `pyinstaller` (GPL-2.0-only) z `requirements-build.txt` a extra `build` u projektu s MIT. Soubory požadavků s `build`/`packaging` v názvu a extra `dev`, `test`, `docs`, `build`… v `[project.optional-dependencies]` se teď berou jako vývojové, takže se u nich licence nekontroluje. Balíček, který je i v běhových `dependencies`, se kontroluje dál. PyInstaller (GPL s výjimkou pro bootloader) se nehlásí vůbec.
-- **Hláška `scan --scheduled` v nastaveném jazyce:** odmítnutí kombinace `--scheduled` s `--report` nebo `--output` se vypisovalo vždy česky, i s `--lang en`. Text je teď přeložený.
-- **Šipky a `h` / `l` v potvrzovacím dialogu:** klávesy měly přepínat mezi tlačítky, ale byly navázané na akci, kterou dialog nemá, takže nedělaly nic a fungoval jen `Tab`. Teď `←` / `h` vybere „Zrušit“ a `→` / `l` potvrzovací tlačítko; výchozí volba zůstává „Zrušit“.
-- **Ostatní obrazovky po prvním ostrém použití (#285):**
-  - Export: po exportu z pole cesty (`Enter`) zůstával fokus v poli a číslice záložek (`4` Nastavení…) se psaly do cesty. Po úspěšném exportu se fokus vrátí na výběr formátu a záložky fungují.
-  - Repo jen na hostingu (sken z kopie v mezipaměti) nenabízí léčbu: náhled na Dashboardu, patička karty repa i fáze nahoře ukazují jako další krok klon (`3` Vzdálená repa), fáze jsou `sken → klon → léčba`; odeslání oprav se u něj nenabízí.
-  - Úklid ukazuje průběh (`Počítám velikosti… 2/37 · repo`) a hlavičku tabulky hned od začátku. Spočítané velikosti platí do dalšího skenu nebo úklidu, návrat na obrazovku je nepočítá znovu; `ctrl+r` je spočítá znovu ručně.
-  - Karta repa: dlouhé ID kontroly (`forge-no-branch-protection`) se zkrátí výpustkou a od zprávy ho vždy dělí mezera; celé ID je v titulku diagnózy.
-  - Vzdálená repa: popis využije volnou šířku řádku a když se nevejde, končí výpustkou. Sloupec „stav“ (skoro vždy prázdný) zmizel, archiv a fork jsou štítek u názvu repa.
-  - Nastavení: seznamy kontrol a zápisů MCP nemají vlastní posuvník vedle posuvníku stránky, stránka se posouvá za vybraným řádkem. Horní a spodní lišta počítají šířku stejně i před rozvržením obrazovky, takže stav připojení a `esc zpět` jsou na všech obrazovkách na stejném místě.
-  - Nápověda: klávesy mají ve zvýrazněném poli mezeru i vpravo a zalomená odrážka pokračuje pod textem, ne u levého okraje.
-  - Hostingy: místo „neotestováno (T)“ po skenu, který z hostingu četl, je stav z posledního skenu s časem a počtem rep (`✓ sken 2026-12-18 10:46 · 12 rep`); `T` dál otestuje připojení hned.
-- **Mezera za popiskem v diagnóze na kartě repa:** v angličtině je popisek „confidence“ delší než sloupec počítaný pro české popisky, takže hodnota stála hned za ním (`confidencecertain`). Šířka sloupce se teď bere z nejdelšího přeloženého popisku, u jednoho nálezu i u skupiny stejných nálezů.
+### Fixed
+- **`forge-ci-failing` ignores runs started by GitHub itself (#285):** the dependency graph's "Graph Update" (event `dynamic`) was taken as the last CI run on the branch. When it failed because of an error at GitHub, the repo showed "CI failed" even though its own CI passed.
+- **`deps-outdated` respects the upper bound from `pyproject.toml` (#285):** a version beyond a bound the project set itself (`package<2`) is deliberately held back and is not reported as outdated.
+- **The Arch installation test has its image pinned to a digest (#285).**
+- **The project's own repo according to its own scan (#285):** the release build no longer leaves a token in `.git/config` (`persist-credentials: false`) and its image is pinned to a digest; the test for hidden Unicode characters builds them from escape sequences, so there are none in the source; a `SECURITY.md` with the private vulnerability reporting process was added; dependency locks are updated (among others sse-starlette 4, mypy 2.5, uvicorn 0.58).
+- **State against the remote on the Dashboard and in Sync (#285):** the GIT column showed as `↑N` the sum of unpushed commits in all local branches from the time of the scan, while Sync showed the current branch against its upstream, live. For the same repo the Dashboard reported `↑45` and Sync "behind by 25, ahead 0". Both are now computed by one function: `↓N ↑N` in the GIT column is the current branch against its upstream (as of the last fetch, the same numbers as `↓ ↑` in Sync and in `repo-doctor sync`), unpushed commits in other branches are shown separately as `⎇N`. It is always measured against the remote the branch has configured, even when the repo has several remotes. After a fetch or catch-up in Sync the Dashboard takes over the live state. The JSON report has new fields `upstream`, `ahead` and `behind` in `state` (`schema_version` stays 3).
+- **Scanning for secrets in current files of large repos (#285):** `gitleaks` went through the whole working tree including ignored folders (`node_modules`, `build`, `.gradle`, `.venv`…) and for large repos didn't finish even in 900 s, although its findings from those folders were thrown away anyway. Now it gets only tracked and untracked non-ignored files, just like the built-in scanner, so the scan takes time in proportion to the tracked content. Findings in tracked files and their fingerprints don't change.
+- **Double "Incomplete scan" on a history timeout (#285):** gitleaks used up the whole `limits.history_timeout_s`, the built-in scanner then started with no time left and both added a finding with the same fingerprint. Both scanners now share a limit: gitleaks may use at most half, the built-in scanner the rest. A timeout produces a single finding saying which scanner didn't finish.
+- **Colours of the severity filter (#285):** the ▲ HIGH / ◆ MED / ● LOW rows in the filter in the left panel have severity colours (mark and label) like the rest of the app.
+- **Number forms for secrets (#285):** "1 secrets by hand" appeared in the Next step column, in the preview and in the status line of the repo card ("1 secrets have to be replaced"), and "5 PR waiting for CI" in the "What now" line. Singular and plural now have their own texts.
+- **Check accuracy after an audit of a real repo (#285):**
+  - `email-exposure`: reported only the address from `git config`. A second personal address of the same person on another domain, used under variants of their name, was not found. Now your names also include the login from the hosting's noreply address and the names on commits with your address or the noreply address, compared without diacritics and separators. An address on another domain that appears in the history only under your names is a separate finding "Another personal address" (LOW, likely). Addresses also used by someone else and bots are not reported. Commits are counted from tags too, not just from remote branches.
+  - `forge-security-features`: when GitHub didn't return the state of the features (token without admin rights), the check stayed silent as if everything was enabled. Now it finds out the state even without admin rights from the alerts API ("Dependabot alerts are disabled", "Secret scanning is disabled"). What can't be found out even so is skipped with a reason, or a note about an incomplete scan is added to the findings. For alerts disabled in the repo, `forge-security-alerts` no longer says "the token lacks permission" but that they are disabled.
+  - `project-docs-missing` and the repo detail: "4 people contribute" was one person under three variants of name and address plus `dependabot[bot]`. Authors are now counted as people: without bots, merged by address, name and the login from the noreply address and by `.mailmap`. The check and the repo detail use the same function.
+  - `forge-mirror-drift` no longer repeats what `default-branch-behind` reports when the local default branch is only behind the fetched `origin/…` and that matches the hosting. Diverged branches and a hosting ahead of the fetched state are still reported.
+  - `autorun-files`: the finding text for AI assistant instructions (`CLAUDE.md`, `AGENTS.md`…) is neutral and fits both your own and someone else's repo: "before you run an assistant in the repo, check what they contain". It is still reported in your own repo.
+  - `deps-install-scripts`: number agreement in the sentence ("1 dependency runs", "2 dependencies run"). An optional package only for some systems (`fsevents`) still counts, but the message marks it `(darwin only)`.
+  - `secrets-tree` and `secrets-history`: a HIGH "Generic secret" for values that are obviously not secrets. These were mappings of rule names (`"anthropic-api-key": "anthropic-key"`) and the placeholder `change-me-in-production` in a test. Placeholder values are recognised with a hyphen too (`change-me`, `replace-me`). The name of another key (only lowercase letters in words, no digits, a single word `key`/`token`/`secret`…) is not reported by the generic rule, both in the tree and in the history (also in commits outside branches). The same values from gitleaks count among the hidden made-up ones. A generic secret in an example (guess, "looks like an example") has severity LOW instead of HIGH. A provider format stays HIGH even in a guide.
+  - `license-compat` reported `pyinstaller` (GPL-2.0-only) from `requirements-build.txt` and the `build` extra in an MIT project. Requirements files with `build`/`packaging` in the name and the extras `dev`, `test`, `docs`, `build`… in `[project.optional-dependencies]` are now treated as development ones, so their licenses aren't checked. A package that is also in the runtime `dependencies` is still checked. PyInstaller (GPL with a bootloader exception) is not reported at all.
+- **The `scan --scheduled` message:** the refusal of combining `--scheduled` with `--report` or `--output` was always printed in Czech. The text is now consistent with the rest of the interface.
+- **Arrows and `h` / `l` in the confirmation dialog:** the keys were supposed to switch between buttons, but they were bound to an action the dialog doesn't have, so they did nothing and only `Tab` worked. Now `←` / `h` selects "Cancel" and `→` / `l` the confirm button; the default choice stays "Cancel".
+- **Other screens after the first real use (#285):**
+  - Export: after exporting from the path field (`Enter`) the focus stayed in the field and the tab digits (`4` Settings…) were typed into the path. After a successful export the focus returns to the format choice and the tabs work.
+  - A repo only on the hosting (scanned from a cached copy) doesn't offer a treatment: the preview on the Dashboard, the repo card footer and the phases at the top show a clone (`3` Remote repos) as the next step, the phases are `scan → clone → treatment`; pushing fixes isn't offered for it.
+  - Cleanup shows progress (`Computing sizes… 2/37 · repo`) and the table header right from the start. Computed sizes are valid until the next scan or cleanup, returning to the screen doesn't compute them again; `ctrl+r` recomputes them manually.
+  - Repo card: a long check ID (`forge-no-branch-protection`) is shortened with an ellipsis and always separated from the message by a space; the full ID is in the diagnosis title.
+  - Remote repos: the description uses the free width of the row and ends with an ellipsis when it doesn't fit. The "state" column (almost always empty) is gone, archive and fork are a label next to the repo name.
+  - Settings: the lists of checks and MCP writes don't have their own scrollbar next to the page scrollbar, the page scrolls to follow the selected row. The top and bottom bars compute their width the same way even before the screen is laid out, so the connection state and `esc back` are in the same place on all screens.
+  - Help: keys have padding on the right in the highlighted box too, and a wrapped bullet continues under the text, not at the left edge.
+  - Hostings: instead of "untested (T)" after a scan that read from the hosting, the state from the last scan is shown with time and number of repos (`✓ scan 2026-12-18 10:46 · 12 repos`); `T` still tests the connection right away.
+- **Space after the label in the diagnosis on the repo card:** the label "confidence" was longer than the column computed for the labels, so the value stood right after it (`confidencecertain`). The column width is now taken from the longest label, for a single finding and for a group of identical findings.
 
 ## [0.4.9] – 2026-12-17
 
-### Přidáno
-- **Volitelné ověření, jestli nalezený token platí (#258):** platný token je naléhavý, zneplatněný jen úklid historie. Na kartě repa klávesa `t` u nálezu `secrets-tree` nebo `secrets-history` (v CLI `repo-doctor verify-token <repo> --finding <otisk>`, bez `--finding` vypíše nálezy s otisky) ukáže náhled s přesnou adresou, kam token odejde, a čeká na potvrzení s výchozí volbou „Zrušit“. Pak pošle jeden dotaz jen pro čtení „kdo jsem“ na oficiální API poskytovatele podle formátu tokenu: GitHub, GitLab, npm, Slack, Hugging Face, DigitalOcean a Stripe. Token jde jen k poskytovateli, který ho mohl vydat: GitLab jen podle remote repa (gitlab.com, nebo tvůj https hosting typu gitlab na stejném hostu), GitHub ne při remote na GitHub Enterprise z konfigurace; jinak se ověření odmítne bez jediného dotazu. Jen https, bez přesměrování a proxy z prostředí, limit 10 s, bez opakování. Výsledek je platí / neplatí / nejde ověřit: „platí“ zvýší jistotu nálezu na jistou, „neplatí“ nález neschová ani nesníží jeho závažnost. Token se čte až při akci, je jen v paměti a nikam se nezapisuje ani nevypisuje, z odpovědi zůstane jen výsledek. Ve výchozím stavu se nic neověřuje; sken, plánovaný sken, `guard` ani MCP server ověření nespustí a v offline režimu se odmítne. PyPI a AWS dotaz jen pro čtení nenabízejí, proto se neověřují.
-- **Důvod skrytí nálezu a statistika hlučných pravidel (#257):** `a` na kartě repa otevře dialog, kde jednou klávesou zvolíš důvod – `p` planý poplach, `a` přijaté riziko, `t` testovací data, nebo `v` vlastní důvod textem jako dřív. Druh důvodu se uloží u záznamu allowlistu (`kind = "false_positive" | "accepted_risk" | "test_data"`); starší záznamy bez něj fungují dál a skrývají stejně. Nastavení má v tabulce allowlistu sloupec „druh“ a pod ní řádek s kontrolami, které se nejčastěji skrývají jako plané; totéž vypíše `repo-doctor config allowlist [--top N]` i s počty podle druhu. Statistika se počítá jen z `config.toml` na tvém počítači, nic se nikam neodesílá. Klávesy dialogu jdou přemapovat v `[keys]`.
-- **Korpus pro měření přesnosti kontrol (#256):** 32 malých ukázkových rep, která test postaví za běhu (bez sítě, nic převzatého z cizích projektů) podle podob ze skutečných veřejných projektů: testovací `.env` s nevinnými hodnotami, klíč v návodu, knihovna bez lockfile, monorepo s Gradle a Maven wrapperem, testy přes `make` a `npm run`, zástupné cesty do domovské složky, `workflow_run` s kódem z PR, Dockerfile bez `USER` a další. U každého je napsané, co se má najít (kontrola, závažnost, jistota) a co ne. `tests/test_corpus.py` počítá přesnost a úplnost a selže, když klesnou pod zaznamenanou úroveň; sken korpusu trvá asi 5 s. Známé chyby kontrol jsou v korpusu označené jako očekávané selhání s důvodem a test ohlásí, až je někdo opraví. Ruční skript `python -m tests.oss_corpus` stáhne šest připnutých veřejných projektů přesně na zadaný commit, naskenuje je offline a vypíše rozdíl proti označeným očekáváním; do testů ani CI nepatří.
+### Added
+- **Optional check whether a found token is valid (#258):** a valid token is urgent, a revoked one only means cleaning up history. On the repo card, the `t` key on a `secrets-tree` or `secrets-history` finding (in the CLI `repo-doctor verify-token <repo> --finding <fingerprint>`; without `--finding` it lists findings with their fingerprints) shows a preview with the exact address the token will be sent to and waits for confirmation, with "Cancel" as the default. It then sends a single read-only "who am I" request to the provider's official API based on the token format: GitHub, GitLab, npm, Slack, Hugging Face, DigitalOcean and Stripe. The token only goes to a provider that could have issued it: GitLab only according to the repo's remote (gitlab.com, or your https hosting of type gitlab on the same host), GitHub not when the remote points to a GitHub Enterprise from the configuration; otherwise verification is refused without a single request. Only https, no redirects and no proxy from the environment, a 10 s limit, no retries. The result is valid / invalid / cannot verify: "valid" raises the finding's confidence to certain, "invalid" neither hides the finding nor lowers its severity. The token is read only when the action runs, is kept only in memory and is never written or printed anywhere; only the result is kept from the response. By default nothing is verified; a scan, a scheduled scan, `guard` and the MCP server never start verification, and it is refused in offline mode. PyPI and AWS offer no read-only request, so they are not verified.
+- **Reason for hiding a finding and statistics of noisy rules (#257):** `a` on the repo card opens a dialog where you pick a reason with a single key: `p` false positive, `a` accepted risk, `t` test data, or `v` a custom reason as text like before. The reason kind is stored with the allowlist entry (`kind = "false_positive" | "accepted_risk" | "test_data"`); older entries without it keep working and hide the same things. Settings has a "kind" column in the allowlist table and below it a line with the checks most often hidden as false positives; `repo-doctor config allowlist [--top N]` prints the same, including counts by kind. The statistics are computed only from `config.toml` on your computer, nothing is sent anywhere. The dialog keys can be remapped in `[keys]`.
+- **Corpus for measuring check accuracy (#256):** 32 small sample repos that the test builds at runtime (no network, nothing copied from other projects) modeled on patterns from real public projects: a test `.env` with harmless values, a key in a tutorial, a library without a lockfile, a monorepo with Gradle and Maven wrappers, tests via `make` and `npm run`, placeholder paths to the home folder, `workflow_run` with code from a PR, a Dockerfile without `USER` and more. Each one states what should be found (check, severity, confidence) and what should not. `tests/test_corpus.py` computes precision and recall and fails when they drop below the recorded level; scanning the corpus takes about 5 s. Known check bugs are marked in the corpus as expected failures with a reason, and the test reports when someone fixes them. The manual script `python -m tests.oss_corpus` downloads six pinned public projects at exactly the given commit, scans them offline and prints the difference against the labeled expectations; it does not belong in the tests or CI.
 
-### Změněno
-- **Stejné nálezy v jednom řádku (#255):** nálezy téže kontroly a téhož pravidla (např. 31× nepřipnutá akce) jsou v MD a HTML reportu a na kartě repa jeden řádek s počtem míst a rozbalovacím seznamem. Na kartě Enter skupinu rozbalí, diagnóza skupiny ukáže místa a postup jednou pro všechny; otevřít soubor a skrýt nález (allowlist) jde u jednotlivého místa. JSON report má dál všechny jednotlivé nálezy a navíc `repos[].groups` (kontrola, pravidlo, nejvyšší závažnost, počet a otisky nálezů; `schema_version` zůstává 3). Otisky se nemění, skryté nálezy zůstávají skryté.
-- **Jeden strop srážky na kontrolu (#255):** strop platil zvlášť pro každou závažnost, takže když se část nálezů jedné kontroly přeřadila z MED na LOW (nepřipnuté akce podle vlastníka, #254), skóre kleslo, i když se nic nezhoršilo. Teď má kontrola jeden strop podle svého nejzávažnějšího nálezu (▲ 50, ◆ 18, ● 6) a méně závažné nálezy ho jen doplní. Snížení závažnosti nálezu tak skóre nikdy nesníží.
-- **ci-security: nepřipnuté akce podle vlastníka a refu (#254):** všechny nepřipnuté akce byly dřív stejně MED, ať šlo o `actions/checkout@v4`, nebo o akci třetí strany na větvi `@master`. Teď je akce GitHubu (`actions/…`, `github/…`) na tagu LOW a na větvi MED, akce třetí strany MED na tagu i na větvi a HIGH jen ve workflow s tajemstvími (jako dřív). Větev se mění s každým pushem bez vydání: zpráva to u ní říká, mezi nepřipnutými akcemi workflow je první a data nálezu mají `owner` a `ref_type`. Klíč nálezu se nemění, takže výjimky v allowlistu dál platí, a připnutí na SHA v Léčbě funguje pro všechny.
-- **deps-vulnerable: přímá a tranzitivní, běhová a vývojová závislost (#254):** zpráva i data nálezu říkají, jestli je zranitelný balíček přímá, nebo tranzitivní závislost a jestli je běhová, nebo jen vývojová – podle `package-lock.json`, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `composer.lock`, `pubspec.lock` a manifestů; kde to nejde poznat, stojí tam „nezjištěno“. Zranitelnost jen vývojové závislosti je o stupeň níž než v OSV; tranzitivní běhová si závažnost nechává a škodlivé balíčky (`MAL-…`) zůstávají vždy HIGH.
-- **Identifikátor schématu JSON reportu:** `$id` schématu je `urn:repo-doctor:report-schema:v3`, bez adresy účtu na hostingu.
-- **Jistota nálezu a posouzení citlivých souborů podle obsahu (#252):** každý nález má vedle závažnosti jistotu – jistý, pravděpodobný nebo odhad. Je v JSON reportu (`findings[].confidence`, `schema_version` je 3), v MD a HTML reportu u závažnosti, na kartě repa (řádek „jistota“ v diagnóze) i v MCP. Do pásma HIGH (skóre 1–39) a do skupiny HIGH v triáži sráží repo jen jisté a pravděpodobné nálezy; HIGH odhad body strhne se stejnými stropy, ale počítá se k MED a LOW (na kartě `▲?`). `env-committed` u `.env` a `terraform.tfvars` čte obsah: jen zástupné, prázdné, logické či malé číselné hodnoty dají LOW odhad, hodnota vypadající jako tajemství (stejná pravidla a entropie jako skener tajemství) zůstane HIGH. Zástupná musí být celá hodnota (`changeme-<token>` není), odkaz na proměnnou jen celý (`$VAR`, `${VAR}`, `${VAR:-…}` s nevinnou výchozí hodnotou), v URL se posuzuje uživatel, heslo (vše do posledního `@`, i s `/`) i části cesty a dotazu, pod klíčem typu heslo je tajemstvím i malé číslo (`DB_PASSWORD=1234`, `PIN=4821`, ne `TOKEN_TTL=3600`) a klíče typu heslo se poznají i slepené (`DBPASSWORD`, `GITHUBTOKEN`) nebo končící na `_KEY`; `BYPASS_CACHE`, `AUTHOR` či `PRIMARY_KEY` tajemství nejsou. U odhadu oprava i karta žádají výměnu hesel jen podmíněně (pokud soubor někdy obsahoval skutečné hodnoty, zůstaly v historii, kde je hledá `secrets-history`) a v seznamu nálezů je HIGH odhad označený `▲?`. Privátní klíče, stav Terraformu, kubeconfig a podobné se hlásí jako dřív. Tajemství v `docs/`, `examples/`, testech a souborech `.md`/`.rst` mají o stupeň nižší jistotu a označení „(vypadá jako ukázka)“; nezahazují se a token s formátem poskytovatele zůstává aspoň pravděpodobný. S gitleaksem i bez něj platí totéž. Pravidlo „Connection string s heslem“ najde i heslo obsahující `/`. Otisky nálezů se nemění, allowlist platí dál.
+### Changed
+- **Identical findings on one line (#255):** findings of the same check and the same rule (e.g. 31× unpinned action) are a single line in the MD and HTML report and on the repo card, with the number of locations and an expandable list. On the card, Enter expands the group; the group diagnosis shows the locations and the steps once for all of them; opening the file and hiding the finding (allowlist) work per location. The JSON report still has all individual findings and additionally `repos[].groups` (check, rule, highest severity, count and finding fingerprints; `schema_version` stays 3). Fingerprints do not change, hidden findings stay hidden.
+- **One deduction cap per check (#255):** the cap applied separately to each severity, so when some findings of one check moved from MED to LOW (unpinned actions by owner, #254), the score dropped even though nothing got worse. Now a check has one cap based on its most severe finding (▲ 50, ◆ 18, ● 6) and less severe findings only fill it up. Lowering a finding's severity therefore never lowers the score.
+- **ci-security: unpinned actions by owner and ref (#254):** all unpinned actions used to be MED alike, whether it was `actions/checkout@v4` or a third-party action on the `@master` branch. Now a GitHub action (`actions/…`, `github/…`) is LOW on a tag and MED on a branch, a third-party action is MED on both a tag and a branch, and HIGH only in a workflow with secrets (as before). A branch changes with every push without a release: the message says so, it comes first among the workflow's unpinned actions and the finding data has `owner` and `ref_type`. The finding key does not change, so allowlist exceptions still apply, and pinning to a SHA in Treatment works for all of them.
+- **deps-vulnerable: direct and transitive, runtime and development dependency (#254):** the finding message and data say whether the vulnerable package is a direct or a transitive dependency and whether it is a runtime or only a development one – based on `package-lock.json`, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `composer.lock`, `pubspec.lock` and manifests; where it cannot be determined, it says "unknown". A vulnerability in a development-only dependency is one level lower than in OSV; a transitive runtime one keeps its severity, and malicious packages (`MAL-…`) always stay HIGH.
+- **JSON report schema identifier:** the schema's `$id` is `urn:repo-doctor:report-schema:v3`, without a hosting account address.
+- **Finding confidence and content-based assessment of sensitive files (#252):** besides severity, every finding has a confidence – certain, likely or guess. It is in the JSON report (`findings[].confidence`, `schema_version` is 3), in the MD and HTML report next to the severity, on the repo card (a "confidence" line in the diagnosis) and in MCP. Only certain and likely findings push a repo into the HIGH band (score 1–39) and into the HIGH group in triage; a HIGH guess deducts points with the same caps but counts toward MED and LOW (`▲?` on the card). `env-committed` reads the content of `.env` and `terraform.tfvars`: only placeholder, empty, boolean or small numeric values give a LOW guess, a value that looks like a secret (same rules and entropy as the secret scanner) stays HIGH. The whole value must be a placeholder (`changeme-<token>` is not), a variable reference only as a whole (`$VAR`, `${VAR}`, `${VAR:-…}` with a harmless default value), in a URL the user, the password (everything up to the last `@`, including `/`) and parts of the path and query are assessed, under a password-type key even a small number is a secret (`DB_PASSWORD=1234`, `PIN=4821`, not `TOKEN_TTL=3600`), and password-type keys are recognized even when joined (`DBPASSWORD`, `GITHUBTOKEN`) or ending in `_KEY`; `BYPASS_CACHE`, `AUTHOR` or `PRIMARY_KEY` are not secrets. For a guess, both the fix and the card ask for password rotation only conditionally (if the file ever contained real values, they remained in the history, where `secrets-history` looks for them), and in the findings list a HIGH guess is marked `▲?`. Private keys, Terraform state, kubeconfig and similar are reported as before. Secrets in `docs/`, `examples/`, tests and `.md`/`.rst` files get one level lower confidence and the label "(looks like an example)"; they are not discarded, and a token in a provider's format stays at least likely. The same applies with and without gitleaks. The "Connection string with password" rule also finds a password containing `/`. Finding fingerprints do not change, the allowlist still applies.
 
-### Opraveno
-- **Zbytky po milníku přesnost u kontrol (#277):**
-  - `ci-security`: nedůvěryhodná proměnná GitLabu bez uvozovek uvnitř substituce příkazu v dvojitých uvozovkách (`"$(git log $CI_COMMIT_BRANCH)"`, i `` "`…`" ``) se hlásí – substituce začíná novou příkazovou řádku a proměnnou rozdělí na slova. `"$(git log "$CI_COMMIT_BRANCH")"` se nehlásí (dřív ano). Nepřímé `${!CI_COMMIT_BRANCH}` se hlásí i v uvozovkách jako high: obsah proměnné se vezme jako název a index pole (`a[$(příkaz)]`) se vyhodnotí jako kód. Výjimka pro `[[ … ]]` zůstává stejně přísná.
-  - `docker-hygiene`, `python-risks`, `shell-risks`, `iac-risks`, `js-risks`, `code-risks`, `compose-risks`: nálezy nesou pravidlo (`kind`, např. `pipe-to-shell`, `sql-concat`, `root-user`), takže se do jednoho řádku seskupí jen stejné nálezy, ne různá pravidla jedné kontroly. Klíče a otisky nálezů se nemění, allowlist skrývá dál totéž. `kind` je i v JSON reportu a v diagnóze na kartě repa (řádek „typ“).
-  - `curl | sh` (`shell-risks`, `ci-security`, Dockerfile): hledání roury za `curl`/`wget` je lineární – dřív se od každého `curl` na řádku zkoušelo až 500 znaků, takže řádek plný `curl ` stál stokrát víc než jeho délka. Nalezené úseky jsou stejné (test porovnává s původním vzorem).
-  - Ověření tokenu: instalační token GitHub App (`ghs_`, i `GITHUB_TOKEN` z Actions) nemůže volat `/user` a vždy skončil „nejde ověřit“. Teď se ověří dotazem na `api.github.com/rate_limit` (jen počty dotazů, žádná data, do limitu se nepočítá); „platí“ jen tehdy, když odpověď ukazuje limit přihlášeného tokenu, protože bez přihlášení odpoví také 200. Ostatní pravidla ověření (pevný host, bez přesměrování, odmítnutí u GitHub Enterprise, jeden dotaz, token se nikam neuloží) platí beze změny.
-- **HTML report na úzké obrazovce (#277):** pod 640 px se sloupec „kde“ neschovává, ale přesune se pod text nálezu – u skupiny stejných nálezů i s rozbalovacím seznamem míst, který dřív na telefonu nešel otevřít. Bez JavaScriptu navíc, report zůstává jeden soubor bez externích zdrojů.
-- **Zpevnění po milníku přesnosti (#277):**
-  - TUI: pozdní výsledek z vlákna po zavření obrazovky už nepoužívá vnitřní modul Textualu (`textual._context`); obrazovka si aplikaci zapamatuje při spuštění práce. Test hlídá, že aplikace žádný vnitřní modul Textualu neimportuje.
-  - Credential helpery z globální konfigurace: dotaz na ně měl limit 5 s; pod velkou zátěží stroje vypršel a fetch pak běžel bez helperů uživatele. Limit je teď stejný jako u ostatních příkazů gitu a nezdařený dotaz se do konce běhu nepamatuje.
-  - Testy TUI čekají na stav aplikace (běžící sken, dialog, doběhlé workery včetně těch spuštěných během čekání), ne na pevnou pauzu; pod zátěží stroje dřív občas selhaly.
-  - Workflow týdenní aktualizace závislostí přiřazuje PR podle proměnné repozitáře `PR_ASSIGNEE`; bez ní zůstane PR bez přiřazení.
-- **Vady kontrol nalezené korpusem (#273):** výjimky jen pro přesně určený neškodný tvar, cokoli jiného se hlásí dál; korpus už nemá žádnou známou vadu.
-  - `env-committed`: ladicí keystore Androidu (přesně `debug.keystore` vedle `build.gradle`/`build.gradle.kts` modulu nebo ve složce `.android`) je LOW, pravděpodobný – heslo `android` je veřejně známé. Keystore s jiným názvem nebo jinde zůstává HIGH. Nově se poznají `kubeconfig.yaml`, `kubeconfig.yml` a `*.kubeconfig.yaml`/`.yml`.
-  - `ci-security`: nedůvěryhodná proměnná GitLabu bez uvozovek uvnitř `[[ … ]]` (`if [[ $CI_COMMIT_BRANCH == "main" ]]`) se nehlásí jako vložení – jen když test neobsahuje aritmetiku, `-v`, substituci příkazu ani rozšířené `${…}`. `[ $VAR = x ]`, `echo [[ $VAR ]]` a `[[ … ]] && eval $VAR` se hlásí dál.
-  - `git-config-risks`: `core.editor` s holým názvem běžného editoru (`vim`, `nano`…, bez voleb, cesty a znaků shellu) a `merge.<x>.driver` s hodnotou přesně `true` nebo `false` se nehlásí jako podvržený příkaz; `vim -c '!…'`, `sh -c …`, `./vim` nebo `true; …` ano.
-  - `gitmodules-gitattributes`: `merge=ours`, jehož jediná nastavená volba je `driver = true` (nebo `false`), se nehlásí jako vlastní ovladač.
-  - `autorun-files`: `.vscode` a `.claude` se poznají jen jako celá složka cesty (`foo.vscode/tasks.json` není nastavení VS Code) a `.claude/settings.json` i `.claude/settings.local.json` se hledají i v podsložkách monorepa.
-- **Mezery v detekci z nezávislé kontroly (#266, konfigurace gitu, CI, závislosti, statická analýza a infrastruktura):** ověřeno na vyrobených repech, ke každému bodu test.
-  - `git-config-risks`: `[http] sslVerify` bez `=` je pro git zapnuté a už se nehlásí jako vypnuté; `credential.helper = store --file=…` (i pro konkrétní URL) má varování o heslech v čistém textu a jmenuje soubor.
-  - `ci-security`: `.gitlab-ci.yml` se značkou `!reference` se kontroluje (dřív jen „nekompletní sken“). Stažení a spuštění se pozná i jako `sh -c "$(curl …)"`, `bash <(curl …)`, `curl … | python3 -` a přes řádky spojené zpětným lomítkem, stejně v Makefile, `package.json`, Dockerfile a shell skriptech; text v uvozovkách za `echo` se nehlásí, substituce `$( … )` a `` `…` `` v dvojitých uvozovkách (`echo "$(curl … | sh)"`) ano. Zápis nedůvěryhodné proměnné do `GITHUB_ENV` se najde i přes `tee -a`, blok `{ …; } >>`, heredoc a s proměnnou z `env:` jobu nebo workflow.
-  - `deps-vulnerable`: katalog verzí Gradle s tabulkou ve `[versions]` (`{ strictly = "4.12.0" }`) se čte; opravená verze se u Mavenu najde i s kvalifikátorem (`31.0-jre`, `5.3.0.RELEASE`). `requirements/*.txt` a `*-requirements.txt` se poznají (i v `supply-chain`).
-  - `supply-chain`: `package-lock.json` verze 1 (strom `dependencies`) se analyzuje a `yarn.lock` bez `integrity` se hlásí.
-  - `python-risks`: SQL skládané přes `+` s textem za proměnnou a `execute(text(f"…"))` se hlásí, `IN ({placeholders})` s parametry ne; `zf.extractall()` u zipu se nehlásí jako `tarfile`.
-  - `js-risks`: JWT `none` kdekoli v seznamu algoritmů; CORS `*` jen s `credentials: true` ve stejném objektu nebo bloku; `shell: true` jen v souboru, který `child_process` opravdu importuje.
-  - `trojan-source`: spojovače U+200C/U+200D vedle znaků ASCII a značky směru (LRM, RLM, ALM) na řádku bez písma psaného zprava; emoji, perština a hebrejský text se nehlásí. `shell-risks` pozná shebang `#!/usr/bin/env -S bash -e`.
-  - `iac-risks`: heslo zapsané přímo v úloze Ansible (i ve volném zápisu `password=…`) a `ansible_password` / `ansible_ssh_pass` v inventáři YAML i `hosts.ini` jsou MED nález hesla v čistém textu.
-  - `docker-hygiene`: `curl -okernel.tgz`, `-dkey=1` ani `-ukarel:x` se nehlásí jako `curl -k`, `sudo curl -k` ano; dvě `EXPOSE 22` mají každá vlastní klíč.
-- **Tajemství: mezery v detekci z nezávislé kontroly (#266):**
-  - S nainstalovaným gitleaks platí vestavěná pravidla stejně jako bez něj. Vestavěný skener teď běží vždy (ve stromu i v historii) a gitleaks přidá jen nálezy, které nemá; dřív s gitleaks chyběly tokeny Discordu, Mailgunu, PyPI, Tailscale, Telegramu, Slacku `xapp-`/`xoxp-` a klíče servisních účtů Google Cloud a `.npmrc`, `.docker/config.json` i Azure se jmenovaly „Obecné tajemství“. Obecná pravidla gitleaksu ve fixturách se vynechají jako u vestavěného skeneru. Nestihne-li gitleaks proběhnout, výsledky vestavěného skeneru zůstanou. Klíče nálezů jsou s gitleaks i bez něj stejné.
-  - `repo-doctor:allow` na commitnutém řádku platí i pro nálezy gitleaksu v historii: gitleaks pole `Line` nevypisuje, řádek se proto přečte z commitu.
-  - Zjevně vymyšlené hodnoty za prefixem poskytovatele (`tskey-auth-xxxx…`, Telegram se samými `x`, `hf_YOURTOKENHERE…`) se nehlásí.
-  - Samotný klíč účtu Azure Storage se najde i bez `AccountKey=`.
-  - Notebook: každý textový výstup buňky se prohledá zvlášť, takže se najde každé tajemství, ne jen jedno.
-  - Binární soubory mimo archivy (spustitelné, `.pyc`, databáze) se prohledají v tisknutelných úsecích; větší než limit se hlásí jako `scan-incomplete` (kromě obrázků, zvuku, videa, písem a PDF).
-  - Historie: poslední stash po vyčištění reflogu, zahozené stashe a zprávy úplně nedosažitelných commitů se prohledají.
-  - Maskování přihlašovacích údajů v URL (logy, chyby gitu, adresy remote) zvládne heslo s `/` i `@` (`https://u:pa/ss@host`).
-  - Jar Gradle wrapperu repo-doctor kontrolním součtem neověřuje (oficiální součty se s aplikací nedodávají); ruční postup je v popisu `supply-chain`.
-- **Klíče nálezů tajemství s gitleaks (#266):** nález, který dřív hlásil jen gitleaks pod svým názvem pravidla a teď ho najde i vestavěný skener, má nově vestavěný klíč (stejný s gitleaks i bez něj). Záznam v allowlistu s původním klíčem přestane platit a nález je potřeba skrýt znovu.
-- **personal-data: velikost písmen s diakritikou a cesty různých uživatelů (#266):** výraz s diakritikou v jiné velikosti písmen (`ŽLUŤOUČKÝ` pro `žluťoučký`) se najde i v historii. Cesty do domovských složek různých uživatelů se stejným počátečním písmenem jsou samostatné nálezy (druhý má klíč `home:n***#2:…`, první se nemění). Vlastní domovská složka v historii má zprávu „přidal cestu do tvé domovské složky“ místo „tvůj výraz /***“ a nehlásí se podruhé, je-li i v aktuálních souborech.
-- **TUI: pád po zavření obrazovky, než doběhla práce ve vlákně:** stejná chyba jako u Odeslání oprav a Vzdálených rep zůstala na obrazovkách Synchronizace, Úklid, Nástroje, Složky, Léčba, Nastavení a v dialogu složky i v průvodci. Kdo obrazovku zavřel dřív, než doběhlo načítání, shodil aplikaci (`NoMatches` nebo `NoActiveAppError`). Teď všechny obrazovky předávají výsledek z vlákna jednou společnou cestou: zavřená obrazovka ho nekreslí a hotový krok (úklid, dohnání, léčba, klon) aspoň oznámí. Hotová léčba po zavření obrazovky už nikam nepřepíná. Test hlídá, že nová obrazovka s prací ve vlákně jinou cestu nepoužije.
-- **TUI: jednorázový sken ukazoval změnu „od včerejška“ z uložené historie:** se složkami z příkazové řádky ukázal stavový řádek změnu počtu nálezů, která patří obvyklým složkám. Teď se u jednorázového skenu neukazuje.
-- **TUI: filtr kategorie na přehledu bez klávesy a stavu:** řádek „kategorie“ v bloku FILTR teď má zaškrtávátko a klávesu `alt+4` (kategorie dokola) jako ostatní filtry.
-- **README uvádělo balíček AUR:** ten neexistuje, zmínka je pryč.
-- **Léčba poškozovala soubory a nabízela opravy, které nejdou udělat (#259):** oprava, která přepisuje existující soubor, zahodila spustitelný bit (`100755` → `100644`) a bajty mimo UTF-8 (komentář v Latin-1 v `.gitignore` nebo `Dockerfile`) nahradila znakem `�`. Do souboru s CRLF připisovala řádky s LF. Teď se zachová režim souboru z gitu, bajty i konce řádků; symlink se nikdy nepřepíše na obyčejný soubor. `line-endings` uloží nativní CRLF soubory (`.bat`, `.ps1`…) v gitu s LF, takže pracovní strom po sloučení zůstane čistý a další sken nehlásí `uncommitted`. `compose-risks` označí jako opravitelné jen služby, u kterých oprava jde udělat: služba s `ports: ["3306:3306"]` už neblokuje opravu jiné služby a důvod odpovídá zápisu. `docker-hygiene` s `USER root` za `CMD` přidá `USER 65534:65534` na konec, aby platil. `repo-doctor fix --variant kontrola:varianta` hodnotu přijme (dřív „Neznámé kontroly“) a náhled ukazuje jeden složený diff na soubor, stejný jako výsledná větev. Hlavička popisů kontrol uvádí automatickou opravu správně (hlídá to test) a hláška píše „1 soubor“ místo „1 souborů“.
-- **TUI: chybějící editor zablokoval aplikaci:** `o` na kartě repa s editorem, který není nainstalovaný (např. výchozí `vi`), nechal terminál prázdný a aplikace nereagovala ani na `Esc` a `Ctrl+C`. Textual obnoví obrazovku po pozastavení jen při normálním konci, ne po výjimce. Obrazovka se teď obnoví vždy a ukáže chybu „Editor … není nainstalovaný“. Totéž platí pro instalaci nástroje v terminálu na obrazovce Nástroje.
-- **TUI: složky z příkazové řádky přepsaly uložený sken:** `repo-doctor ~/jina-slozka` slibuje, že se nic neukládá, ale nejdřív ukázal starý výsledek všech složek a sken zadané složky (po `R`) uložil jako poslední výsledek i do historie. Další obyčejné spuštění pak ukázalo jen tu složku. Teď se zadané složky skenují hned po startu a uložený sken ani historie se nemění.
-- **TUI: filtry alt+1/2/3 v linuxovém terminálu nefungovaly:** terminál posílá Alt jako ESC + znak a Textual 8 sekvence ESC 1/2/3 převádí na znaky ¡ ™ £ (zkratky Option z macOS), takže filtr ▲ HIGH, ◆ MED a ● LOW nikdy nepřišel. Zkratky s Alt a číslicí teď reagují i na tyto znaky (i po přemapování v `[keys]`).
-- **TUI: pole organizace v dialogu hostingu nebylo vidět:** v dialogu Přidat / Upravit hosting vzalo pole „uživatel“ celou šířku (pravidlo `.dialog Input { width: 100% }`), takže pole „organizace / skupina“ vedle něj se nevykreslilo a psaný text nebyl vidět. Obě pole se teď dělí o řádek.
-- **Tajemství: `repo-doctor:allow` nefungoval s gitleaks:** s nainstalovaným gitleaks se komentář `repo-doctor:allow` na řádku neuplatnil (gitleaks zná jen `gitleaks:allow`), takže nález zůstal. Výsledky gitleaks se teď filtrují stejně jako vestavěný skener.
-- **TUI: lišta záložek mezi 121 a 131 sloupci (anglicky):** lišta zkrátila názvy záložek a vynechala název aplikace, jen aby se vešel dlouhý stav připojení. Záložka „Tools“ má totiž plný i zkrácený název stejný, takže zkrácené záložky vypadaly jako plné. Záložky teď mají přednost: nejdřív se zkrátí stav připojení na `● online`.
-- **TUI: pád Vzdálených rep po rychlém odchodu:** když se obrazovka zavřela dřív, než hosting vrátil seznam rep, aplikace spadla na chybějícím widgetu (`NoMatches '#remote-page'`). Pozdě doběhlý seznam se teď nekreslí.
-- **TUI: příkaz Theme v paletě shodil aplikaci:** paleta (`ctrl+p`) nabízela vestavěný příkaz Textualu „Theme“. Styly repo-doctoru znají jen vlastní téma, takže jiné (např. `textual-light`) skončilo chybou stylesheetu a pádem. Příkaz v paletě už není.
-- **TUI: allowlist v Nastavení ukázal jen hlavičku:** tabulka skrytých nálezů na konci posuvné obrazovky dostala jen zbytek místa, takže řádky nebyly vidět a `d` odebíralo naslepo. Tabulka teď roste podle počtu záznamů (nejvýš 12 řádků).
-- **Méně planých nálezů (#253):** sken veřejných projektů ukázal nálezy, které nic neznamenají.
-  - `deps-lockfile-missing` hlásil MED u npm a Python knihovny (express). Publikovaná knihovna (npm balíček s `files`/`main` bez `private`, Python balíček s `[build-system]` bez spouštěcího bodu) teď dostane LOW s vysvětlením. Odhad je opatrný: v pochybnostech jde o aplikaci a zůstává MED.
-  - `tests-not-in-ci` nepoznal testy spouštěné přes `make richtest` (cobra). Kontrola teď čte cíle v Makefile (i závislosti, `$(MAKE) -C`, `include`), skripty v `package.json` (`npm run`, `pnpm`, `yarn`, `bun`) a recepty v `justfile` a dohledá, kam volání vede. Nic se nespouští, hloubka i velikost souborů jsou omezené. CI, které testy opravdu nevolá, se hlásí dál.
-  - `personal-data` hlásil zástupná jména v cestách (domovská složka uživatele `hello` nebo `foobar`). Seznam vzorových jmen je delší (`foobar`, `hello`, `someone`, `user1`…).
-  - `shell-risks` hodnotil vygenerované `gradlew` a `mvnw`. Poznají se podle jména a hlavičky generátoru a přeskakují se; ručně psaný skript stejného jména se hodnotí dál.
-  - `supply-chain` a `scan-incomplete` hlásily jar Gradle/Maven wrapperu v podsložce monorepa (`služba/gradle/wrapper/gradle-wrapper.jar`). Výjimka teď platí i v podsložkách, ale jen na místě wrapperu.
-- **Zpevnění po #253 (#265):** obsah skenovaného repa je nedůvěryhodný vstup a tři nové výjimky šly zneužít.
-  - `tests-not-in-ci` se na vyrobeném Makefile nebo justfile zasekl: výrazy pro pravidla a recepty byly na dlouhém řádku kvadratické až kubické (řádek s pár tisíci mezer = desítky sekund, delší minuty). Výrazy teď nemají překrývající se části a řádek delší než 4096 znaků (i spojený z pokračování `\`) se nečte.
-  - `shell-risks`: hlavička generátoru v `gradlew`/`mvnw` vypnula celou kontrolu souboru, takže stačilo dopsat komentář a schovat `curl … | sh` nebo `eval`. Hlavička teď vypne jen pravidlo o chybějícím `set -e`, rizikové vzory se hlásí dál.
-  - `supply-chain` a `scan-incomplete`: jar wrapperu se přeskočí, jen když je ve stejné složce v gitu i `gradle-wrapper.properties`, resp. `maven-wrapper.properties` (i v kořeni). Jar jen se jménem a cestou wrapperu se hlásí jako dřív.
-- **TUI: texty odkazovaly na zrušené „Notifikace“:** dialogy „Vyléčit a dotáhnout“ a „Dotáhnout automaticky“, hláška po spuštění workflow a nápověda posílaly uživatele do bloku Notifikace, který od #215 nahradil blok „Běží a čeká“. Texty teď jmenují blok „Běží a čeká“ (anglicky Running and waiting).
+### Fixed
+- **Leftovers from the check accuracy milestone (#277):**
+  - `ci-security`: an unquoted untrusted GitLab variable inside a command substitution in double quotes (`"$(git log $CI_COMMIT_BRANCH)"`, also `` "`…`" ``) is reported – the substitution starts a new command line and splits the variable into words. `"$(git log "$CI_COMMIT_BRANCH")"` is not reported (it used to be). Indirect `${!CI_COMMIT_BRANCH}` is reported as high even in quotes: the variable's content is taken as a name, and an array index (`a[$(command)]`) is evaluated as code. The exception for `[[ … ]]` stays just as strict.
+  - `docker-hygiene`, `python-risks`, `shell-risks`, `iac-risks`, `js-risks`, `code-risks`, `compose-risks`: findings carry a rule (`kind`, e.g. `pipe-to-shell`, `sql-concat`, `root-user`), so only identical findings are grouped on one line, not different rules of one check. Finding keys and fingerprints do not change, the allowlist still hides the same things. `kind` is also in the JSON report and in the diagnosis on the repo card (a "type" line).
+  - `curl | sh` (`shell-risks`, `ci-security`, Dockerfile): searching for a pipe after `curl`/`wget` is linear – previously up to 500 characters were tried from every `curl` on a line, so a line full of `curl ` cost a hundred times more than its length. The matched spans are the same (a test compares against the original pattern).
+  - Token verification: a GitHub App installation token (`ghs_`, including `GITHUB_TOKEN` from Actions) cannot call `/user` and always ended as "cannot verify". Now it is verified with a request to `api.github.com/rate_limit` (only request counts, no data, does not count toward the limit); "valid" only when the response shows the limit of an authenticated token, because it also answers 200 without authentication. The other verification rules (fixed host, no redirects, refusal for GitHub Enterprise, one request, the token is never stored) apply unchanged.
+- **HTML report on a narrow screen (#277):** below 640 px the "where" column is not hidden but moves below the finding text – for a group of identical findings together with the expandable list of locations, which previously could not be opened on a phone. No extra JavaScript, the report stays a single file without external resources.
+- **Hardening after the accuracy milestone (#277):**
+  - TUI: a late result from a thread after a screen is closed no longer uses an internal Textual module (`textual._context`); the screen remembers the app when the work starts. A test ensures the app imports no internal Textual module.
+  - Credential helpers from the global configuration: the query for them had a 5 s limit; under heavy machine load it timed out and fetch then ran without the user's helpers. The limit is now the same as for other git commands, and a failed query is not remembered for the rest of the run.
+  - TUI tests wait for the app state (running scan, dialog, finished workers including those started while waiting), not for a fixed pause; under machine load they used to fail occasionally.
+  - The weekly dependency update workflow assigns the PR based on the repository variable `PR_ASSIGNEE`; without it the PR stays unassigned.
+- **Check defects found by the corpus (#273):** exceptions only for an exactly defined harmless form, anything else is still reported; the corpus no longer has any known defect.
+  - `env-committed`: an Android debug keystore (exactly `debug.keystore` next to a module's `build.gradle`/`build.gradle.kts` or in the `.android` folder) is LOW, likely – the `android` password is publicly known. A keystore with a different name or elsewhere stays HIGH. `kubeconfig.yaml`, `kubeconfig.yml` and `*.kubeconfig.yaml`/`.yml` are now recognized.
+  - `ci-security`: an unquoted untrusted GitLab variable inside `[[ … ]]` (`if [[ $CI_COMMIT_BRANCH == "main" ]]`) is not reported as an injection – only when the test contains no arithmetic, `-v`, command substitution or extended `${…}`. `[ $VAR = x ]`, `echo [[ $VAR ]]` and `[[ … ]] && eval $VAR` are still reported.
+  - `git-config-risks`: `core.editor` with the bare name of a common editor (`vim`, `nano`…, without options, path or shell characters) and `merge.<x>.driver` with a value of exactly `true` or `false` are not reported as an injected command; `vim -c '!…'`, `sh -c …`, `./vim` or `true; …` are.
+  - `gitmodules-gitattributes`: `merge=ours` whose only set option is `driver = true` (or `false`) is not reported as a custom driver.
+  - `autorun-files`: `.vscode` and `.claude` are recognized only as a whole path folder (`foo.vscode/tasks.json` is not a VS Code setting), and `.claude/settings.json` as well as `.claude/settings.local.json` are also looked for in monorepo subfolders.
+- **Detection gaps from an independent review (#266, git configuration, CI, dependencies, static analysis and infrastructure):** verified on purpose-built repos, with a test for each item.
+  - `git-config-risks`: `[http] sslVerify` without `=` is enabled for git and is no longer reported as disabled; `credential.helper = store --file=…` (also for a specific URL) has a warning about plaintext passwords and names the file.
+  - `ci-security`: `.gitlab-ci.yml` with the `!reference` tag is checked (previously only "incomplete scan"). Download-and-run is also recognized as `sh -c "$(curl …)"`, `bash <(curl …)`, `curl … | python3 -` and across lines joined with a backslash, likewise in Makefile, `package.json`, Dockerfile and shell scripts; quoted text after `echo` is not reported, substitutions `$( … )` and `` `…` `` in double quotes (`echo "$(curl … | sh)"`) are. Writing an untrusted variable to `GITHUB_ENV` is also found via `tee -a`, a `{ …; } >>` block, a heredoc and with a variable from the job's or workflow's `env:`.
+  - `deps-vulnerable`: a Gradle version catalog with a table in `[versions]` (`{ strictly = "4.12.0" }`) is read; the fixed version for Maven is also found with a qualifier (`31.0-jre`, `5.3.0.RELEASE`). `requirements/*.txt` and `*-requirements.txt` are recognized (also in `supply-chain`).
+  - `supply-chain`: `package-lock.json` version 1 (the `dependencies` tree) is analyzed, and `yarn.lock` without `integrity` is reported.
+  - `python-risks`: SQL built with `+` with text after the variable and `execute(text(f"…"))` are reported, `IN ({placeholders})` with parameters is not; `zf.extractall()` on a zip is not reported as `tarfile`.
+  - `js-risks`: JWT `none` anywhere in the list of algorithms; CORS `*` only with `credentials: true` in the same object or block; `shell: true` only in a file that actually imports `child_process`.
+  - `trojan-source`: joiners U+200C/U+200D next to ASCII characters and direction marks (LRM, RLM, ALM) on a line without right-to-left script; emoji, Persian and Hebrew text are not reported. `shell-risks` recognizes the shebang `#!/usr/bin/env -S bash -e`.
+  - `iac-risks`: a password written directly in an Ansible task (also in the free-form `password=…`) and `ansible_password` / `ansible_ssh_pass` in a YAML inventory as well as `hosts.ini` are a MED plaintext password finding.
+  - `docker-hygiene`: `curl -okernel.tgz`, `-dkey=1` and `-uuser:x` are not reported as `curl -k`, `sudo curl -k` is; two `EXPOSE 22` lines each have their own key.
+- **Secrets: detection gaps from an independent review (#266):**
+  - With gitleaks installed, the built-in rules apply the same as without it. The built-in scanner now always runs (in the tree and in history) and gitleaks only adds findings it does not have; previously, with gitleaks, tokens for Discord, Mailgun, PyPI, Tailscale, Telegram, Slack `xapp-`/`xoxp-` and Google Cloud service account keys were missing, and `.npmrc`, `.docker/config.json` and Azure were named "Generic secret". Generic gitleaks rules in fixtures are skipped as with the built-in scanner. If gitleaks does not finish in time, the built-in scanner's results remain. Finding keys are the same with and without gitleaks.
+  - `repo-doctor:allow` on a committed line also applies to gitleaks findings in history: gitleaks does not print the `Line` field, so the line is read from the commit.
+  - Obviously made-up values after a provider prefix (`tskey-auth-xxxx…`, Telegram with all `x`, `hf_YOURTOKENHERE…`) are not reported.
+  - A bare Azure Storage account key is found even without `AccountKey=`.
+  - Notebook: each text output of a cell is searched separately, so every secret is found, not just one.
+  - Binary files outside archives (executables, `.pyc`, databases) are searched in printable spans; those larger than the limit are reported as `scan-incomplete` (except images, audio, video, fonts and PDF).
+  - History: the last stash after the reflog is cleared, dropped stashes and messages of completely unreachable commits are searched.
+  - Masking credentials in URLs (logs, git errors, remote addresses) handles a password with `/` and `@` (`https://u:pa/ss@host`).
+  - repo-doctor does not verify the Gradle wrapper jar with a checksum (the official checksums are not shipped with the app); the manual steps are in the `supply-chain` description.
+- **Secret finding keys with gitleaks (#266):** a finding that was previously reported only by gitleaks under its rule name and is now also found by the built-in scanner has a new built-in key (the same with and without gitleaks). An allowlist entry with the original key stops applying, and the finding needs to be hidden again.
+- **personal-data: letter case with diacritics and paths of different users (#266):** a term with diacritics in a different letter case (`ÜBER` for `über`) is also found in history. Paths to home folders of different users with the same initial letter are separate findings (the second has the key `home:n***#2:…`, the first does not change). Your own home folder in history has the message "added a path to your home folder" instead of "your term /***" and is not reported a second time if it is also in the current files.
+- **TUI: crash after closing a screen before threaded work finished:** the same bug as in Publishing fixes and Remote repos remained on the Sync, Cleanup, Tools, Folders, Treatment and Settings screens and in the folder dialog and the wizard. Anyone who closed the screen before loading finished crashed the app (`NoMatches` or `NoActiveAppError`). Now all screens hand over the result from the thread through one shared path: a closed screen does not draw it, and a finished step (cleanup, catching up, treatment, clone) at least announces it. A finished treatment no longer switches anywhere after the screen is closed. A test ensures a new screen with threaded work does not use another path.
+- **TUI: a one-off scan showed the change "since yesterday" from the saved history:** with folders from the command line, the status line showed a change in the finding count that belongs to the usual folders. It is now not shown for a one-off scan.
+- **TUI: category filter on the overview without a key and state:** the "category" line in the FILTER block now has a checkbox and the `alt+4` key (cycle categories) like the other filters.
+- **The README mentioned an AUR package:** it does not exist, the mention is gone.
+- **Treatment damaged files and offered fixes that cannot be done (#259):** a fix that rewrites an existing file dropped the executable bit (`100755` → `100644`) and replaced non-UTF-8 bytes (a Latin-1 comment in `.gitignore` or `Dockerfile`) with the `�` character. It appended LF lines to a file with CRLF. Now the file mode from git, the bytes and the line endings are preserved; a symlink is never rewritten into a regular file. `line-endings` stores native CRLF files (`.bat`, `.ps1`…) in git with LF, so the working tree stays clean after merging and the next scan does not report `uncommitted`. `compose-risks` marks as fixable only services where the fix can be done: a service with `ports: ["3306:3306"]` no longer blocks fixing another service, and the reason matches the notation. `docker-hygiene` with `USER root` after `CMD` adds `USER 65534:65534` at the end so that it takes effect. `repo-doctor fix --variant check:variant` accepts the value (previously "Unknown checks") and the preview shows one combined diff per file, the same as the resulting branch. The header of check descriptions states the automatic fix correctly (a test ensures it), and the message says "1 file" instead of "1 files".
+- **TUI: a missing editor froze the app:** `o` on the repo card with an editor that is not installed (e.g. the default `vi`) left the terminal blank, and the app did not respond even to `Esc` and `Ctrl+C`. Textual restores the screen after suspending only on a normal exit, not after an exception. The screen is now always restored and shows the error "Editor … is not installed". The same applies to installing a tool in the terminal on the Tools screen.
+- **TUI: folders from the command line overwrote the saved scan:** `repo-doctor ~/other-folder` promises that nothing is saved, but it first showed the old result for all folders and saved the scan of the given folder (after `R`) as the latest result and into the history. The next regular launch then showed only that folder. Now the given folders are scanned right after startup, and neither the saved scan nor the history changes.
+- **TUI: the alt+1/2/3 filters did not work in a Linux terminal:** the terminal sends Alt as ESC + character, and Textual 8 converts the sequences ESC 1/2/3 into the characters ¡ ™ £ (macOS Option shortcuts), so the ▲ HIGH, ◆ MED and ● LOW filter never arrived. Alt + digit shortcuts now also respond to these characters (even after remapping in `[keys]`).
+- **TUI: the organization field in the hosting dialog was not visible:** in the Add / Edit hosting dialog the "user" field took the full width (the rule `.dialog Input { width: 100% }`), so the "organization / group" field next to it was not drawn and typed text was not visible. Both fields now share the row.
+- **Secrets: `repo-doctor:allow` did not work with gitleaks:** with gitleaks installed, the `repo-doctor:allow` comment on a line was not applied (gitleaks only knows `gitleaks:allow`), so the finding remained. gitleaks results are now filtered the same way as the built-in scanner.
+- **TUI: tab bar between 121 and 131 columns (English):** the bar shortened tab names and left out the app name just to fit a long connection status. The "Tools" tab has the same full and short name, so shortened tabs looked like full ones. Tabs now take priority: the connection status is shortened to `● online` first.
+- **TUI: Remote repos crash after leaving quickly:** when the screen was closed before the hosting returned the list of repos, the app crashed on a missing widget (`NoMatches '#remote-page'`). A list that arrives late is now not drawn.
+- **TUI: the Theme command in the palette crashed the app:** the palette (`ctrl+p`) offered Textual's built-in "Theme" command. repo-doctor's styles only know their own theme, so another one (e.g. `textual-light`) ended with a stylesheet error and a crash. The command is no longer in the palette.
+- **TUI: the allowlist in Settings showed only the header:** the table of hidden findings at the end of the scrolling screen got only the remaining space, so rows were not visible and `d` removed entries blindly. The table now grows with the number of entries (at most 12 rows).
+- **Fewer false positives (#253):** a scan of public projects showed findings that mean nothing.
+  - `deps-lockfile-missing` reported MED for npm and Python libraries (express). A published library (an npm package with `files`/`main` without `private`, a Python package with `[build-system]` without an entry point) now gets LOW with an explanation. The estimate is cautious: when in doubt it is treated as an application and stays MED.
+  - `tests-not-in-ci` did not recognize tests run via `make richtest` (cobra). The check now reads Makefile targets (including dependencies, `$(MAKE) -C`, `include`), scripts in `package.json` (`npm run`, `pnpm`, `yarn`, `bun`) and recipes in `justfile`, and traces where the call leads. Nothing is run, depth and file size are limited. CI that really does not call tests is still reported.
+  - `personal-data` reported placeholder names in paths (the home folder of user `hello` or `foobar`). The list of sample names is longer (`foobar`, `hello`, `someone`, `user1`…).
+  - `shell-risks` rated generated `gradlew` and `mvnw`. They are recognized by name and the generator header and skipped; a hand-written script with the same name is still rated.
+  - `supply-chain` and `scan-incomplete` reported the Gradle/Maven wrapper jar in a monorepo subfolder (`service/gradle/wrapper/gradle-wrapper.jar`). The exception now also applies in subfolders, but only at the wrapper's location.
+- **Hardening after #253 (#265):** the content of a scanned repo is untrusted input, and three new exceptions could be abused.
+  - `tests-not-in-ci` got stuck on a crafted Makefile or justfile: the expressions for rules and recipes were quadratic to cubic on a long line (a line with a few thousand spaces = tens of seconds, longer ones minutes). The expressions now have no overlapping parts, and a line longer than 4096 characters (including one joined from `\` continuations) is not read.
+  - `shell-risks`: the generator header in `gradlew`/`mvnw` turned off the whole check for the file, so adding a comment was enough to hide `curl … | sh` or `eval`. The header now turns off only the rule about a missing `set -e`; risky patterns are still reported.
+  - `supply-chain` and `scan-incomplete`: the wrapper jar is skipped only when `gradle-wrapper.properties` or `maven-wrapper.properties` respectively is also in git in the same folder (including the root). A jar with only the wrapper's name and path is reported as before.
+- **TUI: texts referred to the removed "Notifications":** the "Heal and carry through to merge" and "Finish automatically" dialogs, the message after starting a workflow and the help sent users to the Notifications block, which was replaced by the "Running and waiting" block in #215. The texts now name the "Running and waiting" block.
 
 ## [0.4.8] – 2026-12-16
 
-### Opraveno
-- **Instalace na Arch Linux:** README radilo balíček `repo-doctor-bin` z AUR, který neexistuje, a `PKGBUILD` z vydání stahoval tarball z tagu `v0.4.7` (tagy jsou bez „v“, takže 404). README teď popisuje instalaci balíčku z vydání přes `sudo pacman -U`, `PKGBUILD` míří na správný tag a test vydání to hlídá. Rada k aktualizaci u pacmanu už neodkazuje na AUR helper.
-- **TUI: nadpis „Běží a čeká“ v angličtině:** delší překlad (RUNNING AND WAITING) se s počtem položek zalomil do dvou řádků levého panelu. Když se nevejde, počet se připojí bez tečky, případně se vynechá.
-- **TUI: anglické texty Hostingů a Vzdálených rep:** rámeček obrazovky Hostingy měl v angličtině český nadpis a Vzdálená repa psala „1 repositories without a local clone“.
-- **TUI: pád stránky Odeslání oprav po rychlém zavření:** když se stránka zavřela dřív, než doběhlo zjišťování stavu větve (např. `p` a hned `Esc`), aplikace spadla na chybějícím widgetu. Stav se teď jen zapamatuje pro přehled.
-- **Dozvuky #230:** vysvětlení skóre v hlavičce karty se v užším terminálu neuřízne a pokračuje na dalším řádku. Náhled na přehledu u repa bez opravné větve (nebo se sloučenou) píše „není co odeslat“. MCP nástroj `last_scan_summary` vrací pole `language` s jazykem textů nálezů a upozorní, když je uložený sken v jiném jazyce, než ve kterém server běží.
-- **TUI: nesrovnalosti z průchodu na repech bez remote (#230):** TUI v jiném jazyce už neukáže uložený sken s texty nálezů v jazyce, ve kterém vznikl (sken z TUI, plánovaný sken nebo MCP server) – sken si pamatuje jazyk a v jiném jazyce se po startu udělá nový. Opravná větev už sloučená do výchozí (0 commitů navíc) se nepočítá do „Co teď“, „Běží a čeká“ ani do sloupce „Další krok“ a stránka Odeslání řekne, že není co odesílat; akce bez zadané větve berou nejnovější nesloučenou. U repa bez remote je cesta jen přes lokální merge: karty, „Další krok“, patička, časová osa i postup v řádku s drobečky (`✓ sken ── ● léčba ── ○ lokální merge`), `D` jen upozorní. Karta repa se po novém skenu překreslí, takže skupiny nálezů odpovídají Léčbě. Hlavička karty má skóre a jeho rozpad na vlastním řádku a říká, jak se srážky skládají: strop jedné kontroly, MED a LOW dohromady nejvýš −60 a s HIGH nálezem skóre 1–39. Offline sken repa bez remote píše „repo nemá remote“ místo „offline režim“ a postup repa v náhledu přehledu má popisky, kdykoli se vejdou.
+### Fixed
+- **Installation on Arch Linux:** the README recommended the `repo-doctor-bin` package from the AUR, which does not exist, and the `PKGBUILD` from the release downloaded the tarball from the `v0.4.7` tag (tags have no "v", so 404). The README now describes installing the package from the release with `sudo pacman -U`, the `PKGBUILD` points to the right tag and a release test guards it. The update advice for pacman no longer refers to an AUR helper.
+- **TUI: the "Running and waiting" heading in English:** the longer translation (RUNNING AND WAITING) wrapped onto two lines of the left panel together with the item count. When it does not fit, the count is appended without a dot, or left out.
+- **TUI: English texts of Hostings and Remote repos:** the frame of the Hostings screen had a Czech heading in English, and Remote repos said "1 repositories without a local clone".
+- **TUI: crash of the Publishing fixes screen after closing it quickly:** when the page was closed before the branch status lookup finished (e.g. `p` followed right away by `Esc`), the app crashed on a missing widget. The status is now just remembered for the overview.
+- **Aftermath of #230:** the score explanation in the card header is no longer cut off in a narrower terminal and continues on the next line. The preview in the overview for a repo without a fix branch (or with a merged one) says "nothing to publish". The MCP tool `last_scan_summary` returns a `language` field with the language of the finding texts and warns when the saved scan is in a different language than the one the server runs in.
+- **TUI: inconsistencies found while going through repos without a remote (#230):** a TUI in another language no longer shows a saved scan with finding texts in the language it was created in (a scan from the TUI, a scheduled scan or the MCP server) – the scan remembers its language, and in another language a new one runs after startup. A fix branch already merged into the default branch (0 extra commits) no longer counts towards "What now", "Running and waiting" or the "Next step" column, and the Publish page says there is nothing to publish; actions without a given branch take the newest unmerged one. For a repo without a remote the only path is a local merge: cards, "Next step", the footer, the timeline and the progress in the breadcrumb line (`✓ scan ── ● treatment ── ○ local merge`), `D` only shows a warning. The repo card is redrawn after a new scan, so the finding groups match Treatment. The card header has the score and its breakdown on a line of its own and explains how the deductions add up: a cap per check, MED and LOW together at most −60, and with a HIGH finding a score of 1–39. An offline scan of a repo without a remote says "repo has no remote" instead of "offline mode", and the repo progress in the overview preview has labels whenever they fit.
 
-### Změněno
-- **TUI: jedna klávesa, jeden význam (#219):** na přehledu, kartě repa, v Léčbě a na stránce Odeslání oprav znamená klávesa všude totéž. `p` otevře Odeslání oprav i z přehledu, filtr „jen problémová“ je na `P`. „Vyléčit a dotáhnout“ (Léčba) a „dotáhnout automaticky“ (Odeslání oprav) jsou na `D` místo `P` a `A`; `A` je všude „vybrat vše / nic“. Trvalé smazání v Úklidu se přesunulo z `D` na `X`. Staré klávesy jedno vydání fungují a ve stavovém řádku ukážou novou.
+### Changed
+- **TUI: one key, one meaning (#219):** in the overview, the repo card, Treatment and the Publishing fixes screen a key now means the same thing everywhere. `p` opens Publishing fixes from the overview too; the "problems only" filter is on `P`. "Heal and carry through to merge" (Treatment) and "finish automatically" (Publishing fixes) are on `D` instead of `P` and `A`; `A` is "select all / none" everywhere. Permanent deletion in Cleanup moved from `D` to `X`. The old keys keep working for one release and show the new one in the status line.
 
-### Přidáno
-- **TUI: užší terminály (#220):** do 130 sloupců se záložky zkrátí (a když je potřeba, zmizí z lišty název aplikace dřív, než zbydou jen čísla), sloupec „Další krok“ ukáže jen klávesu a první slovo místo useknutého textu a karty kroků na stránce Odeslání oprav jsou ve dvou řadách. Pod 100 sloupců je levý panel schovaný, blok „Běží a čeká“ je vpravo ve stavovém řádku a náhled pod seznamem ukazuje jen „Co s tím“. Pod 80 sloupců repo-doctor místo rozsypaného rozložení řekne, jakou šířku potřebuje, a po rozšíření okna se obrazovka vrátí sama. Snapshot testy pokrývají 80×24, 100×30 a 160×48.
-- **TUI: Odeslání oprav jako cesta větve (#218):** nahoře pět karet vedle sebe – Push, PR, CI, Merge a nový krok Sync. Každá má stav, dva řádky podrobností a klávesu, aktuální krok (nebo selhaná CI) má zvýrazněný rámeček. Kontroly CI jsou tabulka se stavem, trváním a aktuálním krokem jobu (`krok 4/6 · pytest`). `⏎` rozbalí kroky jobu přímo v tabulce, souhrn je v titulku (`2 hotové · 1 běží · 0 selhalo`) a pod tabulkou je, odkud stav je. Vpravo je blok „Další krok“ (co teď, co když CI selže, jak nečekat: `D` automaticky, `L` lokální merge) a časová osa „Co se už stalo“ včetně kroků, které teprve přijdou. Po merge na hostingu nabídne Synchronizaci (`7`), která stáhne výchozí větev a obnoví soubory, které oprava přestala verzovat. Patička ukazuje jen kroky, které v daném stavu dávají smysl, stavový řádek říká, že se čeká na CI.
-- **TUI: čitelný předpis v Léčbě (#217):** širší předpis má jednu položku na kontrolu: co oprava udělá, pod tím počet commitů a dotčené soubory a co zbývá ručně, vše bez ořezu. Opravy stejného souboru mají poznámku, že se složí do jednoho. Varianty opravy jsou údaj u položky („varianta 1 ze 2“) a přepínají se klávesou `v`. Pod opravami je sekce „Nejde opravit automaticky“ s důvodem u každého nálezu a blok „Co se stane“ s větví, počtem commitů, soubory a dvěma cestami dál (`⏎` jen větev, `D` až k merge). Upozornění opravy (tajemství zůstávají v historii, soubor po merge) jsou zalomená pod diffem a stavový řádek připomíná, že se nic nezmění, dokud nepotvrdíš.
-- **TUI: karta repa podle toho, co s nálezem (#216):** hlavička má dva řádky – skóre s rozpadem (`proč: 2 ▲ −50  4 ◆ −36  4 ● −12`), větev, remote a viditelnost; CI, ochranu větve, alerty, otevřené PR, jazyky a poslední commit. Nálezy jsou seskupené na „✓ Opraví léčba“, „✎ Ručně“, „⚙ Nastavení hostingu“ a „· K posouzení“, u každého je krátký popis (`GitHub token · deploy.sh:2`); `alt+g` přepne na seskupení podle kategorií. Diagnóza má řádek „oprava“ a sekce „Proč to vadí“, „Co udělá léčba“ a „Co zbývá na tobě“, pod ní akce k vybranému nálezu. Patička ukazuje počet oprav a soubor vybraného nálezu. Popisy kontrol s automatickou opravou mají nové sekce „Co udělá léčba“ a „Co zbývá na tobě“ (česky i anglicky), test hlídá jejich úplnost.
-- **TUI: přehled říká, co s repem dál (#215):** nový sloupec „Další krok“ odvozený ze stavu repa (`f léčba · 4 opravy, 2 tajemství ručně`, `p odeslání · PR #41 čeká na CI`, `commitni změny, pak f léčba`). Hosting a viditelnost jsou v jednom sloupci, aktivita se ukáže, jen když se další krok vejde celý. Řádek „Co teď“ počítá i větve čekající na push, PR čekající na CI a selhaná CI. Blok „Běží a čeká“ nahoře v levém panelu nahrazuje Notifikace; v užším terminálu je jako řádek nad seznamem. Filtry v levém panelu ukazují klávesy a stav (■/□). Náhled vybraného repa má vlevo „Proč tak nízké skóre“ se značkou „✓ léčba“ / „ručně“ u nálezů a vpravo „Co s tím“ s akcemi a postupem repa. Pod seznamem je napsané, kolik rep schoval filtr. Kurzor přeskakuje hlavičky skupin, sbaluje se klávesou `z`. Opravné větve se po skenu zjišťují ve vlákně jen z refů.
-- **TUI: společná kostra obrazovek (#214):** nahoře trvalá lišta se záložkami a jejich čísly (`0 Přehled`, `1 Složky`, `2 Hostingy`, `3 Vzdálená`, `6 Úklid`, `7 Sync`, `5 Export`, `4 Nastavení`, `8 Nástroje`) a se stavem připojení a časem skenu. Pod ní drobečky (`Přehled › repo › Léčba`) a u repa jeho postup `✓ sken ── ● léčba ── ○ push ── ○ PR ── ○ CI ── ○ merge`, na přehledu řádek „Co teď“. Nad klávesami je stavový řádek s výsledkem poslední akce a průběhem skenu; vyskakovací hláška zůstává jen u chyb a u dlouhých textů. Patička má vlevo akce obrazovky s jednou zvýrazněnou hlavní a vpravo vždy `esc zpět`, `? nápověda`, `ctrl+p příkazy`. Nová klávesa `0` vede na přehled. V úzkém terminálu se záložky zkrátí a postup repa se zúží na značky.
-- **Léčba z příkazové řádky a další opravy (#196):** `repo-doctor fix [REPO] [--only …] [--variant …]` naskenuje repo offline, vypíše náhled oprav a s `--apply` je zapíše do nové větve (stejná pravidla jako léčba v TUI, nic se nepushuje). Nově opravitelné: `committed-artifacts` (přestat verzovat + `.gitignore`, i tisíce souborů najednou), `line-endings` (`* text=auto` a převod na LF), `docker-hygiene` (`USER 65534:65534` ve finální fázi), `compose-risks` (port databáze jen na `127.0.0.1`), `dependency-bot-missing` (Dependabot na GitHubu, jinde Renovate), `lint-config-missing` (`ruff.toml`, `biome.json`) a `runtime-unpinned` (`.python-version`, `.nvmrc`). U `conflict-markers`, `broken-symlinks`, `ADD` z URL a ostatních pravidel compose popis kontroly vysvětluje, proč oprava není.
-- **Kontrola `gitmodules-gitattributes` – podezřelé `.gitmodules` a `.gitattributes` (#173):** hlásí submoduly s URL začínající `-` nebo s protokolem `ext::`, se jménem či cestou s `..`, absolutní nebo vedoucí do `.git/` (HIGH), URL `file://` a `update = !příkaz` (MED) a vlastní ovladače `filter=`, `diff=` a `merge=` v `.gitattributes` (kromě `lfs` a vestavěných ovladačů gitu) – MED, když je ovladač nastavený v konfiguraci gitu, jinak LOW. Nic se neklonuje ani nespouští.
-- **Bezpečnostní nastavení repa na hostingu (#172):** čtyři nové kontroly hostingu. `forge-branch-rules` zjistí, co ochrana výchozí větve skutečně vynucuje (klasická ochrana i rulesets): povolený force push a mazání (MED), chybějící povinné review a CI, obcházení správcem a nechráněné tagy (LOW). `forge-security-features` hlásí vypnuté Dependabot alerty a u veřejných rep vypnutý secret scanning a push protection. `forge-actions-settings` hlásí výchozí práva `GITHUB_TOKEN` na zápis, schvalování PR z workflow a nejslabší schvalování běhů z forků. `forge-access` hlásí deploy klíče se zápisem, webhooky přes `http`, bez ověření certifikátu nebo bez secretu a externí spolupracovníky s právem zápisu. Nastavení vidí jen správce repa – bez těchto práv se kontroly přeskočí s důvodem a dotazy se vůbec neposílají. Gitea/Forgejo a GitLab: ochrana větve a tagů, deploy klíče a webhooky, ostatní se přeskočí s důvodem. README má tabulku potřebných oprávnění.
-- **Code scanning alerty:** `forge-security-alerts` počítá i otevřené alerty code scanningu na GitHubu.
-- **Kontrola `unsigned-commits`:** lokálně a bez sítě hlásí nepodepsané commity na výchozí větvi a nepodepsané tagy, když repo podepisování zavedlo (část podepsaná) nebo když ho hosting vyžaduje (LOW). Podpis se neověřuje, jen se zjistí, jestli ho commit má.
-- **Nová kontrola `personal-data` – vlastní osobní údaje v repu (#167):** hledá výrazy, které si určíš ve volbě `my_terms` (jméno, login, názvy strojů a serverů), v souborech i v přidaných řádcích celé historie, absolutní cesty do domovské složky (`/home/<jméno>/…`, `/Users/<jméno>/…`), GPS souřadnice v EXIF obrázků a autora v metadatech PDF a dokumentů Office. Výstup je vždy maskovaný (`n***`), závažnost MEDIUM ve veřejném repu, jinak LOW. `my_terms` jde nastavit v TUI (Nastavení) a zná ho jen globální konfigurace, ne `.repo-doctor.toml`. Metadata se čtou bez dalších knihoven a s limity velikosti.
-- **Statická analýza – nová pravidla a kontroly (#170):** `python-risks` nově hlásí SQL skládané z proměnných v `execute()`, MD5/SHA-1 u hesel, modul `random` pro tokeny a hesla, `tarfile.extractall()` bez `filter=`, Jinja2 `autoescape=False`, paramiko `AutoAddPolicy`, `ssl._create_unverified_context`, natvrdo zapsaný `SECRET_KEY` a bind na `0.0.0.0` (LOW). `js-risks` hlásí CORS s `*` i s přihlašovacími údaji, JWT s algoritmem `none` a `child_process` se `shell: true`. `shell-risks` čte i skripty bez přípony podle shebangu. Nová kontrola `trojan-source` hledá ve zdrojácích řídicí znaky směru textu (MED) a neviditelné znaky (LOW), nová kontrola `code-risks` základní vzory v PHP, Go, Javě/Kotlinu, Ruby a C# (vstřikování příkazů, vypnuté TLS, `eval`, `unserialize`). Vše bez cizích nástrojů, Python přes `ast`, ostatní lineárními regexy.
-- **ci-security kontroluje i workflow z výchozí větve (#174):** když jsi na jiné větvi, projdou se i workflow z výchozí větve (přednostně `origin/main`), která se od pracovního stromu liší – `pull_request_target`, `workflow_run` nebo `schedule` je spouštějí právě v té podobě. Nález začíná „na výchozí větvi main:“, oprava se k němu nenabízí. Ostatní souborové kontroly (závislosti, statická analýza) dál hodnotí jen aktuální checkout; tajemství na všech větvích hledá `secrets-history`.
-- **Kontrola `autorun-files` – soubory, které spustí kód při otevření repa (#160):** hlásí úlohy VS Code s `runOn: folderOpen`, rizikové volby v `.vscode/settings.json` (cesty k programům, prostředí terminálu, vypnutá ochrana), příkazy dev containeru (`initializeCommand` běží na hostiteli), `.envrc` pro direnv, hooky a `statusLine` v `.claude/settings.json` a příkazy MCP serverů v `.mcp.json` (MED). Instrukce pro AI asistenty (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`…) ukáže informativně (LOW). Soubory se jen čtou, nic se nespouští; zpráva ukazuje zkrácený příkaz bez přihlašovacích údajů a tajemství.
-- **ci-security hlídá další vzory zneužití GitHub Actions (#168):** `curl … | sh` v krocích `run:`, zápis nedůvěryhodných proměnných do `GITHUB_ENV`, `GITHUB_PATH` a `GITHUB_OUTPUT`, `secrets: inherit` u volaného workflow z cizího repa, nepřipnuté volané (reusable) workflow, `actions/checkout` bez `persist-credentials: false` u workflow nad cizím kódem nebo s nahráváním artefaktů, image bez digestu v `container:`, `services:` a `docker://`, stahování artefaktů ve `workflow_run` bez ověření původu, checkout kódu z PR u `issue_comment` a `dependabot.yml` bez ekosystému `github-actions`.
-- **ci-security kontroluje i GitLab CI, Woodpecker a Drone (#165):** u `.gitlab-ci.yml` (včetně lokálních `include:`) hlásí image bez tagu nebo s `:latest`, `include:` z cizího projektu, URL nebo komponenty bez připnuté verze, tajemství vypisovaná do logu, `curl | sh` a proměnné ovládané autorem MR (`CI_MERGE_REQUEST_TITLE`, `CI_COMMIT_MESSAGE` …) vložené do skriptu bez uvozovek. U `.woodpecker.yml`, `.woodpecker/` a `.drone.yml` nepřipnuté image a pluginy, `privileged: true` a `curl | sh`.
-- **Zranitelné a kompromitované verze akcí:** `deps-vulnerable` se v tomtéž dotazu na OSV.dev ptá i na akce z workflow (ekosystém GitHub Actions) a hlásí třeba `tj-actions/changed-files@v45`. Tag řady (`@v45`) se hlásí jen tehdy, když oprava v téže řadě nevyšla.
-- **`env-committed` zná víc citlivých souborů (#164):** nově hlásí `.pypirc`, `.aws/credentials`, `.npmrc` s tokenem (`_authToken`, `_auth`; odkaz `${NPM_TOKEN}` nevadí), `.docker/config.json` s položkou `auth`, konfigurace WireGuardu s `PrivateKey`, kubeconfig (`kubeconfig`, `*.kubeconfig`, `.kube/config`), historii shellu (`.bash_history`, `.zsh_history`, MEDIUM) a databáze a dumpy nad prahem velikosti (`*.sqlite`, `*.db`, `*.dump` od 64 kB jako MEDIUM, `*.sql` od 1 MB jako LOW; `migrations/` a `schema/` ne). Stav Terraformu (`*.tfstate`, `*.tfstate.backup`) a kubeconfig se hlásí v každém repu, ne jen ve veřejném – tajemství v nich jsou vždy v čistém textu. Oprava přidá do `.gitignore` u jednoznačných typů obecný vzor (`*.tfstate`, `*.kdbx`, `.pypirc`…), aby se další takový soubor do gitu nedostal.
-- **Kontrola `iac-risks` – Kubernetes, Terraform a Ansible (#171):** manifesty Kubernetes (poznané podle `apiVersion` a `kind`, Helm šablony po řádcích) s `privileged`, `hostPath`, `hostNetwork`, `hostPID` (MED), během pod rootem a bez `resources.limits` (LOW); Terraform se vstupem z `0.0.0.0/0`, veřejnými buckety (MED) a tajemstvím ve výchozí hodnotě proměnné (HIGH); Ansible s heslem mimo vault (MED) a úlohou s heslem bez `no_log` (LOW). Jen čtení, YAML s limity proti zlomyslnému vstupu.
-- **`compose-risks` a `docker-hygiene` hlídají víc (#171):** Compose nově hlásí heslo v `environment:` (HIGH), `pid: host`, `seccomp:unconfined`, připojený kořen hostitele (MED) a image bez tagu (LOW); Dockerfile `chmod 777`, `EXPOSE 22` (LOW) a stahování bez ověření certifikátu (`curl -k`, `--no-check-certificate`). Hluboce vnořený YAML se v Compose nově přeskočí místo pomalého parsování.
-- **Skener tajemství zná další poskytovatele (#162):** bez `gitleaks` vestavěná pravidla nově najdou klíče Stripe (`sk_live_`, `rk_live_`), Google API a servisních účtů Google Cloud, Azure (storage klíč a connection string), DigitalOcean, npm (`npm_…` i `_authToken` v `.npmrc`), PyPI, Slack `xapp-`, Discord (token bota a webhook), Telegram, SendGrid, Twilio, Mailgun, Tailscale, Hugging Face, privátní klíče age a přihlašovací údaje `auth` v `.docker/config.json`. Filtr zjevně vymyšlených hodnot platí i pro ně.
-- **Kontrola `git-config-risks` – rizikové nastavení lokálního `.git/config` a aktivní hooky (#161):** repo-doctor tyto volby při svých voláních gitu neutralizuje, ale běžný `git` je použije. Nově hlásí heslo nebo token v URL remotu (HIGH, URL vždy bez přihlašovací části), `http.sslVerify = false`, volby spouštějící příkazy v lokální konfiguraci (`core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, filtry, `diff`/`merge` ovladače, `credential.helper`) a `credential.helper = store` (MED), `core.hooksPath` a aktivní hooky v `.git/hooks`, které nenainstaloval repo-doctor, pre-commit ani git-lfs (LOW). Konfigurace se jen čte; u repa jen na hostingu se kontrola přeskočí.
-- **Kontrola `supply-chain` – rizika dodavatelského řetězce (#169):** hlásí dependency confusion (`--extra-index-url` v `requirements` a `pip.conf`, `index-strategy = "unsafe-…"` u uv, neskopované balíčky z privátního npm registru), podvržený lockfile (`resolved` v `package-lock.json` / `yarn.lock` mimo oficiální registr i registry z `.npmrc`, chybějící `integrity`, `uv.lock` s neuvedeným indexem), registr přes `http://`, `requirements*.txt` bez hashů (LOW), commitnuté spustitelné binárky (`.jar`, `.so`, `.dll`, `.exe` … mimo testovací data a wrappery Gradle/Maven) a `curl | sh` v `Makefile` a `package.json`.
-- **Základní image a jazyk bez podpory:** `docker-hygiene` nově hlásí `FROM` s tagem bez digestu (LOW), základní image bez bezpečnostních aktualizací (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster` …) a `RUN curl … | sh`; `runtime-unpinned` hlásí připnutou verzi Pythonu nebo Node.js bez podpory (`.python-version`, `.nvmrc`, `engines` …). Data o konci podpory jsou přibalená (`data/eol.json`) a fungují offline.
-- **Škodlivé balíčky jsou vždy HIGH:** záznamy OSV `MAL-…` hlásí `deps-vulnerable` jako HIGH, i když OSV uvádí nižší závažnost nebo podrobnosti nejdou stáhnout.
-- **Závislosti v dalších ekosystémech (#166):** `deps-vulnerable` a SBOM nově čtou `composer.lock` (Packagist), `gradle.lockfile`, `gradle/libs.versions.toml` a `pom.xml` s pevnou verzí (Maven), `Gemfile.lock` (RubyGems), `packages.lock.json` (NuGet), `Pipfile.lock`, `bun.lock` a `pubspec.lock` (Pub) a ptají se na ně OSV.dev. `deps-lockfile-missing` hlásí chybějící `Pipfile.lock` a u aplikací `composer.lock`, `Gemfile.lock` a `pubspec.lock`; `deps-lock-drift` porovnává i `Pipfile`, `composer.json`, `Gemfile`, `pubspec.yaml` a `bun.lock`; `dependency-bot-missing` zná manifesty PHP, Ruby, JVM, .NET a Dartu. Zastaralé verze, licence a opuštěné balíčky zůstávají jen u PyPI a npm (licence i u crates.io) – nové ekosystémy se v nich tiše vynechají.
-- **Skener tajemství vidí i místa, která dřív přeskakoval (#163):** zprávy commitů a anotace tagů, všechny stashe (i nesledované soubory z `git stash -u`), commity mimo větve – v reflogu po `commit --amend` nebo smazané větvi i úplně nedosažitelné – a buňky Jupyter notebooků (zdroj i výstupy) a hlavičky `Authorization` a cookies v záznamech `.har`. V testovacích fixturách (`fixtures/`, `testdata/`, `__snapshots__/`) se dřív nehlásilo nic, nově se tam hlásí tajemství s jednoznačným formátem (privátní klíč, tokeny poskytovatelů); obecná pravidla se tam dál vynechávají. Archivy a soubory nad limit velikosti, které skener neprohledá, ohlásí jako nekompletní sken.
+### Added
+- **TUI: narrower terminals (#220):** up to 130 columns the tabs get shorter (and when needed, the app name disappears from the bar before only the numbers are left), the "Next step" column shows only the key and the first word instead of truncated text, and the step cards on the Publishing fixes screen are in two rows. Below 100 columns the left panel is hidden, the "Running and waiting" block is on the right of the status line and the preview below the list shows only "What to do". Below 80 columns repo-doctor says what width it needs instead of a broken layout, and the screen comes back by itself once the window is widened. Snapshot tests cover 80×24, 100×30 and 160×48.
+- **TUI: Publishing fixes as the branch's path (#218):** at the top, five cards side by side – Push, PR, CI, Merge and a new Sync step. Each has a status, two lines of details and a key; the current step (or failed CI) has a highlighted frame. CI checks are a table with status, duration and the job's current step (`step 4/6 · pytest`). `⏎` expands the job's steps right in the table, the summary is in the title (`2 done · 1 running · 0 failed`) and below the table it says where the status comes from. On the right is the "Next step" block (what now, what if CI fails, how not to wait: `D` automatically, `L` local merge) and the "What has happened" timeline including steps still to come. After a merge on the hosting it offers Sync (`7`), which pulls the default branch and restores files the fix stopped tracking. The footer shows only the steps that make sense in the given state; the status line says it is waiting for CI.
+- **TUI: a readable prescription in Treatment (#217):** the wider prescription has one item per check: what the fix will do, below it the number of commits and the affected files, and what is left to do by hand, all without truncation. Fixes to the same file have a note that they will be combined into one. Fix variants are shown as a detail of the item ("variant 1 of 2") and are switched with the `v` key. Below the fixes is a "Cannot be fixed automatically" section with a reason for each finding, and a "What will happen" block with the branch, number of commits, files and two ways forward (`⏎` branch only, `D` all the way to merge). Fix warnings (secrets stay in history, file after merge) are wrapped below the diff, and the status line reminds you that nothing changes until you confirm.
+- **TUI: repo card organized by what to do with a finding (#216):** the header has two lines – score with breakdown (`why: 2 ▲ −50  4 ◆ −36  4 ● −12`), branch, remote and visibility; CI, branch protection, alerts, open PRs, languages and the last commit. Findings are grouped into "✓ Fixed by treatment", "✎ Manual", "⚙ Hosting settings" and "· To review", each with a short description (`GitHub token · deploy.sh:2`); `alt+g` switches to grouping by category. The diagnosis has a "fix" line and the sections "Why it matters", "What treatment does" and "What is left to you", with actions for the selected finding below it. The footer shows the number of fixes and the file of the selected finding. Descriptions of checks with an automatic fix have new sections "What treatment does" and "What is left to you" (in Czech and English), and a test guards their completeness.
+- **TUI: the overview says what to do next with a repo (#215):** a new "Next step" column derived from the repo state (`f treatment · 4 fixes, 2 secrets manual`, `p publish · PR #41 waiting for CI`, `commit changes, then f treatment`). Hosting and visibility share one column; activity is shown only when the next step fits in full. The "What now" line also counts branches waiting for push, PRs waiting for CI and failed CI. The "Running and waiting" block at the top of the left panel replaces Notifications; in a narrower terminal it is a line above the list. Filters in the left panel show keys and state (■/□). The preview of the selected repo has "Why such a low score" on the left with a "✓ treatment" / "manual" mark on findings, and "What to do" on the right with actions and the repo's progress. Below the list it says how many repos the filter hid. The cursor skips group headers, which collapse with the `z` key. Fix branches are detected after a scan in a thread, from refs only.
+- **TUI: a shared screen skeleton (#214):** at the top a permanent bar with tabs and their numbers (`0 Overview`, `1 Folders`, `2 Hostings`, `3 Remote`, `6 Cleanup`, `7 Sync`, `5 Export`, `4 Settings`, `8 Tools`) plus connection status and scan time. Below it breadcrumbs (`Overview › repo › Treatment`) and, for a repo, its progress `✓ scan ── ● treatment ── ○ push ── ○ PR ── ○ CI ── ○ merge`; in the overview, a "What now" line. Above the keys is a status line with the result of the last action and scan progress; a popup notification remains only for errors and long texts. The footer has the screen's actions on the left with one highlighted main action, and always `esc back`, `? help`, `ctrl+p commands` on the right. The new key `0` goes to the overview. In a narrow terminal the tabs get shorter and the repo progress shrinks to symbols.
+- **Treatment from the command line and more fixes (#196):** `repo-doctor fix [REPO] [--only …] [--variant …]` scans the repo offline, prints a preview of the fixes and with `--apply` writes them to a new branch (same rules as treatment in the TUI, nothing is pushed). Newly fixable: `committed-artifacts` (stop tracking + `.gitignore`, even thousands of files at once), `line-endings` (`* text=auto` and conversion to LF), `docker-hygiene` (`USER 65534:65534` in the final stage), `compose-risks` (database port only on `127.0.0.1`), `dependency-bot-missing` (Dependabot on GitHub, Renovate elsewhere), `lint-config-missing` (`ruff.toml`, `biome.json`) and `runtime-unpinned` (`.python-version`, `.nvmrc`). For `conflict-markers`, `broken-symlinks`, `ADD` from a URL and the other compose rules, the check description explains why there is no fix.
+- **Check `gitmodules-gitattributes` – suspicious `.gitmodules` and `.gitattributes` (#173):** reports submodules with a URL starting with `-` or using the `ext::` protocol, with a name or path containing `..`, absolute or leading into `.git/` (HIGH), `file://` URLs and `update = !command` (MED), and custom `filter=`, `diff=` and `merge=` drivers in `.gitattributes` (except `lfs` and git's built-in drivers) – MED when the driver is configured in the git config, otherwise LOW. Nothing is cloned or run.
+- **Security settings of the repo on the hosting (#172):** four new hosting checks. `forge-branch-rules` finds out what default branch protection actually enforces (classic protection and rulesets): allowed force push and deletion (MED), missing required review and CI, admin bypass and unprotected tags (LOW). `forge-security-features` reports disabled Dependabot alerts and, for public repos, disabled secret scanning and push protection. `forge-actions-settings` reports default write permissions for `GITHUB_TOKEN`, PR approval from workflows and the weakest approval of runs from forks. `forge-access` reports deploy keys with write access, webhooks over `http`, without certificate verification or without a secret, and outside collaborators with write access. Only repo admins can see the settings – without these permissions the checks are skipped with a reason and the requests are not sent at all. Gitea/Forgejo and GitLab: branch and tag protection, deploy keys and webhooks; the rest is skipped with a reason. The README has a table of the required permissions.
+- **Code scanning alerts:** `forge-security-alerts` also counts open code scanning alerts on GitHub.
+- **Check `unsigned-commits`:** locally and without network, reports unsigned commits on the default branch and unsigned tags when the repo has adopted signing (part of it is signed) or when the hosting requires it (LOW). The signature is not verified, it only checks whether the commit has one.
+- **New check `personal-data` – your own personal data in the repo (#167):** looks for terms you define in the `my_terms` option (name, login, machine and server names), in files and in added lines across the whole history, absolute paths into the home folder (`/home/<name>/…`, `/Users/<name>/…`), GPS coordinates in image EXIF and the author in the metadata of PDFs and Office documents. The output is always masked (`n***`), severity MEDIUM in a public repo, otherwise LOW. `my_terms` can be set in the TUI (Settings) and only the global configuration knows it, not `.repo-doctor.toml`. Metadata is read without extra libraries and with size limits.
+- **Static analysis – new rules and checks (#170):** `python-risks` now reports SQL built from variables in `execute()`, MD5/SHA-1 for passwords, the `random` module for tokens and passwords, `tarfile.extractall()` without `filter=`, Jinja2 `autoescape=False`, paramiko `AutoAddPolicy`, `ssl._create_unverified_context`, a hardcoded `SECRET_KEY` and binding to `0.0.0.0` (LOW). `js-risks` reports CORS with `*` together with credentials, JWT with the `none` algorithm and `child_process` with `shell: true`. `shell-risks` also reads scripts without an extension based on the shebang. The new check `trojan-source` looks for text direction control characters (MED) and invisible characters (LOW) in source code, and the new check `code-risks` covers basic patterns in PHP, Go, Java/Kotlin, Ruby and C# (command injection, disabled TLS, `eval`, `unserialize`). All without external tools, Python via `ast`, the rest with linear regexes.
+- **ci-security also checks workflows from the default branch (#174):** when you are on another branch, workflows from the default branch (preferably `origin/main`) that differ from the working tree are checked too – `pull_request_target`, `workflow_run` or `schedule` run them in exactly that form. The finding starts with "on default branch main:" and no fix is offered for it. Other file checks (dependencies, static analysis) still evaluate only the current checkout; `secrets-history` searches for secrets on all branches.
+- **Check `autorun-files` – files that run code when the repo is opened (#160):** reports VS Code tasks with `runOn: folderOpen`, risky options in `.vscode/settings.json` (program paths, terminal environment, disabled protection), dev container commands (`initializeCommand` runs on the host), `.envrc` for direnv, hooks and `statusLine` in `.claude/settings.json` and MCP server commands in `.mcp.json` (MED). Instructions for AI assistants (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`…) are shown as informational (LOW). Files are only read, nothing is run; the message shows a shortened command without credentials and secrets.
+- **ci-security watches more GitHub Actions abuse patterns (#168):** `curl … | sh` in `run:` steps, writing untrusted variables to `GITHUB_ENV`, `GITHUB_PATH` and `GITHUB_OUTPUT`, `secrets: inherit` for a called workflow from another repo, unpinned called (reusable) workflows, `actions/checkout` without `persist-credentials: false` in workflows that run on third-party code or upload artifacts, images without a digest in `container:`, `services:` and `docker://`, downloading artifacts in `workflow_run` without verifying their origin, checkout of PR code on `issue_comment`, and `dependabot.yml` without the `github-actions` ecosystem.
+- **ci-security also checks GitLab CI, Woodpecker and Drone (#165):** for `.gitlab-ci.yml` (including local `include:`) it reports images without a tag or with `:latest`, `include:` from another project, URL or component without a pinned version, secrets printed to the log, `curl | sh`, and variables controlled by the MR author (`CI_MERGE_REQUEST_TITLE`, `CI_COMMIT_MESSAGE` …) inserted into a script without quotes. For `.woodpecker.yml`, `.woodpecker/` and `.drone.yml`: unpinned images and plugins, `privileged: true` and `curl | sh`.
+- **Vulnerable and compromised action versions:** `deps-vulnerable` also asks OSV.dev, in the same query, about actions from workflows (the GitHub Actions ecosystem) and reports e.g. `tj-actions/changed-files@v45`. A series tag (`@v45`) is reported only when no fix was released in the same series.
+- **`env-committed` knows more sensitive files (#164):** now reports `.pypirc`, `.aws/credentials`, `.npmrc` with a token (`_authToken`, `_auth`; a `${NPM_TOKEN}` reference is fine), `.docker/config.json` with an `auth` entry, WireGuard configs with `PrivateKey`, kubeconfig (`kubeconfig`, `*.kubeconfig`, `.kube/config`), shell history (`.bash_history`, `.zsh_history`, MEDIUM), and databases and dumps above a size threshold (`*.sqlite`, `*.db`, `*.dump` from 64 kB as MEDIUM, `*.sql` from 1 MB as LOW; not `migrations/` and `schema/`). Terraform state (`*.tfstate`, `*.tfstate.backup`) and kubeconfig are reported in every repo, not just public ones – the secrets in them are always in plain text. For unambiguous types the fix adds a general pattern to `.gitignore` (`*.tfstate`, `*.kdbx`, `.pypirc`…) so that another such file does not get into git.
+- **Check `iac-risks` – Kubernetes, Terraform and Ansible (#171):** Kubernetes manifests (recognized by `apiVersion` and `kind`, Helm templates line by line) with `privileged`, `hostPath`, `hostNetwork`, `hostPID` (MED), running as root and without `resources.limits` (LOW); Terraform with ingress from `0.0.0.0/0`, public buckets (MED) and a secret in a variable's default value (HIGH); Ansible with a password outside the vault (MED) and a task with a password without `no_log` (LOW). Read-only, YAML with limits against malicious input.
+- **`compose-risks` and `docker-hygiene` watch more (#171):** Compose now reports a password in `environment:` (HIGH), `pid: host`, `seccomp:unconfined`, a mounted host root (MED) and images without a tag (LOW); Dockerfile `chmod 777`, `EXPOSE 22` (LOW) and downloads without certificate verification (`curl -k`, `--no-check-certificate`). Deeply nested YAML in Compose is now skipped instead of being parsed slowly.
+- **The secret scanner knows more providers (#162):** without `gitleaks`, the built-in rules now find Stripe keys (`sk_live_`, `rk_live_`), Google API and Google Cloud service account keys, Azure (storage key and connection string), DigitalOcean, npm (`npm_…` and `_authToken` in `.npmrc`), PyPI, Slack `xapp-`, Discord (bot token and webhook), Telegram, SendGrid, Twilio, Mailgun, Tailscale, Hugging Face, age private keys and `auth` credentials in `.docker/config.json`. The filter for obviously made-up values applies to them too.
+- **Check `git-config-risks` – risky settings in the local `.git/config` and active hooks (#161):** repo-doctor neutralizes these options in its own git calls, but regular `git` uses them. Now reports a password or token in a remote URL (HIGH, the URL always without the credentials part), `http.sslVerify = false`, options that run commands in the local config (`core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, filters, `diff`/`merge` drivers, `credential.helper`) and `credential.helper = store` (MED), `core.hooksPath` and active hooks in `.git/hooks` not installed by repo-doctor, pre-commit or git-lfs (LOW). The config is only read; for a repo that exists only on the hosting the check is skipped.
+- **Check `supply-chain` – supply chain risks (#169):** reports dependency confusion (`--extra-index-url` in `requirements` and `pip.conf`, `index-strategy = "unsafe-…"` in uv, unscoped packages from a private npm registry), tampered lockfiles (`resolved` in `package-lock.json` / `yarn.lock` outside the official registry and the registries from `.npmrc`, missing `integrity`, `uv.lock` with an undeclared index), a registry over `http://`, `requirements*.txt` without hashes (LOW), committed executable binaries (`.jar`, `.so`, `.dll`, `.exe` … outside test data and Gradle/Maven wrappers) and `curl | sh` in `Makefile` and `package.json`.
+- **Unsupported base images and runtimes:** `docker-hygiene` now reports `FROM` with a tag but no digest (LOW), base images without security updates (`python:3.8`, `node:16`, `ubuntu:18.04`, `debian:buster` …) and `RUN curl … | sh`; `runtime-unpinned` reports a pinned Python or Node.js version that is no longer supported (`.python-version`, `.nvmrc`, `engines` …). End-of-life data is bundled (`data/eol.json`) and works offline.
+- **Malicious packages are always HIGH:** `deps-vulnerable` reports OSV `MAL-…` records as HIGH, even when OSV states a lower severity or the details cannot be downloaded.
+- **Dependencies in more ecosystems (#166):** `deps-vulnerable` and the SBOM now read `composer.lock` (Packagist), `gradle.lockfile`, `gradle/libs.versions.toml` and `pom.xml` with a fixed version (Maven), `Gemfile.lock` (RubyGems), `packages.lock.json` (NuGet), `Pipfile.lock`, `bun.lock` and `pubspec.lock` (Pub), and query OSV.dev about them. `deps-lockfile-missing` reports a missing `Pipfile.lock` and, for applications, `composer.lock`, `Gemfile.lock` and `pubspec.lock`; `deps-lock-drift` also compares `Pipfile`, `composer.json`, `Gemfile`, `pubspec.yaml` and `bun.lock`; `dependency-bot-missing` knows PHP, Ruby, JVM, .NET and Dart manifests. Outdated versions, licenses and abandoned packages remain limited to PyPI and npm (licenses also crates.io) – the new ecosystems are silently skipped there.
+- **The secret scanner also sees places it used to skip (#163):** commit messages and tag annotations, all stashes (including untracked files from `git stash -u`), commits outside branches – in the reflog after `commit --amend` or a deleted branch, and even completely unreachable ones – as well as Jupyter notebook cells (source and outputs) and `Authorization` headers and cookies in `.har` records. In test fixtures (`fixtures/`, `testdata/`, `__snapshots__/`) nothing used to be reported; now secrets with an unambiguous format (private key, provider tokens) are reported there, while the generic rules are still skipped. Archives and files over the size limit that the scanner does not search are reported as an incomplete scan.
 
-### Změněno
-- **Skóre odliší vážný problém od drobností (#197):** repo s HIGH nálezem (tajemství, zranitelnost…) má skóre 1–39, repo jen s MED/LOW nálezy 40–100. Srážky za MED a LOW se sčítají se zpomalením, takže ani mnoho drobností repo pod 40 nesrazí; dřív měla skutečná repa bez jediného HIGH 19–26 bodů. `no-remote` je u repa s méně než 20 commity LOW (dřív vždy MED), `gitignore-incomplete` je MEDIUM jen tehdy, když v pracovním stromu opravdu leží neignorovaný `.env`, a `dist/` se u Pythonu vyžaduje jen u balíčku (`[build-system]` nebo `setup.py`).
-- **Neúplný sken bezpečnostní kontroly je MEDIUM (#174):** když sken tajemství nestihne časový limit nebo nemůže projít archivy a velké soubory, nález `scan-incomplete` má závažnost MEDIUM v kategorii Bezpečnost (dřív LOW v Údržbě) a v přehledu je u názvu repa text „neúplný sken“. Repo bez nálezů s neúplným skenem tak nevypadá jako čisté. Neúplnost jen ve výpisu (statická analýza nad 50 nálezů, `email-exposure`) a u velkých souborů v historii zůstává LOW.
-- **Sloupec s počtem commitů za 30 dní se jmenuje POSLEDNÍ MĚSÍC** (anglicky LAST MONTH) místo nesrozumitelného „30 D“.
+### Changed
+- **The score separates a serious problem from minor ones (#197):** a repo with a HIGH finding (secret, vulnerability…) scores 1–39, a repo with only MED/LOW findings scores 40–100. Deductions for MED and LOW add up with diminishing effect, so even many minor issues cannot push a repo below 40; previously, real repos without a single HIGH got 19–26 points. `no-remote` is LOW for a repo with fewer than 20 commits (previously always MED), `gitignore-incomplete` is MEDIUM only when an unignored `.env` actually sits in the working tree, and `dist/` is required for Python only in a package (`[build-system]` or `setup.py`).
+- **An incomplete security scan is MEDIUM (#174):** when the secrets scan hits the time limit or cannot go through archives and large files, the `scan-incomplete` finding has MEDIUM severity in the Security category (previously LOW in Maintenance), and the overview shows "incomplete scan" next to the repo name. A repo with no findings and an incomplete scan therefore no longer looks clean. Incompleteness only in the listing (static analysis over 50 findings, `email-exposure`) and for large files in history stays LOW.
+- **The column with the commit count for the last 30 days is called LAST MONTH** instead of the cryptic "30 D".
 
-### Opraveno
-- **Drobnosti z opakované kontroly (#213):** s `gitleaks` se klasický token `ghp_…` už nehlásí jako „GitHub fine-grained token“ (názvy pravidel gitleaks se překládají výslovnou tabulkou) a v `.env` se hlásí i heslo v connection stringu, `.npmrc` s tokenem a `auth` Dockeru – tato pravidla gitleaks nemá, doplní je vestavěný skener. Léčba při skládání oprav `.gitignore` vynechá vzor, který už pokrývá jiný řádek (`.env` a `/.env`). Patička reportu (Markdown i HTML) zmiňuje i `repo-doctor fix`.
-- **Stav CI na GitHubu s fine-grained tokenem (#200):** fine-grained token nesmí číst check-runs nikdy (GitHub je povoluje jen GitHub Apps), takže u soukromého repa byl stav CI vždy neznámý a merge se nenabízel. Teď se stav vezme z běhů Actions (`actions/runs?head_sha=`) a z commit statusů; neznámý je až tehdy, když nejde přečíst nic. Stránka Odeslání oprav, workflow „vyléčit a dotáhnout“ i prázdný pohled průběhu CI (`v`) říkají, které oprávnění chybí, a `forges test` varuje, když token nesmí číst běhy Actions. README uvádí v minimálních oprávněních i *Commit statuses*.
-- **Šablony léčby (#197):** README radí instalační příkaz podle správce balíčků v repu (`pip install -r requirements.txt`, `poetry install`, `pnpm install`…), ne vždy `uv sync`. Vygenerovaný `.pre-commit-config.yaml` a workflow CI mají akce i hooky připnuté na commit SHA s verzí v komentáři, jak to `ci-security` vyžaduje. `js-risks` najde `child_process.exec("ls " + x)` a `exec("…".concat(x))`. Popis kontroly `deps-unpinned` vysvětluje, proč se rozsah `>=` v `requirements.txt` nehlásí.
-- **Jedno tajemství = jeden nález (#195):** tajemství, které je stále v souboru, už nehlásí zvlášť i `secrets-history` – nález `secrets-tree` místo toho uvede, od kterého commitu je v historii (`in_history_since`). Nález jiné kontroly, který popisuje totéž tajemství na stejném řádku (`ENV`/`ARG` v Dockerfile u `docker-hygiene`, tajemství v proměnné Terraformu či heslo mimo vault u `iac-risks`, `SECRET_KEY` u `python-risks`), se sloučí do nálezu ve stromu (`also_reported_by`), takže počet HIGH nálezů i skóre odpovídají skutečným problémům. Slučuje se až po allowlistu, otisky se nemění a stávající záznamy platí dál.
-- **Léčba `env-committed` už po merge nesmaže `.env` z disku (#198):** commit, který soubor přestává verzovat, ho při fast-forwardu z disku smaže. Lokální merge (TUI i `publish merge-local`), Synchronizace (TUI i `sync`) a MCP `sync_ff` takové soubory (smazané z gitu a zároveň ignorované) hned po fast-forwardu vrátí z původního commitu – jako neverzované, s právy jen pro vlastníka, nikdy přes existující soubor – a dialog je předem vyjmenuje. Text opravy říká pravdivě, co se stane, a commit i popis PR obsahují příkaz `git show <commit>:.env > .env` pro obnovu po merge jinými nástroji.
-- **Drobnosti v TUI (#199):** léčba v patičce i v potvrzení počítá jen commity, které opravdu vzniknou (oprava, která nic nezmění, se nepočítá), a texty o počtu commitů jsou bez chybného skloňování po předložce. Po léčbě se rovnou otevře Odeslání oprav. Hlavička Odeslání oprav počítá commity navíc proti výchozí větvi. Na kartě repa bez remote stojí „repo nemá remote“ a v diagnóze se delší názvy polí (`fixed_in`) oddělí od hodnoty. `g`/`G` na přehledu skočí na první/poslední repo, ne na hlavičku skupiny. Nálezy z gitleaks mají české názvy pravidel jako vestavěný skener a poznámka „Ostatní nálezy ci-security je potřeba opravit ručně“ se ukáže, jen když nějaké opravitelné opravdu zbyly.
-- **Léčba: opravitelný nález bez opravy má důvod (#201):** nález se značkou „✓ opravitelné“, pro který léčba opravu neudělala (např. `deps-vulnerable`, kdy opravená verze je o major výš a rodičovský balíček vyžaduje starou řadu), dřív skončil na obrazovce „Žádné automaticky opravitelné nálezy“. Nově je v seznamu léčby jako „✗ … nejde opravit“ s důvodem, nepočítá se mezi opravitelné a v přehledu i na kartě repa značku ztratí. `email-exposure` s už nastavenou noreply adresou a `prepush-guard` s vlastním hookem nebo `.pre-commit-config.yaml`, kam blok nejde bezpečně připojit, značku „opravitelné“ nedostanou vůbec. MCP `fix_branch` v takovém případě vrátí důvod. Pole `fixable` v JSON reportu má popis v schématu.
-- **Léčba: opravy stejného souboru se skládají (#192):** při výběru `env-committed` a `gitignore-missing` zároveň se oprava `gitignore-missing` ztratila (`.gitignore` založený první opravou měl jen citlivé soubory). Nově se `create` nad souborem, který založila dřívější oprava ve stejné větvi, složí: ignore soubory dostanou chybějící řádky a `.pre-commit-config.yaml` od `precommit-missing` a `prepush-guard` obsahuje obě sady hooků, v libovolném pořadí. Vybraná oprava, která nic nezměnila, se ve výsledku léčby vypíše („Beze změny, soubor už je v pořádku: …“) – v TUI, ve workflow „vyléčit a dotáhnout“ i v MCP.
-- **Nenaparsovatelné soubory už nevypadají čistě (#191):** `python-risks` dřív soubor s konfliktními značkami nebo překlepem tiše přeskočil, i když obsahoval `eval`, `shell=True` nebo `verify=False`. Nově takový soubor projde záložní hledání nejhorších vzorů po řádcích a ohlásí se jako `scan-incomplete` (část „unparsable“, se seznamem souborů). Šablony (`{{ … }}`, cookiecutter) se přeskakují bez nálezu, Python 2 projde jen záložní hledání. Neplatný YAML hlásí stejně `compose-risks`, `ci-security` (workflow, GitLab CI, Woodpecker, Drone) a `iac-risks` (manifesty Kubernetes a soubory Ansible).
-- **Useknuté anglické překlady (#194):** hlášky `broken-symlinks` a `broken-links` v angličtině končily před cílem odkazu („The symlink points to “). Příčinou byla neescapovaná uvozovka v `locale/en.po`: parser vzal jen text do ní a `i18n_tools` pak zbytek zahodil. `i18n_tools` nově soubor s takovým řádkem odmítne přepsat a `--check` ho ohlásí. Test hlídá, že každý překlad má stejné proměnné `{…}` jako originál (výjimky jsou vyjmenované). Hlášky `uncommitted` a `line-endings` už neskloňují podle čísla špatně („1 nesledovaných souborů“, „1 file use CRLF“).
-- **Sken tajemství s nainstalovaným `gitleaks` (#193):** soubory nad `limits.max_file_kb` se nově hlásí jako nekompletní sken i s `gitleaks` (dostane limit `--max-target-megabytes`) a tajemství ve stashi se hlásí jako stash, ne jako commit z větve. Testy dávají stejný výsledek s `gitleaks` v `PATH` i bez něj a větev s `gitleaks` má vlastní testy. Volba `hide_fake_secrets` mění jen nálezy z `gitleaks` (vestavěná pravidla vymyšlené hodnoty za tajemství nepovažují) a popis kontrol to nově uvádí.
-- **Posuvník přehledu překrýval poslední sloupec:** tabulka triáže končí před posuvníkem s mezerou, čísla ani oddělovače skupin pod ním už nejsou.
+### Fixed
+- **Small issues from a repeated review (#213):** with `gitleaks`, a classic `ghp_…` token is no longer reported as "GitHub fine-grained token" (gitleaks rule names are translated through an explicit table), and in `.env` a password in a connection string, `.npmrc` with a token and Docker `auth` are reported too – gitleaks lacks these rules, so the built-in scanner adds them. When combining `.gitignore` fixes, treatment skips a pattern already covered by another line (`.env` and `/.env`). The report footer (Markdown and HTML) also mentions `repo-doctor fix`.
+- **CI status on GitHub with a fine-grained token (#200):** a fine-grained token can never read check-runs (GitHub allows them only for GitHub Apps), so for a private repo the CI status was always unknown and merge was not offered. Now the status is taken from Actions runs (`actions/runs?head_sha=`) and from commit statuses; it is unknown only when nothing can be read. The "Publishing fixes" screen, the "heal and carry through to merge" workflow and the empty CI progress view (`v`) say which permission is missing, and `forges test` warns when the token cannot read Actions runs. The README lists *Commit statuses* among the minimum permissions as well.
+- **Treatment templates (#197):** the README suggests the install command for the package manager used in the repo (`pip install -r requirements.txt`, `poetry install`, `pnpm install`…), not always `uv sync`. The generated `.pre-commit-config.yaml` and CI workflow have actions and hooks pinned to a commit SHA with the version in a comment, as `ci-security` requires. `js-risks` finds `child_process.exec("ls " + x)` and `exec("…".concat(x))`. The description of the `deps-unpinned` check explains why a `>=` range in `requirements.txt` is not reported.
+- **One secret = one finding (#195):** a secret that is still in a file is no longer also reported separately by `secrets-history` – instead, the `secrets-tree` finding states the commit since which it has been in history (`in_history_since`). A finding from another check that describes the same secret on the same line (`ENV`/`ARG` in a Dockerfile for `docker-hygiene`, a secret in a Terraform variable or a password outside the vault for `iac-risks`, `SECRET_KEY` for `python-risks`) is merged into the tree finding (`also_reported_by`), so the number of HIGH findings and the score match the real problems. Merging happens after the allowlist, fingerprints do not change and existing entries remain valid.
+- **Treatment of `env-committed` no longer deletes `.env` from disk after merge (#198):** a commit that stops tracking the file deletes it from disk on fast-forward. Local merge (TUI and `publish merge-local`), Sync (TUI and `sync`) and MCP `sync_ff` restore such files (deleted from git and also ignored) from the original commit right after the fast-forward – as untracked, with owner-only permissions, never over an existing file – and the dialog lists them beforehand. The fix text truthfully says what will happen, and both the commit and the PR description contain the command `git show <commit>:.env > .env` for restoring after a merge with other tools.
+- **Small TUI issues (#199):** treatment in the footer and in the confirmation counts only commits that will actually be created (a fix that changes nothing is not counted), and texts about the number of commits no longer use the wrong grammatical case after a preposition. After treatment, "Publishing fixes" opens right away. The "Publishing fixes" header counts extra commits against the default branch. The card of a repo without a remote says "repo has no remote", and in the diagnosis longer field names (`fixed_in`) are separated from the value. `g`/`G` in the overview jump to the first/last repo, not to a group header. Findings from gitleaks have translated rule names like the built-in scanner, and the note "Other ci-security findings must be fixed manually" appears only when some fixable ones actually remain.
+- **Treatment: a fixable finding without a fix has a reason (#201):** a finding marked "✓ fixable" for which treatment produced no fix (e.g. `deps-vulnerable`, when the fixed version is a major version higher and the parent package requires the old series) used to end up on the "No automatically fixable findings" screen. Now it is in the treatment list as "✗ … cannot be fixed" with a reason, is not counted as fixable and loses the mark in the overview and on the repo card. `email-exposure` with a noreply address already set and `prepush-guard` with a custom hook or a `.pre-commit-config.yaml` where the block cannot be safely appended do not get the "fixable" mark at all. MCP `fix_branch` returns the reason in that case. The `fixable` field in the JSON report has a description in the schema.
+- **Treatment: fixes to the same file are combined (#192):** when `env-committed` and `gitignore-missing` were selected together, the `gitignore-missing` fix was lost (the `.gitignore` created by the first fix contained only sensitive files). Now a `create` on a file that an earlier fix in the same branch created is combined: ignore files get the missing lines, and `.pre-commit-config.yaml` from `precommit-missing` and `prepush-guard` contains both sets of hooks, in any order. A selected fix that changed nothing is listed in the treatment result ("No change, the file is already fine: …") – in the TUI, in the "heal and carry through to merge" workflow and in MCP.
+- **Unparsable files no longer look clean (#191):** `python-risks` used to silently skip a file with conflict markers or a typo, even if it contained `eval`, `shell=True` or `verify=False`. Now such a file goes through a line-by-line fallback search for the worst patterns and is reported as `scan-incomplete` (the "unparsable" part, with a list of files). Templates (`{{ … }}`, cookiecutter) are skipped without a finding, Python 2 goes only through the fallback search. Invalid YAML is reported the same way by `compose-risks`, `ci-security` (workflows, GitLab CI, Woodpecker, Drone) and `iac-risks` (Kubernetes manifests and Ansible files).
+- **Truncated English translations (#194):** the `broken-symlinks` and `broken-links` messages in English ended before the link target ("The symlink points to "). The cause was an unescaped quote in `locale/en.po`: the parser took only the text up to it, and `i18n_tools` then dropped the rest. `i18n_tools` now refuses to overwrite a file with such a line, and `--check` reports it. A test ensures that every translation has the same `{…}` variables as the original (exceptions are listed). The `uncommitted` and `line-endings` messages no longer get plural forms wrong ("1 untracked files", "1 file use CRLF").
+- **Secrets scan with `gitleaks` installed (#193):** files over `limits.max_file_kb` are now reported as an incomplete scan even with `gitleaks` (it gets the `--max-target-megabytes` limit), and a secret in a stash is reported as a stash, not as a commit from a branch. Tests give the same result with `gitleaks` in `PATH` and without it, and the `gitleaks` path has its own tests. The `hide_fake_secrets` option only affects findings from `gitleaks` (the built-in rules do not treat made-up values as secrets), and the check descriptions now say so.
+- **The overview scrollbar covered the last column:** the triage table ends before the scrollbar with a gap, and no numbers or group separators sit under it anymore.
 
 ## [0.4.7] – 2026-12-13
 
-### Změněno
-- **Přehled ukazuje, jaký problém hosting má:** horní lišta místo „⚠ problémy hostingů: GH (Hostingy, 2)“ vypíše samotný problém, např. „⚠ GitHub: hosting nezná repo … – 1 repo (nekdo/proj)“, a počet dalších. Nesrozumitelná klávesa v závorce zmizela; upozornění po skenu píše „klávesa 2“.
-- **Sloupec VIDITELNOST v přehledu:** mezi HOSTING a AKTIVITA je nový sloupec s textem veřejné / soukromé / neznámá (hosting ji nevrátil) / — (repo bez hostingu). Nahrazuje nevysvětlené ikonky ◉ a ○ před názvem hostingu.
-- **Název platformy místo zkratky:** sloupec HOSTING, levý panel i seskupení podle hostingu ukazují GitHub, Forgejo, Gitea nebo GitLab místo názvu z konfigurace (např. „GH“). Jsou-li připojené dva hostingy stejného typu, zůstane jejich název z konfigurace, aby šly rozlišit.
-- **AKTIVITA místo grafu tepu:** sloupec TEP · 30 DNÍ, „tep“ v horní liště i v detailu repa byly grafy s měřítkem relativním k jednomu repu – nedaly se porovnat, nebylo z nich vyčíst žádné číslo a malá aktivita splývala s žádnou. Sloupec AKTIVITA nově ukazuje stáří posledního commitu (dnes, včera, před 6 d, před 3 týd, před 5 měs) a počet commitů za 30 dní; repo nad limitem „bez tepu“ je zvýrazněné. Horní lišta ukazuje „aktivní 8/23 · bez tepu 4“, detail repa poslední commit a počet commitů za 30 dní. Řazení „aktivita“ dává nahoru repa s nejčerstvějším commitem.
+### Changed
+- **The overview shows what problem a hosting has:** instead of "⚠ hosting problems: GH (Hostings, 2)", the top bar shows the problem itself, e.g. "⚠ GitHub: hosting does not know repo … – 1 repo (someone/proj)", and the number of others. The cryptic key in parentheses is gone; the notification after a scan says "key 2".
+- **VISIBILITY column in the overview:** between HOSTING and ACTIVITY there is a new column with the text public / private / unknown (the hosting did not return it) / — (repo without a hosting). It replaces the unexplained ◉ and ○ icons in front of the hosting name.
+- **Platform name instead of an abbreviation:** the HOSTING column, the left panel and grouping by hosting show GitHub, Forgejo, Gitea or GitLab instead of the name from the configuration (e.g. "GH"). If two hostings of the same type are connected, they keep their configuration name so they can be told apart.
+- **ACTIVITY instead of a pulse chart:** the PULSE · 30 DAYS column, "pulse" in the top bar and in the repo detail were charts scaled relative to a single repo – they could not be compared, no number could be read from them, and low activity blended with none. The ACTIVITY column now shows the age of the last commit (today, yesterday, 6 d ago, 3 wk ago, 5 mo ago) and the number of commits in 30 days; a repo over the "no pulse" limit is highlighted. The top bar shows "active 8/23 · no pulse 4", the repo detail shows the last commit and the number of commits in 30 days. The "activity" sort puts repos with the most recent commit on top.
 
-### Opraveno
-- **Hlavička tabulky v přehledu byla posunutá o znak doprava** proti řádkům, takže názvy sloupců nestály nad hodnotami.
-- **Varování pacmanu „directory permissions differ … filesystem: 755 package: 755“ při instalaci a aktualizaci na Archu:** nfpm 2.47 zapisoval do balíčku `.pkg.tar.zst` u adresářů i příznak adresáře z Go (`os.ModeDir`) a pacman pak u každého adresáře hlásil rozdílná práva, i když se nelišila. Balíčky se nově sestavují nástrojem nfpm 2.49.2, který adresáře zapisuje správně.
+### Fixed
+- **The overview table header was shifted one character to the right** relative to the rows, so the column names did not sit above the values.
+- **Pacman warning "directory permissions differ … filesystem: 755 package: 755" on install and upgrade on Arch:** nfpm 2.47 also wrote the Go directory flag (`os.ModeDir`) for directories into the `.pkg.tar.zst` package, and pacman then reported different permissions for every directory even though they did not differ. Packages are now built with nfpm 2.49.2, which writes directories correctly.
 
 ## [0.4.6] – 2026-12-12
 
-### Opraveno
-- **Repa jen na hostingu se na Archu nestáhla:** sestavená aplikace předávala gitu a všem dalším programům `LD_LIBRARY_PATH` se svými přibalenými knihovnami. Shell, který git spouští pro přihlášení (credential helper, SSH), pak dostal starou `libreadline` ze sestavení místo systémové a na systému s novější verzí (bash 5.3 na Archu) spadl (`undefined symbol: rl_trim_arg_from_keyseq`), takže se žádné repo z hostingu nenaklonovalo. Podprocesy nově dostávají původní `LD_LIBRARY_PATH` uživatele.
-- **Sloupec GIT v přehledu byl příliš úzký:** stav jako `jen na hostingu` nebo `~3 ↑2 bez remote` se zkracoval a nešel přečíst. Sloupec je nově dvakrát širší (20 znaků); na úzkém terminálu přehled jako dřív nejdřív schová TEP a HOSTING.
-- **gitleaks hlásil testovací data jako tajemství:** vymyšlené hodnoty v testech se nově skládají až za běhu a výskyty ve starší historii jsou vyjmenované v `.gitleaksignore`, takže sken repa samotného nehlásí falešná tajemství.
+### Fixed
+- **Hosting-only repos were not downloaded on Arch:** the built application passed `LD_LIBRARY_PATH` with its bundled libraries to git and all other programs. The shell that git runs for authentication (credential helper, SSH) then got the old `libreadline` from the build instead of the system one and, on a system with a newer version (bash 5.3 on Arch), crashed (`undefined symbol: rl_trim_arg_from_keyseq`), so no repo from the hosting was cloned. Subprocesses now get the user's original `LD_LIBRARY_PATH`.
+- **The GIT column in the overview was too narrow:** a state like `hosting only` or `~3 ↑2 no remote` was truncated and could not be read. The column is now twice as wide (20 characters); on a narrow terminal the overview hides PULSE and HOSTING first, as before.
+- **gitleaks reported test data as secrets:** made-up values in tests are now assembled only at runtime, and occurrences in older history are listed in `.gitleaksignore`, so scanning the repo itself reports no false secrets.
 
 ## [0.4.5] – 2026-12-04
 
-### Přidáno
-- **Sken rep, která jsou jen na hostingu (#144):** sken dosud procházel jen lokální klony – repa na GitHubu, Forgeju nebo GitLabu bez lokálního klonu neviděl, i když k nim měl token. Nově je naklonuje do mezipaměti (`~/.cache/repo-doctor/mirrors/`), další sken jen stáhne novinky, a projdou stejnými kontrolami jako lokální klon kromě těch o lokální práci. V TUI i reportech jsou označená „jen na hostingu“, léčba, synchronizace, úklid ani push se u nich nenabízejí. Nastavení u hostingu: `scan_remote` (výchozí zapnuto), `scan_forks` (výchozí vypnuto), `scan_max_mb` (výchozí 500); `repo-doctor scan --local-only` je vynechá. Klonuje se SSH klíčem nebo credential helperem, token hostingu se gitu nepředává.
+### Added
+- **Scanning repos that exist only on a hosting (#144):** the scan used to go through local clones only – it did not see repos on GitHub, Forgejo or GitLab without a local clone, even when it had a token for them. Now it clones them into a cache (`~/.cache/repo-doctor/mirrors/`), the next scan only fetches new changes, and they go through the same checks as a local clone except those about local work. In the TUI and reports they are marked "hosting only", and treatment, sync, cleanup and push are not offered for them. Hosting settings: `scan_remote` (on by default), `scan_forks` (off by default), `scan_max_mb` (500 by default); `repo-doctor scan --local-only` skips them. Cloning uses an SSH key or a credential helper; the hosting token is not passed to git.
 
-### Změněno
-- **Týdenní aktualizace závislostí** vytváří commit přes API GitHubu (podepsaný) a dokumentuje, že pro založení PR musí mít GitHub Actions povolené zakládat PR.
+### Changed
+- **The weekly dependency update** creates the commit through the GitHub API (signed) and documents that GitHub Actions must be allowed to create PRs for the PR to be opened.
 
-### Opraveno
-- **Problémy hostingů byly v aplikaci neviditelné:** obrazovka Hostingy hlásila „✓ vidí N repozitářů“, i když hosting k části rep odmítl přístup (např. organizace nepovolí fine-grained token s dlouhou platností) nebo se repa jen z hostingu nepodařilo stáhnout; TUI ukázalo jen počet upozornění bez textu. Sken nově sbírá problémy podle hostingu (nedostupný hosting, odmítnutý přístup i s důvodem od hostingu, neznámé repo, nestažitelné repo, repo nad limitem velikosti) – obrazovka Hostingy je ukáže u daného hostingu, horní lišta přehledu na ně odkáže a po skenu vyskočí upozornění.
-- **Sken hostingu „k repu nemá token přístup“ bez důvodu (#144):** GitHub vrací v těle 403 vysvětlení (např. organizace odmítá fine-grained token s platností delší než 366 dní), repo-doctor ho ale zahodil. Důvod od hostingu je nově ve zprávě nálezu `forge-unknown-remote` i v přeskočených kontrolách hostingu; dokumentace kontroly popisuje omezení fine-grained tokenů.
-- **Relativní složka v konfiguraci (#144):** `[[roots]] path = "projekty"` se vyhodnocovala vůči adresáři, odkud se repo-doctor spustil – odjinud než z domova se nenašlo žádné repo, a tedy ani nic na hostingu. Relativní cesta je nově vůči domovu; formuláře TUI a argumenty příkazové řádky ukládají absolutní cestu (domov jako `~`).
+### Fixed
+- **Hosting problems were invisible in the app:** the Hostings screen reported "✓ sees N repositories" even when the hosting denied access to some repos (e.g. an organization does not allow a long-lived fine-grained token) or hosting-only repos could not be downloaded; the TUI showed only the number of warnings without any text. The scan now collects problems per hosting (unreachable hosting, denied access including the reason from the hosting, unknown repo, repo that cannot be downloaded, repo over the size limit) – the Hostings screen shows them for the given hosting, the overview top bar points to them, and a notification pops up after the scan.
+- **Hosting scan "token has no access to the repo" without a reason (#144):** GitHub returns an explanation in the 403 body (e.g. an organization rejects a fine-grained token valid for more than 366 days), but repo-doctor discarded it. The reason from the hosting is now in the message of the `forge-unknown-remote` finding and in the skipped hosting checks; the check's documentation describes the limitations of fine-grained tokens.
+- **Relative folder in the configuration (#144):** `[[roots]] path = "projects"` was resolved against the directory repo-doctor was started from – when started anywhere other than the home directory, no repo was found, and therefore nothing on the hosting either. A relative path is now resolved against the home directory; TUI forms and command-line arguments save an absolute path (home as `~`).
 
 ## [0.4.4] – 2026-11-30
 
-### Přidáno
-- **Token hostingu v souboru s právy 600** (`token_source = "file"`, `~/.config/repo-doctor/tokens/<název>`): na serveru bez klíčenky (Secret Service) jde token vložit přímo ve formuláři hostingu. Nejde-li uložit do klíčenky, token se automaticky uloží do souboru, zdroj se přepne na `file` a TUI to oznámí. Soubor se smaže spolu s hostingem; čtení odmítne soubor s širšími právy než 600.
+### Added
+- **Hosting token in a file with mode 600** (`token_source = "file"`, `~/.config/repo-doctor/tokens/<name>`): on a server without a keyring (Secret Service), the token can be entered directly in the hosting form. If it cannot be saved to the keyring, the token is automatically saved to a file, the source switches to `file` and the TUI says so. The file is deleted together with the hosting; reading refuses a file with permissions wider than 600.
 
 ## [0.4.3] – 2026-11-25
 
-### Přidáno
-- **Týdenní kontrola aktualizací:** workflow `dependency-updates.yml` každé pondělí přegeneruje zámky závislostí, ověří je a otevře PR; akce GitHub Actions hlídá Dependabot.
+### Added
+- **Weekly update check:** the `dependency-updates.yml` workflow regenerates the dependency locks every Monday, verifies them and opens a PR; Dependabot keeps the GitHub Actions up to date.
 
-### Změněno
-- Aktualizace zamčených závislostí (`requirements-dev.txt`, `requirements-build.txt`; mj. typer 0.29, pydantic 2.14.4, pyyaml 6.0.4, syrupy 7, pytest-asyncio 1.5) a akcí GitHub Actions (checkout 7, setup-python 7, upload-artifact 7.0.2, download-artifact 8.0.2).
+### Changed
+- Updated locked dependencies (`requirements-dev.txt`, `requirements-build.txt`; among others typer 0.29, pydantic 2.14.4, pyyaml 6.0.4, syrupy 7, pytest-asyncio 1.5) and GitHub Actions (checkout 7, setup-python 7, upload-artifact 7.0.2, download-artifact 8.0.2).
 
-### Opraveno
-- **Karta repa po zavření editoru drží kurzor u nálezu (#135):** oprava z #127 pamatovala jen vybraný nález, ale zvýrazněný řádek stromu po překreslení skočil úplně nahoru. Kurzor se nově vrací na stejný nález (a po otevření karty stojí na prvním nálezu, ne na hlavičce kategorie).
-- **Aplikace se při skenu sekla (#134):** token hostingu z klíčenky (nebo `token_cmd`) se získával na vlákně UI a blokoval ho na sekundy i déle. Nově se hostingy připojují mimo event loop.
+### Fixed
+- **Repo card keeps the cursor on the finding after the editor closes (#135):** the fix from #127 only remembered the selected finding, but the highlighted tree row jumped all the way to the top after a redraw. The cursor now returns to the same finding (and after opening the card it sits on the first finding, not on a category header).
+- **The app froze during a scan (#134):** the hosting token from the keyring (or `token_cmd`) was fetched on the UI thread and blocked it for seconds or longer. Hostings are now connected outside the event loop.
 
 ## [0.4.2] – 2026-11-11
 
-### Přidáno
-- **Balíček pro Arch Linux:** vydání nově obsahuje `repo-doctor-VERZE-1-x86_64.pkg.tar.zst` pro pacman repozitář
-  Icenux (`https://icenux.github.io/icenux/arch/$arch`). Instalace i aktualizace běží přes `pacman`; AUR
-  (`repo-doctor-bin`) zůstává. Release workflow ho zkouší nainstalovat v kontejneru Arch Linuxu.
+### Added
+- **Arch Linux package:** releases now include `repo-doctor-VERSION-1-x86_64.pkg.tar.zst` for the shared pacman
+  repository. Installation and updates go through `pacman`; the AUR
+  (`repo-doctor-bin`) stays. The release workflow tries installing it in an Arch Linux container.
 
-### Opraveno
-- **Falešné nálezy tajemství od gitleaksu:** s nainstalovaným `gitleaks` se hlásily i zjevně vymyšlené hodnoty
-  (`sk_live_AbCdEf…`, `glpat-AbCdEf…`, `AIzaSyA-1234…`, `api_key: 9f8e7d…`), které vestavěný skener zahazoval.
-  Stejný filtr se teď použije i na nálezy gitleaksu (jen tvar hodnoty: řady, střídavé řady, periody, zkrácené
-  příklady; skutečné slabé heslo jako `Company123456` a privátní klíče se hlásí dál). Report ukazuje počet skrytých
-  hodnot, vypnout filtr jde volbou `hide_fake_secrets = false` (jen v globální konfiguraci).
-- **Zastaralé texty v aplikaci a README:** obrazovka Hostingy už netvrdí, že repo-doctor na hostingu nic nemění
-  (PR/MR a merge z Odeslání oprav zapisují, po potvrzení). Nápověda Nastavení nezmiňuje zrušený vzhled.
-  README už neuvádí zrušenou klávesu `b` pro levý panel (panel se zobrazí od šířky 100 sloupců).
+### Fixed
+- **False secret findings from gitleaks:** with `gitleaks` installed, obviously made-up values were reported too
+  (`sk_live_AbCdEf…`, `glpat-AbCdEf…`, `AIzaSyA-1234…`, `api_key: 9f8e7d…`), which the built-in scanner discarded.
+  The same filter now applies to gitleaks findings as well (only the shape of the value: sequences, alternating sequences, periods, shortened
+  examples; a real weak password like `Company123456` and private keys are still reported). The report shows the number of hidden
+  values; the filter can be turned off with `hide_fake_secrets = false` (global configuration only).
+- **Outdated texts in the app and README:** the Hostings screen no longer claims that repo-doctor changes nothing on the hosting
+  (PR/MR and merge from Publishing fixes do write, after confirmation). The Settings help no longer mentions the removed appearance option.
+  The README no longer lists the removed `b` key for the left panel (the panel appears from a width of 100 columns).
 - **Repo card keeps the selected finding after the editor closes (#127):** redrawing the card on resize or
   theme change always selected the first finding and expanded every category. It now remembers the selected
   finding (by fingerprint) and which categories are collapsed.
@@ -279,362 +285,362 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [0.4.1] – 2026-11-07
 
-### Změněno
-- **Triáž podle nejzávažnějšího nálezu (#73):** přehled ukazuje všechna repa ve skupinách HIGH / MED / LOW /
-  BEZ NÁLEZŮ. Skupina „Bez tepu“ zrušena, tep je jen sloupec vpravo a v hlavičce. Barva skóre odpovídá skupině.
-  V JSON reportu má `repos[].band` nové hodnoty (`high`, `medium`, `low`, `none`, `unchecked`), `schema_version` je 2.
-- **MCP vidí jen sledované složky (#38):** `[mcp] restrict_to_roots` (výchozí zapnuto) zavírá `scan` repa podle
-  libovolné cesty a skrývá v nástrojích repa mimo sledované složky. Dřívější chování vrátí `false`.
-- **UI (#89):** jediné téma s černým pozadím a zelenými (`#00aa00`) obrysy a texty; zrušen přepínač
-  světlého/tmavého tématu (`t`) i volba Vzhled v Nastavení. Přehled už při návratu do okna nešedne.
-  Zrušena klávesa `b` pro skrytí levého panelu (panel se dál sám schová na úzkém terminálu).
-  Animace průběhu skenu se děje jen v pravé, dosud nevyplněné části pruhu. Spodní lišta přehledu
-  ukazuje i Nastavení. Klíče `ui.theme` a `ui.show_sidebar` ve starých konfiguracích se ignorují.
+### Changed
+- **Triage by the most severe finding (#73):** the overview shows all repos in groups HIGH / MED / LOW /
+  NO FINDINGS. The "No pulse" group was removed; pulse is just a column on the right and in the header. The score color matches the group.
+  In the JSON report, `repos[].band` has new values (`high`, `medium`, `low`, `none`, `unchecked`), `schema_version` is 2.
+- **MCP sees only watched folders (#38):** `[mcp] restrict_to_roots` (on by default) stops `scan` from scanning repos at
+  arbitrary paths and hides repos outside watched folders in the tools. `false` restores the previous behavior.
+- **UI (#89):** a single theme with a black background and green (`#00aa00`) borders and text; removed the
+  light/dark theme toggle (`t`) and the Appearance option in Settings. The overview no longer greys out when you return to the window.
+  Removed the `b` key for hiding the left panel (the panel still hides itself on a narrow terminal).
+  The scan progress animation runs only in the right, not yet filled part of the bar. The overview's bottom bar
+  also shows Settings. The `ui.theme` and `ui.show_sidebar` keys in old configurations are ignored.
 
-### Přidáno
-- **Nastavení MCP serveru v TUI (#38):** v Nastavení (`4`) je sekce „MCP server pro AI asistenty“ – síť
-  (`[mcp] network`), omezení na sledované složky (`restrict_to_roots`), jednotlivé zápisy (`writes`) a tlačítka
-  pro zkopírování připojení do Claude Code / Claude Desktop. Nápověda a `repo-doctor mcp --help` říkají, kde
-  se MCP nastavuje.
-- **Zápisy přes MCP (#38), vypnuté ve výchozím stavu:** `fix_branch` (opravná větev), `allowlist_add`,
-  `sync_ff` (jen fast-forward) a `publish_fix` (push opravné větve + PR/MR). Každý se zapíná zvlášť, vypnutý
-  se vůbec neregistruje, bez `confirm=true` vrací jen náhled; nikdy force, merge ani zápis mimo sledované složky.
-- **Vyléčit a dotáhnout do mergi (#70):** v léčbě `P` místo `⏎` vyléčí vybrané problémy repa a na pozadí
-  aplikace dotáhne push → PR → čekání na CI → merge, a to **jen po zelené CI**. Při chybě CI, nespuštěné CI,
-  konfliktu nebo odmítnutí hostingu se workflow zastaví; větev i PR zůstanou a `A` na stránce Odeslání
-  naváže tam, kde skončilo. Hosting se ověří dřív než vznikne větev.
-- **Blok Notifikace na přehledu (#70):** pod složkami v levém panelu běžící workflow a posledních pět
-  událostí léčby (uložené v `inbox.json`); `⏎` / klik otevře stránku Odeslání daného repa, `N` označí vše
-  jako přečtené. Chyba workflow přijde i jako desktopové upozornění.
-- **Oprava zranitelných závislostí přímo v repo-doctoru (#71):** léčba (`f`) přepíše zranitelnou
-  závislost v `uv.lock` / `package-lock.json` na nejnižší opravenou verzi podle OSV a uloží ji do nové
-  větve. Nepotřebuje `uv`, `npm` ani jiný program: verzi, odkaz a hash bere z PyPI / npm registru
-  a lockfile upraví čistě v Pythonu (výstup je shodný s tím, co by vytvořil `uv`, resp. `npm`).
-  Oprava je opatrná – když by se musel znovu řešit strom závislostí, nenabídne se a zůstane ruční postup.
-- Test `tests/test_no_external_tools.py` hlídá, že repo-doctor nevyžaduje ani nespouští další programy
-  (stačí git); volitelné jsou vyjmenované.
-- **Průběh CI jako graf jobů (#83):** na stránce Odeslání oprav přepne `v` tabulku kontrol na graf
-  po vzoru GitHub Actions – joby ve sloupcích podle závislostí, spojnice, ikony a barvy podle stavu
-  (běžící se točí), doba trvání a po `⏎` kroky jobu. GitHub: joby s kroky z API a `needs` z workflow na
-  commitu PR; GitLab: joby po stages; Gitea/Forgejo: plochý seznam commit statusů.
-- **Stránka Odeslání oprav (#69):** push, PR/MR, merge a lokální merge mají vlastní stránku
-  (`p` na kartě repa; klávesy `P`, `C`, `M`, `L`, `U` se přesunuly z karty na ni). Ukazuje celou cestu
-  opravné větve – push → PR/MR → CI → merge – a u každého kroku další klávesu. U PR vypíše
-  **jednotlivé kontroly CI** (GitHub check runs a statusy, GitLab joby pipeline, statusy
-  Gitea/Forgejo) a důvod, proč merge zatím nejde. Dokud CI běží, stránka se každých 20 s sama
-  obnovuje, `ctrl+r` ji načte hned, `w` otevře PR/MR na webu a `⏎` na řádku CI detail kontroly.
+### Added
+- **MCP server settings in the TUI (#38):** Settings (`4`) has a section "MCP server for AI assistants" – network
+  (`[mcp] network`), restriction to watched folders (`restrict_to_roots`), individual writes (`writes`) and buttons
+  for copying the connection into Claude Code / Claude Desktop. The help and `repo-doctor mcp --help` say where
+  MCP is configured.
+- **Writes over MCP (#38), off by default:** `fix_branch` (fix branch), `allowlist_add`,
+  `sync_ff` (fast-forward only) and `publish_fix` (push of the fix branch + PR/MR). Each is enabled separately; a disabled one
+  is not registered at all; without `confirm=true` it returns only a preview; never force, merge or writes outside watched folders.
+- **Treat and carry through to merge (#70):** in treatment, `P` instead of `⏎` treats the selected problems of the repo and in the background
+  the app carries on with push → PR → waiting for CI → merge, and **only after green CI**. On a CI failure, CI not started,
+  a conflict or a rejection by the hosting, the workflow stops; the branch and PR remain and `A` on the Publishing fixes screen
+  continues where it left off. The hosting is verified before the branch is created.
+- **Notifications block on the overview (#70):** below the folders in the left panel, running workflows and the last five
+  treatment events (stored in `inbox.json`); `⏎` / click opens the Publishing fixes screen of that repo, `N` marks everything
+  as read. A workflow error also arrives as a desktop notification.
+- **Fixing vulnerable dependencies directly in repo-doctor (#71):** treatment (`f`) rewrites a vulnerable
+  dependency in `uv.lock` / `package-lock.json` to the lowest fixed version according to OSV and saves it to a new
+  branch. It needs no `uv`, `npm` or other program: it takes the version, link and hash from the PyPI / npm registry
+  and edits the lockfile purely in Python (the output is identical to what `uv` or `npm` would produce).
+  The fix is cautious – when the dependency tree would have to be resolved again, it is not offered and the manual procedure remains.
+- The test `tests/test_no_external_tools.py` makes sure repo-doctor neither requires nor runs other programs
+  (git is enough); optional ones are listed.
+- **CI progress as a job graph (#83):** on the Publishing fixes screen, `v` switches the checks table to a graph
+  modeled on GitHub Actions – jobs in columns by dependencies, connecting lines, icons and colors by state
+  (running ones spin), duration and, after `⏎`, the job's steps. GitHub: jobs with steps from the API and `needs` from the workflow at the
+  PR commit; GitLab: jobs by stages; Gitea/Forgejo: a flat list of commit statuses.
+- **Publishing fixes screen (#69):** push, PR/MR, merge and local merge have their own page
+  (`p` on the repo card; the keys `P`, `C`, `M`, `L`, `U` moved from the card to it). It shows the whole path
+  of the fix branch – push → PR/MR → CI → merge – and the next key for each step. For a PR it lists
+  **the individual CI checks** (GitHub check runs and statuses, GitLab pipeline jobs, statuses of
+  Gitea/Forgejo) and the reason why merge is not possible yet. While CI is running, the page refreshes itself every 20 s,
+  `ctrl+r` reloads it immediately, `w` opens the PR/MR on the web and `⏎` on a CI row shows the check detail.
 
-### Opraveno
-- **Nápověda k `allow_http_hosts` (#68):** hláška u `http://` hostingu už neposílá na neexistující „Nastavení, 7“,
-  ale uvádí klávesu Nastavení z aktuálního mapování, název pole „Hosty s povoleným nešifrovaným http
-  (allow_http_hosts)“ a hodnotu k vložení (jen host, bez portu a bez `http://`). Stejný text používá i chyba
-  gitu u `http://` remotu. Dialogy *Přidat hosting* a *Upravit hosting* na obrazovce Hostingy nově nabídnou
-  povolení http pro host na místě (dřív jen průvodce). Pole v Nastavení nese `allow_http_hosts` a příklad s IP.
-- **Dialog sledované složky (závod při hledání návrhu hloubky):** pozdní výsledek pro rozepsanou cestu už
-  nepřepíše návrh hloubky pro cestu celou (na pomalém běhu CI padal `test_folders_crud`).
-- **Falešné nálezy tajemství u testovacích hodnot (#90):** filtr „zjevně vymyšlená hodnota“ už nezřeďuje
-  řadu znaků pevným prefixem klíče. Hodnoty typu `sk-ant-api03-AbCdEfGh…`, `glpat-AbCd…` či
-  `xoxb-1234567890-abcdefghij` v testech se proto přestanou hlásit jako tajemství.
-- **Bez `uv` ve vývoji, CI i vydání (#86):** zámky jsou `requirements-dev.txt` a `requirements-build.txt` s hashi
-  (`pip install --require-hashes`), CI a sestavení běží přes `pip`, `uv.lock` je pryč. `dev` a `build` jsou
-  `[project.optional-dependencies]`. Šablona CI pro Python generuje `pip` místo `uv`. Podpora `uv.lock`
-  v cizích projektech zůstává.
-- **CI na Node.js 24 (#86):** `actions/checkout` v6.1.0 a `actions/setup-python` v6 (dřív v4 na Node 20),
-  také v šablonách CI, které repo-doctor generuje.
-- Falešné nálezy tajemství (#74): zjevně vymyšlené hodnoty z dokumentace a testů (`sk-abc...xyz`,
-  `123...`, `1234567890abcdef`, `abcdefgh…`, `zyxwvut…`, `zxyxzxyx…`) se už nehlásí. Skener je pozná
-  podle výpustky `...`, řady 6 a více po sobě jdoucích znaků a krátce se opakujícího vzoru.
+### Fixed
+- **Help for `allow_http_hosts` (#68):** the message for an `http://` hosting no longer points to a nonexistent "Settings, 7",
+  but gives the Settings key from the current mapping, the field name "Hosts allowed to use unencrypted http
+  (allow_http_hosts)" and the value to enter (host only, without port and without `http://`). The same text is also used by the git
+  error for an `http://` remote. The *Add hosting* and *Edit hosting* dialogs on the Hostings screen now offer
+  to allow http for the host on the spot (previously only the wizard did). The field in Settings shows `allow_http_hosts` and an example with an IP.
+- **Watched folder dialog (race when looking up the depth suggestion):** a late result for a partially typed path no longer
+  overwrites the depth suggestion for the full path (`test_folders_crud` failed on slow CI runs).
+- **False secret findings for test values (#90):** the "obviously made-up value" filter no longer dilutes
+  a character sequence with a fixed key prefix. Values like `sk-ant-api03-AbCdEfGh…`, `glpat-AbCd…` or
+  `xoxb-1234567890-abcdefghij` in tests are therefore no longer reported as secrets.
+- **No `uv` in development, CI or releases (#86):** the locks are `requirements-dev.txt` and `requirements-build.txt` with hashes
+  (`pip install --require-hashes`), CI and builds run via `pip`, `uv.lock` is gone. `dev` and `build` are
+  `[project.optional-dependencies]`. The CI template for Python generates `pip` instead of `uv`. Support for `uv.lock`
+  in other projects remains.
+- **CI on Node.js 24 (#86):** `actions/checkout` v6.1.0 and `actions/setup-python` v6 (previously v4 on Node 20),
+  also in the CI templates that repo-doctor generates.
+- False secret findings (#74): obviously made-up values from docs and tests (`sk-abc...xyz`,
+  `123...`, `1234567890abcdef`, `abcdefgh…`, `zyxwvut…`, `zxyxzxyx…`) are no longer reported. The scanner recognizes them
+  by the ellipsis `...`, a sequence of 6 or more consecutive characters and a short repeating pattern.
 
-### Odstraněno
-- Přechodný job `pages` ve `release.yml` a `packaging/repo.sh`: starý samostatný repozitář repo-doctoru
-  se už neplní, balíčky se publikují jen přes Icenux.
+### Removed
+- The transitional `pages` job in `release.yml` and `packaging/repo.sh`: the old standalone repo-doctor repository
+  is no longer populated; packages are published only via the shared repository.
 
 ## [0.4.0] – 2026-11-01
 
-### Změněno
-- **Tag vydání je číslo verze bez `v`** (`0.4.0`, ne `v0.4.0`): `release.yml` se spouští tagem začínajícím číslicí a
-  kontroluje, že se tag přesně shoduje s verzí v `pyproject.toml`. Starší tagy `v0.x.y` zůstávají.
-- **Repozitář balíčků je teď společný Icenux** (`luquas95.github.io/icenux`), ne samostatný
-  repozitář repo-doctoru. Balíček `.deb`/`.rpm` při aktualizaci sám přepne zdroj a starý
-  smaže; nic dělat nemusíš. Po `apt remove` zdroj Icenux zůstane (patří všem aplikacím).
+### Changed
+- **The release tag is the version number without `v`** (`0.4.0`, not `v0.4.0`): `release.yml` is triggered by a tag starting with a digit and
+  checks that the tag exactly matches the version in `pyproject.toml`. Older `v0.x.y` tags remain.
+- **The package repository is now the shared one**, not a standalone
+  repo-doctor repository. The `.deb`/`.rpm` package switches the source by itself on update and deletes the old
+  one; you don't need to do anything. After `apt remove` the shared source remains (it belongs to all apps).
 
-### Přidáno
-- **Hygiena stromu a historie (#34, 1/4):** sedm nových kontrol, které nepotřebují síť
-  a nespouštějí žádný kód z repa: `conflict-markers` (nevyřešené značky konfliktu),
+### Added
+- **Tree and history hygiene (#34, 1/4):** seven new checks that need no network
+  and run no code from the repo: `conflict-markers` (unresolved conflict markers),
   `committed-artifacts` (`node_modules`, `__pycache__`, `.venv`, `*.pyc`, `.DS_Store`…
-  v gitu), `broken-symlinks` (existence cíle se bere z indexu, symlinky mířící mimo repo se jen hlásí), `case-collisions` (cesty lišící se jen velikostí písmen),
-  `line-endings` (smíšené LF/CRLF a chybějící pravidlo v `.gitattributes`),
-  `submodule-state` (submodul bez záznamu v `.gitmodules`, zbylý záznam, nestažený submodul,
-  `http://` / `git://` adresa) a `lfs-not-applied` (soubor určený pro Git LFS uložený celý v gitu).
-  Do `gitwrap.Git` přibyly `ls_files_stage()` a `ls_files_eol()`.
-- **Kvalita a zdraví projektu (#34, 2/4):** sedm dalších kontrol čistě ze souborů, nic se
-  nespouští: `tests-missing` (kód bez testů), `tests-not-in-ci` (testy existují, ale CI je
-  nespouští), `lint-config-missing` (Python a Node bez linteru či formátovače),
-  `runtime-unpinned` (nepřipnutá verze Pythonu či Node), `project-docs-missing` (CHANGELOG u repa
-  s tagy, SECURITY.md u veřejného repa, CONTRIBUTING od tří autorů), `dependency-bot-missing`
-  (Dependabot či Renovate) a `readme-links-broken` (relativní odkazy v README na neexistující
-  soubory). Kontroly kódu mlčí u repí s méně než 5 zdrojovými soubory.
-- **Lehká statická analýza (#34, 3/4):** čtyři bezpečnostní kontroly, které kód jen čtou
-  (Python se parsuje přes `ast`, nic se nespouští ani neimportuje): `python-risks`
+  in git), `broken-symlinks` (target existence is taken from the index, symlinks pointing outside the repo are only reported), `case-collisions` (paths differing only in letter case),
+  `line-endings` (mixed LF/CRLF and a missing rule in `.gitattributes`),
+  `submodule-state` (submodule without an entry in `.gitmodules`, leftover entry, submodule not fetched,
+  `http://` / `git://` address) and `lfs-not-applied` (a file meant for Git LFS stored in full in git).
+  `gitwrap.Git` gained `ls_files_stage()` and `ls_files_eol()`.
+- **Project quality and health (#34, 2/4):** seven more checks purely from files, nothing
+  is run: `tests-missing` (code without tests), `tests-not-in-ci` (tests exist, but CI does not
+  run them), `lint-config-missing` (Python and Node without a linter or formatter),
+  `runtime-unpinned` (unpinned Python or Node version), `project-docs-missing` (CHANGELOG for a repo
+  with tags, SECURITY.md for a public repo, CONTRIBUTING from three authors), `dependency-bot-missing`
+  (Dependabot or Renovate) and `readme-links-broken` (relative links in the README to nonexistent
+  files). Code checks stay silent for repos with fewer than 5 source files.
+- **Lightweight static analysis (#34, 3/4):** four security checks that only read code
+  (Python is parsed via `ast`, nothing is run or imported): `python-risks`
   (`eval`/`exec`, `shell=True`, `os.system`, `pickle`, `yaml.load`, `verify=False`,
-  `debug=True`, holé `except:`, ladicí zbytky), `js-risks` (`eval`, skládané `exec`, `innerHTML`,
-  vypnuté TLS, `dangerouslySetInnerHTML`, `debugger`), `shell-risks` (stažený skript puštěný
-  v shellu, `chmod 777`, `rm -rf "$VAR"/…`, skript bez `set -e`) a `compose-risks`
-  (`privileged`, `docker.sock`, `network_mode: host`, `cap_add`, databáze na všech rozhraních).
-  Testy a vendorovaný kód se přeskakují, nálezů je nejvýš 50 na kontrolu.
-- **Závislosti do hloubky (#34, 4/4):** čtyři kontroly nad manifesty a lockfily: `deps-lock-drift`
-  (deklarovaná závislost chybí v `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `uv.lock`,
-  `poetry.lock` či `Cargo.lock`), `deps-unpinned` (`*`, `latest`, bare řádek v `requirements.txt`,
-  git závislost bez `rev`/`@ref`), `deps-install-scripts` (balíčky s `hasInstallScript`
-  v npm lockfilu, mlčí s `ignore-scripts=true`) a síťová `deps-unmaintained` (npm `deprecated`,
-  PyPI „Inactive“ a poslední vydání starší než 3 roky). Poslední jmenovaná využívá odpovědi
-  registrů, které sken stahuje i pro `deps-outdated`, takže nepřibývají žádné dotazy
+  `debug=True`, bare `except:`, debugging leftovers), `js-risks` (`eval`, composed `exec`, `innerHTML`,
+  disabled TLS, `dangerouslySetInnerHTML`, `debugger`), `shell-risks` (downloaded script piped
+  into a shell, `chmod 777`, `rm -rf "$VAR"/…`, script without `set -e`) and `compose-risks`
+  (`privileged`, `docker.sock`, `network_mode: host`, `cap_add`, databases on all interfaces).
+  Tests and vendored code are skipped; there are at most 50 findings per check.
+- **Dependencies in depth (#34, 4/4):** four checks over manifests and lockfiles: `deps-lock-drift`
+  (a declared dependency is missing from `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `uv.lock`,
+  `poetry.lock` or `Cargo.lock`), `deps-unpinned` (`*`, `latest`, a bare line in `requirements.txt`,
+  a git dependency without `rev`/`@ref`), `deps-install-scripts` (packages with `hasInstallScript`
+  in the npm lockfile, silent with `ignore-scripts=true`) and the network-based `deps-unmaintained` (npm `deprecated`,
+  PyPI "Inactive" and a last release older than 3 years). The last one uses the registry responses
+  that the scan already downloads for `deps-outdated`, so no extra requests are added
   (`DepsData.registry`, `deps.registry_info()`).
-- **Nápověda v TUI (#30):** dva druhy v jedné obrazovce se dvěma záložkami (přepíná `Tab`).
-  `?` otevře nápovědu k aktuální obrazovce (k čemu slouží, jak se s ní pracuje, její zkratky,
-  pohyb a globální zkratky), nová `H` (akce `help_all`, jde přemapovat) rovnou úplnou nápovědu:
-  postup práce, přehled obrazovek, pojmy, bezpečnostní zásady a všechny zkratky. Texty jsou
-  v `tui/helptext.py`, zkratky dál z `keymap.py`; každá obrazovka má `help_context` a test hlídá,
-  že nový kontext nezůstane bez textu. Dialogy bez vlastní nápovědy ukážou nápovědu obrazovky pod nimi.
+- **Help in the TUI (#30):** two kinds in one screen with two tabs (switched with `Tab`).
+  `?` opens help for the current screen (what it is for, how to work with it, its shortcuts,
+  navigation and global shortcuts), the new `H` (action `help_all`, can be remapped) opens the full help directly:
+  workflow, overview of screens, terms, security principles and all shortcuts. The texts are
+  in `tui/helptext.py`, shortcuts still come from `keymap.py`; every screen has a `help_context` and a test makes sure
+  that a new context is not left without text. Dialogs without their own help show the help of the screen beneath them.
 
-### Opraveno
-- **Popisek hostingu u nepřipojeného remote (#58):** u repa na vlastním Forgejo/Gitea
-  (např. `100.x.x.x:3000`), které není v Hostingech (2), se ukazuje celá IP adresa. Je to záměr
-  (#37): bez nastavení se název hostingu nedá poznat. Známé služby se teď ukazují jménem
-  (`GitHub`, `GitLab`, `Codeberg`), shodně s připojeným hostingem. Self-hosted hosting
-  se pojmenuje přidáním v Hostingech (2).
-- **Sken v hlavičce (#57):** „x zruší sken“ zůstávalo vidět i po dokončení skenu (poslední
-  překreslení proběhlo, dokud worker ještě běžel). Ukazatel průběhu je nově zelený a za běhu
-  skenu v něm zprava doleva létají černé tečky (náhodně, i víc ve sloupci). Z hlavičky zmizel
-  i dovětek „R nový sken všech rep“, zkratka je v dolní liště.
-- **Nástroje (klávesa 8): výběr, co nainstalovat (#56):** `i` nově nainstaluje jen nástroj pod
-  kurzorem, `I` doinstaluje všechny chybějící (dosavadní chování `i`).
+### Fixed
+- **Hosting label for an unconnected remote (#58):** for a repo on a self-hosted Forgejo/Gitea
+  (e.g. `100.x.x.x:3000`) that is not in Hostings (2), the full IP address is shown. This is intentional
+  (#37): without configuration the hosting name cannot be determined. Known services are now shown by name
+  (`GitHub`, `GitLab`, `Codeberg`), the same as a connected hosting. A self-hosted hosting
+  gets its name by adding it in Hostings (2).
+- **Scan in the header (#57):** "x cancels scan" stayed visible even after the scan finished (the last
+  redraw happened while the worker was still running). The progress indicator is now green and while a scan
+  is running, black dots fly through it from right to left (randomly, even several in a column). The suffix
+  "R new scan of all repos" was also removed from the header; the shortcut is in the bottom bar.
+- **Tools (key 8): choosing what to install (#56):** `i` now installs only the tool under the
+  cursor, `I` installs all missing ones (the previous behavior of `i`).
 
 ## [0.3.1] – 2026-10-27
 
-### Přidáno
-- **Odeslání oprav: push, PR/MR a merge (#39):** po léčbě jde opravnou větev
-  `repo-doctor/fixes-<datum>` poslat, otevřít z ní PR/MR a mergnout, každý krok zvlášť
-  a s náhledem a potvrzením (výchozí „Zrušit“). V kartě repa `P` push, `C` PR/MR, `M` merge
-  na hostingu, `L` lokální merge a `U` push výchozí větve; v CLI
-  `repo-doctor publish push|pr|merge|merge-local [--branch B] [--apply]` (bez `--apply` jen náhled).
-  - Push: jen opravná větev (a po lokálním merge výchozí), nikdy force ani tagy, hooky se
-    nespouštějí, nové commity projdou kontrolou tajemství jako `guard`.
-  - PR/MR: GitHub, GitLab, Gitea i Forgejo, popis z commitů; token potřebuje právo zápisu.
-  - Merge na hostingu: jen když je CI zelená (nebo žádná není) a hosting hlásí `mergeable`;
-    hosting dostane SHA hlavičky, takže merge selže, pokud se větev mezitím změnila. Metoda podle
-    `[publish] merge_method` (`auto` = první povolená v repu).
-  - Lokální merge: jen fast-forward, pracovní strom se nemění, pokud výchozí větev není
-    checkoutnutá; funguje i bez remote.
-  - Záruka „nikdy nepushuje“ se mění na „nepushuje bez výslovného pokynu“; sken, MCP server
-    i léčba dál nic neposílají. Chyby API hostingu nově nesou jeho vlastní zprávu.
-- **Angličtina (#33, fáze 1):** TUI, CLI a zkratky jsou i anglicky. Jazyk se volí podle
-  systému (`LANG`/`LC_ALL`: cs_* → čeština, jinak angličtina), v Nastavení / `[ui] language`
-  (`auto` | `cs` | `en`), přepínačem `--lang` nebo proměnnou `REPO_DOCTOR_LANG`. Změna
-  v Nastavení platí po restartu.
-- **Angličtina (#33, fáze 2):** anglicky jsou i nálezy kontrol (názvy, zprávy, důvody
-  přeskočení), návrhy oprav a jejich chybová hlášení a dokumentace kontrol
-  (`docs/checks/en/`, `explain` a „proč to vadí“ v kartě).
-- **Angličtina (#33, fáze 3):** anglicky jsou i reporty (Markdown, HTML s `lang`), šablony
-  README/CI/pre-commit/.dockerignore, hook `pre-push`, hlášky hostingů a tokenů, sítě, úklidu,
-  synchronizace, aktualizací, plánování a oznámení. Popisy v JSON schématu jsou napevno
-  anglicky (schéma je strojový kontrakt, nezávislý na jazyku rozhraní).
-- **Detaily repa v kartě (#36):** hlavička karty ukazuje navíc
-  - KÓD: jazyky (podíl podle velikosti), počet souborů, velikost a `.git`, licenci,
-  - ZÁVISLOSTI: ekosystém, správce balíčků, přímé / všechny závislosti,
-  - HISTORIE: první commit, počet commitů, aktivitu za 30 dní a rok, autory, větve, poslední tag,
-  - NA HOSTINGU: popis, témata, hvězdy, forky, issues, kdy repo vzniklo a poslední push.
+### Added
+- **Sending fixes: push, PR/MR and merge (#39):** after treatment the fix branch
+  `repo-doctor/fixes-<date>` can be pushed, a PR/MR opened from it and merged, each step separately
+  and with a preview and confirmation (default "Cancel"). On the repo card `P` push, `C` PR/MR, `M` merge
+  on the hosting, `L` local merge and `U` push of the default branch; in the CLI
+  `repo-doctor publish push|pr|merge|merge-local [--branch B] [--apply]` (without `--apply` only a preview).
+  - Push: only the fix branch (and after a local merge the default one), never force or tags, hooks are
+    not run, new commits go through the secrets check like `guard`.
+  - PR/MR: GitHub, GitLab, Gitea and Forgejo, description from the commits; the token needs write access.
+  - Merge on the hosting: only when CI is green (or there is none) and the hosting reports `mergeable`;
+    the hosting gets the head SHA, so the merge fails if the branch changed in the meantime. The method follows
+    `[publish] merge_method` (`auto` = the first one allowed in the repo).
+  - Local merge: fast-forward only, the working tree does not change unless the default branch is
+    checked out; works without a remote too.
+  - The guarantee "never pushes" changes to "does not push without an explicit instruction"; scan, MCP server
+    and treatment still send nothing. Hosting API errors now carry the hosting's own message.
+- **English (#33, phase 1):** the TUI, CLI and shortcuts are available in English too. The language is chosen from the
+  system (`LANG`/`LC_ALL`: cs_* → Czech, otherwise English), in Settings / `[ui] language`
+  (`auto` | `cs` | `en`), with the `--lang` switch or the `REPO_DOCTOR_LANG` variable. A change
+  in Settings takes effect after a restart.
+- **English (#33, phase 2):** check findings (titles, messages, skip reasons),
+  fix proposals and their error messages, and check documentation are in English too
+  (`docs/checks/en/`, `explain` and "why it matters" on the card).
+- **English (#33, phase 3):** reports (Markdown, HTML with `lang`), the
+  README/CI/pre-commit/.dockerignore templates, the `pre-push` hook, and messages for hostings and tokens, network, cleanup,
+  sync, updates, scheduling and notifications are in English too. Descriptions in the JSON schema are fixed
+  in English (the schema is a machine contract, independent of the interface language).
+- **Repo details on the card (#36):** the card header additionally shows
+  - CODE: languages (share by size), number of files, size and `.git`, license,
+  - DEPENDENCIES: ecosystem, package manager, direct / all dependencies,
+  - HISTORY: first commit, number of commits, activity over 30 days and a year, authors, branches, last tag,
+  - ON HOSTING: description, topics, stars, forks, issues, when the repo was created and the last push.
 
-  Vše kromě hostingu se počítá offline. Detaily jsou i v JSON reportu (`repos[].details`).
-- **Doinstalace volitelných nástrojů (#24):** `repo-doctor tools [--install] [--yes]`
-  a sekce **Nastavení › Volitelné nástroje** ukážou stav `gitleaks`, `wl-clipboard`,
-  `xdg-utils`, `libnotify` i klíčenky. Po potvrzení doinstalují chybějící: systémové balíčky
-  přes `apt-get`/`dnf`/`pacman`/`zypper` (distribuce podle `/etc/os-release`, viditelně
-  v terminálu přes `sudo`), `gitleaks` tam, kde ho distribuce nemá, stažením do
-  `~/.local/share/repo-doctor/tools` s ověřením připnutého SHA-256 (8.30.1).
-- Sken tajemství používá i `gitleaks` stažený repo-doctorem.
-- **Obrazovka Nástroje (`8`, #31):** volitelné nástroje se spravují na vlastní obrazovce
-  místo sekce na konci Nastavení. Ukáže původ (systém / stažený repo-doctorem i s verzí),
-  `i` doinstaluje chybějící, `u` aktualizuje stažený `gitleaks` na připnutou verzi a `d` ho
-  odebere. V CLI totéž: `repo-doctor tools --update` a `--remove NÁSTROJ`.
-- TUI jednou upozorní, že sken tajemství by byl s `gitleaks` přesnější.
+  Everything except hosting is computed offline. The details are also in the JSON report (`repos[].details`).
+- **Installing optional tools (#24):** `repo-doctor tools [--install] [--yes]`
+  and the **Settings › Optional tools** section show the status of `gitleaks`, `wl-clipboard`,
+  `xdg-utils`, `libnotify` and the keyring. After confirmation they install the missing ones: system packages
+  via `apt-get`/`dnf`/`pacman`/`zypper` (distribution from `/etc/os-release`, visibly
+  in the terminal via `sudo`), and `gitleaks`, where the distribution does not have it, by downloading it to
+  `~/.local/share/repo-doctor/tools` with verification of the pinned SHA-256 (8.30.1).
+- The secrets scan also uses a `gitleaks` downloaded by repo-doctor.
+- **Tools screen (`8`, #31):** optional tools are managed on their own screen
+  instead of a section at the end of Settings. It shows the origin (system / downloaded by repo-doctor, with version),
+  `i` installs missing ones, `u` updates the downloaded `gitleaks` to the pinned version and `d`
+  removes it. The same in the CLI: `repo-doctor tools --update` and `--remove TOOL`.
+- The TUI notes once that the secrets scan would be more accurate with `gitleaks`.
 
-### Změněno
-- **Srozumitelnější popisky (#41):**
-  - Hlavička přehledu ukazuje „R nový sken všech rep“, v liště je `R sken všech rep`
-    i `r sken repa`.
-  - Popisky akcí v nápovědě, paletě a liště říkají, co se stane („skenovat všechna repa“,
-    „skrýt nález (allowlist)“, „přesunout do koše“…).
-- **Výběr editoru (#40):** Nastavení nabídne editory nainstalované v systému, volbu
-  „automaticky ($VISUAL / $EDITOR)“ a vlastní příkaz. Vysvětlí, k čemu editor je (klávesa
-  `o` v kartě repa), ukáže, který se opravdu spustí, a upozorní, když není nainstalovaný.
-- **Jedna funkce = jedna zkratka (#32):** léčbu otevírá jen `f` (na přehledu i v kartě
-  repa), kartu repa `⏎`, na přehled se vracíš `q`/`esc`. Globální `1`–`3` zmizely a ostatní
-  obrazovky se přečíslovaly: složky `1`, hostingy `2`, vzdálená repa `3`, nastavení `4`,
-  export `5`, úklid `6`, synchronizace `7`. Akce `dash_fix` a `detail_fix` se sloučily do
-  `open_fix`. Staré názvy v `[keys]` dál fungují (`screen_fix` → `open_fix`,
-  `screen_detail` → `open_card`, `screen_overview` se ignoruje).
-- **Sken po spuštění je volitelný (#35):** TUI po startu ukáže poslední uložený výsledek;
-  rovnou skenovat začne jen se zapnutou volbou **Nastavení › Sken po spuštění aplikace**
-  (`[ui] scan_on_start = true`). Po prvním nastavení v průvodci se skenuje vždy.
-- **Konec je `ctrl+q` (#35):** `q` už aplikaci nezavírá, jen vrací o obrazovku zpět.
+### Changed
+- **Clearer labels (#41):**
+  - The Overview header shows "R rescan all repos", the bar has `R scan all repos`
+    and `r scan repo`.
+  - Action labels in Help, the palette and the bar say what will happen ("scan all repos",
+    "hide finding (allowlist)", "move to trash"…).
+- **Editor choice (#40):** Settings offers the editors installed on the system, an
+  "automatic ($VISUAL / $EDITOR)" option and a custom command. It explains what the editor is for (the
+  `o` key on the repo card), shows which one will actually run, and warns when it is not installed.
+- **One function = one shortcut (#32):** treatment is opened only by `f` (on the Overview and on the repo
+  card), the repo card by `⏎`, and you go back to the Overview with `q`/`esc`. The global `1`–`3` are gone and the other
+  screens were renumbered: folders `1`, hostings `2`, remote repos `3`, settings `4`,
+  export `5`, cleanup `6`, sync `7`. The actions `dash_fix` and `detail_fix` were merged into
+  `open_fix`. Old names in `[keys]` still work (`screen_fix` → `open_fix`,
+  `screen_detail` → `open_card`, `screen_overview` is ignored).
+- **Scan on startup is optional (#35):** after starting, the TUI shows the last saved result;
+  it starts scanning right away only with the **Settings › Scan when the app starts** option enabled
+  (`[ui] scan_on_start = true`). After the first setup in the wizard it always scans.
+- **Quit is `ctrl+q` (#35):** `q` no longer closes the app, it only goes back one screen.
 
-### Opraveno
-- Hlášky odkazovaly na stará čísla obrazovek (Složky „4“, Hostingy „5“) z doby před #32.
-- Grafický editor (gedit, Kate, VS Code…) se spouští na pozadí. Dřív TUI zamrzlo, dokud
-  se okno editoru nezavřelo. gedit a Kate otevírají soubor nálezu na správném řádku.
-- **Skóre už nespadne na 0 (#37):** pod 30 body se jen blíží nule, takže repa s mnoha
-  vážnými nálezy se dál liší a nejhorší je nahoře. Skóre od 30 výš se nemění. Při shodném
-  skóre se řadí podle počtu HIGH, MED a LOW nálezů.
-- Sloupec HOSTING u remote na IP adrese ukazoval jen první číslo (`100` místo
+### Fixed
+- Messages referred to old screen numbers (Folders "4", Hostings "5") from before #32.
+- A graphical editor (gedit, Kate, VS Code…) is launched in the background. Previously the TUI froze until
+  the editor window was closed. gedit and Kate open the finding's file at the right line.
+- **The score no longer drops to 0 (#37):** below 30 points it only approaches zero, so repos with many
+  serious findings still differ and the worst one is at the top. Scores from 30 up do not change. With an equal
+  score, sorting is by the number of HIGH, MED and LOW findings.
+- The HOSTING column for a remote on an IP address showed only the first number (`100` instead of
   `100.121.109.115`).
-- Příkazová paleta u příkazu „Konec“ ukazovala `Ctrl+C` místo skutečné klávesy.
-- **Zavření aplikace zastaví veškerou práci (#35):** běžící sken se zruší a git i gitleaks
-  podprocesy (včetně jejich potomků) se ukončí. Proces dřív po zavření TUI čekal, než
-  rozběhnuté git příkazy doběhnou.
+- The command palette showed `Ctrl+C` for the "Quit" command instead of the actual key.
+- **Closing the app stops all work (#35):** a running scan is cancelled and git and gitleaks
+  subprocesses (including their children) are terminated. Previously, after the TUI was closed, the process waited for
+  git commands already started to finish.
 
 ## [0.3.0] – 2026-10-16
 
-### Změněno
-- **Instalace bez Pythonu a dalších prostředí (#21):** repo-doctor se vydává jako samostatná
-  aplikace (PyInstaller, vlastní Python i knihovny) v balíčcích `.deb` (Debian/Ubuntu),
-  `.rpm` (Fedora/RHEL), AUR `repo-doctor-bin` a jako tarball s `install.sh` pro ostatní
-  distribuce; jen x86_64. Instalace přes uv/pipx už není podporovaný způsob a z dokumentace zmizela.
-- PKGBUILD v `packaging/aur/` je teď šablona balíčku `repo-doctor-bin` (sestavená aplikace),
-  hotový PKGBUILD je přiložený ke každému vydání.
+### Changed
+- **Installation without Python or other runtimes (#21):** repo-doctor is released as a standalone
+  application (PyInstaller, its own Python and libraries) in `.deb` (Debian/Ubuntu),
+  `.rpm` (Fedora/RHEL) and AUR `repo-doctor-bin` packages, and as a tarball with `install.sh` for other
+  distributions; x86_64 only. Installation via uv/pipx is no longer a supported method and was removed from the docs.
+- The PKGBUILD in `packaging/aur/` is now a template for the `repo-doctor-bin` package (the built application);
+  a ready PKGBUILD is attached to every release.
 
-### Přidáno
-- Aktualizace: balíčky `.deb`/`.rpm` přidají podepsaný APT/DNF repozitář na GitHub Pages,
-  takže nové verze přicházejí s aktualizací systému.
-- `repo-doctor update [--check]`: zjistí novou verzi; instalaci z tarballu aktualizuje sám
-  po ověření podpisu `SHA256SUMS` klíčem zabudovaným v aplikaci a kontrolního součtu.
-- TUI jednou denně upozorní na novou verzi s návodem podle způsobu instalace
-  (`[updates] check`, v offline režimu se nekontroluje).
-- Workflow `release.yml`: tag `vX.Y.Z` sestaví aplikaci, otestuje instalaci na Debianu 12,
-  Ubuntu 22.04/24.04, Fedoře a Archu, vytvoří GitHub Release a nasadí repozitáře na Pages.
+### Added
+- Updates: the `.deb`/`.rpm` packages add a signed APT/DNF repository on GitHub Pages,
+  so new versions arrive with system updates.
+- `repo-doctor update [--check]`: finds a new version; it updates a tarball installation itself
+  after verifying the `SHA256SUMS` signature with a key built into the application, and the checksum.
+- Once a day the TUI notes a new version with instructions for the installation method
+  (`[updates] check`, not checked in offline mode).
+- `release.yml` workflow: the `vX.Y.Z` tag builds the application, tests the installation on Debian 12,
+  Ubuntu 22.04/24.04, Fedora and Arch, creates a GitHub Release and deploys the repositories to Pages.
 
-### Opraveno
-- Plánovaný sken v sestavené aplikaci spouští přímo její binárku (ne `python -m`).
+### Fixed
+- A scheduled scan in the built application runs its binary directly (not `python -m`).
 
 ## [0.2.0] – 2026-10-14
 
-### Přidáno
-- `repo-doctor mcp`: MCP server (stdio) jen pro čtení – nástroje `list_repos`, `repo_status`,
+### Added
+- `repo-doctor mcp`: read-only MCP server (stdio) – tools `list_repos`, `repo_status`,
   `repo_findings`, `search_findings`, `last_scan_summary`, `scan`, `explain_check`; offline
-  ve výchozím stavu (`[mcp] network`), maskované výstupy, stránkování.
-- Kontrola `email-exposure`: tvůj osobní e-mail v historii veřejného repa (maskovaný
-  `u***@user.abc`); léčba nastaví v repu lokálně `user.email` na noreply adresu hostingu.
-- Kontrola `ci-security`: nepřipnuté akce, `pull_request_target` s kódem z PR, injekce výrazů
-  do `run:`, široká oprávnění tokenu, tajemství v logu, self-hosted runner ve veřejném repu;
-  léčba připne akce na SHA zjištěné přes API GitHubu (`@<sha> # v4`).
-- Kontrola `duplicate-clone`: stejný remote (SSH/HTTPS, aliasy) nebo kořenový commit napříč
-  sledovanými složkami, s porovnáním stavu klonů; přehled jde seskupit podle remotu (`alt+g`).
-- Kontrola `license-compat`: licence přímých závislostí (PyPI, npm, crates.io) vs. permisivní
-  licence projektu – silný copyleft a chybějící licence; informativní, ne právní rada.
-- `repo-doctor sbom REPO` a export z karty repa (`b`): SBOM CycloneDX 1.5 z lockfilů, bez sítě
-  (licence z cache registrů).
-- Úklid místa: kontrola `disk-usage`, obrazovka **Úklid** (`9`) a `repo-doctor clean`
-  (náhled / `--apply`) – jen složky ignorované gitem, přes koš (freedesktop Trash), trvalé
-  smazání jen s dvojím potvrzením; nabízí i celé duplicitní klony bez změn.
-- Kontrola `prepush-guard` a `repo-doctor guard`: hlídač tajemství při pushi – léčba přidá hook
-  do pre-commitu (stage pre-push), nebo jen lokálně `.git/hooks/pre-push`.
-- Synchronizace: obrazovka **Synchronizace** (`0`) a `repo-doctor sync` – stav rep vůči remotu
-  (pozadu / napřed / rozdělené) a „Rychle dohnat“ jen `git merge --ff-only` u čistých rep,
-  s náhledem a potvrzením; nikdy merge commit, rebase, reset ani push.
-- Plánovaný sken: `repo-doctor schedule install|status|remove|test` a sekce v Nastavení –
-  uživatelský systemd timer spouští `scan --scheduled`, který upozorní jen na změny (nové HIGH,
-  nově veřejné repo s citlivým obsahem, nové zranitelné závislosti) přes `notify-send`, ntfy
-  nebo `sendmail`; text bez tajemství a cest. Poslední běh ukazuje horní panel TUI.
-- Léčba umí i lokální akce bez commitu (`.git/config`, hook) a varianty oprav.
+  by default (`[mcp] network`), masked outputs, pagination.
+- `email-exposure` check: your personal e-mail in the history of a public repo (masked
+  `u***@user.abc`); treatment sets `user.email` locally in the repo to the hosting's noreply address.
+- `ci-security` check: unpinned actions, `pull_request_target` with code from the PR, expression injection
+  into `run:`, broad token permissions, secrets in the log, a self-hosted runner in a public repo;
+  treatment pins actions to SHAs obtained via the GitHub API (`@<sha> # v4`).
+- `duplicate-clone` check: the same remote (SSH/HTTPS, aliases) or root commit across
+  watched folders, with a comparison of the clones' state; the Overview can be grouped by remote (`alt+g`).
+- `license-compat` check: licenses of direct dependencies (PyPI, npm, crates.io) vs. the project's permissive
+  license – strong copyleft and missing licenses; informational, not legal advice.
+- `repo-doctor sbom REPO` and export from the repo card (`b`): CycloneDX 1.5 SBOM from lockfiles, without network
+  (licenses from the registry cache).
+- Disk cleanup: the `disk-usage` check, the **Cleanup** screen (`9`) and `repo-doctor clean`
+  (preview / `--apply`) – only folders ignored by git, via the trash (freedesktop Trash), permanent
+  deletion only with double confirmation; it also offers whole duplicate clones without changes.
+- `prepush-guard` check and `repo-doctor guard`: a secrets guard on push – treatment adds a hook
+  to pre-commit (stage pre-push), or only locally `.git/hooks/pre-push`.
+- Sync: the **Sync** screen (`0`) and `repo-doctor sync` – repo state relative to the remote
+  (behind / ahead / diverged) and "Fast-forward" only `git merge --ff-only` for clean repos,
+  with a preview and confirmation; never a merge commit, rebase, reset or push.
+- Scheduled scan: `repo-doctor schedule install|status|remove|test` and a section in Settings –
+  a user systemd timer runs `scan --scheduled`, which notifies only about changes (new HIGH,
+  a newly public repo with sensitive content, new vulnerable dependencies) via `notify-send`, ntfy
+  or `sendmail`; text without secrets or paths. The last run is shown in the TUI top panel.
+- Treatment can also do local actions without a commit (`.git/config`, hook) and fix variants.
 
-### Bezpečnost
-- `http://` jen pro hosty výslovně povolené v `allow_http_hosts` (hostname, `*.domena`, IP,
-  CIDR) – rozhoduje se pro každý příkaz gitu zvlášť, přesměrování se nenásledují, token
-  hostingu po `http` odejde jen na povolené hosty. Výchozí chování se nemění.
-- Nové funkce, které mění soubory nebo repa (úklid, synchronizace, lokální léčba, plánování),
-  mají vždy náhled a potvrzení s výchozí volbou „Zrušit“ a nikdy nepushují; úklid maže jen
-  přes koš, synchronizace jen fast-forwardem a odmítne repo cizího vlastníka nebo s vlastními
-  filtry. Všechna volání gitu dál běží s hardeningem z 0.1.4 (hooky vypnuté).
-- MCP server je jen pro čtení a ve výchozím stavu offline; upozornění plánovaného skenu
-  neobsahují tajemství ani cesty k souborům; ntfy po `http` jen na `allow_http_hosts`.
+### Security
+- `http://` only for hosts explicitly allowed in `allow_http_hosts` (hostname, `*.domain`, IP,
+  CIDR) – decided for each git command separately, redirects are not followed, the hosting
+  token is sent over `http` only to allowed hosts. The default behavior does not change.
+- New features that change files or repos (cleanup, sync, local treatment, scheduling)
+  always have a preview and confirmation with "Cancel" as the default and never push; cleanup deletes only
+  via the trash, sync only by fast-forward and refuses a repo owned by someone else or with custom
+  filters. All git calls still run with the hardening from 0.1.4 (hooks disabled).
+- The MCP server is read-only and offline by default; scheduled scan notifications
+  contain no secrets or file paths; ntfy over `http` only to `allow_http_hosts`.
 
-### Změněno
-- Nové závislosti `mcp` a `pyyaml` (MCP server, čtení workflow GitHub Actions).
-- Přehled jde seskupit i podle remotu (`alt+g`: triáž / složka / hosting / remote).
-- Nastavení (`7`) má novou sekci *Plánovaný sken*; horní panel ukazuje poslední plánovaný běh.
-- Vlastní CI workflow má akce připnuté na SHA (dogfooding `ci-security`).
-- Tabulky klávesových zkratek v README se kontrolují testem proti `keymap.py`.
+### Changed
+- New dependencies `mcp` and `pyyaml` (MCP server, reading GitHub Actions workflows).
+- The Overview can also be grouped by remote (`alt+g`: triage / folder / hosting / remote).
+- Settings (`7`) has a new *Scheduled scan* section; the top panel shows the last scheduled run.
+- Our own CI workflow has actions pinned to SHAs (dogfooding `ci-security`).
+- The keyboard shortcut tables in the README are checked by a test against `keymap.py`.
 
 ## [0.1.4] – 2026-10-03
 
-### Bezpečnost
-- Cizí repo už přes `.git/` ani lokální konfiguraci nespustí program při skenu, `--fetch`, `F`
-  ani léčbě: hooky jsou vypnuté (`core.hooksPath=/dev/null`, i globální), fetch/ls-remote/clone
-  předávají `--upload-pack=git-upload-pack` a nestahují submoduly, lokální credential helpery,
-  `core.gitProxy`, `core.alternateRefsCommand`, proxy a `http.sslVerify` se neutralizují.
-  Helpery a SSH nastavení z tvé globální konfigurace fungují dál.
-- Síťové operace jen přes `https` a `ssh` (`GIT_ALLOW_PROTOCOL`); remote s `git://`, `http://`,
-  `file://`, lokální cestou nebo `ext::` se nefetchuje a nahlásí se česky proč.
+### Security
+- A foreign repo can no longer run a program via `.git/` or local configuration during a scan, `--fetch`, `F`
+  or treatment: hooks are disabled (`core.hooksPath=/dev/null`, global ones too), fetch/ls-remote/clone
+  pass `--upload-pack=git-upload-pack` and do not fetch submodules, local credential helpers,
+  `core.gitProxy`, `core.alternateRefsCommand`, proxies and `http.sslVerify` are neutralized.
+  Helpers and SSH settings from your global configuration keep working.
+- Network operations only over `https` and `ssh` (`GIT_ALLOW_PROTOCOL`); a remote with `git://`, `http://`,
+  `file://`, a local path or `ext::` is not fetched and the reason is reported in Czech.
 
-### Přidáno
-- TUI: zkratka `F` spustí sken s `git fetch` (jako `repo-doctor scan --fetch`); selhání
-  fetche ohlásí notifikací, přeložená SSH hláška je v kartě repa. V offline režimu se odmítne. (#15)
-- Testy karty repa, reportů a okrajových větví SSH sondy a detekce cizího vlastníka. (#13, #14)
+### Added
+- TUI: the `F` shortcut starts a scan with `git fetch` (like `repo-doctor scan --fetch`); a fetch
+  failure is reported with a notification, the translated SSH message is on the repo card. Refused in offline mode. (#15)
+- Tests for the repo card, reports, and edge branches of the SSH probe and foreign-owner detection. (#13, #14)
 
 ## [0.1.3] – 2026-10-02
 
-### Opraveno
-- `core.sshCommand` se najde i v souborech vložených do globální/systémové konfigurace přes
-  `[include]` (`git config --includes`). Podmíněné `includeIf` podle složky se mimo repo
-  nevyhodnotí – takové nastavení patří do `GIT_SSH_COMMAND` nebo `~/.ssh/config`.
-  Lokální konfigurace zkoumaných rep se dál nikdy nečte.
+### Fixed
+- `core.sshCommand` is also found in files included into the global/system configuration via
+  `[include]` (`git config --includes`). Conditional `includeIf` by folder is not evaluated outside a repo
+  – such a setting belongs in `GIT_SSH_COMMAND` or `~/.ssh/config`.
+  The local configuration of inspected repos is still never read.
 
 ## [0.1.2] – 2026-10-02
 
-### Opraveno
-- Git respektuje globální/systémový `core.sshCommand` (vlastní klíč, `-F` konfigurace);
-  `-o BatchMode=yes` se jen přidává na konec. Pořadí: proměnná `GIT_SSH_COMMAND` →
-  globální/systémový `core.sshCommand` → `ssh`. Lokální `core.sshCommand` cizího repa se
-  dál nikdy nepoužije. Nová volba `ssh_batch_mode = false` pro wrappery.
-- Typické SSH chyby (neznámý klíč serveru, odmítnutý SSH klíč, nedostupný server) mají
-  srozumitelné české hlášky s postupem při klonu, testu připojení, `--fetch` i v CLI; původní
-  text gitu zůstává v detailu.
-- Repo cizího vlastníka (git: „detected dubious ownership“) už nevyrábí řadu chyb: nespustí
-  se v něm žádný další příkaz gitu a skóre se nepočítá (`–`, skupina NELZE ZKONTROLOVAT).
+### Fixed
+- Git respects the global/system `core.sshCommand` (custom key, `-F` configuration);
+  `-o BatchMode=yes` is only appended at the end. Order: the `GIT_SSH_COMMAND` variable →
+  global/system `core.sshCommand` → `ssh`. The local `core.sshCommand` of a foreign repo is
+  still never used. New option `ssh_batch_mode = false` for wrappers.
+- Typical SSH errors (unknown server key, rejected SSH key, unreachable server) have
+  clear Czech messages with steps for clone, connection test, `--fetch` and in the CLI; the original
+  git text stays in the details.
+- A repo owned by someone else (git: "detected dubious ownership") no longer produces a series of errors: no
+  further git command runs in it and the score is not computed (`–`, group CANNOT BE CHECKED).
 
-### Přidáno
-- Kontrola `unsafe-ownership` (LOW) s postupem `git config --global --add safe.directory
-  <cesta>` – repo-doctor sám `safe.directory` nikdy nenastavuje.
-- Test připojení hostingu při `clone_protocol = "ssh"` ověří i SSH (`git ls-remote`).
-- JSON report: `score` může být `null`, nové pole `untrusted_owner`, pásmo `unchecked`.
+### Added
+- `unsafe-ownership` check (LOW) with the steps `git config --global --add safe.directory
+  <path>` – repo-doctor itself never sets `safe.directory`.
+- The hosting connection test with `clone_protocol = "ssh"` also verifies SSH (`git ls-remote`).
+- JSON report: `score` can be `null`, new field `untrusted_owner`, band `unchecked`.
 
 ## [0.1.1] – 2026-10-01
 
-### Změněno
-- Otisk tajemství je scrypt s pevnou solí (v2) – **allowlist položky pro tajemství je nutné
-  přegenerovat** (`repo-doctor scan . --offline --report json --only secrets-history`). (#8)
-- Klávesy průvodce a formulářových dialogů jsou v registru zkratek (`wizard_finish`,
-  `wizard_add_forge`, `dialog_save`) – jdou přemapovat a jsou v nápovědě. (#2)
-- JSON report obsahuje `finding.data`, tep je na jednom řádku; MD/HTML ukazují místní čas se zónou. (#6)
+### Changed
+- The secret fingerprint is scrypt with a fixed salt (v2) – **allowlist entries for secrets must be
+  regenerated** (`repo-doctor scan . --offline --report json --only secrets-history`). (#8)
+- Wizard and form dialog keys are in the shortcut registry (`wizard_finish`,
+  `wizard_add_forge`, `dialog_save`) – they can be remapped and are in Help. (#2)
+- The JSON report contains `finding.data`, the pulse is on one line; MD/HTML show local time with the zone. (#6)
 
-### Opraveno
-- Enter v poli ukládá ve všech formulářových dialozích. (#3)
-- Sloupce triáže se přizpůsobí místu v panelu při zapnutém levém panelu. (#4)
-- Léčba zobrazuje celé dvouřádkové položky předpisu a na repu se změnami nic nepředvybírá. (#5)
-- Lokální/neregistrové balíčky (poetry directory/git, npm `file:`/`link:`) se neposílají na OSV. (#7)
-- Timeout `token_cmd` ukončí celou skupinu procesů. (#9)
+### Fixed
+- Enter in a field saves in all form dialogs. (#3)
+- Triage columns adapt to the space in the panel when the left panel is enabled. (#4)
+- Treatment shows complete two-line prescription items and preselects nothing on a repo with changes. (#5)
+- Local/non-registry packages (poetry directory/git, npm `file:`/`link:`) are not sent to OSV. (#7)
+- A `token_cmd` timeout terminates the whole process group. (#9)
 
 ## [0.1.0] – 2026-10-01
 
-### Přidáno
-- TUI (Textual) v konceptu „Triáž“: přehled s pásmy a tepem, karta repa s diagnózou,
-  léčba s diffem a potvrzením, složky, hostingy, vzdálená repa, nastavení, export,
-  nápověda, průvodce prvním spuštěním a příkazová paleta; světlé i tmavé téma.
-- 30 kontrol v kategoriích Bezpečnost, Údržba, Stav gitu a Hosting.
-- Automatické opravy (`.gitignore`, citlivé soubory, licence, pre-commit, CI, README,
-  `.dockerignore`) do nové větve `repo-doctor/fixes-<datum>` bez dotyku pracovního stromu.
-- Hostingy GitHub (vč. Enterprise), Gitea/Forgejo a GitLab jen pro čtení; tokeny z klíčenky,
-  proměnné prostředí nebo příkazu.
-- Reporty Markdown, JSON (schéma v1) a samostatné HTML; CLI `scan`, `explain`, `checks`,
+### Added
+- TUI (Textual) in the "Triage" concept: Overview with bands and pulse, repo card with diagnosis,
+  treatment with diff and confirmation, folders, hostings, remote repos, settings, export,
+  help, first-run wizard and command palette; light and dark theme.
+- 30 checks in the categories Security, Maintenance, Git state and Hosting.
+- Automatic fixes (`.gitignore`, sensitive files, licenses, pre-commit, CI, README,
+  `.dockerignore`) into a new branch `repo-doctor/fixes-<date>` without touching the working tree.
+- Read-only hostings GitHub (incl. Enterprise), Gitea/Forgejo and GitLab; tokens from the keyring,
+  an environment variable or a command.
+- Markdown, JSON (schema v1) and standalone HTML reports; CLI `scan`, `explain`, `checks`,
   `forges test`, `config path|validate`.
-- Přemapování zkratek v `[keys]` s kontrolou kolizí.
+- Shortcut remapping in `[keys]` with collision checking.

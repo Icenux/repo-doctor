@@ -1,13 +1,14 @@
-"""Aktualizace zranitelných závislostí v lockfilech (oprava `deps-vulnerable`, #71).
+"""Upgrade vulnerable dependencies in lockfiles (fix for `deps-vulnerable`, #71).
 
-repo-doctor funguje hned po instalaci, bez dalších nástrojů: lockfile přepíše sám, čistě v Pythonu,
-a verze, hashe a odkazy bere z metadat registru (PyPI, npm). Žádný `uv`, `npm` ani jiný program
-se nespouští (hlídá `tests/test_no_external_tools.py`).
+repo-doctor works right after installation, without other tools: it rewrites the lockfile itself,
+in pure Python, taking versions, hashes and URLs from registry metadata (PyPI, npm). No `uv`, `npm`
+or other program is run (guarded by `tests/test_no_external_tools.py`).
 
-Přepis je záměrně opatrný: změní jen verzi jedné závislosti a odmítne všechno, kde by bylo nutné
-znovu řešit strom závislostí (jiné závislosti nové verze, omezení dalších balíčků, neobvyklý
-formát, soukromý registr…). Odmítnutí nese důvod pro uživatele. Formát výstupu se u `uv.lock`
-ověřuje proti staré verzi téhož balíčku, takže se nikdy nezapíše něco, co neumíme zreprodukovat.
+The rewrite is deliberately cautious: it changes only the version of one dependency and refuses
+anything that would require re-resolving the dependency tree (different dependencies of the new
+version, constraints from other packages, unusual format, private registry…). A refusal carries a
+reason for the user. For `uv.lock` the output format is verified against the old version of the
+same package, so nothing we cannot reproduce is ever written.
 """
 
 from __future__ import annotations
@@ -20,12 +21,11 @@ from typing import Any, Protocol
 
 from repo_doctor.gitwrap import Git
 from repo_doctor.httpclient import HttpClient, HttpError
-from repo_doctor.i18n import _
 
 PYPI_URL = "https://pypi.org/pypi/{name}/{version}/json"
 NPM_URL = "https://registry.npmjs.org/{name}/{version}"
 
-# lockfile → ekosystém
+# lockfile → ecosystem
 SUPPORTED: dict[str, str] = {"uv.lock": "PyPI", "package-lock.json": "npm"}
 
 _NAME = re.compile(r"^@?[A-Za-z0-9][A-Za-z0-9._~/-]*$")
@@ -33,11 +33,11 @@ _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+!_~-]*$")
 
 
 class Refused(Exception):
-    """Lockfile nejde bezpečně přepsat; zpráva je důvod pro uživatele."""
+    """The lockfile cannot be rewritten safely; the message is the reason for the user."""
 
 
 class RegistryError(Exception):
-    """Registr neodpověděl (síť, neexistující verze)."""
+    """The registry did not respond (network, nonexistent version)."""
 
 
 class Registry(Protocol):
@@ -47,7 +47,7 @@ class Registry(Protocol):
 
 
 class HttpRegistry:
-    """Metadata verzí z veřejných registrů (sdílí cache a síťová pravidla s ostatními kontrolami)."""
+    """Version metadata from public registries (shares the cache and network rules with the other checks)."""
 
     def __init__(self, ttl: float = 900) -> None:
         self.ttl = ttl
@@ -62,7 +62,7 @@ class HttpRegistry:
         except HttpError as err:
             raise RegistryError(str(err)) from err
         if not isinstance(body, dict):
-            raise RegistryError(_("neočekávaná odpověď registru"))
+            raise RegistryError("unexpected registry response")
         return body
 
     def pypi_version(self, name: str, version: str) -> dict[str, Any]:
@@ -74,10 +74,10 @@ class HttpRegistry:
 
 @dataclass(frozen=True)
 class Target:
-    """Zranitelná závislost a verze, ve které je opravená."""
+    """A vulnerable dependency and the version in which it is fixed."""
 
     name: str
-    version: str  # současná (zranitelná)
+    version: str  # current (vulnerable)
     fixed_in: str
 
 
@@ -85,9 +85,9 @@ class Target:
 class LockUpdate:
     path: str
     old: str
-    content: str | None = None  # nový lockfile; None = nic se nezměnilo / selhalo
-    upgraded: dict[str, tuple[str, str]] = field(default_factory=dict)  # název → (stará, nová)
-    unresolved: list[tuple[str, str]] = field(default_factory=list)  # (závislost, důvod)
+    content: str | None = None  # new lockfile; None = nothing changed / failed
+    upgraded: dict[str, tuple[str, str]] = field(default_factory=dict)  # name → (old, new)
+    unresolved: list[tuple[str, str]] = field(default_factory=list)  # (dependency, reason)
     error: str | None = None
 
 
@@ -107,7 +107,7 @@ def update_lock(
     *,
     registry: Registry | None = None,
 ) -> LockUpdate:
-    """Aktualizuje lockfile na verze s opravou. Čte jen z gitu a z registru, nic v repu nemění."""
+    """Upgrade the lockfile to fixed versions. Reads only from git and the registry, changes nothing in the repo."""
     from repo_doctor.lockfiles import npm, pypi
 
     raw = git.show_file(head, lock_path)
@@ -115,21 +115,21 @@ def update_lock(
     update = LockUpdate(path=lock_path, old=old)
     eco = SUPPORTED.get(PurePosixPath(lock_path).name)
     if raw is None or eco is None:
-        update.error = _("lockfile nejde zpracovat")
+        update.error = "the lockfile cannot be processed"
         return update
     registry = registry or HttpRegistry()
     text = old
     for t in targets:
         label = f"{t.name} {t.version}"
         if not valid_target(t.name, t.fixed_in):
-            update.unresolved.append((label, _("neplatný název nebo verze")))
+            update.unresolved.append((label, "invalid name or version"))
             continue
         try:
             text, new = (npm.update if eco == "npm" else pypi.update)(text, t, registry)
         except Refused as why:
             update.unresolved.append((label, str(why)))
         except RegistryError as err:
-            update.unresolved.append((label, _("registr neodpověděl: {err}").format(err=err)))
+            update.unresolved.append((label, f"the registry did not respond: {err}"))
         else:
             update.upgraded[t.name] = (t.version, new)
     if update.upgraded and text != old:

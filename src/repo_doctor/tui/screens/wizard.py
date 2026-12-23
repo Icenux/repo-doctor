@@ -1,4 +1,4 @@
-"""Průvodce prvním spuštěním: složky (s našeptáváním), návrh hloubky a volitelně hosting."""
+"""First-run wizard: folders (with suggestions), a suggested depth and optionally a hosting."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from textual.widgets import Button, DataTable, Input, Label, Static
 from repo_doctor.config import ConfigError, ForgeConfig, RootConfig
 from repo_doctor.discovery import suggest_depth
 from repo_doctor.forges.tokens import TokenError, store_forge_token
-from repo_doctor.i18n import _
 from repo_doctor.paths import absolute_root, expand_path
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import NavMixin, ThreadWorkMixin, deliver
@@ -34,12 +33,12 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
     help_context = "wizard"
     BINDINGS = [
         *bindings("wizard"),
-        Binding("escape", "skip", _("přeskočit")),
+        Binding("escape", "skip", "skip"),
     ]
 
     def __init__(self) -> None:
         super().__init__()
-        self.folders: list[tuple[str, int, int]] = []  # (cesta, navržená hloubka, počet rep)
+        self.folders: list[tuple[str, int, int]] = []  # (path, suggested depth, number of repos)
         self.forges: list[ForgeFormResult] = []
 
     @property
@@ -49,21 +48,17 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
     def compose(self) -> ComposeResult:
         p = self.rd.palette
         with VerticalScroll(classes="page panel form", id="wizard") as page:
-            page.border_title = _(" repo-doctor · první spuštění ")
+            page.border_title = " repo-doctor · first run "
             intro = Text(
-                _(
-                    "Vítej! repo-doctor projde tvoje git repozitáře, najde bezpečnostní a hygienické problémy "
-                ),
+                "Welcome! repo-doctor goes through your git repositories, finds security and hygiene problems ",
                 style=Style(color=p.text),
             )
             intro.append(
-                _(
-                    "a umí bezpečně připravit opravy. Jen čte; cokoli změní nebo odešle, až po tvém potvrzení."
-                ),
+                "and can safely prepare fixes. It only reads; anything it changes or sends happens only after you confirm.",
                 style=Style(color=p.muted),
             )
             yield Static(intro)
-            yield Label(_("1 · Složky s repozitáři (tab doplní cestu, enter přidá)"))
+            yield Label("1 · Folders with repositories (tab completes the path, enter adds)")
             yield PathInput(
                 compact=True,
                 placeholder="~/projekty",
@@ -73,35 +68,35 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
             )
             yield Static("", classes="error", id="path-error")
             yield DataTable(id="folders", cursor_type="row")
-            yield Label(_("2 · Hloubka prohledávání (návrh podle nalezených rep)"))
+            yield Label("2 · Search depth (suggested from repos found)")
             yield Input(compact=True, value="3", validators=[IntRange(0, 12)], id="depth")
-            yield Label(_("3 · Git hosting (volitelné) – připojení jen pro čtení"))
+            yield Label("3 · Git hosting (optional) – read-only connection")
             with Horizontal(classes="row"):
                 yield Button(
-                    _("Přidat hosting…  ({key})").format(key=self.rd.key("wizard_add_forge")),
+                    "Add hosting…  ({key})".format(key=self.rd.key("wizard_add_forge")),
                     id="add-forge",
                 )
             yield Static("", id="forge-list", classes="hint")
             with Horizontal(classes="row"):
                 yield Button(
-                    _("Uložit a skenovat  ({key})").format(key=self.rd.key("wizard_finish")),
+                    "Save and scan  ({key})".format(key=self.rd.key("wizard_finish")),
                     id="finish",
                     variant="primary",
                 )
-                yield Button(_("Přeskočit  (esc)"), id="skip")
+                yield Button("Skip  (esc)", id="skip")
             yield Static("", classes="error", id="wizard-error")
         yield KeyBar(
             [
-                ("enter", _("přidat složku")),
+                ("enter", "add folder"),
                 "wizard_finish",
                 "wizard_add_forge",
-                ("esc", _("přeskočit")),
+                ("esc", "skip"),
             ]
         )
 
     def on_mount(self) -> None:
         self.query_one("#folders", DataTable).add_columns(
-            _("složka"), _("repozitářů"), _("navržená hloubka")
+            "folder", "repositories", "suggested depth"
         )
         self.query_one("#path", Input).focus()
 
@@ -114,9 +109,9 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
             err.update("; ".join(res.failure_descriptions))
             return
         if any(f[0] == value for f in self.folders):
-            err.update(_("Složka už je v seznamu."))
+            err.update("The folder is already in the list.")
             return
-        err.update(_("zjišťuji repozitáře…"))
+        err.update("looking for repositories…")
         self.probe(value)
         event.input.value = ""
 
@@ -132,9 +127,7 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
         suggestion = max(f[1] for f in self.folders)
         self.query_one("#depth", Input).value = str(suggestion)
         self.query_one("#path-error", Static).update(
-            ""
-            if count
-            else _("V {value} zatím nejsou žádná repa (do hloubky 5).").format(value=value)
+            "" if count else f"There are no repos in {value} yet (to depth 5)."
         )
 
     def action_add_forge(self) -> None:
@@ -144,8 +137,7 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
             if result is not None:
                 self.forges.append(result)
                 self.query_one("#forge-list", Static).update(
-                    _("přidáno: ")
-                    + ", ".join(f"{f.config.name} ({f.config.type})" for f in self.forges)
+                    "added: " + ", ".join(f"{f.config.name} ({f.config.type})" for f in self.forges)
                 )
 
         self.app.push_screen(ForgeDialog(None, names, offer_http_allow=True), done)
@@ -166,12 +158,12 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
         err = self.query_one("#wizard-error", Static)
         pending = self.query_one("#path", Input).value.strip()
         if not self.folders and not pending:
-            err.update(_("Přidej aspoň jednu složku (nebo přeskoč průvodce klávesou esc)."))
+            err.update("Add at least one folder (or skip the wizard with esc).")
             return
         depth_in = self.query_one("#depth", Input)
         res = depth_in.validate(depth_in.value)
         if res is not None and not res.is_valid:
-            err.update(_("Hloubka: ") + "; ".join(res.failure_descriptions))
+            err.update("Depth: " + "; ".join(res.failure_descriptions))
             return
         depth = int(depth_in.value)
         paths = [f[0] for f in self.folders]
@@ -205,11 +197,7 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
             return
         self.rd.config_changed(config)
         self.app.pop_screen()
-        self.notify(
-            _("Uloženo do {home_path}. Spouštím první sken…").format(
-                home_path=home_path(str(store.path))
-            )
-        )
+        self.notify(f"Saved to {home_path(str(store.path))}. Starting the first scan…")
         self.rd.start_scan()
 
     def action_skip(self) -> None:
@@ -222,11 +210,9 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
 
             self.app.push_screen(
                 ConfirmDialog(
-                    _("Přeskočit průvodce"),
-                    _(
-                        "\nZahodit {pending} přidaných položek (složky, hostingy)?\nUložit je můžeš klávesou ctrl+s.\n"
-                    ).format(pending=pending),
-                    confirm_label=_("Zahodit"),
+                    "Skip the wizard",
+                    f"\nDiscard {pending} added items (folders, hostings)?\nYou can save them with ctrl+s.\n",
+                    confirm_label="Discard",
                     danger=True,
                 ),
                 done,
@@ -243,7 +229,7 @@ class WizardScreen(NavMixin, ThreadWorkMixin, Screen[None]):
         self.rd.config_changed(config)
         self.app.pop_screen()
         self.notify(
-            _("Průvodce přeskočen. Složky přidáš na obrazovce Složky ({key}).").format(
+            "Wizard skipped. Add folders on the Folders screen ({key}).".format(
                 key=self.rd.key("screen_folders")
             )
         )

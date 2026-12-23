@@ -1,8 +1,8 @@
-"""Úklid: regenerovatelné složky (node_modules, .venv, target…) a duplicitní klony → koš.
+"""Cleanup: regenerable folders (node_modules, .venv, target…) and duplicate clones → trash.
 
-Nic se nesmaže bez potvrzení (výchozí volba Zrušit); trvalé smazání jen s druhým
-potvrzením. Repa s necommitnutými změnami a celé duplicitní klony vyžadují výslovné
-potvrzení. Jádro (hledání, ověření, koš) je v `repo_doctor.cleanup`.
+Nothing is deleted without confirmation (default choice Cancel); permanent deletion only with a second
+confirmation. Repos with uncommitted changes and whole duplicate clones require explicit
+confirmation. The core (search, verification, trash) is in `repo_doctor.cleanup`.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
-from repo_doctor import czech
+from repo_doctor import words
 from repo_doctor.cleanup import (
     Candidate,
     CleanResult,
@@ -31,7 +31,6 @@ from repo_doctor.cleanup import (
     is_inactive,
     mark_busy,
 )
-from repo_doctor.i18n import _
 from repo_doctor.models import RepoResult
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, deliver
@@ -58,7 +57,7 @@ class Item:
 
     @property
     def label(self) -> str:
-        """`repo/node_modules` místo dlouhé absolutní cesty; celý klon jako `~/…`."""
+        """`repo/node_modules` instead of a long absolute path; a whole clone as `~/…`."""
         c = self.candidate
         if c.kind == "clone" or c.path == c.repo:
             return home_path(str(c.path))
@@ -73,7 +72,7 @@ class CleanupScreen(BaseScreen):
     BINDINGS = [
         *BaseScreen.BINDINGS,
         *[b for b in bindings("cleanup") if b.id != "cleanup_apply"],
-        # Enter by jinak spolkla tabulka (výběr řádku)
+        # otherwise the table would swallow Enter (row selection)
         *[
             Binding(
                 b.key, b.action, b.description, key_display=b.key_display, priority=True, id=b.id
@@ -95,7 +94,7 @@ class CleanupScreen(BaseScreen):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Vertical(classes="page panel") as page:
-            page.border_title = _(" úklid místa ")
+            page.border_title = " disk cleanup "
             yield Static(id="cleanup-note", classes="page-header")
             table: DataTable[str | Text] = DataTable(id="cleanup", cursor_type="row")
             yield table
@@ -108,25 +107,25 @@ class CleanupScreen(BaseScreen):
         cfg = self.rd.config.cleanup
         self.query_one("#cleanup-note", Static).update(
             Text(
-                _(
-                    "Složky ignorované gitem ({join}…), které jde znovu vytvořit. Předvybraná jsou repa neaktivní {inactive_days}+ dní bez změn. Výchozí je koš; trvalé smazání (X) jen po dvojím potvrzení. Nic sledovaného gitem se nemaže."
-                ).format(join=", ".join(cfg.dirs[:6]), inactive_days=cfg.inactive_days),
+                "Folders ignored by git ({join}…) that can be recreated. Repos inactive for {inactive_days}+ days without changes are preselected. Trash is the default; permanent deletion (X) only after double confirmation. Nothing tracked by git is deleted.".format(
+                    join=", ".join(cfg.dirs[:6]), inactive_days=cfg.inactive_days
+                ),
                 style=Style(color=p.muted),
             )
         )
         self.query_one(DataTable).focus()
         cached = self.rd.cleanup_cache
         if cached is not None:
-            # výsledek platí do dalšího skenu, úklidu nebo ručního načtení (#285)
+            # the result is valid until the next scan, cleanup or manual reload (#285)
             self._loaded(cached)
         else:
             self.action_cleanup_refresh()
 
     def _columns(self) -> None:
-        """Hlavička tabulky – vidět je hned, i když se velikosti ještě počítají (#285)."""
+        """Table header – visible right away, even while the sizes are still being computed (#285)."""
         table = self.query_one(DataTable)
         table.clear(columns=True)
-        table.add_columns(" ", "repo", _("složka"), _("velikost"), _("stav"))
+        table.add_columns(" ", "repo", "folder", "size", "status")
 
     def action_cleanup_refresh(self) -> None:
         self.rd.cleanup_cache = None
@@ -140,9 +139,9 @@ class CleanupScreen(BaseScreen):
         return [r for r in self.rd.result.repos if not (r.untrusted_owner or r.hosting_only)]
 
     def _progress(self, done: int, total: int, name: str) -> None:
-        """Průběh počítání velikostí: kolik rep je hotových a které se právě prochází."""
+        """Progress of computing sizes: how many repos are done and which ones are being walked."""
         p = self.rd.palette
-        text = _("Počítám velikosti… {done}/{total}").format(done=done, total=total)
+        text = f"Calculating sizes… {done}/{total}"
         if name:
             text += f" · {name}"
         self.query_one("#cleanup-summary", Static).update(Text(text, style=Style(color=p.muted)))
@@ -175,7 +174,7 @@ class CleanupScreen(BaseScreen):
                 and not item.candidate.busy
             )
         items.sort(key=lambda i: (-i.candidate.size, i.key))
-        # zavřená obrazovka: výsledek si aspoň zapamatuje aplikace pro příští návrat
+        # closed screen: at least the application remembers the result for the next visit
         deliver(self, self._loaded, items, closed=self._remember)
 
     def _remember(self, items: list[Item]) -> None:
@@ -198,17 +197,15 @@ class CleanupScreen(BaseScreen):
                 style=Style(color=p.ok if item.selected else p.muted),
             )
             if c.busy:
-                state = Text(_("běží proces – nelze"), style=Style(color=p.high))
+                state = Text("process running – not possible", style=Style(color=p.high))
             elif c.kind == "clone":
-                state = Text(_("celý duplicitní klon"), style=Style(color=p.med))
+                state = Text("whole duplicate clone", style=Style(color=p.med))
             elif item.dirty:
-                state = Text(
-                    _("~{dirty} necommitnuté").format(dirty=item.dirty), style=Style(color=p.med)
-                )
+                state = Text(f"~{item.dirty} uncommitted", style=Style(color=p.med))
             elif item.inactive:
-                state = Text(_("neaktivní"), style=Style(color=p.ok))
+                state = Text("inactive", style=Style(color=p.ok))
             else:
-                state = Text(_("aktivní"), style=Style(color=p.muted))
+                state = Text("active", style=Style(color=p.muted))
             table.add_row(
                 mark,
                 item.repo_name,
@@ -218,7 +215,7 @@ class CleanupScreen(BaseScreen):
                 key=item.key,
             )
         if not self.items and self.loaded:
-            table.add_row("", Text(_("nic k úklidu"), style=Style(color=p.muted)), "", "", "")
+            table.add_row("", Text("nothing to clean up", style=Style(color=p.muted)), "", "", "")
         if table.row_count:
             table.move_cursor(row=min(row, table.row_count - 1))
         if self.loaded:
@@ -229,13 +226,11 @@ class CleanupScreen(BaseScreen):
         chosen = self.chosen()
         total = sum(i.candidate.size for i in chosen)
         t = Text(
-            _("vybráno {len} · uvolní se {human}").format(len=len(chosen), human=human(total)),
+            f"selected {len(chosen)} · frees {human(total)}",
             style=Style(color=p.text),
         )
         t.append(
-            _("   (vše dohromady {human})").format(
-                human=human(sum(i.candidate.size for i in self.items))
-            ),
+            f"   (all together {human(sum(i.candidate.size for i in self.items))})",
             style=Style(color=p.muted),
         )
         self.query_one("#cleanup-summary", Static).update(t)
@@ -255,7 +250,9 @@ class CleanupScreen(BaseScreen):
         if item is None:
             return
         if item.candidate.busy:
-            self.notify(_("V této složce běží proces – nejde ji smazat."), severity="warning")
+            self.notify(
+                "A process is running in this folder – it cannot be deleted.", severity="warning"
+            )
             return
         item.selected = not item.selected
         self.refresh_table()
@@ -271,29 +268,29 @@ class CleanupScreen(BaseScreen):
         p = self.rd.palette
         body = Text()
         total = sum(i.candidate.size for i in chosen)
-        verb = _("trvale smaže") if permanent else _("přesune do koše")
+        verb = "deletes permanently" if permanent else "moves to trash"
         if permanent:
-            body.append(_("\nTrvalé smazání nejde vrátit.\n"), style=Style(color=p.high, bold=True))
-        body.append(f"\nrepo-doctor {verb} {czech.items(len(chosen))} ({human(total)}):\n")
+            body.append(
+                "\nPermanent deletion cannot be undone.\n", style=Style(color=p.high, bold=True)
+            )
+        body.append(f"\nrepo-doctor {verb} {words.items(len(chosen))} ({human(total)}):\n")
         shown = 5
         for i in chosen[:shown]:
             body.append(f"  • {i.label}  {human(i.candidate.size)}\n", style=Style(color=p.text))
         if len(chosen) > shown:
-            body.append(f"  {czech.more(len(chosen) - shown)}\n", style=Style(color=p.muted))
+            body.append(f"  {words.more(len(chosen) - shown)}\n", style=Style(color=p.muted))
         dirty = sorted({i.repo_name for i in chosen if i.dirty})
         if dirty:
             body.append(
-                _(
-                    "\nRepa s necommitnutými změnami: {join}. Mažou se jen složky ignorované gitem, změny zůstanou.\n"
-                ).format(join=", ".join(dirty)),
+                "\nRepos with uncommitted changes: {join}. Only folders ignored by git are deleted, changes stay.\n".format(
+                    join=", ".join(dirty)
+                ),
                 style=Style(color=p.med),
             )
         clones = [i for i in chosen if i.candidate.kind == "clone"]
         if clones:
             body.append(
-                _(
-                    "\n{len}× celý duplicitní klon. Těsně před smazáním se znovu ověří, že nemá změny, nepushnuté commity, stashe ani vlastní ignorované soubory (.env).\n"
-                ).format(len=len(clones)),
+                f"\n{len(clones)}× whole duplicate clone. Right before deletion it is checked again for changes, unpushed commits, stashes and own ignored files (.env).\n",
                 style=Style(color=p.med),
             )
         return body
@@ -301,20 +298,20 @@ class CleanupScreen(BaseScreen):
     def action_cleanup_apply(self) -> None:
         chosen = self.chosen()
         if not chosen:
-            self.notify(_("Nic není vybráno."), severity="warning")
+            self.notify("Nothing is selected.", severity="warning")
             return
 
         def done(ok: bool | None) -> None:
             if ok:
                 self.do_apply(chosen, False)
             else:
-                self.notify(_("Úklid zrušen – nic se nezměnilo."))
+                self.notify("Cleanup cancelled – nothing changed.")
 
         self.app.push_screen(
             ConfirmDialog(
-                _("Přesunout do koše"),
+                "Move to trash",
                 self._confirm_body(chosen, permanent=False),
-                confirm_label=_("Do koše"),
+                confirm_label="To trash",
             ),
             done,
         )
@@ -322,28 +319,26 @@ class CleanupScreen(BaseScreen):
     def action_cleanup_permanent(self) -> None:
         chosen = self.chosen()
         if not chosen:
-            self.notify(_("Nic není vybráno."), severity="warning")
+            self.notify("Nothing is selected.", severity="warning")
             return
 
         def second(ok: bool | None) -> None:
             if ok:
                 self.do_apply(chosen, True)
             else:
-                self.notify(_("Úklid zrušen – nic se nezměnilo."))
+                self.notify("Cleanup cancelled – nothing changed.")
 
         def first(ok: bool | None) -> None:
             if not ok:
-                self.notify(_("Úklid zrušen – nic se nezměnilo."))
+                self.notify("Cleanup cancelled – nothing changed.")
                 return
             self.app.push_screen(
                 ConfirmDialog(
-                    _("Opravdu trvale smazat?"),
+                    "Really delete permanently?",
                     Text(
-                        _("\nPoslední potvrzení: {items} zmizí bez koše.\n").format(
-                            items=czech.items(len(chosen))
-                        )
+                        f"\nFinal confirmation: {words.items(len(chosen))} will be deleted without the trash.\n"
                     ),
-                    confirm_label=_("Trvale smazat"),
+                    confirm_label="Delete permanently",
                     danger=True,
                 ),
                 second,
@@ -351,9 +346,9 @@ class CleanupScreen(BaseScreen):
 
         self.app.push_screen(
             ConfirmDialog(
-                _("Trvale smazat"),
+                "Delete permanently",
                 self._confirm_body(chosen, permanent=True),
-                confirm_label=_("Pokračovat"),
+                confirm_label="Continue",
                 danger=True,
             ),
             first,
@@ -365,7 +360,9 @@ class CleanupScreen(BaseScreen):
         deliver(self, self._applied, result, permanent, closed=self._applied_closed)
 
     def _applied_closed(self, result: CleanResult, permanent: bool) -> None:
-        self.rd.cleanup_cache = None  # složky se mezitím smazaly – příště spočítat znovu
+        self.rd.cleanup_cache = (
+            None  # the folders were deleted in the meantime – compute again next time
+        )
         self._report_applied(result, permanent)
 
     def _applied(self, result: CleanResult, permanent: bool) -> None:
@@ -376,16 +373,14 @@ class CleanupScreen(BaseScreen):
         self.refresh_table()
 
     def _report_applied(self, result: CleanResult, permanent: bool) -> None:
-        """Výsledek úklidu – oznámí se i po zavření obrazovky."""
-        where = _("Trvale smazáno") if permanent else _("Přesunuto do koše")
-        msg = _("{where}: {items}, uvolněno {human}.").format(
-            where=where, items=czech.items(len(result.removed)), human=human(result.freed)
-        )
+        """Cleanup result – announced even after the screen is closed."""
+        where = "Permanently deleted" if permanent else "Moved to trash"
+        msg = f"{where}: {words.items(len(result.removed))}, freed {human(result.freed)}."
         for path, reason in result.skipped[:5]:
             msg += f"\n! {home_path(str(path))}: {reason}"
         self.notify(
             msg,
-            title=_("Úklid hotový"),
+            title="Cleanup done",
             timeout=12,
             severity="warning" if result.skipped else "information",
         )

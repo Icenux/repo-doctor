@@ -1,4 +1,4 @@
-"""Konfigurace: pydantic modely + načítání/ukládání přes tomlkit (zachová komentáře)."""
+"""Configuration: pydantic models + loading/saving via tomlkit (keeps comments)."""
 
 from __future__ import annotations
 
@@ -14,17 +14,16 @@ from tomlkit.items import AoT, Table
 from tomlkit.toml_document import TOMLDocument
 
 from repo_doctor import paths
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Severity
 
 ForgeType = Literal["github", "gitea", "forgejo", "gitlab"]
 TokenSource = Literal["keyring", "file", "env", "cmd", "none"]
 LicenseId = Literal["MIT", "ISC", "BSD-2-Clause", "Unlicense"]
-# Proč je nález skrytý (#257); starší záznamy allowlistu druh nemají (None).
+# Why a finding is hidden (#257); older allowlist entries have no kind (None).
 AllowKind = Literal["false_positive", "accepted_risk", "test_data"]
 ALLOW_KINDS: tuple[AllowKind, ...] = ("false_positive", "accepted_risk", "test_data")
 
-# Název platformy, jak ho uživatel zná (sloupec HOSTING, levý panel).
+# Platform name as the user knows it (HOSTING column, left panel).
 FORGE_TYPE_LABELS: dict[str, str] = {
     "github": "GitHub",
     "gitea": "Gitea",
@@ -39,7 +38,7 @@ DEFAULT_FORGE_URLS: dict[str, str] = {
 
 
 class ConfigError(Exception):
-    """Neplatná konfigurace – zpráva je určená přímo uživateli."""
+    """Invalid configuration – the message is meant for the user directly."""
 
 
 class _Model(BaseModel):
@@ -57,7 +56,7 @@ class RootConfig(_Model):
     @classmethod
     def _path_not_empty(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError(_("cesta nesmí být prázdná"))
+            raise ValueError("the path must not be empty")
         return value.strip()
 
     @property
@@ -78,7 +77,7 @@ class ForgeConfig(_Model):
     ca_bundle: str | None = None
     clone_protocol: Literal["ssh", "https"] = "ssh"
     enabled: bool = True
-    # Sken i rep, která jsou jen na hostingu (kopie v mezipaměti, viz `repo_doctor.mirrors`).
+    # Also scan repositories that exist only on the hosting (cached copies, see `repo_doctor.mirrors`).
     scan_remote: bool = True
     scan_forks: bool = False
     scan_max_mb: int = Field(default=500, ge=1, le=100_000)
@@ -90,9 +89,7 @@ class ForgeConfig(_Model):
             for key in ("token", "password", "api_key", "secret"):
                 if key in data:
                     raise ValueError(
-                        _(
-                            'klíč `{key}` není povolený: token nepatří do config.toml jako prostý text. Použij token_env, token_cmd, token_source = "keyring" nebo "file".'
-                        ).format(key=key)
+                        f'key `{key}` is not allowed: a token does not belong in config.toml as plain text. Use token_env, token_cmd, token_source = "keyring" or "file".'
                     )
         return data
 
@@ -103,9 +100,9 @@ class ForgeConfig(_Model):
             return None
         value = value.strip().rstrip("/")
         if not value.startswith(("http://", "https://")):
-            raise ValueError(_("URL instance musí začínat http:// nebo https://"))
+            raise ValueError("The instance URL must start with http:// or https://")
         if "@" in value.split("//", 1)[1].split("/", 1)[0]:
-            raise ValueError(_("URL nesmí obsahovat přihlašovací údaje"))
+            raise ValueError("The URL must not contain credentials")
         return value
 
     @model_validator(mode="after")
@@ -118,11 +115,11 @@ class ForgeConfig(_Model):
             else:
                 self.token_source = "none"
         if self.token_source == "env" and not self.token_env:
-            raise ValueError(_('token_source = "env" vyžaduje token_env (název proměnné)'))
+            raise ValueError('token_source = "env" requires token_env (the variable name)')
         if self.token_source == "cmd" and not self.token_cmd:
-            raise ValueError(_('token_source = "cmd" vyžaduje token_cmd'))
+            raise ValueError('token_source = "cmd" requires token_cmd')
         if self.type in ("gitea", "forgejo") and not self.url:
-            raise ValueError(_("hosting typu {type} vyžaduje url instance").format(type=self.type))
+            raise ValueError(f"a hosting of type {self.type} requires an instance url")
         return self
 
     @property
@@ -147,7 +144,7 @@ class LimitsConfig(_Model):
     history_size: int = Field(default=30, ge=1, le=1000)
     http_cache_minutes: int = Field(default=15, ge=0)
     registry_cache_hours: int = Field(default=24, ge=0)
-    max_file_kb: int = Field(default=1024, gt=0)  # větší soubory skener tajemství přeskočí
+    max_file_kb: int = Field(default=1024, gt=0)  # the secret scanner skips larger files
 
 
 class AllowEntry(_Model):
@@ -158,22 +155,21 @@ class AllowEntry(_Model):
     kind: AllowKind | None = None
 
 
-# Klíče `[ui]` zrušené v #89 (jediné téma, levý panel bez přepínače); ve starých configech
-# se tiše zahodí, aby se kvůli nim aplikace nezastavila.
-_REMOVED_UI_KEYS = ("theme", "show_sidebar")
+# `[ui]` keys removed in #89 (single theme, left panel without a toggle) and `language`
+# (deprecated no-op: the application is English only); old configs may still contain them,
+# so they are silently dropped instead of stopping the application.
+_REMOVED_UI_KEYS = ("theme", "show_sidebar", "language")
 
 
 class UIConfig(_Model):
     editor: str | None = None
     group_by: Literal["triage", "root", "forge", "remote"] = "triage"
-    # true = TUI po spuštění rovnou skenuje (jinak ukáže poslední uložený výsledek)
+    # true = the TUI scans right after start (otherwise it shows the last saved result)
     scan_on_start: bool = False
-    # jazyk rozhraní: auto = podle LANG / LC_ALL (cs_* → čeština, jinak angličtina)
-    language: Literal["auto", "cs", "en"] = "auto"
-    # náhled vybraného repa pod seznamem na Dashboardu (#285); přepíná ho klávesa v
+    # preview of the selected repo below the list on the Dashboard (#285); toggled by the v key
     show_preview: bool = True
-    # ignorovaná repa (#299, cesty jako ve výsledku skenu): na Dashboardu šedě ve skupině
-    # IGNOROVANÁ. Jen vzhled – skenují se dál (vynechat ze skenu = `ignore_repos`)
+    # ignored repos (#299, paths as in the scan result): greyed out on the Dashboard in the
+    # IGNORED group. Display only – they are still scanned (to skip scanning = `ignore_repos`)
     ignored_repos: list[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
@@ -185,7 +181,7 @@ class UIConfig(_Model):
 
 
 class CIConfig(_Model):
-    # Vlastníci akcí, které kontrola ci-security nemusí mít připnuté na SHA (např. tvůj účet).
+    # Owners of actions that the ci-security check does not require pinned to a SHA (e.g. your account).
     trusted_action_owners: list[str] = Field(default_factory=list)
 
 
@@ -193,23 +189,23 @@ MergeMethod = Literal["auto", "merge", "squash", "rebase"]
 
 
 class PublishConfig(_Model):
-    """Odeslání oprav: push větve, PR/MR a merge. Jen v globální konfiguraci."""
+    """Sending fixes: branch push, PR/MR and merge. Global configuration only."""
 
-    # `auto` = první povolená metoda repa v pořadí merge → squash → rebase
+    # `auto` = the first method the repo allows, in the order merge → squash → rebase
     merge_method: MergeMethod = "auto"
-    # remote pro push; prázdné = remote výchozí větve, jinak `origin`, jinak jediný remote
+    # remote to push to; empty = remote of the default branch, else `origin`, else the only remote
     remote: str | None = None
 
     @field_validator("remote")
     @classmethod
     def _remote_name(cls, value: str | None) -> str | None:
         if value is not None and not re.fullmatch(r"[A-Za-z0-9_.][A-Za-z0-9_.\-]*", value):
-            raise ValueError(_("neplatný název remotu"))
+            raise ValueError("invalid remote name")
         return value
 
 
 class CleanupConfig(_Model):
-    # Regenerovatelné složky (jen ignorované gitem), které nabízí úklid a kontrola disk-usage.
+    # Regenerable folders (only when ignored by git) offered by cleanup and the disk-usage check.
     dirs: list[str] = Field(
         default_factory=lambda: [
             "node_modules", ".venv", "venv", "target", "dist", "build", ".next", "__pycache__",
@@ -224,25 +220,23 @@ class CleanupConfig(_Model):
     def _plain_names(cls, value: list[str]) -> list[str]:
         for name in value:
             if not name or "/" in name or name in (".", "..", ".git"):
-                raise ValueError(
-                    _("{name!r}: jen název složky (bez cesty, ne .git)").format(name=name)
-                )
+                raise ValueError(f"{name!r}: a folder name only (no path, not .git)")
         return value
 
 
 class NotifyConfig(_Model):
-    """Kanály upozornění plánovaného skenu. Token ntfy jako u hostingů (env, příkaz, klíčenka)."""
+    """Notification channels of the scheduled scan. The ntfy token works as for hostings (env, command, keyring)."""
 
-    desktop: bool = True  # notify-send, jen když běží grafická relace
-    ntfy_url: str | None = None  # https://ntfy.sh/moje-tema (http jen pro allow_http_hosts)
+    desktop: bool = True  # notify-send, only when a graphical session is running
+    ntfy_url: str | None = None  # https://ntfy.sh/my-topic (http only for allow_http_hosts)
     token_source: TokenSource | None = None
     token_env: str | None = None
     token_cmd: str | None = None
-    email: str | None = None  # jen přes lokální sendmail
+    email: str | None = None  # only via the local sendmail
 
     @property
     def name(self) -> str:
-        return "notify-ntfy"  # klíč v klíčence
+        return "notify-ntfy"  # key in the keyring
 
     @field_validator("ntfy_url")
     @classmethod
@@ -254,7 +248,7 @@ class NotifyConfig(_Model):
             not value.startswith(("https://", "http://"))
             or "@" in value.split("//", 1)[1].split("/", 1)[0]
         ):
-            raise ValueError(_("ntfy_url musí být https:// URL tématu bez přihlašovacích údajů"))
+            raise ValueError("ntfy_url must be an https:// topic URL without credentials")
         return value
 
     @field_validator("email")
@@ -263,7 +257,7 @@ class NotifyConfig(_Model):
         if value is None or not value.strip():
             return None
         if not re.fullmatch(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+", value.strip()):
-            raise ValueError(_("email musí být jedna adresa"))
+            raise ValueError("email must be a single address")
         return value.strip()
 
     @model_validator(mode="after")
@@ -274,26 +268,26 @@ class NotifyConfig(_Model):
 
 
 class ScheduleConfig(_Model):
-    fetch: bool = False  # plánovaný sken s `git fetch` (jinak jen lokální stav)
+    fetch: bool = False  # scheduled scan with `git fetch` (otherwise local state only)
 
 
-# Zápisy, které MCP server smí nabídnout (každý se zapíná zvlášť; výchozí je jen čtení).
+# Writes the MCP server may offer (each is enabled separately; the default is read-only).
 MCPWrite = Literal["fix_branch", "allowlist", "sync", "publish"]
 MCP_WRITES: tuple[MCPWrite, ...] = ("fix_branch", "allowlist", "sync", "publish")
 
 
 class MCPConfig(_Model):
-    # false (výchozí) = MCP server skenuje jen offline; true = i síťové kontroly (OSV, hostingy)
+    # false (default) = the MCP server scans offline only; true = also network checks (OSV, hostings)
     network: bool = False
-    # true (výchozí) = nástroje vidí a skenují jen repa pod sledovanými složkami
+    # true (default) = tools see and scan only repos under the watched folders
     restrict_to_roots: bool = True
-    # povolené zápisové nástroje; prázdné = server je jen pro čtení. Zápisy platí vždy
-    # jen pro repa pod sledovanými složkami, i když je restrict_to_roots vypnuté.
+    # allowed write tools; empty = the server is read-only. Writes always apply only
+    # to repos under the watched folders, even when restrict_to_roots is off.
     writes: list[MCPWrite] = Field(default_factory=list)
 
 
 class UpdatesConfig(_Model):
-    # true = TUI jednou denně zjistí na GitHub Releases, zda vyšla nová verze (ne v offline režimu)
+    # true = once a day the TUI checks GitHub Releases for a new version (not in offline mode)
     check: bool = True
 
 
@@ -308,20 +302,20 @@ class Config(_Model):
     ignore_repos: list[str] = Field(default_factory=list)
     license: LicenseId = "MIT"
     templates_dir: str | None = None
-    # false = nepřipojovat `-o BatchMode=yes` (pro wrapper v core.sshCommand, který argumenty nepředá)
+    # false = do not add `-o BatchMode=yes` (for a wrapper in core.sshCommand that does not pass arguments on)
     ssh_batch_mode: bool = True
-    # Gitleaks hlásí i zjevně vymyšlené hodnoty (řady abcdef…/123456…, zkrácené příklady). Vestavěný
-    # skener je zahazuje vždy (jeho pravidla je za tajemství nepovažují); tahle volba mění jen
-    # nálezy gitleaksu (počet viz report).
-    # Jen globálně – `.repo-doctor.toml` cizího repa si nálezy skrýt nemůže.
+    # Gitleaks also reports obviously made-up values (abcdef…/123456… runs, shortened examples). The
+    # built-in scanner always drops them (its rules do not treat them as secrets); this option only
+    # affects gitleaks findings (the count is in the report).
+    # Global only – a foreign repo's `.repo-doctor.toml` cannot hide findings.
     hide_fake_secrets: bool = True
-    # Hosty, pro které je povolený nešifrovaný http (např. Forgejo za Tailscale). Jen v globální
-    # konfiguraci – `.repo-doctor.toml` cizího repa si http povolit nemůže.
+    # Hosts for which unencrypted http is allowed (e.g. Forgejo behind Tailscale). Global
+    # configuration only – a foreign repo's `.repo-doctor.toml` cannot allow http.
     allow_http_hosts: list[str] = Field(default_factory=list)
-    # Tvoje e-maily navíc ke `git config --global user.email` (kontrola email-exposure).
+    # Your e-mail addresses in addition to `git config --global user.email` (email-exposure check).
     my_emails: list[str] = Field(default_factory=list)
-    # Tvoje výrazy (jméno, login, názvy strojů a serverů…) pro kontrolu personal-data. Jen
-    # v globální konfiguraci – `.repo-doctor.toml` je nezná (seznam by jinak skončil v repu).
+    # Your terms (name, login, machine and server names…) for the personal-data check. Global
+    # configuration only – `.repo-doctor.toml` does not know them (the list would end up in the repo).
     my_terms: list[str] = Field(default_factory=list)
     ui: UIConfig = Field(default_factory=UIConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
@@ -347,13 +341,13 @@ class Config(_Model):
 
             if not HttpHostPolicy(self.allow_http_hosts).allows_http_url(url):
                 raise ValueError(
-                    _("notify.ntfy_url přes http:// je povolená jen pro host z allow_http_hosts")
+                    "notify.ntfy_url over http:// is only allowed for a host from allow_http_hosts"
                 )
         names = [f.name for f in self.forges]
         dupes = {n for n in names if names.count(n) > 1}
         if dupes:
             raise ValueError(
-                _("duplicitní názvy hostingů: {names}").format(names=", ".join(sorted(dupes)))
+                "duplicate hosting names: {names}".format(names=", ".join(sorted(dupes)))
             )
         return self
 
@@ -361,11 +355,11 @@ class Config(_Model):
         return next((f for f in self.forges if f.name == name), None)
 
     def forge_labels(self) -> dict[str, str]:
-        """Název hostingu z konfigurace → popisek pro uživatele.
+        """Hosting name from the configuration → label for the user.
 
-        Popiskem je název platformy (GitHub, Forgejo…), aby uživatel nemusel luštit vlastní
-        zkratky. Je-li připojeno víc hostingů stejného typu, zůstane jejich název z konfigurace,
-        jinak by je nešlo rozlišit.
+        The label is the platform name (GitHub, Forgejo…), so the user does not have to decode
+        their own abbreviations. If several hostings of the same type are connected, their
+        configured names stay, otherwise they could not be told apart.
         """
         types = [f.type for f in self.forges]
         return {
@@ -375,7 +369,7 @@ class Config(_Model):
 
 
 class RepoOverrides(_Model):
-    """`.repo-doctor.toml` v repozitáři – přepisuje globální nastavení pro dané repo."""
+    """`.repo-doctor.toml` in a repository – overrides the global settings for that repo."""
 
     checks: ChecksConfig | None = None
     limits: dict[str, Any] | None = None
@@ -385,9 +379,9 @@ class RepoOverrides(_Model):
 
 
 def format_validation_error(err: ValidationError, source: str) -> str:
-    lines = [_("Neplatná konfigurace ({source}):").format(source=source)]
+    lines = [f"Invalid configuration ({source}):"]
     for e in err.errors():
-        loc = ".".join(str(p) for p in e["loc"]) or _("(kořen)")
+        loc = ".".join(str(p) for p in e["loc"]) or "(root)"
         msg = str(e["msg"]).removeprefix("Value error, ")
         lines.append(f"  • {loc}: {msg}")
     return "\n".join(lines)
@@ -408,7 +402,7 @@ def load_repo_overrides(repo_path: Path) -> RepoOverrides | None:
         data = tomlkit.parse(file.read_text("utf-8")).unwrap()
         return RepoOverrides.model_validate(data)
     except (ValidationError, tomlkit.exceptions.TOMLKitError, OSError) as err:
-        raise ConfigError(_("Neplatný {file}: {err}").format(file=file, err=err)) from err
+        raise ConfigError(f"Invalid {file}: {err}") from err
 
 
 def effective_for_repo(config: Config, overrides: RepoOverrides | None) -> Config:
@@ -429,24 +423,18 @@ def effective_for_repo(config: Config, overrides: RepoOverrides | None) -> Confi
     return config.model_copy(update=update)
 
 
-DEFAULT_HEADER = N_(
-    """\
-# repo-doctor – konfigurace
-# Dokumentace: README.md, sekce Konfigurace. Tokeny sem nepatří (použij token_env,
-# token_cmd nebo token_source = "keyring").
-"""
-)
+DEFAULT_HEADER = '# repo-doctor – configuration\n# Documentation: README.md, Configuration section. Tokens do not belong here (use token_env,\n# token_cmd or token_source = "keyring").\n'
 
 
 class ConfigStore:
-    """Načítá a ukládá config.toml. Úpravy jdou přes tomlkit dokument, takže komentáře zůstanou."""
+    """Loads and saves config.toml. Edits go through the tomlkit document, so comments are kept."""
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or paths.config_file()
         self.doc: TOMLDocument = tomlkit.document()
         self.config = Config()
-        # podoba souboru při posledním načtení / zápisu: změnu zvenku (editor, MCP server)
-        # aplikace pozná, načte ji a při zápisu ji nepřepíše starou kopií z paměti
+        # state of the file at the last load / write: the application detects an outside change
+        # (editor, MCP server), loads it and does not overwrite it with a stale in-memory copy
         self._stamp: tuple[int, int, int] | None = None
 
     def _disk_stamp(self) -> tuple[int, int, int] | None:
@@ -458,13 +446,13 @@ class ConfigStore:
 
     @property
     def changed_on_disk(self) -> bool:
-        """Soubor se od posledního načtení nebo zápisu změnil (nebo vznikl či zmizel)."""
+        """The file changed since the last load or write (or was created or removed)."""
         return self._disk_stamp() != self._stamp
 
     def reload_if_changed(self) -> Config | None:
-        """Načte soubor znovu, pokud ho mezitím změnil někdo jiný; jinak None.
+        """Load the file again if someone else changed it meanwhile; otherwise None.
 
-        Neplatný soubor vyhodí ConfigError a dosavadní konfigurace v paměti zůstane."""
+        An invalid file raises ConfigError and the current in-memory configuration stays."""
         if not self.changed_on_disk:
             return None
         return self.load()
@@ -476,7 +464,7 @@ class ConfigStore:
     def load(self) -> Config:
         stamp = self._disk_stamp()
         if not self.exists:
-            self.doc = tomlkit.parse(_(DEFAULT_HEADER))
+            self.doc = tomlkit.parse(DEFAULT_HEADER)
             self.config = Config()
             self._stamp = stamp
             return self.config
@@ -484,20 +472,18 @@ class ConfigStore:
             text = self.path.read_text("utf-8")
             doc = tomlkit.parse(text)
         except (OSError, tomlkit.exceptions.TOMLKitError) as err:
-            raise ConfigError(
-                _("Nelze načíst {path}: {err}").format(path=self.path, err=err)
-            ) from err
+            raise ConfigError(f"Cannot load {self.path}: {err}") from err
         self.config = parse_config(doc.unwrap(), str(self.path))
         self.doc = doc
         self._stamp = stamp
         return self.config
 
-    # -- zápis -------------------------------------------------------------
+    # -- writing ----------------------------------------------------------
     def _validate_doc(self) -> Config:
         return parse_config(self.doc.unwrap(), str(self.path))
 
     def save(self) -> Config:
-        """Zvaliduje dokument a atomicky ho zapíše. Při chybě se nic nezapíše."""
+        """Validate the document and write it atomically. On error nothing is written."""
         config = self._validate_doc()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".config-", suffix=".toml")
@@ -517,7 +503,7 @@ class ConfigStore:
             self.doc[key] = tomlkit.aot()
         item = self.doc[key]
         if not isinstance(item, AoT):
-            raise ConfigError(_("`{key}` musí být pole tabulek ([[{key}]])").format(key=key))
+            raise ConfigError(f"`{key}` must be an array of tables ([[{key}]])")
         return item
 
     def _table(self, key: str) -> Table:
@@ -525,12 +511,12 @@ class ConfigStore:
             self.doc[key] = tomlkit.table()
         item = self.doc[key]
         if not isinstance(item, Table):
-            raise ConfigError(_("`{key}` musí být tabulka ([{key}])").format(key=key))
+            raise ConfigError(f"`{key}` must be a table ([{key}])")
         return item
 
     def _transaction(self, mutate: Any) -> Config:
         if self.changed_on_disk:
-            # soubor mezitím upravil někdo jiný: měnit se bude jeho verze, ne stará kopie
+            # someone else edited the file meanwhile: change their version, not the stale copy
             self.load()
         backup = tomlkit.dumps(self.doc)
         try:
@@ -598,7 +584,7 @@ class ConfigStore:
 
         return self._transaction(mutate)
 
-    # obecné sekce
+    # general sections
     def set_value(self, section: str, key: str, value: Any) -> Config:
         def mutate() -> None:
             table = self._table(section)

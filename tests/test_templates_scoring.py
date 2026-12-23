@@ -1,4 +1,4 @@
-"""Šablony léčby a hodnocení čistého repa (#197)."""
+"""Treatment templates and scoring of a clean repo (#197)."""
 
 from __future__ import annotations
 
@@ -39,15 +39,15 @@ _SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 def test_templates_pin_actions_and_hooks_to_sha() -> None:
-    """ci-security vytýká akce na tagu – vlastní šablony musí jít příkladem."""
+    """ci-security flags actions pinned to a tag – our own templates must lead by example."""
     texts = [templates.PRECOMMIT_BASE, templates.PRECOMMIT_PYTHON, templates.PRECOMMIT_NODE]
     texts += list(templates.CI.values())
     pins = 0
     for text in texts:
         for m in re.finditer(r"(?:uses:\s*[\w.-]+/[\w.-]+@|rev:\s*)(\S+)(.*)", text):
             ref, rest = m.group(1), m.group(2)
-            assert _SHA.match(ref), f"nepřipnuté: {m.group(0)}"
-            assert "#" in rest, f"chybí komentář s verzí: {m.group(0)}"
+            assert _SHA.match(ref), f"not pinned: {m.group(0)}"
+            assert "#" in rest, f"missing version comment: {m.group(0)}"
             pins += 1
     assert pins >= 10
 
@@ -79,8 +79,8 @@ def test_score_separates_secret_from_many_small_issues() -> None:
         x for i in range(11) for x in _f(f"l{i}", Severity.LOW)
     ]
     secret = _f("secrets-tree", Severity.HIGH)
-    assert score(minor) >= 40  # drobnosti repo pod 40 nesrazí
-    assert score(secret) <= 39  # jedno tajemství je vždy horší než drobnosti
+    assert score(minor) >= 40  # minor issues do not push a repo below 40
+    assert score(secret) <= 39  # one secret is always worse than minor issues
     assert score(minor) > score(secret) > score(secret + minor) >= 1
 
 
@@ -95,10 +95,12 @@ def test_small_clean_repo_scores_high(tmp_path: Path) -> None:
     assert no_remote is not None and incomplete is not None
     (nr,) = no_remote.run(c)
     (gi,) = incomplete.run(c)
-    assert nr.severity == Severity.LOW  # jeden commit, nic k velké ztrátě
-    assert gi.severity == Severity.LOW  # .env v repu neleží, jde o prevenci
+    assert nr.severity == Severity.LOW  # one commit, nothing much to lose
+    assert gi.severity == Severity.LOW  # .env is not in the repo, this is prevention
     missing = gi.data["missing"]
-    assert isinstance(missing, list) and "dist/" not in missing  # skript bez balíčku dist/ nemá
+    assert (
+        isinstance(missing, list) and "dist/" not in missing
+    )  # a script without a package has no dist/
     assert score([nr, gi]) >= 90
 
 

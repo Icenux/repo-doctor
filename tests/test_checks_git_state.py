@@ -45,12 +45,12 @@ def test_uncommitted(tmp_path: Path) -> None:
     rb.write("a", "b").write("n", "n")
     (f,) = run("uncommitted", rb.path)
     assert f.data["count"] == 2
-    assert "změněné: 1" in f.message and "nesledované: 1" in f.message
+    assert "modified: 1" in f.message and "untracked: 1" in f.message
 
 
 def test_no_remote(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
-    assert run("no-remote", rb.path) == []  # prázdné
+    assert run("no-remote", rb.path) == []  # empty
     rb.write("a", "a").commit()
     assert len(run("no-remote", rb.path)) == 1
     rb2, _ = with_remote(tmp_path)
@@ -64,7 +64,7 @@ def test_unpushed(tmp_path: Path) -> None:
     findings = {f.key: f for f in run("unpushed", rb.path)}
     assert findings["main"].data["count"] == 2
     assert findings["local-only"].data["count"] == 3
-    assert "na žádném remote" in findings["local-only"].message
+    assert "on no remote" in findings["local-only"].message
     clean, _ = with_remote(tmp_path, name="clean")
     assert run("unpushed", clean.path) == []
     solo = RepoBuilder.create(tmp_path / "solo")
@@ -81,8 +81,8 @@ def test_stale_branches(tmp_path: Path) -> None:
     rb.checkout("main")
     rb.write("c", "c").commit(ts=int(NOW.timestamp()))
     findings = {f.key: f for f in run("stale-branches", rb.path)}
-    assert "mergnutá" in findings["merged"].message
-    assert "bez commitu" in findings["old"].message
+    assert "merged into main" in findings["merged"].message
+    assert "no commit for" in findings["old"].message
     assert "main" not in findings
     cfg = Config(limits=LimitsConfig(stale_branch_days=1000))
     assert "old" not in {f.key for f in run("stale-branches", rb.path, cfg)}

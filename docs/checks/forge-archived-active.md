@@ -1,15 +1,15 @@
-# forge-archived-active – Archivované repo s lokální aktivitou
+# forge-archived-active – Archived repo with local activity
 
-**Kategorie:** Hosting · **Severity:** MED · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** MED · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Repo je na hostingu archivované (jen pro čtení), ale lokálně má commity novější než poslední aktivita na hostingu nebo nepushnuté commity.
+The repo is archived on the hosting (read only), but locally it has commits newer than the last activity on the hosting, or unpushed commits.
 
-## Proč to vadí
+## Why it matters
 
-Práci nepůjde pushnout a snadno se ztratí.
+The work cannot be pushed and is easily lost.
 
-## Postup
+## Steps
 
-1. Rozhodni: odarchivuj repo na hostingu, nebo práci přesuň do jiného repa.
+1. Decide: unarchive the repo on the hosting, or move the work to another repo.

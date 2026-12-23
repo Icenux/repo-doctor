@@ -1,4 +1,4 @@
-"""Drobnosti z ručního průchodu TUI (#199)."""
+"""Small issues from a manual walk through the TUI (#199)."""
 
 from __future__ import annotations
 
@@ -41,11 +41,11 @@ def test_publish_status_counts_commits_beyond_default_without_remote(tmp_path: P
 
 
 def test_gitleaks_rules_get_translated_names() -> None:
-    assert gitleaks_kind("private-key") == "Privátní klíč"
-    assert gitleaks_kind("gcp-api-key") == "Google API klíč"
-    assert gitleaks_kind("generic-api-key") == "Obecné tajemství"
-    assert gitleaks_kind("anthropic-api-key") == "Anthropic API klíč"
-    assert gitleaks_kind("neco-noveho") == "Tajemství (pravidlo gitleaks neco-noveho)"
+    assert gitleaks_kind("private-key") == "Private key"
+    assert gitleaks_kind("gcp-api-key") == "Google API key"
+    assert gitleaks_kind("generic-api-key") == "Generic secret"
+    assert gitleaks_kind("anthropic-api-key") == "Anthropic API key"
+    assert gitleaks_kind("something-new") == "Secret (gitleaks rule something-new)"
 
 
 async def test_diagnosis_aligns_long_data_keys(tmp_path: Path) -> None:
@@ -54,16 +54,16 @@ async def test_diagnosis_aligns_long_data_keys(tmp_path: Path) -> None:
         await pilot.pause()
         f = Finding(
             check_id="deps-vulnerable",
-            title="Zranitelné závislosti",
+            title="Vulnerable dependencies",
             severity=Severity.HIGH,
             category=Category.SECURITY,
-            message="balíček má známou zranitelnost",
+            message="the package has a known vulnerability",
             location=Location(path="package-lock.json"),
             key="k",
             data={"fixed_in": "5.2.17"},
         )
         plain = diagnosis(f, app).plain
-        assert "fixed_in 5.2.17" in plain
+        assert "fixed_in   5.2.17" in plain and "finding    the package" in plain
         assert "fixed_in5" not in plain
 
 
@@ -81,7 +81,7 @@ async def test_g_jumps_to_first_repo_not_group_header(tmp_path: Path) -> None:
         repos = len(d.visible_repos())
         await pilot.press("enter")
         await pilot.press("escape")
-        assert len(d.visible_repos()) == repos  # ⏎ otevřel kartu, skupinu nesbalil
+        assert len(d.visible_repos()) == repos  # ⏎ opened the card, did not collapse the group
 
 
 async def test_repo_without_remote_says_so(tmp_path: Path) -> None:
@@ -89,10 +89,10 @@ async def test_repo_without_remote_says_so(tmp_path: Path) -> None:
     from repo_doctor.forges.urls import SshConfig
     from repo_doctor.scanner import Scanner, ScanOptions
 
-    rb = RepoBuilder.create(tmp_path / "projekty" / "r")
+    rb = RepoBuilder.create(tmp_path / "projects" / "r")
     rb.write("a.txt", "a\n").commit("init")
-    cfg = Config(roots=[RootConfig(path=str(tmp_path / "projekty"))])
+    cfg = Config(roots=[RootConfig(path=str(tmp_path / "projects"))])
     result = await Scanner(
         cfg, ScanOptions(only=["forge-ci-failing"], offline=False), ssh_config=SshConfig()
     ).run()
-    assert result.repos[0].skipped["forge-ci-failing"] == "repo nemá remote"
+    assert result.repos[0].skipped["forge-ci-failing"] == "the repository has no remote"

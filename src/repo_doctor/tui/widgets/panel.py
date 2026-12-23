@@ -1,4 +1,4 @@
-"""Pomocníci pro panely se zaobleným rámečkem a nadpisem vlevo i vpravo."""
+"""Helpers for panels with a rounded border and a title on the left and right."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from textual.widget import Widget
 
 
 def split_title(widget: Widget, left: str, right: str = "") -> None:
-    """Nadpis rámečku: `left` vlevo, `right` zarovnaný doprava (podle aktuální šířky)."""
+    """Border title: `left` on the left, `right` aligned to the right (by the current width)."""
     width = widget.size.width or widget.app.size.width
     inner = max(0, width - 6)
     left_part = f" {left} "

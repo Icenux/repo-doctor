@@ -1,20 +1,20 @@
-# license-compat – Licence závislosti nemusí být slučitelná
+# license-compat – Dependency license may not be compatible
 
-**Kategorie:** Údržba · **Severity:** LOW (silný copyleft MEDIUM) · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** LOW (strong copyleft MEDIUM) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Zjistí licence **přímých** závislostí z registrů – Python z PyPI (`license_expression`, `license`, klasifikátory), npm z registry, Rust z crates.io; Go se nezjišťuje (pkg.go.dev nemá stabilní API). Odpovědi se cachují stejně jako u `deps-outdated`, v offline režimu se kontrola přeskočí. Pokud má projekt **permisivní licenci** (MIT, Apache-2.0, BSD, ISC…), hlásí závislosti se **silně copyleftovou** licencí (GPL, AGPL, SSPL, EUPL, OSL) a závislosti bez licence nebo s licencí, kterou nezná. Licence se mapují na SPDX identifikátory vlastní tabulkou; u výrazu `A OR B` se bere volnější možnost, u `A AND B` přísnější (AND váže silněji než OR, závorky se respektují). Závislosti jen pro vývoj a build (`devDependencies`, `dev-dependencies`, `build-dependencies`, `[dependency-groups]`, extra v `[project.optional-dependencies]` pojmenovaná `dev`, `test`, `lint`, `docs`, `build`, `packaging`, `typing` či `ci`, soubory požadavků s `dev`, `test`, `lint`, `doc`, `build` nebo `packaging` v názvu, např. `requirements-dev.txt` a `requirements-build.txt`) se nekontrolují, protože do distribuce nejdou. Balíček, který je zároveň v běhových `dependencies`, se kontroluje dál. Známé nástroje pro sestavení s GPL a výslovnou výjimkou pro výsledek sestavení se nehlásí ani jako běhová závislost: PyInstaller má výjimku pro bootloader a sestavená aplikace smí mít jakoukoli licenci (registr ukazuje jen GPL bez výjimky). Když registr neodpoví (síť, soukromý balíček), závislost se přeskočí; nehlásí se jako „bez licence“.
+Looks up the licenses of **direct** dependencies in registries – Python from PyPI (`license_expression`, `license`, classifiers), npm from the registry, Rust from crates.io; Go is not checked (pkg.go.dev has no stable API). Responses are cached as for `deps-outdated`; in offline mode the check is skipped. If the project has a **permissive license** (MIT, Apache-2.0, BSD, ISC…), it reports dependencies with a **strong copyleft** license (GPL, AGPL, SSPL, EUPL, OSL) and dependencies without a license or with a license it does not know. Licenses are mapped to SPDX identifiers with its own table; for `A OR B` the more permissive option is taken, for `A AND B` the stricter one (AND binds tighter than OR, parentheses are respected). Development and build-only dependencies (`devDependencies`, `dev-dependencies`, `build-dependencies`, `[dependency-groups]`, extras in `[project.optional-dependencies]` named `dev`, `test`, `lint`, `docs`, `build`, `packaging`, `typing` or `ci`, requirements files with `dev`, `test`, `lint`, `doc`, `build` or `packaging` in the name such as `requirements-dev.txt` and `requirements-build.txt`) are not checked because they are not distributed. A package that is also in the runtime `dependencies` is still checked. Well-known build tools under the GPL with an explicit exception for the build output are not reported even as a runtime dependency: PyInstaller has the bootloader exception and the built application may use any license (the registry shows only the GPL without the exception). When a registry does not answer (network, private package), the dependency is skipped; it is not reported as "without a license".
 
-**Výstup je informativní – nejde o právní radu.**
+**The output is informational – it is not legal advice.**
 
-## Proč to vadí
+## Why it matters
 
-GPL/AGPL kód v projektu s permisivní licencí může (podle způsobu použití a distribuce) vyžadovat zveřejnění zdrojového kódu pod GPL. Kód bez licence ti autor formálně nedovolil použít vůbec.
+GPL/AGPL code in a project with a permissive license may (depending on how it is used and distributed) require publishing the source code under the GPL. Code without a license has not formally been licensed to you at all.
 
-## Postup
+## Steps
 
-1. Ověř skutečnou licenci závislosti (repozitář, soubor LICENSE) – metadata v registru bývají nepřesná.
-2. Zvaž, jak závislost používáš (knihovna linkovaná do distribuovaného programu vs. nástroj při vývoji) – u nejasných případů se poraď s právníkem.
-3. Případně najdi alternativu s permisivní licencí, nebo požádej autora závislosti bez licence o doplnění.
-4. Nález, který je v pořádku, skryješ allowlistem (`a` v kartě repa).
+1. Check the dependency's actual license (repository, LICENSE file) – registry metadata is often inaccurate.
+2. Consider how you use the dependency (a library linked into a distributed program vs. a development tool) – in unclear cases ask a lawyer.
+3. If needed, find an alternative with a permissive license, or ask the author of a dependency without a license to add one.
+4. Hide a finding that is fine with the allowlist (`a` on the repo card).

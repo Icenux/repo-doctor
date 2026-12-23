@@ -157,14 +157,13 @@ def test_install_scripts(tmp_path: Path) -> None:
     (f,) = run("deps-install-scripts", rb.path)
     assert f.severity is Severity.LOW and "esbuild" in f.message
     assert _packages(f) == ["esbuild", "sharp"]
-    assert f.message.startswith("2 závislosti spouštějí")
+    assert f.message.startswith("2 dependencies run their own scripts")
     rb.write(".npmrc", "# x\nignore-scripts=true\n").commit()
     assert run("deps-install-scripts", rb.path) == []
 
 
 def test_install_scripts_grammar_and_platform_only_package(tmp_path: Path) -> None:
-    """#285: „1 dependency runs“ (ne „run“) a volitelný balíček jen pro macOS je v textu označený."""
-    from repo_doctor.i18n import set_language
+    """#285: "1 dependency runs" (not "run") and an optional macOS-only package is marked in the text."""
 
     rb = RepoBuilder.create(tmp_path / "r")
     lock = _npm_lock(
@@ -173,17 +172,14 @@ def test_install_scripts_grammar_and_platform_only_package(tmp_path: Path) -> No
     )
     rb.write("package-lock.json", lock).commit()
     (f,) = run("deps-install-scripts", rb.path)
-    assert f.message.startswith("1 závislost spouští") and "fsevents (jen darwin)" in f.message
+    assert (
+        f.message.startswith("1 dependency runs its own scripts")
+        and "fsevents (darwin only)" in f.message
+    )
     assert _packages(f) == ["fsevents"]
-    set_language("en")
-    try:
-        (f,) = run("deps-install-scripts", rb.path)
-    finally:
-        set_language("cs")
-    assert f.message.startswith("1 dependency runs its own") and "(darwin only)" in f.message
 
 
-# ------------------------------------------------------------------ síťová data z registrů
+# ------------------------------------------------------------------ network data from registries
 
 UTC_NOW = datetime(2026, 9, 30, tzinfo=UTC)
 
@@ -226,7 +222,7 @@ def test_unmaintained_packages(tmp_path: Path) -> None:
     assert "Inactive" in findings["PyPI:legacy:deprecated"].message
     abandoned = findings["PyPI:old:abandoned"]
     assert abandoned.severity is Severity.LOW and "2021-05-01" in abandoned.message
-    assert "před 5 lety" in abandoned.message
+    assert "5 years ago" in abandoned.message
 
 
 @respx.mock
@@ -259,4 +255,4 @@ async def test_enrich_collects_registry_info() -> None:
     assert py.deprecated == "Inactive" and py.latest == "2.0"
     assert py.last_release == datetime(2020, 1, 2, 3, 4, 6, tzinfo=UTC)
     assert npm.deprecated is not None and len(npm.deprecated) == 300
-    assert data.outdated == []  # outdated se bez want_outdated nenaplňuje
+    assert data.outdated == []  # outdated is not filled without want_outdated

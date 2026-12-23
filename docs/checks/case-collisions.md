@@ -1,17 +1,17 @@
-# case-collisions – Cesty lišící se jen velikostí písmen
+# case-collisions – Paths that differ only by letter case
 
-**Kategorie:** Údržba · **Severity:** MED · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** MED · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Porovnává sledované cesty (i adresáře uvnitř cest) bez ohledu na velikost písmen. Najde-li dvě různé cesty, které se liší jen velikostí písmen (`README.md` a `readme.md`, `Docs/` a `docs/`), nahlásí je. U vnořených kolizí se hlásí nejkratší společná cesta.
+Compares tracked paths (including directories inside paths) case-insensitively. If two distinct paths differ only by case (`README.md` and `readme.md`, `Docs/` and `docs/`), it reports them. For nested collisions the shortest common path is reported.
 
-## Proč to vadí
+## Why it matters
 
-Linux je rozliší, ale macOS a Windows (výchozí nastavení) ne: klon na nich přepíše jeden soubor druhým, `git status` ukazuje fantomové změny a build se chová jinak než u ostatních.
+Linux tells them apart, but macOS and Windows (default settings) do not: a clone there overwrites one file with the other, `git status` shows phantom changes and builds behave differently than elsewhere.
 
-## Postup
+## Steps
 
-1. Vyber, který název platí, a druhý přejmenuj nebo smaž: `git mv Docs docs-tmp && git mv docs-tmp docs`.
-2. Obsah slouč ručně (soubory se stejným názvem se liší), pak commit.
-3. Po sloučení nastav v týmu `core.ignorecase` konzistentně (obvykle ponech výchozí).
+1. Pick the name that stays and rename or delete the other: `git mv Docs docs-tmp && git mv docs-tmp docs`.
+2. Merge the contents by hand (files with the same name differ), then commit.
+3. Afterwards keep `core.ignorecase` consistent across the team (usually leave the default).

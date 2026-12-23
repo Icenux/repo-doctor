@@ -1,9 +1,9 @@
-"""Stránka Odeslání oprav: push, PR/MR, merge na hostingu, lokální merge a stav CI.
+"""Publishing fixes page: push, PR/MR, merge on the hosting, local merge and CI state.
 
-Stránka (`PublishScreen`) ukazuje, kde je opravná větev na cestě ven, včetně jednotlivých kontrol
-CI pull requestu – bez doběhlé zelené CI se nemá mergovat. Každý krok je samostatná akce: v pozadí se připraví náhled (`publish.plan_*`, nic nemění),
-ukáže se v potvrzovacím dialogu s výchozí volbou „Zrušit“ a teprve po potvrzení se provede
-(`publish.apply_*`, který stav před zápisem ověří znovu).
+The page (`PublishScreen`) shows where the fix branch is on its way out, including the individual
+CI checks of the pull request – without finished green CI there should be no merge. Each step is a separate action: a preview is prepared in the background (`publish.plan_*`, changes nothing),
+shown in a confirmation dialog with the default choice "Cancel" and only after confirmation carried out
+(`publish.apply_*`, which verifies the state again before writing).
 """
 
 from __future__ import annotations
@@ -26,11 +26,10 @@ from textual.screen import Screen
 from textual.timer import Timer
 from textual.widgets import DataTable, Static
 
-from repo_doctor import czech, publish
+from repo_doctor import publish, words
 from repo_doctor.config import Config
 from repo_doctor.forges.base import CIJob, CIState, PullRequestInfo
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.i18n import N_, _
 from repo_doctor.sync import kept_note, restored_note
 from repo_doctor.tui import publish_view as pv
 from repo_doctor.tui.bindings import bindings
@@ -51,22 +50,22 @@ if TYPE_CHECKING:
 
 Kind = Literal["push", "push_default", "pr", "merge", "merge_local"]
 MAX_PREVIEW_LINES = 14
-REFRESH_SECONDS = 20  # dokud CI běží, stránka se sama obnovuje
+REFRESH_SECONDS = 20  # while CI is running the page refreshes itself
 
 
 @dataclass
 class Prepared:
-    """Připravený krok: náhled pro dialog a funkce, která ho provede (běží ve vlákně)."""
+    """A prepared step: preview for the dialog and the function that carries it out (runs in a thread)."""
 
     title: str
     body: Text
     confirm_label: str
     done_title: str
-    run: Callable[[], str]  # vrací zprávu o výsledku
+    run: Callable[[], str]  # returns a message about the result
 
 
 class Blocked(Exception):
-    """Krok je připravený, ale něco mu brání (např. běžící CI) – ukáže se jako upozornění."""
+    """The step is prepared, but something blocks it (e.g. running CI) – shown as a warning."""
 
 
 class PublishFlow:
@@ -75,24 +74,26 @@ class PublishFlow:
     ) -> None:
         self.screen = screen
         self.path = path
-        self.on_done = on_done  # po dokončení kroku (úspěšném i ne) – např. obnovení stavu
+        self.on_done = (
+            on_done  # after the step finishes (successfully or not) – e.g. refreshing the state
+        )
 
     @property
     def rd(self) -> RepoDoctorApp:
         return self.screen.app  # type: ignore[return-value]
 
-    # ------------------------------------------------------------------ spuštění
+    # ------------------------------------------------------------------ start
     def start(self, kind: Kind) -> None:
         self.screen.run_worker(
             partial(self._prepare, kind), thread=True, exclusive=True, group="publish"
         )
 
     def _call(self, fn: Callable[..., object], *args: object, **kwargs: Any) -> None:
-        """Z vlákna: krok na stránce (potvrzení, obnovení) – po zavření stránky se nedělá."""
+        """From the thread: a step on the page (confirmation, refresh) – not done after the page is closed."""
         deliver(self.screen, fn, *args, **kwargs)
 
     def _tell(self, message: str, **kwargs: Any) -> None:
-        """Z vlákna: hláška o výsledku – dojde i po zavření stránky."""
+        """From the thread: a message about the result – arrives even after the page is closed."""
         notify_from_thread(self.screen, message, **kwargs)
 
     def _prepare(self, kind: Kind) -> None:
@@ -108,7 +109,7 @@ class PublishFlow:
         except Blocked as err:
             self._tell(
                 str(err),
-                title=_("Merge zatím nejde"),
+                title="Cannot merge yet",
                 severity="warning",
                 timeout=15,
             )
@@ -116,13 +117,13 @@ class PublishFlow:
         except publish.PublishRefused as err:
             self._tell(
                 str(err),
-                title=_("Odeslání nejde"),
+                title="Cannot send",
                 severity="warning",
                 timeout=15,
             )
             return
         except (GitError, OSError) as err:
-            self._tell(str(err), title=_("Odeslání selhalo"), severity="error")
+            self._tell(str(err), title="Sending failed", severity="error")
             return
         self._call(self._confirm, prepared)
 
@@ -133,7 +134,7 @@ class PublishFlow:
                     partial(self._run, prepared), thread=True, exclusive=True, group="publish-run"
                 )
             else:
-                self.screen.notify(_("Zrušeno – nic se nezměnilo."))
+                self.screen.notify("Cancelled – nothing was changed.")
 
         self.screen.app.push_screen(
             ConfirmDialog(prepared.title, prepared.body, confirm_label=prepared.confirm_label),
@@ -145,12 +146,12 @@ class PublishFlow:
             message = prepared.run()
         except publish.PublishRefused as err:
             self._tell(
-                str(err), title=_("Odeslání se nepovedlo"), severity="error",
+                str(err), title='Sending failed', severity="error",
                 timeout=20,
             )  # fmt: skip
             return
         except (GitError, OSError) as err:
-            self._tell(str(err), title=_("Odeslání selhalo"), severity="error")
+            self._tell(str(err), title="Sending failed", severity="error")
             return
         finally:
             if self.on_done is not None:
@@ -164,7 +165,7 @@ class PublishFlow:
     def _commit_lines(self, commits: list[publish.CommitInfo]) -> str:
         lines = [f"  {c.short} {c.subject}" for c in commits[:MAX_PREVIEW_LINES]]
         if len(commits) > MAX_PREVIEW_LINES:
-            lines.append("  " + czech.more(len(commits) - MAX_PREVIEW_LINES))
+            lines.append("  " + words.more(len(commits) - MAX_PREVIEW_LINES))
         return "\n".join(lines)
 
     def _hosting[T](
@@ -177,24 +178,17 @@ class PublishFlow:
         plan = publish.plan_push(git, config, default=default)
         body = self._text(
             "",
-            _("Pošle větev {branch} na {remote} ({url}), {commits}:").format(
-                branch=plan.branch,
-                remote=plan.remote,
-                url=plan.remote_url,
-                commits=czech.commits(len(plan.commits)),
-            ),
+            f'Pushes branch {plan.branch} to {plan.remote} ({plan.remote_url}), {words.commits(len(plan.commits))}:',
             self._commit_lines(plan.commits),
             "",
-            _("Jen tahle jedna větev, nikdy force ani tagy. Nové commity jsou zkontrolované na tajemství."),
+            'Only this one branch, never force or tags. The new commits have been checked for secrets.',
         )  # fmt: skip
 
         def run() -> str:
             publish.apply_push(git, plan, config)
-            return _("Odesláno: {branch} → {remote}.").format(
-                branch=plan.branch, remote=plan.remote
-            )
+            return f"Sent: {plan.branch} → {plan.remote}."
 
-        return Prepared(_("Poslat větev (push)"), body, _("Poslat"), _("Push hotový"), run)
+        return Prepared("Push branch", body, "Push", "Push done", run)
 
     def _pr(self, git: Git, config: Config) -> Prepared:
         async def plan_it(hosting: publish.Hosting) -> publish.PRPlan:
@@ -206,9 +200,7 @@ class PublishFlow:
             preview = [*preview[:MAX_PREVIEW_LINES], "…"]
         body = self._text(
             "",
-            _("PR na {forge} ({owner_path}): {head} → {base}").format(
-                forge=plan.forge, owner_path=plan.owner_path, head=plan.branch, base=plan.base
-            ),
+            f"PR on {plan.forge} ({plan.owner_path}): {plan.branch} → {plan.base}",
             "",
             plan.title,
             "",
@@ -220,21 +212,21 @@ class PublishFlow:
                 return await publish.apply_pr(git, hosting, config, plan)
 
             pr = self._hosting(git, config, apply_it)
-            return _("Vytvořen PR #{number}: {url}").format(number=pr.number, url=pr.url)
+            return f"Created PR #{pr.number}: {pr.url}"
 
-        return Prepared(_("Vytvořit PR/MR"), body, _("Vytvořit"), _("PR vytvořen"), run)
+        return Prepared("Create PR/MR", body, "Create", "PR created", run)
 
     def _merge(self, git: Git, config: Config) -> Prepared:
         async def plan_it(hosting: publish.Hosting) -> publish.MergePlan:
             return await publish.plan_merge(git, hosting, config)
 
         plan = self._hosting(git, config, plan_it)
-        head = _("PR #{number} {title}\n{url}\nCI: {ci} · metoda: {method}").format(
+        head = "PR #{number} {title}\n{url}\nCI: {ci} · method: {method}".format(
             number=plan.pr.number,
             title=plan.pr.title,
             url=plan.pr.url,
             ci=plan.ci.state,
-            method=plan.method or _("výchozí hostingu"),
+            method=plan.method or "host default",
         )
         if not plan.ready:
             raise Blocked(head + "\n" + "\n".join(f"✗ {b}" for b in plan.blockers))
@@ -242,9 +234,7 @@ class PublishFlow:
             "",
             head,
             "",
-            _(
-                "CI je zelená a hosting hlásí, že jde mergnout. Merge změní výchozí větev na hostingu. repo-doctor ho nevrací, jde vrátit jen revert commitem."
-            ),
+            "CI is green and the host reports the PR can be merged. The merge changes the default branch on the host. repo-doctor does not undo it; it can only be reverted with a revert commit.",
         )
 
         def run() -> str:
@@ -253,44 +243,40 @@ class PublishFlow:
 
             done = self._hosting(git, config, apply_it)
             if done.state != "merged":
-                return _("Hosting merge přijal, PR zatím není mergnutý: {url}").format(url=done.url)
-            return _("PR #{number} mergnut. Změny stáhneš v Synchronizaci ({key}).").format(
+                return f"The host accepted the merge, but the PR is not merged yet: {done.url}"
+            return "PR #{number} merged. Pull the changes in Sync ({key}).".format(
                 number=done.number, key=self.rd.key("screen_sync")
             )
 
-        return Prepared(_("Mergnout PR"), body, _("Mergnout"), _("Merge hotový"), run)
+        return Prepared("Merge PR", body, "Merge", "Merge done", run)
 
     def _merge_local(self, git: Git, config: Config) -> Prepared:
         plan = publish.plan_merge_local(git, config)
         tree = (
-            _("Změní se {files} v pracovním stromě.").format(files=czech.files(len(plan.files)))
+            f"{words.files(len(plan.files))} will change in the working tree."
             if plan.checked_out
-            else _("Pracovní strom se nezmění (větev {target} není checkoutnutá).").format(
-                target=plan.target
-            )
+            else f"The working tree stays unchanged (branch {plan.target} is not checked out)."
         )
         body = self._text(
             "",
-            _("Posune {target} na {branch} (jen fast-forward, bez merge commitu), {commits}:").format(
-                target=plan.target, branch=plan.branch, commits=czech.commits(len(plan.commits))
-            ),
+            f'Moves {plan.target} to {plan.branch} (fast-forward only, no merge commit), {words.commits(len(plan.commits))}:',
             self._commit_lines(plan.commits),
             "",
-            tree + " " + _("Nic se nepushne."),
+            tree + " " + 'Nothing will be pushed.',
             *(["", kept_note(plan.kept)] if plan.kept else []),
         )  # fmt: skip
 
         def run() -> str:
             done = publish.apply_merge_local(git, config, plan)
-            msg = _("{target} posunuta na {branch}. Chceš ji poslat? Klávesa {key}.").format(
+            msg = "{target} moved to {branch}. Want to push it? Key {key}.".format(
                 target=plan.target, branch=plan.branch, key=self.rd.key("publish_push_default")
             )
             return msg + ("\n" + restored_note(done.restored) if done.restored else "")
 
-        return Prepared(_("Lokální merge"), body, _("Mergnout"), _("Merge hotový"), run)
+        return Prepared("Local merge", body, "Merge", "Merge done", run)
 
 
-# ---------------------------------------------------------------------------- stránka
+# ---------------------------------------------------------------------------- page
 
 CI_MARKS: dict[CIState, str] = {
     "success": "✓",
@@ -299,15 +285,15 @@ CI_MARKS: dict[CIState, str] = {
     "none": "–",
     "unknown": "?",
 }
-CARD_ROWS = 6  # rámeček, titulek, dva řádky podrobností, klávesa
-TWO_ROWS_BELOW = 130  # užší terminál: karty kroků ve dvou řadách (#220)
+CARD_ROWS = 6  # border, title, two lines of details, key
+TWO_ROWS_BELOW = 130  # narrower terminal: step cards in two rows (#220)
 
 
 class PublishScreen(RepoChromeMixin, BaseScreen):
-    """Cesta opravné větve ven (push → PR → CI → merge → sync) jako karty kroků (#218)."""
+    """The fix branch's path out (push → PR → CI → merge → sync) as step cards (#218)."""
 
     help_context = "publish"
-    crumb_label = N_("Odeslání oprav")
+    crumb_label = "Publishing fixes"
     BINDINGS = [*BaseScreen.BINDINGS, *bindings("publish")]
 
     def __init__(self, path: str) -> None:
@@ -315,7 +301,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         self.path = path
         self.status: publish.PublishStatus | None = None
         self.show_pipeline = False
-        self.expanded: set[tuple[str, str]] = set()  # rozbalené joby v tabulce CI
+        self.expanded: set[tuple[str, str]] = set()  # expanded jobs in the CI table
         self.flow = PublishFlow(self, path, on_done=self.refresh_status)
         self._timer: Timer | None = None
 
@@ -326,7 +312,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Vertical(classes="page panel") as page:
-            page.border_title = _(" odeslání oprav ")
+            page.border_title = " publishing fixes "
             yield Static(id="pub-head", classes="page-header")
             yield Static(id="pub-steps")
             with Horizontal(id="pub-body"):
@@ -348,7 +334,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             Text(name, style=Style(color=self.rd.palette.accent, bold=True))
         )
         self.query_one("#pub-steps", Static).update(
-            Text(_("Zjišťuji stav…"), style=Style(color=self.rd.palette.muted))
+            Text("Checking status…", style=Style(color=self.rd.palette.muted))
         )
         self.query_one("#pub-pipe-scroll").display = False
         self.refresh_status()
@@ -362,7 +348,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         if self.status is not None:
             self._render_cards(self.status)
 
-    # ------------------------------------------------------------------ načtení stavu
+    # ------------------------------------------------------------------ loading the state
     def refresh_status(self) -> None:
         if self._timer is not None:
             self._timer.stop()
@@ -383,7 +369,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         deliver(self, self._loaded, status, closed=self._remember)
 
     def _remember(self, status: publish.PublishStatus) -> None:
-        """Stav, který doběhl po zavření stránky, se jen zapamatuje (pro přehled)."""
+        """A state that arrived after the page was closed is only remembered (for the overview)."""
         self.status = status
         self.rd.remember_publish(self.path, status)
 
@@ -401,7 +387,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         text = pv.status_text(self.status, REFRESH_SECONDS) if self.status else ""
         return StatusMessage(text, "progress") if text else None
 
-    # ------------------------------------------------------------------ vykreslení
+    # ------------------------------------------------------------------ rendering
     def _ci_color(self, state: CIState) -> str:
         p = self.rd.palette
         return {
@@ -427,10 +413,10 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         name = repo.name if repo is not None else Path(self.path).name
         title = Text(name, style=Style(color=p.accent, bold=True))
         if st.branch:
-            title.append(_("   CESTA VĚTVE · "), style=Style(color=p.muted))
+            title.append("   BRANCH PATH · ", style=Style(color=p.muted))
             title.append(st.branch, style=Style(color=p.text, bold=True))
             title.append(
-                f" · {czech.commits(len(st.commits))}" + (f" → {st.remote}" if st.remote else ""),
+                f" · {words.commits(len(st.commits))}" + (f" → {st.remote}" if st.remote else ""),
                 style=Style(color=p.muted),
             )
         elif st.local_note:
@@ -443,7 +429,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         self.query_one(KeyBar).set_items(self._keys(), primary=self._primary())
 
     def _render_cards(self, st: publish.PublishStatus) -> None:
-        """Pět karet vedle sebe; aktuální krok má zvýrazněný rámeček."""
+        """Five cards side by side; the current step has a highlighted border."""
         items = pv.cards(st) if st.branch else []
         widget = self.query_one("#pub-steps", Static)
         if not items:
@@ -452,7 +438,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         now = pv.current(items)
         total = max(50, (widget.size.width or self.app.size.width - 4) - 1)
         gap = 1
-        # užší terminál (#220): karty ve dvou řadách (3 + 2), ať se texty nesekají
+        # narrower terminal (#220): cards in two rows (3 + 2) so the texts are not cut
         per_row = len(items) if self.app.size.width > TWO_ROWS_BELOW else 3
         w = max(10, (total - gap * (per_row - 1)) // per_row)
         out: list[Text] = []
@@ -507,11 +493,11 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             if i:
                 t.append("\n")
             t.append(head + "\n", style=Style(color=p.accent, bold=True))
-            # texty jsou naše, jen s vloženými údaji z hostingu – řádky zachovat
+            # the texts are ours, only with inserted data from the hosting – keep the lines
             t.append("\n".join(map(printable, text.split("\n"))) + "\n", style=Style(color=p.text))
         events = pv.timeline(st)
         if events:
-            t.append(_("\nCO SE UŽ STALO\n"), style=Style(color=p.accent, bold=True))
+            t.append("\nWHAT HAS HAPPENED\n", style=Style(color=p.accent, bold=True))
             for when, state, text in events:
                 t.append(f"{when or '  –  ':<7}", style=Style(color=p.muted))
                 t.append(f"{pv.MARKS[state]} ", style=Style(color=self._state_color(state)))
@@ -522,33 +508,33 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         self.query_one("#pub-next", Static).update(t)
 
     def _keys(self) -> list[str | tuple[str, str]]:
-        """Patička podle stavu: jen kroky, které teď dávají smysl (#218)."""
+        """Footer by state: only the steps that make sense now (#218)."""
         st = self.status
         pr = st.pr if st is not None else None
         merged = pr is not None and pr.state == "merged"
         keys: list[str | tuple[str, str]] = []
         if merged:
-            keys.append(("screen_sync", _("synchronizace")))
+            keys.append(("screen_sync", "sync"))
         if st is not None and st.branch:
             if st.pushed is False:
-                keys.append(("publish_push", _("push")))
+                keys.append(("publish_push", "push"))
             if st.pushed and pr is None and not st.hosting_note:
-                keys.append(("publish_pr", _("PR/MR")))
+                keys.append(("publish_pr", "PR/MR"))
         if pr is not None:
-            keys.append(("publish_open_web", _("otevřít PR na webu")))
-        local_only = st is not None and st.local_only  # bez remote jen lokální merge (#230)
+            keys.append(("publish_open_web", "open PR on the web"))
+        local_only = st is not None and st.local_only  # without a remote only a local merge (#230)
         if not merged:
             if pr is not None:
-                keys.append(("publish_merge", _("merge")))
+                keys.append(("publish_merge", "merge"))
             if not local_only:
-                keys.append(("publish_auto", _("automaticky")))
+                keys.append(("publish_auto", "auto"))
         if st is None or st.can_merge_local:
-            keys.append(("publish_merge_local", _("lokální merge")))
+            keys.append(("publish_merge_local", "local merge"))
         if st is not None and st.default_ahead and not local_only:
-            keys.append(("publish_push_default", _("push výchozí")))
-        keys.append(("publish_refresh", _("obnovit")))
+            keys.append(("publish_push_default", "push default"))
+        keys.append(("publish_refresh", "refresh"))
         if st is not None and st.ci is not None:
-            keys.append(("publish_view", _("tabulka") if self.show_pipeline else _("graf jobů")))
+            keys.append(("publish_view", "table" if self.show_pipeline else "job graph"))
         return keys
 
     def _primary(self) -> str | None:
@@ -568,12 +554,12 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         ci = st.ci if st is not None else None
         empty = ""
         if ci is None:
-            empty = _("Bez PR/MR není co sledovat.")
+            empty = "Without a PR/MR there is nothing to watch."
         elif not ci.jobs:
             empty = (
-                _("Průběh CI nejde zobrazit: {why}").format(why=ci.note)
+                f"CI progress cannot be shown: {ci.note}"
                 if ci.note
-                else _("CI pro tento commit nemá žádné joby Actions.")
+                else "CI for this commit has no Actions jobs."
             )
         self.query_one(PipelineView).set_jobs(ci.jobs if ci else [], empty)
         if st is None or ci is None:
@@ -582,10 +568,10 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             return
         table.display = not self.show_pipeline
         if table.display and self.focused is None:
-            table.focus()  # schovaná tabulka fokus ztratila
+            table.focus()  # the hidden table lost focus
         title.update(Text(" " + pv.ci_title(st), style=Style(color=p.accent, bold=True)))
-        table.add_columns(_("STAV"), _("KONTROLA"), _("TRVÁNÍ"), _("POZNÁMKA"))
-        now = datetime.now(UTC)  # trvání běžících jobů – skutečný čas, jako graf jobů
+        table.add_columns("STATE", "CHECK", "DURATION", "NOTE")
+        now = datetime.now(UTC)  # duration of running jobs – real time, like the job graph
         if ci.jobs:
             for i, job in enumerate(ci.jobs):
                 self._job_rows(table, i, job, now)
@@ -593,7 +579,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             for check in ci.checks:
                 mark, label = pv.CHECK_LABELS[check.state]
                 table.add_row(
-                    Text(f"{mark} {_(label)}", style=Style(color=self._ci_color(check.state))),
+                    Text(f"{mark} {label}", style=Style(color=self._ci_color(check.state))),
                     printable(check.name),
                     "",
                     Text(printable(check.url), style=Style(color=p.muted)),
@@ -602,7 +588,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
             if not ci.checks:
                 table.add_row(
                     "",
-                    Text(_("hosting nehlásí jednotlivé kontroly"), style=Style(color=p.muted)),
+                    Text("the hosting reports no individual checks", style=Style(color=p.muted)),
                     "",
                     "",
                 )
@@ -625,7 +611,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         if job.steps:
             name.append(" ▾" if open_ else " ▸", style=Style(color=p.muted))
         table.add_row(
-            Text(f"{mark} {_(label)}", style=Style(color=color)),
+            Text(f"{mark} {label}", style=Style(color=color)),
             name,
             Text(elapsed(job.started, job.completed, clock), style=Style(color=p.muted)),
             Text(printable(pv.job_note(job)), style=Style(color=p.muted)),
@@ -664,7 +650,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
                 parts.append(printable(ci.note))
             if ci.jobs:
                 parts.append(
-                    _("⏎ rozbalí kroky jobu, {key} otevře job na webu.").format(
+                    "⏎ expands the job steps, {key} opens the job on the web.".format(
                         key=self.rd.key("publish_open_web")
                     )
                 )
@@ -693,7 +679,7 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
                     self._fill_ci(self.status)
             return
         if key.startswith(("https://", "http://")) and not open_url(key):
-            self.notify(_("xdg-open není k dispozici: {web_url}").format(web_url=key))
+            self.notify(f"xdg-open is not available: {key}")
 
     def action_publish_push(self) -> None:
         self.flow.start("push")
@@ -711,40 +697,38 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         self.flow.start("merge_local")
 
     def action_publish_auto(self) -> None:
-        """Dotáhne opravnou větev na pozadí: chybějící push a PR, čekání na CI, merge po zelené CI."""
+        """Carries the fix branch through in the background: missing push and PR, waiting for CI, merge after green CI."""
         runner = self.rd.workflows
         if self.status is not None and self.status.local_only:
             self.notify(
-                _(
-                    "Repo nemá remote – push, PR ani merge na hostingu nejdou. Zbývá lokální merge ({key})."
-                ).format(key=self.rd.key("publish_merge_local")),
+                "The repo has no remote – push, PR and merge on the hosting are not possible. What is left is a local merge ({key}).".format(
+                    key=self.rd.key("publish_merge_local")
+                ),
                 severity="warning",
             )
             return
         if runner.active(self.path):
             self.notify(
-                _("Workflow tohoto repa už běží – průběh je v bloku Běží a čeká na Dashboardu."),
+                "A workflow for this repo is already running – progress is in Running and waiting on the Dashboard.",
                 severity="warning",
             )
             return
         body = Text(
-            _(
-                "\nNa pozadí se dokončí to, co ještě chybí: push opravné větve, pull request,\nčekání na CI a po ZELENÉ CI merge na hostingu (repo-doctor ho nevrací, jde vrátit jen revert commitem).\n\nPři chybě CI se workflow zastaví a upozorní tě v bloku Běží a čeká na Dashboardu.\n"
-            ),
+            "\nWhatever is still missing is finished in the background: push of the fix branch, pull request,\nwaiting for CI and, after GREEN CI, a merge on the host (repo-doctor does not undo it; it can only be reverted with a revert commit).\n\nIf CI fails the workflow stops and tells you in Running and waiting on the Dashboard.\n",
             style=Style(color=self.rd.palette.text),
         )
 
         def decided(ok: bool | None) -> None:
             if not ok:
-                self.notify(_("Zrušeno – nic se nezměnilo."))
+                self.notify("Cancelled – nothing was changed.")
             elif runner.start_publish(self.path):
                 self.notify(
-                    _("Workflow běží na pozadí. Průběh je v bloku Běží a čeká na Dashboardu."),
-                    title=_("Odeslání"),
+                    "The workflow is running in the background. Progress is in Running and waiting on the Dashboard.",
+                    title="Publish",
                 )
 
         self.app.push_screen(
-            ConfirmDialog(_("Dokončit automaticky"), body, confirm_label=_("Spustit workflow")),
+            ConfirmDialog("Finish automatically", body, confirm_label="Start workflow"),
             decided,
         )
 
@@ -765,12 +749,12 @@ class PublishScreen(RepoChromeMixin, BaseScreen):
         pr = self.status.pr if self.status else None
         url = job.url if job is not None and job.url else pr.url if pr is not None else ""
         if not url.startswith(("https://", "http://")):
-            self.notify(_("Zatím není žádný PR/MR."), severity="warning")
+            self.notify("There is no PR/MR yet.", severity="warning")
         elif not open_url(url):
-            self.notify(_("xdg-open není k dispozici: {web_url}").format(web_url=url))
+            self.notify(f"xdg-open is not available: {url}")
 
     def action_publish_view(self) -> None:
-        """Přepne tabulku kontrol a graf průběhu CI (jako na GitHub Actions)."""
+        """Switches between the table of checks and the CI progress graph (like GitHub Actions)."""
         self.show_pipeline = not self.show_pipeline
         self.query_one(DataTable).display = not self.show_pipeline
         self.query_one("#pub-ci-title").display = not self.show_pipeline

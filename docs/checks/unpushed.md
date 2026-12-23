@@ -1,15 +1,15 @@
-# unpushed – Nepushnuté commity
+# unpushed – Unpushed commits
 
-**Kategorie:** Stav gitu · **Severity:** MED · **Automatická oprava:** ne
+**Category:** Git state · **Severity:** MED · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Pro každou lokální branch spočítá commity, které nejsou na upstreamu (nebo na žádném remote, pokud upstream nemá). Pracuje jen s lokálními daty – bez `fetch`.
+For each local branch it counts commits that are not on the upstream (or on any remote, if it has no upstream). Works with local data only – no `fetch`.
 
-## Proč to vadí
+## Why it matters
 
-Commity, které existují jen na tomto disku, zmizí s ním.
+Commits that exist only on this disk disappear with it.
 
-## Postup
+## Steps
 
-1. `git push` (případně `git push -u origin <branch>` pro novou branch).
+1. `git push` (or `git push -u origin <branch>` for a new branch).

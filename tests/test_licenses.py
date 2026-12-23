@@ -1,4 +1,4 @@
-"""license-compat (licence přímých závislostí) a SBOM CycloneDX 1.5."""
+"""license-compat (licenses of direct dependencies) and SBOM CycloneDX 1.5."""
 
 from __future__ import annotations
 
@@ -51,18 +51,18 @@ def test_normalize(raw: str, spdx: str | None) -> None:
     [
         ("MIT", "permissive"),
         ("MIT OR Apache-2.0", "permissive"),
-        ("GPL-3.0-only OR MIT", "permissive"),  # lze si vybrat MIT
-        ("MIT AND GPL-2.0-only", "strong"),  # musí platit obě
+        ("GPL-3.0-only OR MIT", "permissive"),  # MIT can be chosen
+        ("MIT AND GPL-2.0-only", "strong"),  # both must apply
         ("LGPL-3.0-or-later", "weak"),
         ("MIT/Apache-2.0", "permissive"),
         ("Apache-2.0 WITH LLVM-exception", "permissive"),
         ("AGPL-3.0", "strong"),
-        ("(MIT OR Apache-2.0) AND GPL-3.0-only", "strong"),  # AND váže silněji než OR
+        ("(MIT OR Apache-2.0) AND GPL-3.0-only", "strong"),  # AND binds tighter than OR
         ("GPL-3.0-only AND (MIT OR Apache-2.0)", "strong"),
         ("MIT OR (Apache-2.0 AND GPL-3.0-only)", "permissive"),
         ("MIT AND", "unknown"),
         (None, "unknown"),
-        ("Neznámá licence", "unknown"),
+        ("Unknown license", "unknown"),
     ],
 )
 def test_classify(expr: str | None, kind: str) -> None:
@@ -119,23 +119,23 @@ def test_check_reports_copyleft_and_unknown_for_permissive_project(tmp_path: Pat
     check = get_check("license-compat")
     assert check is not None
     deps = {
-        _dep("PyPI", "gplka"): "GPL-3.0-or-later",
+        _dep("PyPI", "gpllib"): "GPL-3.0-or-later",
         _dep("npm", "ok"): "MIT",
         _dep("npm", "lgpl"): "LGPL-3.0-only",
-        _dep("crates.io", "bez"): None,
-        _dep("PyPI", "divna"): "Moje vlastní licence",
+        _dep("crates.io", "nolicense"): None,
+        _dep("PyPI", "oddlib"): "My own license",
     }
     findings = check.run(_check_ctx(tmp_path, MIT_TEXT, deps))
     by = {f.key: f for f in findings}
-    assert set(by) == {"PyPI:gplka", "crates.io:bez", "PyPI:divna"}
-    assert by["PyPI:gplka"].severity.value == "medium"
-    assert "nejde o právní radu" in by["PyPI:gplka"].message
-    assert by["crates.io:bez"].severity.value == "low"
+    assert set(by) == {"PyPI:gpllib", "crates.io:nolicense", "PyPI:oddlib"}
+    assert by["PyPI:gpllib"].severity.value == "medium"
+    assert "not legal advice" in by["PyPI:gpllib"].message
+    assert by["crates.io:nolicense"].severity.value == "low"
 
 
 def test_build_only_dependencies_are_dev_only() -> None:
-    """#285: `requirements-build.txt` a extra `build`/`dev` nejsou běhové závislosti – licence
-    se u nich nekontroluje. Balíček, který je i v `dependencies`, zůstává běhový."""
+    """#285: `requirements-build.txt` and the `build`/`dev` extras are not runtime dependencies – their
+    license is not checked. A package that is also in `dependencies` stays a runtime one."""
     from repo_doctor import deps as D
 
     files = {
@@ -157,10 +157,10 @@ def test_gpl_build_tool_with_exception_is_not_reported(tmp_path: Path) -> None:
     assert check is not None
     deps: dict[Dependency, str | None] = {
         _dep("PyPI", "pyinstaller"): "GPL-2.0-only",
-        _dep("PyPI", "gplka"): "GPL-2.0-only",
+        _dep("PyPI", "gpllib"): "GPL-2.0-only",
     }
     keys = {f.key for f in check.run(_check_ctx(tmp_path, MIT_TEXT, deps))}
-    assert keys == {"PyPI:gplka"}
+    assert keys == {"PyPI:gpllib"}
 
 
 def test_check_quiet_for_copyleft_project_and_skips_offline(tmp_path: Path) -> None:
@@ -197,14 +197,14 @@ async def test_dev_deps_and_registry_errors_not_reported(tmp_path: Path) -> None
     result = await Scanner(
         cfg, ScanOptions(only=["license-compat"], use_forges=False), ssh_config=SshConfig()
     ).run()
-    assert result.repos[0].findings == []  # 404 není „licence chybí“, linter je jen pro vývoj
+    assert result.repos[0].findings == []  # 404 is not "license missing", the linter is dev-only
     assert linter.call_count == 0
 
 
 def _python_repo(tmp_path: Path) -> RepoBuilder:
     rb = RepoBuilder.create(tmp_path / "projekt")
     rb.write("pyproject.toml", '[project]\nname = "projekt"\nlicense = "MIT"\n')
-    rb.write("requirements.txt", "gplka==1.0\nhezka==2.0\n")
+    rb.write("requirements.txt", "gpllib==1.0\nnicelib==2.0\n")
     rb.write("package-lock.json", json.dumps({
         "lockfileVersion": 3,
         "packages": {"": {"name": "p"}, "node_modules/@scope/lib": {"version": "3.1.0"}},
@@ -216,27 +216,27 @@ def _python_repo(tmp_path: Path) -> RepoBuilder:
 @respx.mock
 async def test_scan_fetches_licences_and_sbom_uses_cache_offline(tmp_path: Path) -> None:
     rb = _python_repo(tmp_path)
-    gpl = respx.get("https://pypi.org/pypi/gplka/1.0/json").respond(
+    gpl = respx.get("https://pypi.org/pypi/gpllib/1.0/json").respond(
         json={"info": {"license_expression": "GPL-3.0-only"}}
     )
-    respx.get("https://pypi.org/pypi/hezka/2.0/json").respond(json={"info": {"license": "MIT"}})
+    respx.get("https://pypi.org/pypi/nicelib/2.0/json").respond(json={"info": {"license": "MIT"}})
     cfg = Config(roots=[RootConfig(path=str(rb.path))])
     result = await Scanner(
         cfg, ScanOptions(only=["license-compat"], use_forges=False), ssh_config=SshConfig()
     ).run()
     findings = result.repos[0].findings
-    assert [f.key for f in findings] == ["PyPI:gplka"]
+    assert [f.key for f in findings] == ["PyPI:gpllib"]
     assert gpl.call_count == 1
-    # SBOM bez sítě: licence jen z cache odpovědí registrů
+    # SBOM without network: licenses only from the cache of registry responses
     respx.reset()
     before = rb.snapshot()
     doc = sbom_for_repo(rb.path, now=datetime(2026, 10, 13, tzinfo=UTC))
-    assert not respx.calls  # žádný síťový dotaz
+    assert not respx.calls  # no network request
     assert doc["bomFormat"] == "CycloneDX" and doc["specVersion"] == "1.5"
     assert doc["serialNumber"].startswith("urn:uuid:")
     comps = {c["purl"]: c for c in doc["components"]}
-    assert comps["pkg:pypi/gplka@1.0"]["licenses"] == [{"license": {"id": "GPL-3.0-only"}}]
-    assert comps["pkg:pypi/hezka@2.0"]["licenses"] == [{"license": {"id": "MIT"}}]
+    assert comps["pkg:pypi/gpllib@1.0"]["licenses"] == [{"license": {"id": "GPL-3.0-only"}}]
+    assert comps["pkg:pypi/nicelib@2.0"]["licenses"] == [{"license": {"id": "MIT"}}]
     assert comps["pkg:npm/%40scope/lib@3.1.0"]["scope"] == "optional"
     assert "licenses" not in comps["pkg:npm/%40scope/lib@3.1.0"]
     assert doc["metadata"]["component"]["licenses"] == [{"license": {"id": "MIT"}}]
@@ -266,7 +266,7 @@ def test_cli_sbom_stdout_and_no_overwrite(
     rb = _python_repo(tmp_path)
     assert cli.main(["sbom", str(rb.path)]) == 0
     doc = json.loads(capsys.readouterr().out)
-    assert {c["name"] for c in doc["components"]} == {"gplka", "hezka", "@scope/lib"}
+    assert {c["name"] for c in doc["components"]} == {"gpllib", "nicelib", "@scope/lib"}
     out = tmp_path / "sbom.json"
     assert cli.main(["sbom", str(rb.path), "-o", str(out)]) == 0
     assert json.loads(out.read_text())["specVersion"] == "1.5"
@@ -274,7 +274,7 @@ def test_cli_sbom_stdout_and_no_overwrite(
     assert cli.main(["sbom", str(rb.path), "-o", str(out)]) == 2
     assert out.read_text() == "moje"
     assert cli.main(["sbom", str(rb.path), "--format", "spdx"]) == 2
-    assert cli.main(["sbom", str(tmp_path / "neni")]) == 2
+    assert cli.main(["sbom", str(tmp_path / "missing")]) == 2
     capsys.readouterr()
 
 

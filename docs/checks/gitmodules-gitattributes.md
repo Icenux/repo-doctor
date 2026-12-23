@@ -1,30 +1,30 @@
-# gitmodules-gitattributes – Podezřelé .gitmodules a .gitattributes
+# gitmodules-gitattributes – Suspicious .gitmodules and .gitattributes
 
-**Kategorie:** Bezpečnost · **Severity:** MED · **Automatická oprava:** ne
+**Category:** Security · **Severity:** MED · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-**`.gitmodules`** (verze v indexu, tedy to, co dostane klon):
+**`.gitmodules`** (the version in the index, i.e. what a clone gets):
 
-- URL začínající `-` (HIGH) – git ji může předat jako volbu, např. `--upload-pack=<příkaz>`.
-- Protokol `ext::` (HIGH) – spouští libovolný příkaz.
-- Místní soubor `file://` nebo absolutní cesta (MED) – klon čte z disku mimo repo.
-- Jméno nebo cesta submodulu s `..`, absolutní, začínající `-` nebo vedoucí do `.git/` (HIGH) – zápis mimo pracovní strom, přepis konfigurace nebo hooků.
-- `update = !příkaz` (MED) – vlastní příkaz pro `git submodule update`.
+- A URL starting with `-` (HIGH) – git may pass it on as an option, e.g. `--upload-pack=<command>`.
+- The `ext::` protocol (HIGH) – runs an arbitrary command.
+- A local file `file://` or an absolute path (MED) – the clone reads from disk outside the repository.
+- A submodule name or path with `..`, absolute, starting with `-` or leading into `.git/` (HIGH) – writes outside the working tree, overwriting configuration or hooks.
+- `update = !command` (MED) – a custom command for `git submodule update`.
 
-Relativní URL (`../lib.git`), `https://` a SSH jsou v pořádku. Nešifrované `http://` a `git://` hlásí kontrola `submodule-state`.
+Relative URLs (`../lib.git`), `https://` and SSH are fine. Unencrypted `http://` and `git://` are reported by the `submodule-state` check.
 
-**`.gitattributes`** (všechny sledované, i v podsložkách, včetně maker `[attr]`): vlastní ovladače `filter=`, `diff=` a `merge=`. Neohlásí se `lfs`, vestavěné diffy gitu (`diff=python`, `diff=markdown`…) ani vestavěné merge (`text`, `binary`, `union`). Atribut sám nic nespustí – program určuje až konfigurace gitu. Je-li ovladač nastavený v lokální nebo globální konfiguraci, nález je MED (git ho spustí), jinak LOW. Neohlásí se `merge=<x>`, jehož jediná nastavená volba v lokální i globální konfiguraci je `merge.<x>.driver` s hodnotou přesně `true` nebo `false` (ustálené `merge=ours`) – git tím nic nespustí; jakýkoli jiný příkaz vedle nebo místo ní se hlásí dál.
+**`.gitattributes`** (all tracked ones, also in subfolders, including `[attr]` macros): custom `filter=`, `diff=` and `merge=` drivers. `lfs`, git's built-in diffs (`diff=python`, `diff=markdown`...) and built-in merges (`text`, `binary`, `union`) are not reported. The attribute alone runs nothing – the program is set by git configuration. If the driver is set in the local or global configuration, the finding is MED (git runs it), otherwise LOW. Not reported: `merge=<x>` whose only setting in the local and global configuration is `merge.<x>.driver` with the value exactly `true` or `false` (the usual `merge=ours`) – git runs nothing with it; any other command next to it or instead of it is still reported.
 
-Nic se neklonuje ani nespouští, `.gitmodules` se čte přes `git config --blob`.
+Nothing is cloned or run; `.gitmodules` is read with `git config --blob`.
 
-## Proč to vadí
+## Why it matters
 
-Upravené `.gitmodules` patří ke známým útokům na git (CVE-2018-11235, CVE-2018-17456, CVE-2024-32002): podvržená cesta nebo jméno zapíše při `git clone --recurse-submodules` do `.git` hook, který se hned spustí, a URL s pomlčkou nebo `ext::` spustí příkaz. Opravené verze gitu většinu z toho odmítnou, ale starší git nebo jiné nástroje (IDE, CI) ne. Vlastní ovladač v `.gitattributes` bývá návnada: README pak radí „nastav si `git config filter.x.smudge …`“ a od té chvíle běží cizí program při každém checkoutu.
+Crafted `.gitmodules` files are behind well-known git attacks (CVE-2018-11235, CVE-2018-17456, CVE-2024-32002): a forged path or name makes `git clone --recurse-submodules` write a hook into `.git` that runs right away, and a URL with a dash or `ext::` runs a command. Patched git versions refuse most of this, but older git or other tools (IDEs, CI) do not. A custom driver in `.gitattributes` is often bait: the README then says "set `git config filter.x.smudge ...`", and from then on a foreign program runs on every checkout.
 
-## Postup
+## Steps
 
-1. U cizího repa neklonuj se submoduly (`--recurse-submodules`), dokud nezkontroluješ `.gitmodules`; drž git aktuální.
-2. Cestu a URL submodulu oprav (`git config -f .gitmodules submodule.<jméno>.url https://…`) a commit.
-3. Ovladač z `.gitattributes`, kterému nedůvěřuješ, nenastavuj; už nastavený odeber: `git config --unset filter.<jméno>.smudge` (a `clean`, `process`).
-4. Je-li ovladač záměrný a důvěryhodný, nález potlač přes allowlist.
+1. With someone else's repository, do not clone with submodules (`--recurse-submodules`) until you have checked `.gitmodules`; keep git up to date.
+2. Fix the submodule path and URL (`git config -f .gitmodules submodule.<name>.url https://...`) and commit.
+3. Do not set up a `.gitattributes` driver you do not trust; remove one that is already set: `git config --unset filter.<name>.smudge` (and `clean`, `process`).
+4. If the driver is intentional and trusted, suppress the finding with the allowlist.

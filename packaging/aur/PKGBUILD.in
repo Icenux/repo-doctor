@@ -1,18 +1,18 @@
 # Maintainer: repo-doctor contributors
-# Šablona – skutečný PKGBUILD (s verzí a kontrolním součtem) vyrábí packaging/package.sh
-# a je přiložený ke každému vydání na GitHubu.
+# Template - the actual PKGBUILD (with version and checksum) is produced by packaging/package.sh
+# and attached to every release on GitHub.
 pkgname=repo-doctor-bin
 pkgver=@VERSION@
 pkgrel=2
-pkgdesc="TUI pro audit a údržbu lokálních git repozitářů (bezpečnost, hygiena, git hostingy)"
+pkgdesc="TUI for auditing and maintaining local git repositories (security, hygiene, git hosting)"
 arch=('x86_64')
 url="https://github.com/Icenux/repo-doctor"
 license=('MIT')
 depends=('git')
-optdepends=('gitleaks: rychlejší a přesnější sken tajemství'
-            'wl-clipboard: kopírování cesty do schránky (Wayland)'
-            'xdg-utils: otevření repa na webu'
-            'libnotify: upozornění plánovaného skenu na ploše (notify-send)')
+optdepends=('gitleaks: faster and more accurate secret scanning'
+            'wl-clipboard: copying a path to the clipboard (Wayland)'
+            'xdg-utils: opening a repo on the web'
+            'libnotify: desktop notifications from scheduled scans (notify-send)')
 provides=('repo-doctor')
 conflicts=('repo-doctor')
 options=('!strip' '!debug')

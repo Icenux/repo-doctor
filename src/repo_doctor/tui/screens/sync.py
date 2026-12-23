@@ -1,7 +1,7 @@
-"""Synchronizace: stav rep vůči remotu a „Rychle dohnat“ (jen `git merge --ff-only`).
+"""Sync: state of repos against the remote and "Quick catch-up" (only `git merge --ff-only`).
 
-Jediná obrazovka, která mění pracovní strom – a jen fast-forwardem, po potvrzení
-(výchozí volba Zrušit). Fetch je samostatná akce (`f`), řídí se pravidly sítě.
+The only screen that changes the working tree – and only by fast-forward, after confirmation
+(default choice Cancel). Fetch is a separate action (`f`) and follows the network rules.
 """
 
 from __future__ import annotations
@@ -18,8 +18,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
-from repo_doctor import czech
-from repo_doctor.i18n import _
+from repo_doctor import words
 from repo_doctor.sync import (
     STATE_LABELS,
     SyncResult,
@@ -72,7 +71,7 @@ class SyncScreen(BaseScreen):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Vertical(classes="page panel") as page:
-            page.border_title = _(" synchronizace ")
+            page.border_title = " sync "
             yield Static(id="sync-note", classes="page-header")
             table: DataTable[str | Text] = DataTable(id="sync", cursor_type="row")
             yield table
@@ -83,14 +82,14 @@ class SyncScreen(BaseScreen):
         p = self.rd.palette
         self.query_one("#sync-note", Static).update(
             Text(
-                _(
-                    "Rychle dohnat = jen fast-forward (git merge --ff-only) u čistých rep na sledované větvi, která jsou pozadu. Nikdy merge commit, rebase, reset ani push. {key} nejdřív stáhne novinky."
-                ).format(key=self.rd.key("sync_fetch")),
+                "Fast-forward = only git merge --ff-only for clean repos on a tracked branch that are behind. Never a merge commit, rebase, reset or push. {key} fetches news first.".format(
+                    key=self.rd.key("sync_fetch")
+                ),
                 style=Style(color=p.muted),
             )
         )
         self.query_one("#sync-summary", Static).update(
-            Text(_("Zjišťuji stav…"), style=Style(color=p.muted))
+            Text("Checking status…", style=Style(color=p.muted))
         )
         self.load(fetch=False)
         self.query_one(DataTable).focus()
@@ -98,7 +97,7 @@ class SyncScreen(BaseScreen):
     def _paths(self) -> list[Path]:
         out = []
         for repo in self.rd.result.repos:
-            if repo.hosting_only:  # kopie z hostingu se srovnává při skenu
+            if repo.hosting_only:  # the hosting copy is compared during the scan
                 continue
             path = Path(repo.path).expanduser()
             if path.is_dir():
@@ -110,7 +109,7 @@ class SyncScreen(BaseScreen):
         if fetch and self.rd.offline:
             notify_from_thread(
                 self,
-                _("Fetch potřebuje síť – vypni offline režim ({key}).").format(
+                "Fetch needs the network – turn off offline mode ({key}).".format(
                     key=self.rd.key("toggle_offline")
                 ),
                 severity="warning",
@@ -138,9 +137,9 @@ class SyncScreen(BaseScreen):
         failed = [s.name for s in statuses if s.fetch_error]
         if fetched and failed:
             self.notify(
-                _("Fetch selhal u {len} {plural} ({join}{v}) – důvod je ve sloupci stav.").format(
+                "Fetch failed for {len} {plural} ({join}{v}) – the reason is in the status column.".format(
                     len=len(failed),
-                    plural=czech.plural(len(failed), _("repa"), _("rep"), _("rep")),
+                    plural=words.plural(len(failed), "repos", "repos"),
                     join=", ".join(failed[:3]),
                     v="…" if len(failed) > 3 else "",
                 ),
@@ -148,7 +147,7 @@ class SyncScreen(BaseScreen):
             )
 
     def _share_state(self, statuses: list[SyncStatus]) -> None:
-        """Živý stav vůči remotu se propíše do výsledků skenu, ať ho přehled ukazuje stejně (#285)."""
+        """The live state against the remote is written into the scan results so the overview shows it the same way (#285)."""
         by_path = {Path(r.path).expanduser(): r for r in self.rd.result.repos if not r.hosting_only}
         changed: set[str] = set()
         for st in statuses:
@@ -165,7 +164,7 @@ class SyncScreen(BaseScreen):
         table = self.query_one(DataTable)
         row_i = table.cursor_row
         table.clear(columns=True)
-        table.add_columns(" ", "repo", _("větev"), "↓ ↑", _("stav"))
+        table.add_columns(" ", "repo", "branch", "↓ ↑", "status")
         colors = {"behind": p.accent, "diverged": p.high, "ahead": p.med, "clean": p.ok}
         for row in self.rows:
             s = row.status
@@ -177,17 +176,17 @@ class SyncScreen(BaseScreen):
                 if s.can_fast_forward
                 else Text(" · ", style=Style(color=p.dim))
             )
-            state = Text(_(STATE_LABELS[s.state]), style=Style(color=colors.get(s.state, p.muted)))
+            state = Text(STATE_LABELS[s.state], style=Style(color=colors.get(s.state, p.muted)))
             if s.can_fast_forward:
                 state.append(
-                    f" → {czech.commits(s.behind)}, {czech.files(len(s.files))}",
+                    f" → {words.commits(s.behind)}, {words.files(len(s.files))}",
                     style=Style(color=p.text),
                 )
             elif s.reason and s.state != "clean":
                 state.append(f" · {s.reason}", style=Style(color=p.muted))
             if s.fetch_error:
                 state.append(
-                    _(" · fetch: {fetch_error}").format(fetch_error=s.fetch_error),
+                    f" · fetch: {s.fetch_error}",
                     style=Style(color=p.high),
                 )
             table.add_row(
@@ -201,7 +200,7 @@ class SyncScreen(BaseScreen):
         if not self.rows and self.loaded:
             table.add_row(
                 "",
-                Text(_("žádná repa ve výsledcích skenu"), style=Style(color=p.muted)),
+                Text("no repos in the scan results", style=Style(color=p.muted)),
                 "",
                 "",
                 "",
@@ -211,11 +210,7 @@ class SyncScreen(BaseScreen):
         chosen = self.chosen()
         self.query_one("#sync-summary", Static).update(
             Text(
-                _("vybráno {repos} · dožene se {commits} · {files}").format(
-                    repos=czech.repos(len(chosen)),
-                    commits=czech.commits(sum(s.behind for s in chosen)),
-                    files=czech.files(sum(len(s.files) for s in chosen)),
-                ),
+                f"selected {words.repos(len(chosen))} · catches up {words.commits(sum(s.behind for s in chosen))} · {words.files(sum(len(s.files) for s in chosen))}",
                 style=Style(color=p.text),
             )
         )
@@ -225,7 +220,7 @@ class SyncScreen(BaseScreen):
 
     def action_sync_fetch(self) -> None:
         self.query_one("#sync-summary", Static).update(
-            Text(_("Stahuji (git fetch)…"), style=Style(color=self.rd.palette.muted))
+            Text("Fetching (git fetch)…", style=Style(color=self.rd.palette.muted))
         )
         self.load(fetch=True)
 
@@ -236,7 +231,7 @@ class SyncScreen(BaseScreen):
         row = self.rows[min(table.cursor_row, len(self.rows) - 1)]
         if not row.status.can_fast_forward:
             self.notify(
-                row.status.reason or _("Toto repo nejde rychle dohnat."), severity="warning"
+                row.status.reason or "This repo cannot be fast-forwarded.", severity="warning"
             )
             return
         row.selected = not row.selected
@@ -245,22 +240,22 @@ class SyncScreen(BaseScreen):
     def action_sync_apply(self) -> None:
         chosen = self.chosen()
         if not chosen:
-            self.notify(_("Žádné repo k dohnání není vybrané."), severity="warning")
+            self.notify("No repo to catch up is selected.", severity="warning")
             return
         p = self.rd.palette
-        body = Text(_("\nFast-forward (git merge --ff-only) změní pracovní strom:\n"))
+        body = Text("\nFast-forward (git merge --ff-only) will change the working tree:\n")
         for s in chosen[:8]:
             body.append(
-                f"  • {s.name}: {s.branch} ← {s.upstream} · {czech.commits(s.behind)}, "
-                f"{czech.files(len(s.files))}\n",
+                f"  • {s.name}: {s.branch} ← {s.upstream} · {words.commits(s.behind)}, "
+                f"{words.files(len(s.files))}\n",
                 style=Style(color=p.text),
             )
             if s.kept:
                 body.append(f"    {kept_note(s.kept)}\n", style=Style(color=p.med))
         if len(chosen) > 8:
-            body.append(f"  {czech.more(len(chosen) - 8)}\n", style=Style(color=p.muted))
+            body.append(f"  {words.more(len(chosen) - 8)}\n", style=Style(color=p.muted))
         body.append(
-            _("\nŽádný merge commit, rebase, reset ani push. Hooky se nespouští.\n"),
+            "\nNo merge commit, rebase, reset or push. Hooks are not run.\n",
             style=Style(color=p.muted),
         )
 
@@ -268,11 +263,9 @@ class SyncScreen(BaseScreen):
             if ok:
                 self.do_apply([s.path for s in chosen])
             else:
-                self.notify(_("Synchronizace zrušena – nic se nezměnilo."))
+                self.notify("Sync cancelled – nothing changed.")
 
-        self.app.push_screen(
-            ConfirmDialog(_("Rychle dohnat"), body, confirm_label=_("Dohnat")), done
-        )
+        self.app.push_screen(ConfirmDialog("Fast-forward", body, confirm_label="Catch up"), done)
 
     @work(thread=True, exclusive=True, group="sync-apply")
     def do_apply(self, paths: list[Path]) -> None:
@@ -284,18 +277,15 @@ class SyncScreen(BaseScreen):
         self.load(fetch=False)
 
     def _report_applied(self, result: SyncResult) -> None:
-        """Výsledek dohnání – oznámí se i po zavření obrazovky."""
-        msg = _("Dohnáno: {repos} ({commits}). Nic se nepushnulo.").format(
-            repos=czech.repos(len(result.updated)),
-            commits=czech.commits(sum(n for _, n in result.updated)),
-        )
+        """Catch-up result – announced even after the screen is closed."""
+        msg = f"Caught up: {words.repos(len(result.updated))} ({words.commits(sum(n for _, n in result.updated))}). Nothing was pushed."
         for path, files in result.restored:
             msg += f"\n{path.name}: {restored_note(files)}"
         for path, reason in result.skipped[:5]:
             msg += f"\n! {path.name}: {reason}"
         self.notify(
             msg,
-            title=_("Synchronizace"),
+            title="Sync",
             timeout=12,
             severity="warning" if result.skipped else "information",
         )

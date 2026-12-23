@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Ze sestavené aplikace (dist/repo-doctor, viz packaging/build.sh) vyrobí soubory vydání
-# do dist/release/:
-#   repo-doctor_amd64.deb, repo-doctor.x86_64.rpm, repo-doctor-VERZE-1-x86_64.pkg.tar.zst (Arch),
+# Produces the release files from the built app (dist/repo-doctor, see packaging/build.sh)
+# into dist/release/:
+#   repo-doctor_amd64.deb, repo-doctor.x86_64.rpm, repo-doctor-VERSION-1-x86_64.pkg.tar.zst (Arch),
 #   repo-doctor-linux-x86_64.tar.gz,
-#   PKGBUILD (AUR repo-doctor-bin) a SHA256SUMS.
+#   PKGBUILD (AUR repo-doctor-bin) and SHA256SUMS.
 #
-# Volání: packaging/package.sh [VERZE]     (výchozí verze z pyproject.toml; potřebuje nfpm v PATH)
-# RPM se podepíše, když NFPM_RPM_KEY_FILE ukazuje na soukromý klíč; SHA256SUMS podepisuje
-# až packaging/sign.sh.
+# Usage: packaging/package.sh [VERSION]     (defaults to the version in pyproject.toml; needs nfpm in PATH)
+# The RPM is signed when NFPM_RPM_KEY_FILE points to a private key; SHA256SUMS is signed
+# later by packaging/sign.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,12 +15,12 @@ VERSION=${1:-$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)}
 export VERSION NFPM_RPM_KEY_FILE=${NFPM_RPM_KEY_FILE:-}
 app=dist/repo-doctor
 out=dist/release
-[ -x "$app/repo-doctor" ] || { echo "Chybí $app – nejdřív spusť packaging/build.sh" >&2; exit 1; }
+[ -x "$app/repo-doctor" ] || { echo "Missing $app - run packaging/build.sh first" >&2; exit 1; }
 built=$("$app/repo-doctor" --version | cut -d' ' -f2)
-[ "$built" = "$VERSION" ] || { echo "Sestavená verze $built ≠ $VERSION" >&2; exit 1; }
+[ "$built" = "$VERSION" ] || { echo "Built version $built ≠ $VERSION" >&2; exit 1; }
 rm -rf "$out" && mkdir -p "$out"
 
-# .deb a .rpm (podpis RPM jen s klíčem)
+# .deb and .rpm (RPM is signed only when a key is given)
 config=packaging/nfpm.yaml
 if [ -z "$NFPM_RPM_KEY_FILE" ]; then
     config=$(mktemp --suffix=.yaml)
@@ -29,18 +29,18 @@ if [ -z "$NFPM_RPM_KEY_FILE" ]; then
 fi
 nfpm package --config "$config" --packager deb --target "$out/repo-doctor_amd64.deb"
 nfpm package --config "$config" --packager rpm --target "$out/repo-doctor.x86_64.rpm"
-nfpm package --config "$config" --packager archlinux --target "$out/"   # repo-doctor-VERZE-1-x86_64.pkg.tar.zst
+nfpm package --config "$config" --packager archlinux --target "$out/"   # repo-doctor-VERSION-1-x86_64.pkg.tar.zst
 
-# tarball: aplikace + značka instalace + instalační skript
+# tarball: app + install marker + install script
 stage=$(mktemp -d)
 cp -a "$app" "$stage/repo-doctor"
 echo tarball > "$stage/repo-doctor/install-kind"
-echo "$VERSION" > "$stage/repo-doctor/VERSION"   # samoaktualizace podle ní odmítne starší vydání
+echo "$VERSION" > "$stage/repo-doctor/VERSION"   # self-update uses it to refuse older releases
 cp packaging/files/install.sh LICENSE "$stage/repo-doctor/"
 tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "$out/repo-doctor-linux-x86_64.tar.gz" repo-doctor
 rm -rf "$stage"
 
-# PKGBUILD pro AUR (repo-doctor-bin)
+# PKGBUILD for the AUR (repo-doctor-bin)
 sha=$(sha256sum "$out/repo-doctor-linux-x86_64.tar.gz" | cut -d' ' -f1)
 sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256@/$sha/" packaging/aur/PKGBUILD.in > "$out/PKGBUILD"
 

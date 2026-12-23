@@ -1,13 +1,11 @@
-"""Samostatný HTML report: žádné externí zdroje, filtrování, světlý i tmavý režim."""
+"""Self-contained HTML report: no external resources, filtering, light and dark mode."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from html import escape
 
-from repo_doctor.czech import places, repositories
 from repo_doctor.grouping import FindingGroup, group, ordered
-from repo_doctor.i18n import _, language
 from repo_doctor.models import Category, RepoResult, ScanResult, Severity
 from repo_doctor.reports import (
     confidence_legend,
@@ -19,6 +17,7 @@ from repo_doctor.reports import (
 )
 from repo_doctor.reports.markdown import fix_legend
 from repo_doctor.scoring import band, gauge, score_label, sort_score
+from repo_doctor.words import places, repositories
 
 CSS = """
 :root{--bg:#f6f7f9;--panel:#fff;--text:#1d2330;--muted:#5b6474;--border:#d5d9e0;--accent:#0f8a6c;
@@ -95,7 +94,7 @@ def _count_span(sev: Severity, n: int) -> str:
 
 
 def _group_row(g: FindingGroup) -> str:
-    """Skupina stejných nálezů (#255): jeden řádek s počtem a rozbalovacím seznamem míst."""
+    """Group of identical findings (#255): one row with a count and an expandable list of places."""
     sev = g.severity
     fix = " ✓" if g.all_fixable else ""
     note = group_confidence_note(g)
@@ -113,7 +112,7 @@ def _group_row(g: FindingGroup) -> str:
         f'<tr class="f group" data-sev="{sev.value}" data-cat="{g.category.value}" '
         f'data-confidence="{confidence}">'
         f'<td class="sev-{sev.value}">{sev.symbol} {sev.short}{conf}</td>'
-        f"<td><code>{escape(g.check_id)}</code>{fix}</td><td>{escape(_(g.title))} · {n}</td>"
+        f"<td><code>{escape(g.check_id)}</code>{fix}</td><td>{escape(g.title)} · {n}</td>"
         f"<td><details class=places><summary>{n}</summary><ul>{''.join(items)}</ul></details></td></tr>"
     )
 
@@ -149,36 +148,36 @@ def _repo(r: RepoResult) -> str:
         )
     body = (
         "<table><thead><tr>"
-        + _("<th>severity</th><th>kontrola</th><th>nález</th><th>kde</th>")
+        + "<th>severity</th><th>check</th><th>finding</th><th>where</th>"
         + "</tr></thead><tbody>"
         + "".join(rows)
         + "</tbody></table>"
         if rows
-        else "<p class=muted>" + _("Bez nálezů ✓") + "</p>"
+        else "<p class=muted>" + "No findings ✓" + "</p>"
     )
     extra = ""
     if r.skipped:
         extra += (
             "<p class=muted>"
-            + _("Přeskočeno: ")
+            + "Skipped: "
             + escape(", ".join(f"{k} ({v})" for k, v in sorted(r.skipped.items())))
             + "</p>"
         )
     if r.errors:
         extra += (
             "<p class=sev-high>"
-            + _("Chyby: ")
+            + "Errors: "
             + escape(", ".join(f"{k}: {v}" for k, v in sorted(r.errors.items())))
             + "</p>"
         )
     if r.hidden_fakes:
         extra += (
             "<p class=muted>"
-            + escape(_("Skryto jako zjevně vymyšlené hodnoty: {n}").format(n=r.hidden_fakes))
+            + escape(f"Hidden as obviously made-up values: {r.hidden_fakes}")
             + "</p>"
         )
     hosting = (
-        " · " + escape(_("jen na hostingu {forge}, kopie v mezipaměti").format(forge=r.forge or ""))
+        " · " + escape("only on the hosting {forge}, cached copy".format(forge=r.forge or ""))
         if r.hosting_only
         else ""
     )
@@ -202,7 +201,7 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
     )
     warnings = "".join(f"<li>{escape(w)}</li>" for w in result.warnings)
     return f"""<!doctype html>
-<html lang="{language()}">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -218,16 +217,16 @@ def render(result: ScanResult, *, no_pulse_days: int = 90, now: datetime | None 
 {_count_span(Severity.HIGH, s.by_severity[Severity.HIGH])}
 {_count_span(Severity.MEDIUM, s.by_severity[Severity.MEDIUM])}
 {_count_span(Severity.LOW, s.by_severity[Severity.LOW])}
-<span>{escape(_("zdraví"))} <b class="{_score_class(s.health)}">{s.health}</b></span>
-<span class=muted>{escape(_("sken"))} {escape(when)}{escape(_(" · offline")) if result.offline else ""}{escape(_(" · přerušený")) if result.cancelled else ""}</span>
-<button id=theme type=button title="{escape(_("Přepnout světlý/tmavý režim"))}">{escape(_("◐ téma"))}</button>
+<span>{escape("health")} <b class="{_score_class(s.health)}">{s.health}</b></span>
+<span class=muted>{escape("scan")} {escape(when)}{escape(" · offline") if result.offline else ""}{escape(" · interrupted") if result.cancelled else ""}</span>
+<button id=theme type=button title="{escape("Switch between light and dark mode")}">{escape("◐ theme")}</button>
 </div>
-{f'<div class="panel"><b>{escape(_("Upozornění"))}</b><ul>{warnings}</ul></div>' if warnings else ""}
+{f'<div class="panel"><b>{escape("Warnings")}</b><ul>{warnings}</ul></div>' if warnings else ""}
 <div class="panel filters">
 {sev_boxes}
-<label>{escape(_("repo"))} <select id=f-repo><option value="">{escape(_("všechna"))}</option>{repo_options}</select></label>
-<label>{escape(_("kategorie"))} <select id=f-cat><option value="">{escape(_("všechny"))}</option>{cat_options}</select></label>
-<label>{escape(_("hledat"))} <input id=f-q type=search placeholder="{escape(_("text nálezu"))}"></label>
+<label>{escape("repo")} <select id=f-repo><option value="">{escape("all")}</option>{repo_options}</select></label>
+<label>{escape("category")} <select id=f-cat><option value="">{escape("all")}</option>{cat_options}</select></label>
+<label>{escape("search")} <input id=f-q type=search placeholder="{escape("finding text")}"></label>
 </div>
 </header>
 <main>

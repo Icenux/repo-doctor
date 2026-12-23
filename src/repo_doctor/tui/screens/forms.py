@@ -1,4 +1,4 @@
-"""Dialogy pro složky, hostingy a klonování."""
+"""Dialogs for folders, hostings and cloning."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from textual.widgets import Button, Checkbox, Input, Label, Select, Static
 from repo_doctor.config import ForgeConfig, RootConfig, format_validation_error
 from repo_doctor.discovery import suggest_depth
 from repo_doctor.forges.base import ForgeRepo
-from repo_doctor.i18n import _
 from repo_doctor.paths import absolute_root, expand_path
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import ThreadWorkMixin, deliver
@@ -33,22 +32,24 @@ from repo_doctor.tui.widgets.forms import (
 
 
 class RootDialog(ThreadWorkMixin, ModalScreen[RootConfig | None]):
-    """Přidání / úprava sledované složky."""
+    """Adding / editing a watched folder."""
 
     help_context = "dialog"
 
-    BINDINGS = [Binding("escape", "cancel", _("zrušit")), *bindings("dialog")]
+    BINDINGS = [Binding("escape", "cancel", "cancel"), *bindings("dialog")]
 
     def __init__(self, root: RootConfig | None = None) -> None:
         super().__init__()
         self.root = root
-        self._suggested: str | None = None  # hloubka, kterou do pole dosadil návrh (ne uživatel)
+        self._suggested: str | None = (
+            None  # depth filled into the field by the suggestion (not by the user)
+        )
 
     def compose(self) -> ComposeResult:
         r = self.root
         with VerticalScroll(classes="dialog wide") as box:
-            box.border_title = _(" Upravit složku ") if r else _(" Přidat složku ")
-            yield Label(_("Cesta (tab doplní návrh)"))
+            box.border_title = " Edit folder " if r else " Add folder "
+            yield Label("Path (tab completes the suggestion)")
             yield PathInput(
                 compact=True,
                 value=r.path if r else "",
@@ -58,28 +59,28 @@ class RootDialog(ThreadWorkMixin, ModalScreen[RootConfig | None]):
                 id="path",
             )
             yield Static("", classes="hint", id="found")
-            yield Label(_("Hloubka prohledávání (0–12)"))
+            yield Label("Search depth (0–12)")
             yield Input(
                 compact=True,
                 value=str(r.depth if r else 3),
                 validators=[IntRange(0, 12)],
                 id="depth",
             )
-            yield Label(_("Vylučující vzory (čárkami, např. **/archiv/**)"))
+            yield Label("Exclude patterns (comma-separated, e.g. **/archive/**)")
             yield Input(compact=True, value=", ".join(r.exclude) if r else "", id="exclude")
             yield Checkbox(
                 compact=True,
-                label=_("Následovat symlinky"),
+                label="Follow symlinks",
                 value=r.follow_symlinks if r else False,
                 id="symlinks",
             )
             yield Checkbox(
-                compact=True, label=_("Zapnuto"), value=r.enabled if r else True, id="enabled"
+                compact=True, label="Enabled", value=r.enabled if r else True, id="enabled"
             )
             yield Static("", classes="error", id="error")
             with Horizontal(classes="buttons"):
-                yield Button(_("Zrušit"), id="cancel")
-                yield Button(_("Uložit"), id="ok", variant="primary")
+                yield Button("Cancel", id="cancel")
+                yield Button("Save", id="ok", variant="primary")
             yield Static(dialog_hint(self), classes="hint")
 
     def on_mount(self) -> None:
@@ -98,21 +99,19 @@ class RootDialog(ThreadWorkMixin, ModalScreen[RootConfig | None]):
     def _probe(self, value: str) -> None:
         depth, count = suggest_depth(expand_path(value), max_depth=5)
         text = (
-            _("nalezeno {count} repozitářů · navržená hloubka {depth}").format(
-                count=count, depth=depth
-            )
+            f"found {count} repositories · suggested depth {depth}"
             if count
-            else _("zatím žádné git repozitáře (do hloubky 5)")
+            else "no git repositories yet (to depth 5)"
         )
         deliver(self, self._probed, value, text, depth, count)
 
     def _probed(self, value: str, text: str, depth: int, count: int) -> None:
-        # vlákno jde zrušit až po doběhnutí: pozdní výsledek pro rozepsanou cestu nesmí přepsat aktuální
+        # the thread can only be cancelled after it finishes: a late result for a path being typed must not overwrite the current one
         if value != self.query_one("#path", Input).value:
             return
         self.query_one("#found", Static).update(text)
         depth_in = self.query_one("#depth", Input)
-        # u nové složky pole předvyplníme návrhem, ale uživatelovu hodnotu nepřepisujeme
+        # for a new folder we prefill the field with the suggestion, but do not overwrite the user's value
         if self.root is None and count and depth_in.value in ("3", self._suggested):
             self._suggested = str(depth)
             depth_in.value = self._suggested
@@ -124,7 +123,7 @@ class RootDialog(ThreadWorkMixin, ModalScreen[RootConfig | None]):
         for inp in (path_in, depth_in):
             res = inp.validate(inp.value)
             if res and not res.is_valid:
-                label = _("Cesta") if inp.id == "path" else _("Hloubka")
+                label = "Path" if inp.id == "path" else "Depth"
                 error.update(f"{label}: {'; '.join(res.failure_descriptions)}")
                 inp.focus()
                 return None
@@ -137,7 +136,7 @@ class RootDialog(ThreadWorkMixin, ModalScreen[RootConfig | None]):
                 enabled=self.query_one("#enabled", Checkbox).value,
             )
         except ValidationError as err:
-            error.update(format_validation_error(err, _("složka")))
+            error.update(format_validation_error(err, "folder"))
             return None
 
     def action_save(self) -> None:
@@ -162,24 +161,24 @@ class RootDialog(ThreadWorkMixin, ModalScreen[RootConfig | None]):
 
 
 def dialog_hint(screen: ModalScreen[Any]) -> str:
-    """Jednotná nápověda formulářových dialogů (klávesa uložení podle aktuálního mapování)."""
+    """Uniform help of form dialogs (save key per the current mapping)."""
     key = getattr(screen.app, "key", lambda _id: "ctrl+s")("dialog_save")
-    return _("tab další pole · enter / {key} uložit · esc zrušit").format(key=key)
+    return f"tab next field · enter / {key} save · esc cancel"
 
 
 @dataclass
 class ForgeFormResult:
     config: ForgeConfig
-    token: str | None  # nový token pro klíčenku / soubor (jinak None)
-    allow_http_host: str | None = None  # host, který uživatel potvrdil pro allow_http_hosts
+    token: str | None  # new token for the keyring / file (otherwise None)
+    allow_http_host: str | None = None  # host the user confirmed for allow_http_hosts
 
 
 TOKEN_SOURCES = [
-    (_("systémová klíčenka (doporučeno)"), "keyring"),
-    (_("soubor s právy 600 (server bez klíčenky)"), "file"),
-    (_("proměnná prostředí"), "env"),
-    (_("příkaz (např. pass)"), "cmd"),
-    (_("bez tokenu (jen veřejná data)"), "none"),
+    ("system keyring (recommended)", "keyring"),
+    ("file with 600 permissions (server without a keyring)", "file"),
+    ("environment variable", "env"),
+    ("command (e.g. pass)", "cmd"),
+    ("no token (public data only)", "none"),
 ]
 FORGE_TYPES = [
     ("GitHub", "github"),
@@ -190,11 +189,11 @@ FORGE_TYPES = [
 
 
 class ForgeDialog(ModalScreen[ForgeFormResult | None]):
-    """Přidání / úprava hostingu. Token se nikdy nezobrazí (pole je maskované a prázdné)."""
+    """Adding / editing a hosting. The token is never shown (the field is masked and empty)."""
 
     help_context = "dialog"
 
-    BINDINGS = [Binding("escape", "cancel", _("zrušit")), *bindings("dialog")]
+    BINDINGS = [Binding("escape", "cancel", "cancel"), *bindings("dialog")]
 
     def __init__(
         self,
@@ -206,14 +205,14 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
         super().__init__()
         self.forge = forge
         self.existing = (existing_names or set()) - ({forge.name} if forge else set())
-        # u http:// URL mimo allow_http_hosts nabídne přidání hosta (jinak jen chyba s návodem)
+        # for an http:// URL outside allow_http_hosts offers to add the host (otherwise just an error with instructions)
         self.offer_http_allow = offer_http_allow
 
     def compose(self) -> ComposeResult:
         f = self.forge
         with VerticalScroll(classes="dialog wide") as box:
-            box.border_title = _(" Upravit hosting ") if f else _(" Přidat hosting ")
-            yield Label(_("Typ"))
+            box.border_title = " Edit hosting " if f else " Add hosting "
+            yield Label("Type")
             yield Select(
                 compact=True,
                 options=FORGE_TYPES,
@@ -221,30 +220,30 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
                 allow_blank=False,
                 id="type",
             )
-            yield Label(_("Název (jedinečný, např. github nebo domaci-forgejo)"))
+            yield Label("Name (unique, e.g. github or home-forgejo)")
             yield Input(compact=True, value=f.name if f else "", placeholder="github", id="name")
-            yield Label(_("URL instance (prázdné = github.com / gitlab.com)"))
+            yield Label("Instance URL (empty = github.com / gitlab.com)")
             yield Input(
                 compact=True,
                 value=f.url or "" if f else "",
-                placeholder="https://git.tailnet.ts.net:3000",
+                placeholder="https://git.example.ts.net:3000",
                 id="url",
             )
-            yield Label(_("Uživatel / organizace (volitelné)"))
+            yield Label("User / organization (optional)")
             with Horizontal(classes="row"):
                 yield Input(
                     compact=True,
                     value=f.user or "" if f else "",
-                    placeholder=_("uživatel"),
+                    placeholder="user",
                     id="user",
                 )
                 yield Input(
                     compact=True,
                     value=f.org or "" if f else "",
-                    placeholder=_("organizace / skupina"),
+                    placeholder="organization / group",
                     id="org",
                 )
-            yield Label(_("Zdroj tokenu"))
+            yield Label("Token source")
             yield Select(
                 compact=True,
                 options=TOKEN_SOURCES,
@@ -255,35 +254,35 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
             yield Input(
                 compact=True,
                 password=True,
-                placeholder=_("vlož token (prázdné = beze změny)"),
+                placeholder="paste the token (empty = unchanged)",
                 id="token",
             )
             yield Input(
                 compact=True,
                 value=f.token_env or "" if f else "",
-                placeholder=_("název proměnné, např. FORGEJO_TOKEN"),
+                placeholder="variable name, e.g. FORGEJO_TOKEN",
                 id="token_env",
             )
             yield Input(
                 compact=True,
                 value=f.token_cmd or "" if f else "",
-                placeholder=_("příkaz, např. pass show git/forgejo"),
+                placeholder="command, e.g. pass show git/forgejo",
                 id="token_cmd",
             )
             yield Checkbox(
                 compact=True,
-                label=_("Ověřovat TLS certifikát"),
+                label="Verify the TLS certificate",
                 value=f.verify_tls if f else True,
                 id="verify",
             )
             yield Input(
                 compact=True,
                 value=f.ca_bundle or "" if f else "",
-                placeholder=_("vlastní CA (cesta k .pem) – pro self-signed"),
+                placeholder="custom CA (path to .pem) – for self-signed",
                 id="ca",
             )
             yield Static("", classes="error", id="tls-warning")
-            yield Label(_("Protokol pro klonování"))
+            yield Label("Clone protocol")
             yield Select(
                 compact=True,
                 options=[("SSH", "ssh"), ("HTTPS", "https")],
@@ -293,12 +292,10 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
             )
             yield Static("", classes="error", id="error")
             with Horizontal(classes="buttons"):
-                yield Button(_("Zrušit"), id="cancel")
-                yield Button(_("Uložit"), id="ok", variant="primary")
+                yield Button("Cancel", id="cancel")
+                yield Button("Save", id="ok", variant="primary")
             yield Static(
-                _(
-                    "Token se nikdy nezobrazí ani neuloží do config.toml (klíčenka nebo soubor s právy 600).\n"
-                )
+                "The token is never shown or saved to config.toml (keyring or a 600-permission file).\n"
                 + dialog_hint(self),
                 classes="hint",
             )
@@ -317,11 +314,9 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
         token_input = self.query_one("#token", Input)
         token_input.display = source in ("keyring", "file")
         token_input.placeholder = (
-            _("vlož token – uloží se do souboru s právy 600 (prázdné = beze změny)")
+            "paste the token – saved to a file with 600 permissions (empty = unchanged)"
             if source == "file"
-            else _(
-                "vlož token – uloží se do klíčenky; není-li dostupná, do souboru (prázdné = beze změny)"
-            )
+            else "paste the token – saved to the keyring, or to a file if it is unavailable (empty = unchanged)"
         )
         self.query_one("#token_env").display = source == "env"
         self.query_one("#token_cmd").display = source == "cmd"
@@ -329,9 +324,7 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
         self.query_one("#tls-warning", Static).update(
             ""
             if verify
-            else _(
-                "⚠ Ověřování TLS je vypnuté – spojení jde odposlechnout. Raději nastav vlastní CA."
-            )
+            else "⚠ TLS verification is off – the connection can be eavesdropped. Better set a custom CA."
         )
         name = self.query_one("#name", Input)
         if not name.value and self.forge is None:
@@ -347,7 +340,7 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
         source = str(self.query_one("#source", Select).value)
         error = self.query_one("#error", Static)
         if name in self.existing:
-            error.update(_("Hosting s názvem {name} už existuje.").format(name=name))
+            error.update(f"A hosting named {name} already exists.")
             return None
         try:
             config = ForgeConfig(
@@ -398,11 +391,9 @@ class ForgeDialog(ModalScreen[ForgeFormResult | None]):
 
         self.app.push_screen(
             ConfirmDialog(
-                _("Nešifrované spojení"),
-                _(
-                    "URL instance používá http:// – token i data půjdou po síti bez šifrování.\nTo je v pořádku jen v důvěryhodné síti, kde šifrování zajišťuje VPN (např. Tailscale). Na veřejném internetu ho může kdokoli po cestě přečíst.\n\nPřidat {host} do allow_http_hosts?"
-                ).format(host=host),
-                confirm_label=_("Povolit http pro tento host"),
+                "Unencrypted connection",
+                f"The instance URL uses http:// – the token and data will travel over the network unencrypted.\nThat is fine only on a trusted network where a VPN provides encryption (e.g. Tailscale). On the public internet anyone along the way can read it.\n\nAdd {host} to allow_http_hosts?",
+                confirm_label="Allow http for this host",
                 danger=True,
             ),
             answered,
@@ -428,11 +419,11 @@ class CloneRequest:
 
 
 class CloneDialog(ModalScreen[CloneRequest | None]):
-    """Volba cílové složky pro klon. Výchozí tlačítko = Zrušit, existující cíl se odmítne."""
+    """Choice of the target folder for a clone. Default button = Cancel, an existing target is refused."""
 
     help_context = "dialog"
 
-    BINDINGS = [Binding("escape", "cancel", _("zrušit")), *bindings("dialog")]
+    BINDINGS = [Binding("escape", "cancel", "cancel"), *bindings("dialog")]
 
     def __init__(self, repo: ForgeRepo, roots: list[RootConfig], protocol: str) -> None:
         super().__init__()
@@ -450,23 +441,23 @@ class CloneDialog(ModalScreen[CloneRequest | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog wide") as box:
-            box.border_title = _(" Naklonovat {full_name} ").format(full_name=self.repo.full_name)
-            yield Label(_("Cílová sledovaná složka"))
+            box.border_title = f" Clone {self.repo.full_name} "
+            yield Label("Target watched folder")
             yield Select(
                 compact=True,
                 options=[(r.path, r.path) for r in self.roots],
                 value=self.roots[0].path if self.roots else Select.BLANK,
                 id="root",
             )
-            yield Label(_("Název složky"))
+            yield Label("Folder name")
             yield Input(compact=True, value=self.repo.name, id="dirname")
             yield Static("", id="target", classes="hint")
             yield Static("", classes="error", id="error")
             with Horizontal(classes="buttons"):
-                yield Button(_("Zrušit"), id="cancel")
-                yield Button(_("Naklonovat"), id="ok", variant="primary")
+                yield Button("Cancel", id="cancel")
+                yield Button("Clone", id="ok", variant="primary")
             yield Static(
-                _("Klonuje se jen po potvrzení; existující složku nic nepřepíše.\n")
+                "Cloning happens only after confirmation; nothing overwrites an existing folder.\n"
                 + dialog_hint(self),
                 classes="hint",
             )
@@ -491,9 +482,11 @@ class CloneDialog(ModalScreen[CloneRequest | None]):
         )
         error = ""
         if dest is None:
-            error = _("Vyber složku a platný název.")
+            error = "Choose a folder and a valid name."
         elif dest.exists():
-            error = _("Cíl už existuje – klon ho nepřepíše, zvol jiný název.")
+            error = (
+                "The target already exists – the clone will not overwrite it, choose another name."
+            )
         self.query_one("#error", Static).update(error)
 
     @on(Input.Submitted)

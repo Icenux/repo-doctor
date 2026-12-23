@@ -1,7 +1,7 @@
-"""Orchestrace skenu: discovery → lokální kontext → síťová data → kontroly → skóre.
+"""Scan orchestration: discovery → local context → network data → checks → score.
 
-Repozitáře běží paralelně (semafor `jobs`), git příkazy ve vláknech (`asyncio.to_thread`),
-síť přes async httpx. Události (průběh) se volají vždy z vlákna event loopu.
+Repositories run in parallel (semaphore `jobs`), git commands in threads (`asyncio.to_thread`),
+network via async httpx. Events (progress) are always called from the event loop thread.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import Literal
 
 import httpx
 
-from repo_doctor import __version__, mirrors, paths
+from repo_doctor import __version__, mirrors, paths, words
 from repo_doctor.checks.base import (
     UNSAFE_OWNERSHIP_ID,
     Check,
@@ -51,7 +51,6 @@ from repo_doctor.forges.urls import (
 )
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.httpclient import HttpClient, HttpError, ResponseCache
-from repo_doctor.i18n import _, language
 from repo_doctor.masking import redact, redact_url_credentials
 from repo_doctor.models import RemoteInfo, RepoDetails, RepoResult, RepoState, ScanResult
 from repo_doctor.scoring import score
@@ -84,18 +83,18 @@ class ScanOptions:
     jobs: int = field(default_factory=lambda: os.cpu_count() or 4)
     fetch: bool = False
     now: datetime | None = None
-    # při skenu všech složek přidat i repa jen z hostingu (`ForgeConfig.scan_remote`)
+    # when scanning all folders, also add hosting-only repos (`ForgeConfig.scan_remote`)
     hosting_repos: bool = True
-    # čerstvá data (#300): odpovědi API hostingů se neberou z mezipaměti (sken jednoho repa)
+    # fresh data (#300): hosting API responses are not taken from the cache (single-repo scan)
     fresh: bool = False
-    # git smí stáhnout aktuální verzi repa (fetch, kopie z hostingu) i v offline režimu;
-    # offline pak vypíná jen síťové kontroly (OSV, API hostingů). Sken jednoho repa v TUI (#300)
+    # git may download the current version of the repo (fetch, hosting copy) even offline;
+    # offline then only disables network checks (OSV, hosting APIs). Single-repo scan in TUI (#300)
     git_online: bool = False
 
 
 @dataclass
 class NetServices:
-    """Síťové služby pro jeden sken (veřejný klient + připojené hostingy)."""
+    """Network services for one scan (public client + connected hostings)."""
 
     public: HttpClient
     forges: ForgeManager
@@ -133,7 +132,7 @@ class NetServices:
         )
 
     def revalidate(self) -> None:
-        """Data hostingů bez mezipaměti (#300): každý dotaz se ověří u hostingu."""
+        """Hosting data without the cache (#300): every request is revalidated with the hosting."""
         for forge in self.forges.forges.values():
             forge.client.revalidate = True
         if self.github_public is not None:
@@ -166,9 +165,9 @@ class Scanner:
             self.options.only, self.options.skip, config.checks.disabled
         )
         self._cancelled = False
-        # hosting → důvod → repa; na konci skenu z toho vznikne `ScanResult.hosting_issues`
+        # hosting → reason → repos; at the end of the scan this becomes `ScanResult.hosting_issues`
         self._issues: dict[str, dict[str, list[str]]] = {}
-        # kopie rep z hostingu aktualizované v tomto skenu (jen ty se kontrolují)
+        # hosting copies of repos updated in this scan (only those are checked)
         self._fresh_mirrors: set[Path] = set()
         self._tasks: list[asyncio.Task[RepoResult | None]] = []
 
@@ -191,12 +190,12 @@ class Scanner:
         now = self.options.now or datetime.now(UTC)
         result = ScanResult(
             tool_version=__version__,
-            language=language(),
+            language="en",
             started_at=now,
             offline=self.options.offline,
             roots=[r.path for r in roots if r.enabled],
         )
-        full = repos is None  # duplicitní klony jen při skenu všech sledovaných složek
+        full = repos is None  # duplicate clones only when scanning all watched folders
         if repos is None:
             found = await asyncio.to_thread(discover, roots, self.config.ignore_repos)
             repos = found.repos
@@ -206,8 +205,8 @@ class Scanner:
         if self.ssh_config is None:
             self.ssh_config = await asyncio.to_thread(SshConfig.load)
         if not self.options.offline and self._net is None:
-            # Tokeny z klíčenky / `token_cmd` mohou trvat sekundy (nebo čekat na odemčení klíčenky) –
-            # mimo event loop, jinak zamrzne celé TUI (#134).
+            # Tokens from the keyring / `token_cmd` can take seconds (or wait for the keyring to
+            # unlock) – off the event loop, otherwise the whole TUI freezes (#134).
             self._net = await asyncio.to_thread(
                 NetServices.create, self.config, cache_dir=paths.http_cache_dir()
             )
@@ -216,10 +215,10 @@ class Scanner:
         self._issues = {}
         if self._net:
             for name, reason in self._net.forges.unavailable.items():
-                msg = _("Hosting {name} je nedostupný: {reason}").format(name=name, reason=reason)
+                msg = f"Hosting {name} is unavailable: {reason}"
                 result.warnings.append(msg)
                 self.on_event(ScanEvent("warning", message=msg))
-                self._issue(name, _("nedostupný: {reason}").format(reason=reason), None)
+                self._issue(name, f"unavailable: {reason}", None)
         if (
             full
             and self._net
@@ -259,7 +258,7 @@ class Scanner:
             elif isinstance(outcome, BaseException) and not isinstance(
                 outcome, asyncio.CancelledError
             ):
-                msg = _("{name}: sken selhal ({error})").format(
+                msg = "{name}: scan failed ({error})".format(
                     name=repo.name,
                     error=f"{type(outcome).__name__}: {redact(str(outcome))[:200]}",
                 )
@@ -276,7 +275,7 @@ class Scanner:
     async def _hosting_repos(
         self, local: list[DiscoveredRepo], net: NetServices, result: ScanResult
     ) -> list[DiscoveredRepo]:
-        """Repa jen na hostingu: naklonuje / aktualizuje jejich kopie v mezipaměti."""
+        """Hosting-only repos: clone / update their cached copies."""
 
         def warn(msg: str) -> None:
             result.warnings.append(msg)
@@ -305,13 +304,11 @@ class Scanner:
                     )
                     reason = redact(hint or detail)[:300]
                     warn(
-                        _("{display}: repo z hostingu nejde stáhnout ({err})").format(
-                            display=item.display, err=reason
-                        )
+                        f"{item.display}: the repo cannot be downloaded from the hosting ({reason})"
                     )
                     self._issue(
                         item.forge,
-                        _("repa jen na hostingu nejde stáhnout: {reason}").format(reason=reason),
+                        f"repos that exist only on the hosting cannot be downloaded: {reason}",
                         item.repo.full_name,
                     )
                     return
@@ -335,9 +332,7 @@ class Scanner:
             for reason, names in reasons.items():
                 if names:
                     shown = ", ".join(sorted(names)[:5]) + ("…" if len(names) > 5 else "")
-                    reason = _("{reason} – {count} rep ({names})").format(
-                        reason=reason, count=len(names), names=shown
-                    )
+                    reason = f"{reason} – {words.repos(len(names))} ({shown})"
                 out.setdefault(forge, []).append(reason)
         return out
 
@@ -367,12 +362,12 @@ class Scanner:
         try:
             return Git(repo.path, timeout=self.config.limits.git_timeout_s).dubious_ownership()
         except GitError:
-            return False  # timeout apod. – ukáže se dál při běžném skenu
+            return False  # timeout etc. – it shows up later in the regular scan
 
     def _untrusted_result(self, repo: DiscoveredRepo) -> RepoResult:
-        """Repo cizího vlastníka: žádné další volání gitu, jen jeden nález a bez skóre.
+        """Repo owned by someone else: no further git calls, just one finding and no score.
 
-        `.repo-doctor.toml` z takového repa se nečte – platí jen globální konfigurace."""
+        `.repo-doctor.toml` from such a repo is not read – only the global config applies."""
         res = RepoResult(
             path=repo.display, name=repo.name, root=repo.root, score=None, untrusted_owner=True
         )
@@ -394,19 +389,19 @@ class Scanner:
     def _refresh_copy(
         self, git: Git, repo: DiscoveredRepo, res: RepoResult, origin: str | None
     ) -> None:
-        """Kopie repa z hostingu se kontroluje jen aktuální (#300): v tomto skenu už stažená,
-        nebo ji teď srovná s hostingem. Jinak `stale_copy` a repo se nekontroluje."""
+        """A hosting copy of a repo is checked only when current (#300): already downloaded in
+        this scan, or synced with the hosting now. Otherwise `stale_copy`, and no check."""
         path = repo.path.resolve()
         if path in self._fresh_mirrors:
             return
         if not self._git_allowed:
-            res.stale_copy = _("offline režim – kopii z hostingu nejde aktualizovat")
+            res.stale_copy = "offline mode – the copy from the hosting can't be updated"
             return
         try:
             mirrors.refresh(git)
         except GitError as err:
             self._fetch_error(res, err, origin)
-            res.stale_copy = _("kopii z hostingu nejde aktualizovat: {reason}").format(
+            res.stale_copy = "the copy from the hosting can't be updated: {reason}".format(
                 reason=res.errors["fetch"]
             )
             return
@@ -470,9 +465,9 @@ class Scanner:
         ctx.forge_status = (
             None
             if forge_name
-            else _("remote nepatří k připojenému hostingu")
+            else "the remote does not belong to a connected hosting"
             if remotes
-            else _("repo nemá remote")
+            else "the repository has no remote"
         )
         res.state = self._state(ctx, now)
         res.forge_info["owner_path"] = owner_path or (
@@ -516,7 +511,7 @@ class Scanner:
         from repo_doctor.licenses import project_license
 
         files = ctx.tracked_files
-        deps = ctx.deps or collect(files, ctx.read_text)  # offline jen rozparsované lockfily
+        deps = ctx.deps or collect(files, ctx.read_text)  # offline: only the parsed lockfiles
         result = details.collect(
             ctx.git, files=files, deps=deps, license=project_license(files, ctx.read_text), now=now
         )
@@ -524,7 +519,7 @@ class Scanner:
         if snap is not None and snap.repo is not None:
             r = snap.repo
             issues = r.open_issues
-            if issues is not None and snap.kind == "github":  # GitHub počítá PR mezi issues
+            if issues is not None and snap.kind == "github":  # GitHub counts PRs as issues
                 issues = max(0, issues - sum(1 for i in snap.open_items if i.kind == "pr"))
             result.forge_description = r.description or None
             result.forge_topics = list(r.topics)
@@ -536,18 +531,18 @@ class Scanner:
     async def _network(self, ctx: RepoContext, res: RepoResult) -> None:
         net = self._net
         if self.options.offline or net is None:
-            # repo bez remote (nebo s remote mimo připojené hostingy) nemá hosting ani online –
-            # karta má říct proč, ne „offline“ (#230)
+            # a repo without a remote (or with a remote outside the connected hostings) has no
+            # hosting even online – the card should say why, not "offline" (#230)
             if ctx.forge_status is None:
-                ctx.forge_status = _("offline režim")
-            ctx.deps_status = _("offline režim")
+                ctx.forge_status = "offline mode"
+            ctx.deps_status = "offline mode"
             return
         ids = {c.id for c in self.checks}
         owner_path = res.forge_info.get("owner_path")
         if ctx.forge_name and self.options.use_forges and isinstance(owner_path, str):
             forge = net.forges.forges.get(ctx.forge_name)
             if forge is None:
-                ctx.forge_status = _("hosting {forge_name} nedostupný: {reason}").format(
+                ctx.forge_status = "hosting {forge_name} unavailable: {reason}".format(
                     forge_name=ctx.forge_name, reason=net.forges.unavailable.get(ctx.forge_name, "")
                 )
             else:
@@ -576,12 +571,10 @@ class Scanner:
                     if "email-exposure" in ids and ctx.visibility == "public":
                         ctx.noreply_email = await forge.noreply_email()
                 except HttpError as err:
-                    ctx.forge_status = _("hosting {forge_name} nedostupný: {err}").format(
-                        forge_name=ctx.forge_name, err=err
-                    )
+                    ctx.forge_status = f"hosting {ctx.forge_name} unavailable: {err}"
                     self._issue(ctx.forge_name, str(err), owner_path)
         elif not self.options.use_forges:
-            ctx.forge_status = _("hostingy vypnuté (--no-forges)")
+            ctx.forge_status = "hostings turned off (--no-forges)"
         host = res.forge_info.get("host")
         if (
             ctx.visibility == "unknown"
@@ -615,11 +608,11 @@ class Scanner:
                     want_registry="deps-unmaintained" in ids,
                 )
                 if data.errors and not data.vulns and any(e.startswith("OSV") for e in data.errors):
-                    ctx.deps_status = _("OSV.dev nedostupné")
+                    ctx.deps_status = "OSV.dev unavailable"
                     data.network_done = False
 
     async def _resolve_actions(self, ctx: RepoContext, net: NetServices) -> None:
-        """SHA tagů nepřipnutých akcí z GitHubu (pro léčbu ci-security). Max. 30 na repo."""
+        """Tag SHAs of unpinned GitHub actions (for the ci-security fix). At most 30 per repo."""
         from repo_doctor.checks.ci_security import load_workflows, trusted_owners, unpinned_refs
 
         workflows = await asyncio.to_thread(load_workflows, ctx)
@@ -650,14 +643,14 @@ class Scanner:
             return res
         ctx, res = await asyncio.to_thread(self._context, repo, now)
         if res.stale_copy is not None:
-            # starý commit se nekontroluje: výsledek by se tvářil jako aktuální stav
+            # an old commit is not checked: the result would look like the current state
             res.score = None
             res.duration_ms = int((time.monotonic() - started) * 1000)
             return res
         await self._network(ctx, res)
         res.details = await asyncio.to_thread(self._details, ctx, now)
         findings = []
-        disabled = set(ctx.config.checks.disabled)  # včetně .repo-doctor.toml
+        disabled = set(ctx.config.checks.disabled)  # including .repo-doctor.toml
         for check in self.checks:
             if self._cancelled:
                 break
@@ -676,7 +669,7 @@ class Scanner:
         kept = [f for f in findings if f.fingerprint(repo.name) not in allowed]
         res.allowlisted = len(findings) - len(kept)
         res.hidden = [f for f in findings if f.fingerprint(repo.name) in allowed]
-        kept = merge_duplicates(kept)  # až po allowlistu: otisky zůstávají (#195)
+        kept = merge_duplicates(kept)  # only after the allowlist: fingerprints stay the same (#195)
         res.hidden_fakes = len(ctx.hidden_fakes)
         res.findings = kept
         res.score = score(kept)

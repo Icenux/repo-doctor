@@ -19,20 +19,20 @@ from repo_doctor.config import (
 from repo_doctor.models import Severity
 
 SAMPLE = """\
-# můj komentář
+# my comment
 [[roots]]
-path = "~/projekty"  # inline komentář
+path = "~/projects"  # inline comment
 depth = 3
-exclude = ["**/archiv/**"]
+exclude = ["**/archive/**"]
 
 [[forges]]
 name = "github"
 type = "github"
-user = "nekdo"
+user = "someone"
 token_source = "keyring"
 
 [[forges]]
-name = "domaci-forgejo"
+name = "home-forgejo"
 type = "forgejo"
 url = "https://git.example.ts.net:3000/"
 token_cmd = "pass show git/forgejo"
@@ -50,7 +50,7 @@ def test_load_sample(tmp_path: Path) -> None:
     f = tmp_path / "config.toml"
     f.write_text(SAMPLE)
     cfg = ConfigStore(f).load()
-    assert cfg.roots[0].expanded == Path.home() / "projekty"
+    assert cfg.roots[0].expanded == Path.home() / "projects"
     assert cfg.forges[1].url == "https://git.example.ts.net:3000"
     assert cfg.forges[1].token_source == "cmd"
     assert cfg.forges[0].base_url == "https://api.github.com"
@@ -68,17 +68,17 @@ def test_missing_file_gives_defaults(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("snippet", "needle"),
     [
-        ('[[forges]]\nname="x"\ntype="github"\ntoken="abc"\n', "prostý text"),
-        ('[[forges]]\nname="x"\ntype="gitea"\n', "vyžaduje url"),
+        ('[[forges]]\nname="x"\ntype="github"\ntoken="abc"\n', "plain text"),
+        ('[[forges]]\nname="x"\ntype="gitea"\n', "requires an instance url"),
         ('[[forges]]\nname="x"\ntype="github"\ntoken_source="env"\n', "token_env"),
         ('[[forges]]\nname="x"\ntype="github"\ntoken_source="cmd"\n', "token_cmd"),
         ('[[forges]]\nname="x"\ntype="github"\nurl="ftp://x"\n', "http"),
-        ('[[forges]]\nname="x"\ntype="github"\nurl="https://u:p@x"\n', "přihlašovací"),
+        ('[[forges]]\nname="x"\ntype="github"\nurl="https://u:p@x"\n', "credentials"),
         (
             '[[forges]]\nname="x"\ntype="github"\n[[forges]]\nname="x"\ntype="gitlab"\n',
-            "duplicitní",
+            "duplicate",
         ),
-        ('[[roots]]\npath=" "\n', "prázdná"),
+        ('[[roots]]\npath=" "\n', "must not be empty"),
         ('[[roots]]\npath="/x"\ndepth=99\n', "depth"),
         ("unknown_key = 1\n", "unknown_key"),
     ],
@@ -104,16 +104,15 @@ def test_roundtrip_preserves_comments(tmp_path: Path) -> None:
     store = ConfigStore(f)
     store.load()
     store.upsert_root(RootConfig(path="/mnt/data/git", depth=2))
-    store.upsert_root(RootConfig(path="~/projekty", depth=4, enabled=False), index=0)
+    store.upsert_root(RootConfig(path="~/projects", depth=4, enabled=False), index=0)
     store.set_value("limits", "stash_days", 10)
-    store.set_value("ui", "language", "en")
     store.set_value("ui", "editor", None)
     store.set_top("license", "ISC")
     store.set_top("templates_dir", None)
     text = f.read_text()
-    assert "# můj komentář" in text
+    assert "# my comment" in text
     cfg = ConfigStore(f).load()
-    assert [r.path for r in cfg.roots] == ["~/projekty", "/mnt/data/git"]
+    assert [r.path for r in cfg.roots] == ["~/projects", "/mnt/data/git"]
     assert cfg.roots[0].depth == 4 and not cfg.roots[0].enabled
     assert cfg.limits.stash_days == 10
     assert cfg.license == "ISC"
@@ -181,9 +180,13 @@ def test_limits_defaults() -> None:
 
 
 def test_removed_ui_keys_are_ignored(tmp_path: Path) -> None:
-    """Klíče zrušené v #89 (jediné téma, bez přepínače panelu) staré configy nerozbijí."""
+    """Keys removed in #89 (single theme, no panel toggle) and the obsolete `language` do not
+    break old configs."""
     f = tmp_path / "config.toml"
     f.write_text('[ui]\ntheme = "light"\nshow_sidebar = false\nlanguage = "cs"\n')
-    cfg = ConfigStore(f).load()
-    assert cfg.ui.language == "cs"
-    assert not hasattr(cfg.ui, "theme") and not hasattr(cfg.ui, "show_sidebar")
+    store = ConfigStore(f)
+    cfg = store.load()
+    for key in ("theme", "show_sidebar", "language"):
+        assert not hasattr(cfg.ui, key)
+    store.set_value("ui", "editor", "vim")  # saving keeps working with the old keys present
+    assert ConfigStore(f).load().ui.editor == "vim"

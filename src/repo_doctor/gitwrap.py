@@ -1,12 +1,12 @@
-"""Tenký, testovaný wrapper nad příkazem `git`.
+"""Thin, tested wrapper around the `git` command.
 
-Zásady:
-- vždy seznam argumentů (žádný shell), vždy timeout,
-- `GIT_OPTIONAL_LOCKS=0`, aby čtecí příkazy (např. `status`) nezapisovaly index,
-- `core.fsmonitor=false` a vypnuté externí diffy/textconv, aby git v cizím repu nespouštěl
-  programy z jeho konfigurace,
-- cesty a názvy refů od uživatele jdou vždy za `--` / `--end-of-options`,
-- chybové hlášky se před propagací redigují (tokeny v URL remote).
+Principles:
+- always an argument list (no shell), always a timeout,
+- `GIT_OPTIONAL_LOCKS=0` so read commands (e.g. `status`) do not write the index,
+- `core.fsmonitor=false` and disabled external diffs/textconv so git does not run programs
+  from a foreign repo's config,
+- user-supplied paths and ref names always go after `--` / `--end-of-options`,
+- error messages are redacted before propagation (tokens in remote URLs).
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from repo_doctor.i18n import _
 from repo_doctor.identity import merge_people
 from repo_doctor.masking import redact, redact_url_credentials
 
@@ -41,22 +40,22 @@ _SAFE_CONFIG = (
     "log.showSignature=false",
     "-c",
     "core.quotePath=false",
-    # Žádné hooky – ani z `.git/hooks`, ani z lokálního či globálního `core.hooksPath`
-    # (`reference-transaction` jinak běží při fetch i `git branch`). `/dev/null` není adresář,
-    # takže git žádný hook nenajde.
+    # No hooks – neither from `.git/hooks` nor from a local or global `core.hooksPath`
+    # (`reference-transaction` would otherwise run on fetch and `git branch`). `/dev/null` is not
+    # a directory, so git finds no hook.
     "-c",
     "core.hooksPath=/dev/null",
 )
 
-# Síťové protokoly, které git smí použít (GIT_ALLOW_PROTOCOL má přednost i před lokálním
-# `protocol.*.allow`). `file`, `ext`, `git` (nešifrovaný, spouští `core.gitProxy`) a `http`
-# zakázané. Testy mohou přes `_allow_protocols` dočasně přidat `file`.
+# Network protocols git may use (GIT_ALLOW_PROTOCOL takes precedence even over a local
+# `protocol.*.allow`). `file`, `ext`, `git` (unencrypted, runs `core.gitProxy`) and `http`
+# are forbidden. Tests may temporarily add `file` via `_allow_protocols`.
 ALLOWED_PROTOCOLS = ("https", "ssh")
 _extra_protocols: tuple[str, ...] = ()
 
 
 def _allow_protocols(*extra: str) -> None:
-    """Jen pro testy: dočasně povolí další protokoly (např. `file` pro lokální upstream)."""
+    """Tests only: temporarily allow extra protocols (e.g. `file` for a local upstream)."""
     global _extra_protocols
     _extra_protocols = tuple(extra)
 
@@ -66,11 +65,12 @@ def allowed_protocols() -> str:
 
 
 def network_options(urls: Sequence[str]) -> tuple[list[str], dict[str, str]]:
-    """Volby gitu pro síťovou operaci, která se může připojit na `urls`.
+    """Git options for a network operation that may connect to `urls`.
 
-    Pokud všechny `http://` URL mají host z `allow_http_hosts`, povolí se pro tento jediný
-    příkaz i protokol `http` – a zároveň se vypne následování přesměrování, aby povolený host
-    nemohl git poslat na jiný (nepovolený) http host. Jinak zůstává jen https a ssh.
+    If all `http://` URLs have a host from `allow_http_hosts`, the `http` protocol is allowed
+    for this single command – and following redirects is turned off at the same time, so an
+    allowed host cannot send git to another (not allowed) http host. Otherwise only https and
+    ssh remain.
     """
     from repo_doctor import netpolicy
 
@@ -82,8 +82,8 @@ def network_options(urls: Sequence[str]) -> tuple[list[str], dict[str, str]]:
     )
 
 
-# Výchozí hodnota, kterou fetch/ls-remote/clone předávají explicitně: `remote.*.uploadpack`
-# z lokální konfigurace přes `-c` přebít nejde (git bere první hodnotu, ne poslední).
+# Default value that fetch/ls-remote/clone pass explicitly: `remote.*.uploadpack` from the
+# local config cannot be overridden with `-c` (git takes the first value, not the last).
 UPLOAD_PACK = "--upload-pack=git-upload-pack"
 
 
@@ -93,8 +93,8 @@ def _clean(text: str) -> str:
 
 DUBIOUS_OWNERSHIP = "detected dubious ownership"
 
-# Klíče lokální konfigurace repa, které by spustily program nebo přesměrovaly síťový provoz.
-# Každý nalezený se pro všechna volání přebije bezpečnou hodnotou (`hardening_pairs`).
+# Keys of a repo's local config that would run a program or redirect network traffic.
+# Each one found is overridden with a safe value for every call (`hardening_pairs`).
 _HARDEN_REGEX = (
     r"^(filter|diff|merge)\..*\.(clean|smudge|process|textconv|command|driver)$"
     r"|^core\.(sshcommand|editor|pager|askpass|alternaterefscommand)$"
@@ -102,12 +102,12 @@ _HARDEN_REGEX = (
     r"|^http\.(.*\.)?(proxy|sslverify|followredirects)$"
     r"|^credential\.(.*\.)?helper$"
 )
-# Název klíče, který jde bezpečně předat jako `-c klíč=hodnota` (včetně URL v podsekci).
+# Key name that can safely be passed as `-c key=value` (including a URL in the subsection).
 _SAFE_KEY = re.compile(r"[A-Za-z0-9_.\-]+(\.[^=\s]+)?")
 
 
 class GitError(RuntimeError):
-    """Selhání příkazu git (zpráva je vždy redigovaná)."""
+    """A git command failed (the message is always redacted)."""
 
     def __init__(self, args: Sequence[str], returncode: int, stderr: str) -> None:
         self.git_args = [_clean(a) for a in args]
@@ -120,25 +120,23 @@ class GitError(RuntimeError):
 
 class GitTimeout(GitError):
     def __init__(self, args: Sequence[str], timeout: float) -> None:
-        super().__init__(
-            args, -1, _("překročen časový limit {timeout:g} s").format(timeout=timeout)
-        )
+        super().__init__(args, -1, f"timeout of {timeout:g} s exceeded")
         self.timeout = timeout
 
 
 class GitNotFound(GitError):
     def __init__(self) -> None:
-        super().__init__(["git"], 127, _("příkaz git nebyl nalezen v PATH"))
+        super().__init__(["git"], 127, "the git command was not found in PATH")
 
 
 class GitAborted(GitError):
     def __init__(self, args: Sequence[str]) -> None:
-        super().__init__(args, -1, _("přerušeno – aplikace se ukončuje"))
+        super().__init__(args, -1, "interrupted – the application is shutting down")
 
 
-# ---------------------------------------------------------------------- přerušení
-# Běžící podprocesy (git, gitleaks). Při zavření TUI je `abort_all()` ukončí a další
-# spuštění odmítne, aby vlákna skenu hned doběhla a interpret na ně nečekal.
+# ---------------------------------------------------------------------- abort
+# Running subprocesses (git, gitleaks). When the TUI closes, `abort_all()` terminates them and
+# refuses further starts, so scan threads finish right away and the interpreter does not wait.
 _LIVE: set[subprocess.Popen[bytes]] = set()
 _LIVE_LOCK = threading.Lock()
 _ABORTED = threading.Event()
@@ -146,21 +144,21 @@ _KILL_GRACE = 2.0
 
 
 def abort_all() -> None:
-    """Ukončí všechny evidované podprocesy (SIGTERM, po chvíli SIGKILL) a další nepustí."""
+    """Terminate all registered subprocesses (SIGTERM, SIGKILL after a while) and block new ones."""
     with _LIVE_LOCK:
         _ABORTED.set()
         procs = list(_LIVE)
     for proc in procs:
         _signal(proc, kill=False)
     if procs:
-        # git po SIGTERM uklidí zámky (index.lock); kdo nereaguje, dostane SIGKILL
+        # after SIGTERM git cleans up its locks (index.lock); whoever does not respond gets SIGKILL
         timer = threading.Timer(_KILL_GRACE, _kill_all, (procs,))
         timer.daemon = True
         timer.start()
 
 
 def reset_abort() -> None:
-    """Znovu povolí spouštění podprocesů (nová instance aplikace, testy)."""
+    """Allow starting subprocesses again (new app instance, tests)."""
     _ABORTED.clear()
 
 
@@ -174,17 +172,17 @@ def _kill_all(procs: list[subprocess.Popen[bytes]]) -> None:
 
 
 def _signal(proc: subprocess.Popen[bytes], *, kill: bool) -> None:
-    """Signál celé skupině procesu – potomci (ssh, pack-objects) by jinak drželi roury."""
+    """Signal the whole process group – children (ssh, pack-objects) would otherwise hold the pipes."""
     if proc.poll() is not None:
         return
-    with contextlib.suppress(OSError):  # proces mezitím skončil
+    with contextlib.suppress(OSError):  # the process has already exited
         os.killpg(proc.pid, signal.SIGKILL if kill else signal.SIGTERM)
 
 
 def _track(proc: subprocess.Popen[bytes]) -> None:
     with _LIVE_LOCK:
         _LIVE.add(proc)
-        if _ABORTED.is_set():  # abort_all() proběhl mezi kontrolou a spuštěním
+        if _ABORTED.is_set():  # abort_all() ran between the check and the start
             _signal(proc, kill=False)
 
 
@@ -201,9 +199,9 @@ def run_process(
     input: bytes | None = None,
     cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
-    """Jako `subprocess.run(capture_output=True)`, ale proces jde ukončit přes `abort_all()`.
+    """Like `subprocess.run(capture_output=True)`, but the process can be stopped via `abort_all()`.
 
-    Po vypršení limitu proces zabije a vyhodí `subprocess.TimeoutExpired`, po přerušení
+    On timeout kills the process and raises `subprocess.TimeoutExpired`, on abort
     `GitAborted`.
     """
     if _ABORTED.is_set():
@@ -237,7 +235,7 @@ _ssh_batch_mode = True
 
 
 def configure_ssh(*, batch_mode: bool) -> None:
-    """Nastaví, zda se k SSH příkazu připojuje `-o BatchMode=yes` (volba `ssh_batch_mode`)."""
+    """Set whether `-o BatchMode=yes` is appended to the SSH command (option `ssh_batch_mode`)."""
     global _ssh_batch_mode, _ssh_command
     with _SSH_LOCK:
         _ssh_batch_mode = batch_mode
@@ -245,7 +243,7 @@ def configure_ssh(*, batch_mode: bool) -> None:
 
 
 def reset_ssh_cache() -> None:
-    """Vyčistí cache údajů z globální konfigurace (SSH příkaz, credential helpery, identita)."""
+    """Clear the cached values from the global config (SSH command, credential helpers, identity)."""
     global _ssh_command, _credential_helpers, _identity
     with _SSH_LOCK:
         _ssh_command = None
@@ -257,9 +255,9 @@ _identity: tuple[frozenset[str], frozenset[str]] | None = None
 
 
 def user_identity() -> tuple[frozenset[str], frozenset[str]]:
-    """(jména, e-maily) uživatele z globální a systémové konfigurace (`user.name`, `user.email`).
+    """(names, e-mails) of the user from the global and system config (`user.name`, `user.email`).
 
-    Nikdy z lokální konfigurace repa – ta může patřit komukoli. Cachuje se na běh.
+    Never from a repo's local config – that can belong to anyone. Cached per run.
     """
     global _identity
     with _SSH_LOCK:
@@ -285,8 +283,8 @@ def _user_config_query(scope: str, *args: str, timeout: float = 5.0) -> str:
 
 
 def _user_config_lookup(scope: str, *args: str, timeout: float = 5.0) -> str | None:
-    """Hodnota z globální/systémové konfigurace; `None`, když se git nepodařilo spustit nebo
-    nestihl odpovědět (na rozdíl od prázdného textu, kdy klíč není nastavený)."""
+    """Value from the global/system config; `None` when git could not be run or did not answer in
+    time (unlike an empty string, which means the key is not set)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_PARAMETERS")}
     env.update({"GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
     try:
@@ -298,19 +296,19 @@ def _user_config_lookup(scope: str, *args: str, timeout: float = 5.0) -> str | N
         )
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError, GitAborted):
         return None
-    if proc.returncode not in (0, 1):  # 1 = klíč není nastavený
+    if proc.returncode not in (0, 1):  # 1 = key is not set
         return None
     return proc.stdout.decode("utf-8", "replace") if proc.returncode == 0 else ""
 
 
 def user_credential_helpers() -> list[tuple[str, str]]:
-    """`credential.helper` a `credential.<url>.helper` ze systémové a globální konfigurace.
+    """`credential.helper` and `credential.<url>.helper` from the system and global config.
 
-    Pořadí odpovídá gitu (systém, pak uživatel). Slouží k obnovení helperů uživatele po
-    resetu, kterým se ruší helpery z lokální konfigurace cizího repa. Cachuje se na běh –
-    jen úspěšný dotaz: když git nestihne odpovědět (pod zátěží stroje), fetch tentokrát běží
-    bez helperů uživatele a příště se zeptá znovu (#277). Limit je stejný jako u ostatních
-    příkazů gitu.
+    The order matches git (system, then user). Used to restore the user's helpers after the
+    reset that drops helpers from a foreign repo's local config. Cached per run – only a
+    successful query: when git does not answer in time (machine under load), this fetch runs
+    without the user's helpers and the next one asks again (#277). The timeout is the same as
+    for other git commands.
     """
     global _credential_helpers
     with _SSH_LOCK:
@@ -335,12 +333,12 @@ def user_credential_helpers() -> list[tuple[str, str]]:
 
 
 def _user_ssh_command(timeout: float = 5.0) -> str | None:
-    """`core.sshCommand` z globální a systémové konfigurace – nikdy z lokální konfigurace repa.
+    """`core.sshCommand` from the global and system config – never from a repo's local config.
 
-    `--includes` načte i soubory vložené přes `[include]` (konfigurace uživatele je důvěryhodná);
-    dotaz běží v domovské složce, mimo zkoumaná repa. Podmíněné `[includeIf "gitdir:…"]` se
-    mimo repozitář nevyhodnotí – takové nastavení repo-doctor nepoužije, patří do proměnné
-    `GIT_SSH_COMMAND` nebo do `~/.ssh/config`.
+    `--includes` also loads files included via `[include]` (the user's config is trusted);
+    the query runs in the home folder, outside the scanned repos. A conditional
+    `[includeIf "gitdir:…"]` is not evaluated outside a repository – repo-doctor does not use
+    such a setting; it belongs in `GIT_SSH_COMMAND` or `~/.ssh/config`.
     """
     for scope in ("--global", "--system"):
         value = _user_config_query(scope, "--get", "core.sshCommand", timeout=timeout).strip()
@@ -350,11 +348,11 @@ def _user_ssh_command(timeout: float = 5.0) -> str | None:
 
 
 def ssh_command() -> str:
-    """SSH příkaz pro git: prostředí → globální/systémový `core.sshCommand` → `ssh`.
+    """SSH command for git: environment → global/system `core.sshCommand` → `ssh`.
 
-    Ke všemu se (nevypne-li to `ssh_batch_mode = false`) připojí `-o BatchMode=yes`, aby se
-    git nikdy neptal na heslo nebo potvrzení klíče hostitele a TUI nezamrzlo. Volby za
-    názvem příkazu jsou platné i pro `ssh -i … -F …`; wrapper skript musí argumenty předat dál.
+    Unless `ssh_batch_mode = false`, `-o BatchMode=yes` is appended to it, so git never asks
+    for a password or host key confirmation and the TUI does not freeze. Options after the
+    command name also work for `ssh -i … -F …`; a wrapper script must pass the arguments on.
     """
     global _ssh_command
     with _SSH_LOCK:
@@ -375,17 +373,17 @@ def git_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
             "GIT_PAGER": "cat",
             "PAGER": "cat",
             "GIT_EDITOR": "true",
-            # Proměnná má přednost před core.sshCommand – tím zároveň nikdy neplatí lokální
-            # core.sshCommand cizího repa (navíc ho přebíjí hardening).
+            # The variable takes precedence over core.sshCommand – so a foreign repo's local
+            # core.sshCommand never applies (hardening also overrides it).
             "GIT_SSH_COMMAND": ssh_command(),
-            # Jen povolené síťové protokoly (blokuje i `ext::`, lokální cesty a `file://`).
+            # Only allowed network protocols (also blocks `ext::`, local paths and `file://`).
             "GIT_ALLOW_PROTOCOL": allowed_protocols(),
-            # Prázdná proměnná vypne `core.gitProxy` – ten přes `-c` přebít nejde (git
-            # použije první nalezenou hodnotu, tedy i tu z lokální konfigurace repa).
+            # An empty variable disables `core.gitProxy` – it cannot be overridden with `-c` (git
+            # uses the first value found, which may be the one from the repo's local config).
             "GIT_PROXY_COMMAND": "",
         }
     )
-    # Proměnné, které by mohly přesměrovat git mimo zkoumané repo.
+    # Variables that could redirect git outside the scanned repo.
     for var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES"):
         env.pop(var, None)
     if extra:
@@ -434,15 +432,15 @@ class TreeEntry:
 @dataclass
 class IndexEntry:
     path: str
-    mode: str  # „100644“, „120000“ (symlink), „160000“ (submodule)
+    mode: str  # "100644", "120000" (symlink), "160000" (submodule)
     sha: str
 
 
 @dataclass
 class EolInfo:
     path: str
-    index: str  # „lf“, „crlf“, „mixed“, „none“, „-text“
-    attr: str  # např. „text=auto“, prázdný řetězec bez atributu
+    index: str  # "lf", "crlf", "mixed", "none", "-text"
+    attr: str  # e.g. "text=auto", empty string without an attribute
 
 
 @dataclass
@@ -453,24 +451,24 @@ class CommitRef:
 
 
 class Git:
-    """Operace nad jedním repozitářem."""
+    """Operations on one repository."""
 
     def __init__(self, path: Path | str, timeout: float = DEFAULT_TIMEOUT) -> None:
         self.path = Path(path)
         self.timeout = timeout
         self._hardening: list[tuple[str, str]] | None = None
 
-    # ------------------------------------------------------------------ nízká úroveň
+    # ------------------------------------------------------------------ low level
     def _cmd(self, args: Sequence[str]) -> list[str]:
         return ["git", "--no-pager", *_SAFE_CONFIG, *self.hardening(), "-C", str(self.path), *args]
 
     def hardening_pairs(self) -> list[tuple[str, str]]:
-        """Neutralizace programů, které by spustila konfigurace *repozitáře* (ne uživatele).
+        """Neutralize programs that the *repository's* config (not the user's) would run.
 
-        Cizí `.git/config` (např. rozbalený archiv s .git) může definovat `filter.X.clean`,
-        `diff.X.textconv/command` apod. – git by je spustil i při čtení (`status`, `log -p`).
-        Proto je pro každé volání přebijeme prázdnou hodnotou. Globální konfiguraci uživatele
-        (např. git-lfs) necháváme, ta je důvěryhodná.
+        A foreign `.git/config` (e.g. an unpacked archive with .git) can define `filter.X.clean`,
+        `diff.X.textconv/command` etc. – git would run them even when reading (`status`,
+        `log -p`). So we override them with an empty value for every call. The user's global
+        config (e.g. git-lfs) is left alone, it is trusted.
         """
         if self._hardening is None:
             pairs: list[tuple[str, str]] = []
@@ -502,13 +500,13 @@ class Git:
                 "pager": "cat",
                 "sslverify": "true",
                 "followredirects": "false",
-                # proxy a alternaterefscommand → "" (žádná proxy, žádný příkaz)
+                # proxy and alternaterefscommand → "" (no proxy, no command)
             }
             helpers = False
             for name in sorted(set(names)):
                 low = name.lower()
                 if low.startswith("credential."):
-                    helpers = True  # řeší se společným resetem níže
+                    helpers = True  # handled by the shared reset below
                     continue
                 if not _SAFE_KEY.fullmatch(name):
                     continue
@@ -516,8 +514,8 @@ class Git:
                 if low.startswith("filter.") and low.endswith((".clean", ".smudge", ".process")):
                     pairs.append((name.rsplit(".", 1)[0] + ".required", "false"))
             if helpers:
-                # Prázdná hodnota v gitu vyprázdní seznam helperů (i těch pro konkrétní URL
-                # z lokální konfigurace); helpery uživatele pak vrátíme v původním pořadí.
+                # An empty value clears git's helper list (including per-URL helpers from the
+                # local config); the user's helpers are then added back in their original order.
                 pairs.append(("credential.helper", ""))
                 pairs.extend(user_credential_helpers())
             self._hardening = pairs
@@ -530,7 +528,7 @@ class Git:
         return out
 
     def hardening_env(self) -> dict[str, str]:
-        """Totéž jako `hardening()`, ale přes GIT_CONFIG_* (pro externí nástroje, např. gitleaks)."""
+        """Same as `hardening()`, but via GIT_CONFIG_* (for external tools, e.g. gitleaks)."""
         pairs = [
             *self.hardening_pairs(),
             ("core.fsmonitor", "false"),
@@ -587,9 +585,9 @@ class Git:
             return False
 
     def stream_lines(self, *args: str, timeout: float | None = None) -> Iterator[str]:
-        """Streamuje stdout po řádcích. Po vypršení limitu proces ukončí a vyhodí GitTimeout.
+        """Stream stdout line by line. On timeout stops the process and raises GitTimeout.
 
-        Volající může zachytit GitTimeout a pracovat s dosud přečtenými řádky.
+        The caller may catch GitTimeout and work with the lines read so far.
         """
         limit = self.timeout if timeout is None else timeout
         if _ABORTED.is_set():
@@ -615,8 +613,8 @@ class Git:
         timer = threading.Timer(limit, _kill)
         timer.daemon = True
         timer.start()
-        if proc.stdout is None or proc.stderr is None:  # pragma: no cover - PIPE je vždy nastavený
-            raise GitError(args, -1, _("chybí výstupní roura"))
+        if proc.stdout is None or proc.stderr is None:  # pragma: no cover - PIPE is always set
+            raise GitError(args, -1, "the output pipe is missing")
         try:
             for raw in proc.stdout:
                 if timed_out.is_set():
@@ -639,7 +637,7 @@ class Git:
         if proc.returncode != 0:
             raise GitError(args, proc.returncode, stderr)
 
-    # ------------------------------------------------------------------ dotazy
+    # ------------------------------------------------------------------ queries
     def is_repo(self) -> bool:
         return self.ok("rev-parse", "--git-dir")
 
@@ -648,7 +646,7 @@ class Git:
         return Path(out) if out else None
 
     def worktree_is_path(self) -> bool:
-        """Pracovní strom je opravdu `self.path` (cizí `core.worktree` ho může přesměrovat jinam)."""
+        """The working tree really is `self.path` (a foreign `core.worktree` can redirect it elsewhere)."""
         top = self.toplevel()
         return top is not None and top.resolve() == self.path.resolve()
 
@@ -661,14 +659,14 @@ class Git:
         return Path(out)
 
     def hooks_dir(self) -> Path:
-        """Výchozí složka hooků repa (`.git/hooks`), bez ohledu na `core.hooksPath`."""
+        """The repo's default hooks folder (`.git/hooks`), regardless of `core.hooksPath`."""
         return self.common_dir() / "hooks"
 
     def user_hooks_path(self) -> str | None:
-        """`core.hooksPath`, jak ho uvidí uživatelův vlastní `git push` (globální i lokální).
+        """`core.hooksPath` as the user's own `git push` will see it (global and local).
 
-        Jen čte konfiguraci; repo-doctor sám hooky nikdy nespouští (`core.hooksPath=/dev/null`
-        platí jen pro jeho vlastní volání gitu).
+        Only reads the config; repo-doctor never runs hooks itself (`core.hooksPath=/dev/null`
+        applies only to its own git calls).
         """
         try:
             proc = subprocess.run(
@@ -693,7 +691,7 @@ class Git:
         return out or None
 
     def current_branch(self) -> str | None:
-        """Název aktuální branche, `None` při detached HEAD."""
+        """Name of the current branch, `None` on detached HEAD."""
         proc = self.run_bytes("symbolic-ref", "--quiet", "--short", "HEAD", check=False)
         if proc.returncode != 0:
             return None
@@ -703,11 +701,11 @@ class Git:
         return self.current_branch() is None and self.head_sha() is not None
 
     def dubious_ownership(self) -> bool:
-        """Odmítl git repo kvůli `safe.directory` (vlastník je jiný uživatel)?
+        """Did git refuse the repo because of `safe.directory` (owned by another user)?
 
-        repo-doctor `safe.directory` nikdy nenastavuje ani nepřebíjí přes `-c`."""
-        # bez hardeningu: ten by si četl lokální konfiguraci dalším voláním gitu a
-        # `rev-parse --git-dir` žádný program z konfigurace repa nespouští
+        repo-doctor never sets `safe.directory` nor overrides it with `-c`."""
+        # without hardening: it would read the local config with another git call, and
+        # `rev-parse --git-dir` runs no program from the repo's config
         try:
             proc = run_process(
                 [
@@ -738,11 +736,11 @@ class Git:
         return result
 
     def local_config(self) -> list[tuple[str, str | None]]:
-        """Všechny volby z lokální konfigurace repa (`.git/config` včetně `include`).
+        """All options from the repo's local config (`.git/config` including `include`).
 
-        Jen čte; hodnoty se nevykonávají. Názvy klíčů jsou v podobě od gitu (sekce malými).
-        Volba zapsaná bez `=` (`[http] sslVerify`) má hodnotu `None` – git ji bere jako pravdu,
-        kdežto prázdná hodnota (`sslVerify =`) je nepravda."""
+        Read only; values are never executed. Key names are as git returns them (lowercase
+        section). An option written without `=` (`[http] sslVerify`) has the value `None` – git
+        treats it as true, whereas an empty value (`sslVerify =`) is false."""
         out = self.run("config", "--local", "--includes", "--list", "-z", check=False)
         pairs: list[tuple[str, str | None]] = []
         for entry in out.split("\0"):
@@ -769,7 +767,7 @@ class Git:
                 continue
             x, y, path = entry[0], entry[1], entry[3:]
             paths.append(path)
-            if x in "RC":  # přejmenování má za sebou původní cestu
+            if x in "RC":  # a rename is followed by the original path
                 i += 1
             if x == "?" and y == "?":
                 untracked += 1
@@ -816,7 +814,7 @@ class Git:
         return self.ok("rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
 
     def remote_head(self, remote: str = "origin") -> str | None:
-        """Výchozí branche remote podle `refs/remotes/<remote>/HEAD` (bez síťového dotazu)."""
+        """The remote's default branch from `refs/remotes/<remote>/HEAD` (no network request)."""
         proc = self.run_bytes(
             "symbolic-ref", "--quiet", "--short", f"refs/remotes/{remote}/HEAD", check=False
         )
@@ -826,7 +824,7 @@ class Git:
         return out.split("/", 1)[1] if "/" in out else out
 
     def default_branch(self) -> str | None:
-        """Heuristika: origin/HEAD → main → master → aktuální branche."""
+        """Heuristic: origin/HEAD → main → master → current branch."""
         names = {b.name for b in self.branches()}
         for remote in self.remotes():
             head = self.remote_head(remote)
@@ -854,7 +852,7 @@ class Git:
             return 0
 
     def ahead_behind(self, left: str, right: str) -> tuple[int, int]:
-        """(commity jen v left, commity jen v right)."""
+        """(commits only in left, commits only in right)."""
         out = self.run(
             "rev-list",
             "--left-right",
@@ -868,12 +866,12 @@ class Git:
         return int(out[0]), int(out[1])
 
     def tracking(self) -> tuple[str, int, int] | None:
-        """Aktuální větev vůči své sledované větvi (`@{u}`): (upstream, napřed, pozadu).
+        """Current branch vs. its tracked branch (`@{u}`): (upstream, ahead, behind).
 
-        Jediný zdroj stavu „napřed / pozadu“ pro sken, Synchronizaci, CLI i reporty (#285).
-        Měří se proti remote-tracking refu z posledního fetch (bez sítě) a proti remotu, který
-        má větev nastavený (`branch.<jméno>.remote`), ne proti všem remotům. None = detached
-        HEAD nebo větev bez existující sledované větve."""
+        The single source of the "ahead / behind" state for the scan, Sync, CLI and reports
+        (#285). Measured against the remote-tracking ref from the last fetch (no network) and
+        against the remote set for the branch (`branch.<name>.remote`), not against all remotes.
+        None = detached HEAD or a branch without an existing tracked branch."""
         if self.current_branch() is None:
             return None
         up = self.run("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False)
@@ -886,10 +884,11 @@ class Git:
         return up.strip(), int(parts[0]), int(parts[1])
 
     def unpushed_total(self) -> int:
-        """Nepushnuté commity ve všech lokálních větvích (hodnota `RepoState.unpushed`).
+        """Unpushed commits in all local branches (value of `RepoState.unpushed`).
 
-        Větev se sledovanou větví: commity napřed před ní; bez ní (nebo když na remotu
-        zmizela): commity, které nejsou na žádném remotu. Bez remotu 0 (řeší `no-remote`)."""
+        A branch with a tracked branch: commits ahead of it; without one (or when it disappeared
+        from the remote): commits that are on no remote. Without a remote 0 (handled by
+        `no-remote`)."""
         if not self.remotes():
             return 0
         return sum(
@@ -933,7 +932,7 @@ class Git:
         return int(out) if out.isdigit() else 0
 
     def first_commit_ts(self) -> int | None:
-        """Čas nejstaršího kořenového commitu HEAD (stáří repa)."""
+        """Time of HEAD's oldest root commit (repo age)."""
         out = self.run("log", "--max-parents=0", "--format=%ct", "HEAD", "--", check=False)
         stamps = [int(x) for x in out.split() if x.isdigit()]
         return min(stamps) if stamps else None
@@ -945,11 +944,11 @@ class Git:
         return int(out) if out.isdigit() else 0
 
     def authors(self) -> list[tuple[str, int]]:
-        """Lidé, kteří psali commity HEAD (bez merge), podle počtu commitů sestupně.
+        """People who authored HEAD's commits (without merges), by commit count descending.
 
-        Jen jména, ne e-maily. Bez robotů a s jedním člověkem pod víc jmény a adresami
-        sloučeným do jednoho záznamu (`.mailmap`, stejná adresa, jméno, login z noreply),
-        viz `identity.merge_people`."""
+        Names only, no e-mails. Without bots, and one person under several names and addresses
+        merged into one entry (`.mailmap`, same address, name, login from noreply), see
+        `identity.merge_people`."""
         out = self.run("log", "--no-merges", "--format=%aN%x00%aE", "HEAD", "--", check=False)
         rows = []
         for line in out.splitlines():
@@ -959,7 +958,7 @@ class Git:
         return merge_people(rows)
 
     def last_tag(self) -> tuple[str, int | None] | None:
-        """Nejbližší tag dosažitelný z HEAD a čas jeho commitu."""
+        """Nearest tag reachable from HEAD and the time of its commit."""
         name = self.run("describe", "--tags", "--abbrev=0", "HEAD", check=False).strip()
         if not name or "\n" in name:
             return None
@@ -969,7 +968,7 @@ class Git:
         return name, int(ts) if ts.isdigit() else None
 
     def objects_bytes(self) -> int | None:
-        """Velikost objektů v .git (volné + balíčky) podle `git count-objects -v`."""
+        """Size of objects in .git (loose + packs) according to `git count-objects -v`."""
         out = self.run("count-objects", "-v", check=False)
         values: dict[str, int] = {}
         for line in out.splitlines():
@@ -988,7 +987,7 @@ class Git:
         return sorted({p for p in out.split("\0") if p})
 
     def ls_files_stage(self) -> list[IndexEntry]:
-        """Sledované položky i s režimem (symlinky a submoduly poznáš podle režimu)."""
+        """Tracked entries with their mode (symlinks and submodules are recognized by the mode)."""
         proc = self.run_bytes("ls-files", "-s", "-z", check=False)
         result = []
         for item in proc.stdout.decode("utf-8", "replace").split("\0"):
@@ -999,7 +998,7 @@ class Git:
         return result
 
     def ls_files_eol(self) -> list[EolInfo]:
-        """Konce řádků ve sledovaných souborech podle indexu (`git ls-files --eol`)."""
+        """Line endings in tracked files according to the index (`git ls-files --eol`)."""
         proc = self.run_bytes("ls-files", "--eol", "-z", check=False)
         result = []
         for item in proc.stdout.decode("utf-8", "replace").split("\0"):
@@ -1032,10 +1031,10 @@ class Git:
         repo_rules_only: bool = True,
         extra_excludes: Path | None = None,
     ) -> set[str]:
-        """Které z `paths` jsou ignorované (podle pravidel repa, bez ohledu na index).
+        """Which of `paths` are ignored (by the repo's rules, regardless of the index).
 
-        `extra_excludes` = soubor s dalšími pravidly (místo core.excludesFile), např. `.gitignore`
-        z jiného commitu – pro předpověď, co bude ignorované po fast-forwardu."""
+        `extra_excludes` = a file with extra rules (instead of core.excludesFile), e.g. a
+        `.gitignore` from another commit – to predict what will be ignored after a fast-forward."""
         if not paths:
             return set()
         args = ["check-ignore", "--no-index", "--stdin", "-z"]
@@ -1074,8 +1073,8 @@ class Git:
         return proc.stdout if proc.returncode == 0 else None
 
     def tree_modes(self, ref: str, paths: Sequence[str]) -> dict[str, str]:
-        """Režim položek `paths` v `ref` (`100644`, `100755`, `120000` symlink, `040000`
-        složka, `160000` submodul); cesta, která v `ref` není, ve výsledku chybí."""
+        """Mode of the `paths` entries in `ref` (`100644`, `100755`, `120000` symlink, `040000`
+        folder, `160000` submodule); a path not in `ref` is missing from the result."""
         if not paths:
             return {}
         proc = self.run_bytes(
@@ -1097,7 +1096,7 @@ class Git:
                 result[path] = parts[0]
         return result
 
-    # ------------------------------------------------------------------ zápisové operace (jen opravy)
+    # ------------------------------------------------------------------ write operations (fixes only)
     def check_branch_name(self, name: str) -> bool:
         return self.ok("check-ref-format", "--branch", name) and not name.startswith("-")
 
@@ -1106,14 +1105,14 @@ class Git:
 
     def create_branch(self, name: str, commit: str) -> None:
         if not self.check_branch_name(name):
-            raise GitError(["branch", name], 1, _("neplatný název branche"))
-        # `git branch` bez --force nikdy existující branch nepřepíše.
+            raise GitError(["branch", name], 1, "invalid branch name")
+        # `git branch` without --force never overwrites an existing branch.
         self.run("branch", "--no-track", "--end-of-options", name, commit)
 
     def temp_index(self) -> TempIndex:
         return TempIndex(self)
 
-    # ------------------------------------------------------------------ odeslání oprav (publish)
+    # ------------------------------------------------------------------ sending fixes (publish)
     def rev_parse(self, ref: str) -> str | None:
         out = self.run(
             "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}", check=False
@@ -1124,7 +1123,7 @@ class Git:
         return self.ok("merge-base", "--is-ancestor", "--end-of-options", ancestor, descendant)
 
     def log_commits(self, *revs: str) -> list[tuple[str, str, str]]:
-        """(sha, předmět, tělo) commitů z rozsahu `revs` (nejstarší první)."""
+        """(sha, subject, body) of commits in the range `revs` (oldest first)."""
         out = self.run(
             "log", "--reverse", "--format=%H%x00%s%x00%b%x1e", *revs, "--", check=False
         )  # fmt: skip
@@ -1136,11 +1135,11 @@ class Git:
         return commits
 
     def commits_not_on_remotes(self, ref: str) -> list[tuple[str, str, str]]:
-        """Commity z `ref`, které nejsou na žádném remote (stejný rozsah jako u pre-push)."""
+        """Commits from `ref` that are on no remote (same range as for pre-push)."""
         return self.log_commits(ref, "--not", "--remotes")
 
     def worktree_branches(self) -> dict[str, Path]:
-        """Větev → pracovní strom, ve kterém je právě checkoutnutá (včetně hlavního)."""
+        """Branch → the working tree it is currently checked out in (including the main one)."""
         out = self.run("worktree", "list", "--porcelain", check=False)
         result: dict[str, Path] = {}
         current: Path | None = None
@@ -1152,20 +1151,20 @@ class Git:
         return result
 
     def push_urls(self, remote: str) -> list[str]:
-        """Skutečné URL, na která `git push` remote pošle (po `pushurl` a přepisech `insteadOf`)."""
+        """Actual URLs `git push` sends to for the remote (after `pushurl` and `insteadOf` rewrites)."""
         out = self.run("remote", "get-url", "--push", "--all", "--", remote, check=False)
         return [u.strip() for u in out.splitlines() if u.strip()]
 
     def push_branch(self, remote: str, branch: str, timeout: float = 120.0) -> None:
-        """Pošle jednu lokální větev pod stejným jménem. Nikdy force, tagy ani jiné refy.
+        """Push one local branch under the same name. Never force, tags or other refs.
 
-        Hooky jsou vypnuté (`core.hooksPath`), kontrolu tajemství dělá repo-doctor sám před
-        voláním. Non-fast-forward git odmítne; `--receive-pack` přebíjí `remote.*.receivepack`.
+        Hooks are disabled (`core.hooksPath`), repo-doctor checks for secrets itself before the
+        call. git refuses a non-fast-forward; `--receive-pack` overrides `remote.*.receivepack`.
         """
         if remote.startswith("-") or remote not in self.remotes():
-            raise GitError(["push", remote], 1, _("neznámý remote"))
+            raise GitError(["push", remote], 1, "unknown remote")
         if not self.check_branch_name(branch):
-            raise GitError(["push", branch], 1, _("neplatný název branche"))
+            raise GitError(["push", branch], 1, "invalid branch name")
         opts, env = network_options(self.push_urls(remote))
         ref = f"refs/heads/{branch}"
         self.run(
@@ -1184,20 +1183,20 @@ class Git:
         )
 
     def move_branch(self, branch: str, new: str, old: str) -> None:
-        """Posune lokální větev z `old` na `new` jen když stále ukazuje na `old` (bez pracovního stromu)."""
+        """Move a local branch from `old` to `new` only if it still points to `old` (no working tree)."""
         if not self.check_branch_name(branch):
-            raise GitError(["update-ref", branch], 1, _("neplatný název branche"))
+            raise GitError(["update-ref", branch], 1, "invalid branch name")
         self.run("update-ref", "-m", "repo-doctor: fast-forward", f"refs/heads/{branch}", new, old)
 
-    # ------------------------------------------------------------------ síť (jen na výslovný pokyn)
+    # ------------------------------------------------------------------ network (only on explicit request)
     def fetch_urls(self) -> list[str]:
-        """Skutečné URL, na které se `git fetch` může připojit (po přepisu `insteadOf`).
+        """Actual URLs `git fetch` may connect to (after `insteadOf` rewrites).
 
-        Bere všechny remoty i `branch.*.remote` zadané přímo jako URL – fetch bez argumentu
-        stahuje z remotu aktuální větve, ale v případě nejistoty raději vyhodnotíme vše.
+        Takes all remotes and `branch.*.remote` given directly as a URL – fetch without an
+        argument fetches from the current branch's remote, but when unsure we evaluate everything.
         """
-        targets = set(self.remotes()) | {"origin"}  # fetch bez remotu jde na origin
-        # staré definice remotů v .git/remotes/<jméno> a .git/branches/<jméno> (git je pořád čte)
+        targets = set(self.remotes()) | {"origin"}  # fetch without a remote goes to origin
+        # legacy remote definitions in .git/remotes/<name> and .git/branches/<name> (git still reads them)
         try:
             common = self.common_dir()
             for legacy in ("remotes", "branches"):
@@ -1229,11 +1228,11 @@ class Git:
                     if u.strip()
                 ]
             for value in raw:
-                # `ls-remote --get-url` uplatní přepisy url.*.insteadOf (i z lokální konfigurace)
-                # a pro jméno remotu přečte i .git/remotes a .git/branches
+                # `ls-remote --get-url` applies url.*.insteadOf rewrites (also from the local config)
+                # and for a remote name also reads .git/remotes and .git/branches
                 got = self.run("ls-remote", "--get-url", "--", value, check=False).strip()
                 if target == "origin" and target not in self.remotes() and got == "origin":
-                    continue  # žádný origin neexistuje
+                    continue  # no origin exists
                 urls.add(got or value)
         return sorted(urls)
 
@@ -1245,7 +1244,7 @@ class Git:
             "--quiet",
             "--no-write-fetch-head",
             "--no-prune",
-            "--no-recurse-submodules",  # submoduly mají vlastní (neošetřenou) konfiguraci
+            "--no-recurse-submodules",  # submodules have their own (unhardened) config
             UPLOAD_PACK,
             timeout=timeout,
             env=env or None,
@@ -1260,7 +1259,7 @@ class Git:
         url: str | None = None,
         env: Mapping[str, str] | None = None,
     ) -> None:
-        """Příkaz mimo konkrétní repo (clone, ls-remote) se stejným bezpečným prostředím."""
+        """A command outside a specific repo (clone, ls-remote) with the same safe environment."""
         opts, extra = network_options([url]) if url else ([], {})
         try:
             proc = run_process(
@@ -1280,11 +1279,13 @@ class Git:
     def clone(
         url: str, dest: Path, timeout: float = 600.0, env: Mapping[str, str] | None = None
     ) -> None:
-        """`git clone` do neexistující cesty. Existující cíl nikdy nepřepisuje."""
+        """`git clone` into a non-existent path. Never overwrites an existing target."""
         if dest.exists():
-            raise FileExistsError(_("cíl {dest} už existuje, klon by ho přepsal").format(dest=dest))
+            raise FileExistsError(
+                f"destination {dest} already exists, the clone would overwrite it"
+            )
         if url.startswith("-"):
-            raise GitError(["clone"], 1, _("neplatná URL"))
+            raise GitError(["clone"], 1, "invalid URL")
         dest.parent.mkdir(parents=True, exist_ok=True)
         Git._run_detached(
             ["clone", "--quiet", UPLOAD_PACK, "--", url, str(dest)],
@@ -1296,9 +1297,9 @@ class Git:
 
     @staticmethod
     def ls_remote(url: str, timeout: float = 20.0) -> None:
-        """`git ls-remote --heads` – jen čte, slouží jako test SSH připojení."""
+        """`git ls-remote --heads` – read only, used as an SSH connection test."""
         if url.startswith("-"):
-            raise GitError(["ls-remote"], 1, _("neplatná URL"))
+            raise GitError(["ls-remote"], 1, "invalid URL")
         Git._run_detached(
             ["ls-remote", "--heads", UPLOAD_PACK, "--", url],
             ["ls-remote", url],
@@ -1309,7 +1310,7 @@ class Git:
 
 
 class TempIndex:
-    """Dočasný index pro stavbu commitů bez dotyku pracovního stromu i aktuální branche."""
+    """Temporary index for building commits without touching the working tree or the current branch."""
 
     def __init__(self, git: Git) -> None:
         self.git = git
@@ -1335,7 +1336,7 @@ class TempIndex:
         self._run("update-index", "--force-remove", "--", path)
 
     def remove_many(self, paths: list[str]) -> None:
-        """Odebere víc cest jedním procesem (např. tisíce souborů z `node_modules`)."""
+        """Remove many paths in one process (e.g. thousands of files from `node_modules`)."""
         if paths:
             data = b"".join(p.encode() + b"\0" for p in paths)
             self._run("update-index", "--force-remove", "-z", "--stdin", input=data)

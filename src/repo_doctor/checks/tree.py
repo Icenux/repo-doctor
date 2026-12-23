@@ -1,5 +1,5 @@
-"""Hygiena stromu: konflikt-značky, commitnuté artefakty, rozbité symlinky, kolize názvů,
-konce řádků, submoduly a soubory, které měly jít přes Git LFS."""
+"""Tree hygiene: conflict markers, committed artifacts, broken symlinks, name collisions,
+line endings, submodules and files that should have gone through Git LFS."""
 
 from __future__ import annotations
 
@@ -10,11 +10,10 @@ from pathlib import PurePosixPath
 
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.checks.hygiene import _human
-from repo_doctor.czech import count
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, FileChange, Finding, Patch, Severity, decode_blob
+from repo_doctor.words import count
 
-MAX_FILES = 25  # víc nálezů téhož druhu v jednom repu nemá smysl vypisovat po souborech
+MAX_FILES = 25  # listing more findings of one kind per repo file by file makes no sense
 _SYMLINK = "120000"
 _GITLINK = "160000"
 
@@ -26,7 +25,7 @@ _MARK_END = re.compile(r"^>{7}(?: |$)", re.MULTILINE)
 @register
 class ConflictMarkers(Check):
     id = "conflict-markers"
-    title = N_("Zbytky po konfliktu při mergi")
+    title = "Leftover merge-conflict markers"
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
 
@@ -45,7 +44,7 @@ class ConflictMarkers(Check):
             line = text.count("\n", 0, start.start()) + 1
             findings.append(
                 self.finding(
-                    _("Soubor obsahuje nevyřešené značky konfliktu (<<<<<<<, =======, >>>>>>>)."),
+                    "The file contains unresolved conflict markers (<<<<<<<, =======, >>>>>>>).",
                     path=path,
                     line=line,
                     key=f"conflict:{path}",
@@ -76,7 +75,7 @@ ARTIFACT_SUFFIXES = (".pyc", ".pyo")
 
 
 def _artifact_group(path: str, rust: bool) -> str | None:
-    """Co sledovaná cesta je za artefakt: adresář (např. `node_modules`) nebo samotný soubor."""
+    """Which artifact a tracked path is: a directory (e.g. `node_modules`) or a single file."""
     parts = path.split("/")
     for i, part in enumerate(parts[:-1]):
         if part in ARTIFACT_DIRS or (rust and i == 0 and part == "target"):
@@ -88,7 +87,7 @@ def _artifact_group(path: str, rust: bool) -> str | None:
 
 
 def _ignore_pattern(group: str, rust: bool) -> str:
-    """Obecné pravidlo .gitignore pro skupinu artefaktů (platí i v podsložkách)."""
+    """Generic .gitignore rule for a group of artifacts (applies in subfolders too)."""
     name = group.rsplit("/", 1)[-1]
     if rust and group == "target":
         return "/target/"
@@ -102,16 +101,16 @@ def _ignore_pattern(group: str, rust: bool) -> str:
 @register
 class CommittedArtifacts(Check):
     id = "committed-artifacts"
-    title = N_("Commitnuté build artefakty a cache")
+    title = "Committed build artifacts and caches"
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
     fixable = True
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """Přestat verzovat (`git rm --cached`) a doplnit .gitignore – soubory na disku zůstanou.
+        """Stop tracking (`git rm --cached`) and extend .gitignore – the files stay on disk.
 
-        Artefakty jsou vygenerované, takže je jinde stačí znovu vytvořit; lokální merge a
-        Synchronizace je po merge vrátí samy (#198)."""
+        Artifacts are generated, so elsewhere they just need to be rebuilt; local merge and
+        Sync restore them after the merge on their own (#198)."""
         groups = {f.location.path for f in findings if f.location.path}
         if not groups:
             return None
@@ -124,7 +123,7 @@ class CommittedArtifacts(Check):
         entries = [
             e
             for e in dict.fromkeys(_ignore_pattern(g, rust) for g in sorted(groups))
-            if e.strip("/") not in have  # `node_modules` i `node_modules/` je totéž pravidlo
+            if e.strip("/") not in have  # `node_modules` and `node_modules/` are the same rule
         ]
         changes = []
         if entries:
@@ -133,27 +132,21 @@ class CommittedArtifacts(Check):
                     path=".gitignore",
                     action="append",
                     content="\n".join(entries),
-                    header=_("# repo-doctor: vygenerované soubory a cache ({now:%Y-%m-%d})").format(
-                        now=repo.now
-                    ),
+                    header=f"# repo-doctor: generated files and caches ({repo.now:%Y-%m-%d})",
                     old=current,
                 )
             )
         changes += [FileChange(path=p, action="untrack") for p in paths]
         return Patch(
             check_id=self.id,
-            title=_("Přestat verzovat build artefakty a cache"),
-            summary=_(
-                "git rm --cached {groups} ({files}), doplní .gitignore; soubory na disku zůstanou"
-            ).format(
+            title="Stop tracking build artifacts and caches",
+            summary="git rm --cached {groups} ({files}), adds to .gitignore; the files stay on disk".format(
                 groups=", ".join(sorted(groups)),
-                files=count(len(paths), _("soubor"), _("soubory"), _("souborů")),
+                files=count(len(paths), "file", "files"),
             ),
             changes=changes,
             notes=[
-                _(
-                    "Po merge opravné větve git soubory z disku smaže; lokální merge a Synchronizace v repo-doctoru je vrátí. Jinde je stačí znovu vygenerovat (např. npm install, nový build)."
-                )
+                "After the fix branch is merged, git deletes the files from disk; local merge and Sync in repo-doctor restore them. Elsewhere just regenerate them (e.g. npm install, a new build)."
             ],
         )
 
@@ -168,8 +161,8 @@ class CommittedArtifacts(Check):
         for group, n in sorted(groups.items()):
             findings.append(
                 self.finding(
-                    _("{files} v gitu, ale patří do .gitignore (vygenerované nebo lokální)").format(
-                        files=count(n, _("soubor"), _("soubory"), _("souborů"))
+                    "{files} in git, but they belong in .gitignore (generated or local)".format(
+                        files=count(n, "file", "files")
                     ),
                     path=group,
                     key=f"artifact:{group}",
@@ -182,7 +175,7 @@ class CommittedArtifacts(Check):
 @register
 class BrokenSymlinks(Check):
     id = "broken-symlinks"
-    title = N_("Rozbité symlinky")
+    title = "Broken symlinks"
     severity = Severity.LOW
     category = Category.MAINTENANCE
 
@@ -201,10 +194,7 @@ class BrokenSymlinks(Check):
             if inside is None:
                 findings.append(
                     self.finding(
-                        _(
-                            "Symlink ukazuje mimo repozitář („{target}“), "
-                            "na jiném počítači nebude fungovat."
-                        ).format(target=target[:200]),
+                        f'The symlink points outside the repository ("{target[:200]}"); it will not work on another machine.',
                         path=entry.path,
                         key=f"symlink-outside:{entry.path}",
                     )
@@ -212,9 +202,7 @@ class BrokenSymlinks(Check):
             elif not self._exists(repo, inside):
                 findings.append(
                     self.finding(
-                        _("Symlink ukazuje na „{target}“, což neexistuje.").format(
-                            target=target[:200]
-                        ),
+                        f'The symlink points to "{target[:200]}", which does not exist.',
                         path=entry.path,
                         key=f"symlink:{entry.path}",
                     )
@@ -225,10 +213,10 @@ class BrokenSymlinks(Check):
 
     @staticmethod
     def _exists(repo: RepoContext, inside: str) -> bool:
-        """Existence cíle podle indexu (sledovaný soubor nebo adresář s nějakým souborem).
+        """Whether the target exists according to the index (a tracked file or a directory with some file).
 
-        Na disk se nesahá: přes cizí symlinky v cestě by šlo vyjít z repa a symlink na soubor,
-        který klon nedostane (nesledovaný, ignorovaný), je pro ostatní stejně rozbitý.
+        The disk is not touched: foreign symlinks in the path could lead out of the repo, and a symlink
+        to a file a clone does not get (untracked, ignored) is broken for others anyway.
         """
         if inside == "." or inside in repo.tracked_set:
             return True
@@ -237,9 +225,9 @@ class BrokenSymlinks(Check):
 
 
 def _inside_repo(link: str, target: str) -> str | None:
-    """Cíl symlinku jako cesta uvnitř repa, spočítaná jen z textu (bez dotyku souborového
-    systému). `None`, když míří ven nebo ho nejde jednoznačně vyložit: absolutní cesta,
-    zpětné lomítko (UNC, Windows cesty), písmeno disku, `..`."""
+    """Symlink target as a path inside the repo, computed from the text only (without touching the
+    file system). `None` when it points outside or cannot be interpreted unambiguously: absolute
+    path, backslash (UNC, Windows paths), drive letter, `..`."""
     if target.startswith("/") or "\\" in target or re.match(r"[A-Za-z]:", target):
         return None
     joined = posixpath.normpath(posixpath.join(posixpath.dirname(link), target))
@@ -251,7 +239,7 @@ def _inside_repo(link: str, target: str) -> str | None:
 @register
 class CaseCollisions(Check):
     id = "case-collisions"
-    title = N_("Cesty lišící se jen velikostí písmen")
+    title = "Paths that differ only by letter case"
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
 
@@ -271,7 +259,7 @@ class CaseCollisions(Check):
             reported.append(folded)
             findings.append(
                 self.finding(
-                    _("Na macOS a Windows se tyto cesty srazí do jedné: {names}.").format(
+                    "On macOS and Windows these paths collapse into one: {names}.".format(
                         names=", ".join(sorted(variants))
                     ),
                     path=sorted(variants)[0],
@@ -287,41 +275,43 @@ _CRLF_NATIVE = (".bat", ".cmd", ".ps1", ".sln", ".vbs", ".reg")
 
 
 def _ext(path: str) -> str:
-    """Přípona s tečkou malými písmeny (`.bat`), jinak ""."""
+    """Lowercase extension with the dot (`.bat`), otherwise ""."""
     name = path.rsplit("/", 1)[-1]
     return "." + name.rsplit(".", 1)[1].lower() if "." in name else ""
 
 
-MAX_NORMALIZE = 500  # víc souborů k převodu je spíš záměr (Windows projekt) – jen .gitattributes
+MAX_NORMALIZE = (
+    500  # more files to convert is likely intentional (Windows project) – only .gitattributes
+)
 
 
 @register
 class LineEndings(Check):
     id = "line-endings"
-    title = N_("Nejednotné konce řádků")
+    title = "Inconsistent line endings"
     severity = Severity.LOW
     category = Category.MAINTENANCE
     fixable = True
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        """`* text=auto` v .gitattributes a převod CRLF/smíšených textových souborů v gitu na LF
-        (to, co by udělal `git add --renormalize .`). Nativní CRLF soubory (.bat, .ps1…)
-        dostanou `text eol=crlf`: v gitu se uloží s LF (jinak by po opravě zůstaly v pracovním
-        stromě změněné, #259) a na disku mají CRLF dál. Převod je po bajtech, kódování
-        souboru nehraje roli; soubor s nulovým bajtem (binární) se nepřevede."""
+        """`* text=auto` in .gitattributes and conversion of CRLF/mixed text files in git to LF
+        (what `git add --renormalize .` would do). Native CRLF files (.bat, .ps1…)
+        get `text eol=crlf`: git stores them with LF (otherwise they would stay modified in the
+        working tree after the fix, #259) and they keep CRLF on disk. Conversion is byte-wise,
+        the file encoding does not matter; a file with a null byte (binary) is not converted."""
         if not findings:
             return None
         tracked = repo.tracked_set
         targets: list[str] = []
         native: set[str] = set()
-        keep: set[str] = set()  # přípony, kterým `text eol=crlf` nepřidáme
+        keep: set[str] = set()  # extensions we do not add `text eol=crlf` for
         for info in repo.git.ls_files_eol():
             if info.path not in tracked:
                 continue
             ext = _ext(info.path)
             if ext in _CRLF_NATIVE:
                 native.add(ext)
-                # vlastní pravidlo, nebo binární soubor: `text` za ním by ho přepsal
+                # own rule or a binary file: `text` after it would override it
                 if info.attr or info.index == "-text":
                     keep.add(ext)
             if info.index in ("crlf", "mixed") and not info.attr.startswith(
@@ -343,18 +333,16 @@ class LineEndings(Check):
                     )
                 )
         else:
-            # obsah se nepřevádí – `text` by nativní CRLF soubory v gitu nechal změněné
+            # content is not converted – `text` would leave native CRLF files modified in git
             native = set()
             notes.append(
-                _(
-                    "Souborů s CRLF je {n} – převádí se jen .gitattributes; obsah převedeš ručně: git add --renormalize . && git commit"
-                ).format(n=len(targets))
+                f"There are {len(targets)} files with CRLF – only .gitattributes is added; convert the content by hand: git add --renormalize . && git commit"
             )
         if skipped:
             notes.append(
-                _("Nepřevedeno (binární soubor): {paths}").format(paths=", ".join(skipped[:10]))
+                "Not converted (binary file): {paths}".format(paths=", ".join(skipped[:10]))
             )
-            # `text` by binární soubor s CRLF v pracovním stromě ukázal jako změněný
+            # `text` would show a binary file with CRLF as modified in the working tree
             keep |= {_ext(p) for p in skipped}
         rules = ["* text=auto", *(f"*{ext} text eol=crlf" for ext in sorted(native - keep))]
         converted = len(changes)
@@ -364,17 +352,15 @@ class LineEndings(Check):
                 path=".gitattributes",
                 action="append",
                 content="\n".join(rules),
-                header=_("# repo-doctor: jednotné konce řádků ({now:%Y-%m-%d})").format(
-                    now=repo.now
-                ),
+                header=f"# repo-doctor: consistent line endings ({repo.now:%Y-%m-%d})",
                 old=repo.read_text(".gitattributes"),
             ),
         )
         return Patch(
             check_id=self.id,
-            title=_("Sjednotit konce řádků (LF)"),
-            summary=_(".gitattributes: * text=auto; na LF {files}").format(
-                files=count(converted, _("soubor"), _("soubory"), _("souborů"))
+            title="Unify line endings (LF)",
+            summary=".gitattributes: * text=auto; to LF {files}".format(
+                files=count(converted, "file", "files")
             ),
             changes=changes,
             notes=notes,
@@ -392,7 +378,7 @@ class LineEndings(Check):
             if info.index == "mixed" and len(findings) < MAX_FILES:
                 findings.append(
                     self.finding(
-                        _("Soubor má v gitu smíšené konce řádků (LF i CRLF)."),
+                        "The file has mixed line endings in git (both LF and CRLF).",
                         path=info.path,
                         key=f"mixed:{info.path}",
                     )
@@ -408,11 +394,8 @@ class LineEndings(Check):
         if crlf and lf:
             findings.append(
                 self.finding(
-                    _(
-                        "Konce řádků CRLF v gitu: {files}, ostatní LF, a žádné pravidlo "
-                        "v .gitattributes to nesjednocuje (např. {example})."
-                    ).format(
-                        files=count(len(crlf), _("soubor"), _("soubory"), _("souborů")),
+                    "CRLF line endings in git: {files}, the rest LF, and no rule in .gitattributes unifies them (e.g. {example}).".format(
+                        files=count(len(crlf), "file", "files"),
                         example=crlf[0],
                     ),
                     path=crlf[0],
@@ -426,7 +409,7 @@ class LineEndings(Check):
 @register
 class SubmoduleState(Check):
     id = "submodule-state"
-    title = N_("Rozbité nebo nezabezpečené submoduly")
+    title = "Broken or insecure submodules"
     severity = Severity.MEDIUM
     category = Category.GIT
 
@@ -437,10 +420,7 @@ class SubmoduleState(Check):
         for path in sorted(gitlinks - set(mapped.values())):
             findings.append(
                 self.finding(
-                    _(
-                        "Submodul není v .gitmodules, klon repa proto hlásí chybu "
-                        "(no submodule mapping)."
-                    ),
+                    "The submodule is missing from .gitmodules, so cloning the repo fails (no submodule mapping).",
                     path=path,
                     key=f"unmapped:{path}",
                 )
@@ -449,7 +429,7 @@ class SubmoduleState(Check):
             if path not in gitlinks:
                 findings.append(
                     self.finding(
-                        _("Záznam v .gitmodules už nemá odpovídající submodul."),
+                        "The .gitmodules entry no longer has a matching submodule.",
                         severity=Severity.LOW,
                         path=path,
                         key=f"stale:{path}",
@@ -459,7 +439,7 @@ class SubmoduleState(Check):
             if not repo.exists(f"{path}/.git") and not repo.git.is_bare() and not repo.hosting_only:
                 findings.append(
                     self.finding(
-                        _("Submodul není stažený (git submodule update --init)."),
+                        "The submodule is not checked out (git submodule update --init).",
                         severity=Severity.LOW,
                         path=path,
                         key=f"uninit:{path}",
@@ -468,9 +448,9 @@ class SubmoduleState(Check):
             if urls.get(name, "").lower().startswith(("http://", "git://")):
                 findings.append(
                     self.finding(
-                        _(
-                            "Submodul se stahuje nešifrovaně ({scheme}), obsah jde podvrhnout."
-                        ).format(scheme=urls[name].split(":", 1)[0]),
+                        "The submodule is fetched unencrypted ({scheme}); its content can be tampered with.".format(
+                            scheme=urls[name].split(":", 1)[0]
+                        ),
                         path=path,
                         key=f"insecure:{path}",
                     )
@@ -479,7 +459,7 @@ class SubmoduleState(Check):
 
     @staticmethod
     def _gitmodules(repo: RepoContext) -> tuple[dict[str, str], dict[str, str]]:
-        """({jméno: cesta}, {jméno: url}) z .gitmodules; prázdné, když soubor není sledovaný."""
+        """({name: path}, {name: url}) from .gitmodules; empty when the file is not tracked."""
         if ".gitmodules" not in repo.tracked_set:
             return {}, {}
         out = repo.git.run(
@@ -504,11 +484,11 @@ class SubmoduleState(Check):
 @register
 class LfsNotApplied(Check):
     id = "lfs-not-applied"
-    title = N_("Soubory určené pro Git LFS uložené přímo v gitu")
+    title = "Git LFS files stored directly in git"
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
 
-    POINTER_MAX = 1024  # LFS pointer má pár set bajtů; větší blob pointerem být nemůže
+    POINTER_MAX = 1024  # an LFS pointer has a few hundred bytes; a larger blob cannot be a pointer
 
     def run(self, repo: RepoContext) -> list[Finding]:
         if repo.head is None or not self._uses_lfs(repo):
@@ -521,9 +501,7 @@ class LfsNotApplied(Check):
                 continue
             findings.append(
                 self.finding(
-                    _(
-                        "Podle .gitattributes patří do Git LFS, ale v gitu je celý ({human})."
-                    ).format(human=_human(e.size)),
+                    f".gitattributes says this belongs in Git LFS, but the whole file ({_human(e.size)}) is stored in git.",
                     path=e.path,
                     key=f"lfs:{e.path}",
                     size=e.size,

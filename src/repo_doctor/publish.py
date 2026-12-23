@@ -1,16 +1,16 @@
-"""Odeslání oprav: push větve, PR/MR a merge (na hostingu i lokálně).
+"""Sending fixes out: branch push, PR/MR and merge (on the host and locally).
 
-Navazuje na léčbu (`fixes`), která vytvoří větev `repo-doctor/fixes-<datum>`. Každý krok je
-samostatný a má dvojici `plan_*` (nic nemění, slouží k náhledu) a `apply_*` (těsně před zápisem
-si stav ověří znovu):
+Builds on the treatment (`fixes`), which creates the branch `repo-doctor/fixes-<date>`. Each step is
+separate and has a `plan_*` (changes nothing, used for the preview) and `apply_*` (checks the state
+again right before writing) pair:
 
-- `push`: pošle jen opravnou větev (nebo výchozí větev po lokálním merge), nikdy force ani tagy;
-  předtím projde nové commity `guard` (tajemství) a hooky zůstávají vypnuté.
-- `pr`: vytvoří PR/MR přes API hostingu (token z konfigurace hostingu, musí mít právo zápisu).
-- `merge`: mergne PR na hostingu, ale jen když je CI zelená (nebo žádná není) a hosting hlásí
-  `mergeable`; hosting dostane SHA hlavičky, takže merge selže, pokud se větev mezitím změnila.
-- `merge-local`: jen fast-forward výchozí větve; pracovní strom se nemění, pokud výchozí větev
-  není checkoutnutá. Nikdy merge commit, rebase ani reset.
+- `push`: sends only the fix branch (or the default branch after a local merge), never force or tags;
+    new commits go through `guard` (secrets) first and hooks stay disabled.
+- `pr`: creates a PR/MR via the host API (token from the host configuration, needs write permission).
+- `merge`: merges the PR on the host, but only when CI is green (or there is none) and the host reports
+    `mergeable`; the host gets the head SHA, so the merge fails if the branch changed in the meantime.
+- `merge-local`: only a fast-forward of the default branch; the working tree is untouched unless the
+    default branch is checked out. Never a merge commit, rebase or reset.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 
-from repo_doctor import czech
+from repo_doctor import words
 from repo_doctor.config import Config
 from repo_doctor.fixes import BRANCH_PREFIX
 from repo_doctor.forges import ForgeUnavailable, connect_forge
@@ -36,7 +36,6 @@ from repo_doctor.forges.urls import RemoteURL, SshConfig, match_forge, parse_rem
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.guard import render, run_guard
 from repo_doctor.httpclient import AuthError, ForbiddenError, HttpError, NotFoundError
-from repo_doctor.i18n import _
 from repo_doctor.masking import redact, redact_url_credentials
 from repo_doctor.pipeline import attach_needs
 from repo_doctor.sshhelp import friendly_git_error
@@ -45,7 +44,7 @@ ZERO_SHA = "0" * 40
 
 
 class PublishRefused(Exception):
-    """Krok nelze bezpečně provést; zpráva vysvětluje proč a co dál."""
+    """The step cannot be done safely; the message explains why and what to do next."""
 
 
 @dataclass
@@ -59,16 +58,16 @@ class CommitInfo:
         return self.sha[:8]
 
 
-# ---------------------------------------------------------------------------- společné
+# ---------------------------------------------------------------------------- common
 
 
 def _check_repo(git: Git) -> None:
     if git.dubious_ownership():
-        raise PublishRefused(_("Repo patří jinému uživateli – repo-doctor ho nikdy nemění."))
+        raise PublishRefused("The repo belongs to another user – repo-doctor never changes it.")
 
 
 def fix_branches(git: Git) -> list[str]:
-    """Opravné větve repo-doctoru, nejnovější první."""
+    """repo-doctor fix branches, newest first."""
     out = git.run(
         "for-each-ref",
         "--sort=-committerdate",
@@ -80,24 +79,24 @@ def fix_branches(git: Git) -> list[str]:
 
 
 def is_merged(git: Git, branch: str, default: str | None) -> bool:
-    """Opravná větev nemá proti výchozí žádný commit navíc – už je v ní (sloučená lokálně)."""
+    """The fix branch has no commits beyond the default branch – it is already in it (merged locally)."""
     if not default or default == branch or git.rev_parse(f"refs/heads/{default}") is None:
         return False
     return git.is_ancestor(f"refs/heads/{branch}", f"refs/heads/{default}")
 
 
 def pending_fix_branches(git: Git, default: str | None = None) -> list[str]:
-    """Opravné větve, které ještě čekají na odeslání (nejsou ve výchozí větvi), nejnovější první.
+    """Fix branches still waiting to be sent (not in the default branch), newest first.
 
-    Větev s 0 commity navíc proti výchozí (už sloučená) není rozpracovaná práce (#230)."""
+    A branch with 0 commits beyond the default one (already merged) is not work in progress (#230)."""
     default = default if default is not None else git.default_branch()
     return [b for b in fix_branches(git) if not is_merged(git, b, default)]
 
 
 def fix_branch_state(git: Git, config: Config) -> tuple[str, bool | None] | None:
-    """Nejnovější nesloučená opravná větev a jestli je na remote ve stejné podobě (None = bez remote).
+    """Newest unmerged fix branch and whether it is on the remote in the same form (None = no remote).
 
-    Lehká varianta `local_status` pro přehled (#215): jen čtení refů, nic se neplánuje."""
+    Lightweight variant of `local_status` for the overview (#215): only reads refs, plans nothing."""
     found = pending_fix_branches(git)
     if not found:
         return None
@@ -111,32 +110,26 @@ def fix_branch_state(git: Git, config: Config) -> tuple[str, bool | None] | None
 
 
 def resolve_branch(git: Git, branch: str | None) -> str:
-    """Opravná větev k odeslání: zadaná (jen `repo-doctor/fixes-*`), jinak nejnovější nesloučená
-    (stejná, jakou ukazuje stránka Odeslání), a není-li žádná, nejnovější vůbec."""
+    """Fix branch to send: the given one (only `repo-doctor/fixes-*`), otherwise the newest unmerged one
+    (the same one the Publishing fixes page shows), and if there is none, the newest of all."""
     if branch is None:
         found = pending_fix_branches(git) or fix_branches(git)
         if not found:
             raise PublishRefused(
-                _("Repo nemá žádnou opravnou větev {prefix}* – nejdřív proveď léčbu (f).").format(
-                    prefix=BRANCH_PREFIX
-                )
+                f"The repo has no fix branch {BRANCH_PREFIX}* – run the fixes first (f)."
             )
         return found[0]
     if not branch.startswith(BRANCH_PREFIX) or not git.check_branch_name(branch):
-        raise PublishRefused(
-            _("Odeslat jde jen opravnou větev {prefix}*, ne {branch}.").format(
-                prefix=BRANCH_PREFIX, branch=branch
-            )
-        )
+        raise PublishRefused(f"Only a fix branch {BRANCH_PREFIX}* can be sent, not {branch}.")
     if git.rev_parse(f"refs/heads/{branch}") is None:
-        raise PublishRefused(_("Větev {branch} neexistuje.").format(branch=branch))
+        raise PublishRefused(f"Branch {branch} does not exist.")
     return branch
 
 
 def default_branch(git: Git) -> str:
     name = git.default_branch()
     if name is None or git.rev_parse(f"refs/heads/{name}") is None:
-        raise PublishRefused(_("Výchozí větev repa se nepodařilo určit."))
+        raise PublishRefused("The default branch of the repo could not be determined.")
     return name
 
 
@@ -144,13 +137,13 @@ def pick_remote(git: Git, config: Config) -> str:
     remotes = git.remotes()
     if not remotes:
         raise PublishRefused(
-            _("Repo nemá žádný remote – push a PR nejdou. Lokální merge funguje i bez něj.")
+            "The repo has no remote – push and PR are not possible. A local merge works without one."
         )
     wanted = config.publish.remote
     if wanted:
         if wanted not in remotes:
             raise PublishRefused(
-                _("Remote {remote} z nastavení [publish] v repu není.").format(remote=wanted)
+                f"Remote {wanted} from the [publish] settings does not exist in the repo."
             )
         return wanted
     default = git.default_branch()
@@ -161,7 +154,7 @@ def pick_remote(git: Git, config: Config) -> str:
     if len(remotes) == 1:
         return next(iter(remotes))
     raise PublishRefused(
-        _("Repo má víc remotů ({names}) – vyber jeden v nastavení [publish] remote.").format(
+        "The repo has several remotes ({names}) – pick one in the [publish] remote setting.".format(
             names=", ".join(sorted(remotes))
         )
     )
@@ -178,7 +171,7 @@ def _commit_infos(git: Git, *revs: str) -> list[CommitInfo]:
 class PushPlan:
     branch: str
     remote: str
-    remote_url: str  # bez přihlašovacích údajů
+    remote_url: str  # without credentials
     sha: str
     commits: list[CommitInfo] = field(default_factory=list)
     is_default: bool = False
@@ -187,28 +180,24 @@ class PushPlan:
 def plan_push(
     git: Git, config: Config, branch: str | None = None, *, default: bool = False
 ) -> PushPlan:
-    """Co se pošle. `default=True` = výchozí větev (po lokálním merge), jinak opravná větev."""
+    """What gets sent. `default=True` = the default branch (after a local merge), otherwise the fix branch."""
     _check_repo(git)
     if git.status().conflicted:
-        raise PublishRefused(_("Repo má nevyřešené konflikty – nejdřív je vyřeš."))
+        raise PublishRefused("The repo has unresolved conflicts – resolve them first.")
     name = default_branch(git) if default else resolve_branch(git, branch)
     remote = pick_remote(git, config)
     sha = git.rev_parse(f"refs/heads/{name}")
-    if sha is None:  # pragma: no cover - ošetřeno výše
-        raise PublishRefused(_("Větev {branch} neexistuje.").format(branch=name))
+    if sha is None:  # pragma: no cover - handled above
+        raise PublishRefused(f"Branch {name} does not exist.")
     tracking = git.rev_parse(f"refs/remotes/{remote}/{name}")
     if tracking is not None and not git.is_ancestor(tracking, sha):
         raise PublishRefused(
-            _(
-                "Větev {branch} se na {remote} liší od lokální (není její předchůdce). Stáhni novinky (fetch) a srovnej ji ručně – repo-doctor nikdy nepřepisuje historii."
-            ).format(branch=name, remote=remote)
+            f"Branch {name} on {remote} differs from the local one (it is not an ancestor). Fetch and reconcile it manually – repo-doctor never rewrites history."
         )
     commits = [CommitInfo(*c) for c in git.commits_not_on_remotes(f"refs/heads/{name}")]
     if not commits:
         raise PublishRefused(
-            _("Není co poslat – všechny commity větve {branch} už na některém remote jsou.").format(
-                branch=name
-            )
+            f"Nothing to send – all commits of branch {name} are already on a remote."
         )
     result = run_guard(git.path, [f"refs/heads/{name} {sha} refs/heads/{name} {ZERO_SHA}"], config)
     if result.blocked:
@@ -218,17 +207,15 @@ def plan_push(
 
 
 def apply_push(git: Git, plan: PushPlan, config: Config) -> PushPlan:
-    """Pošle větev. Stav se ověří znovu (větev se od náhledu nesmí změnit)."""
+    """Pushes the branch. The state is checked again (the branch must not change since the preview)."""
     fresh = plan_push(git, config, plan.branch, default=plan.is_default)
     if fresh.sha != plan.sha or fresh.remote != plan.remote:
-        raise PublishRefused(_("Větev se od náhledu změnila – zkus to znovu."))
+        raise PublishRefused("The branch changed since the preview – try again.")
     try:
         git.push_branch(plan.remote, plan.branch)
     except GitError as err:
         raise PublishRefused(
-            _("Push selhal: {why}").format(
-                why=friendly_git_error(err.stderr, git.remotes().get(plan.remote))[:400]
-            )
+            f"Push failed: {friendly_git_error(err.stderr, git.remotes().get(plan.remote))[:400]}"
         ) from err
     return plan
 
@@ -238,7 +225,7 @@ def apply_push(git: Git, plan: PushPlan, config: Config) -> PushPlan:
 
 @dataclass
 class Hosting:
-    """Hosting repa: klient s tokenem a údaje repa. Po použití `aclose()`."""
+    """The repo's host: a client with a token and the repo data. Call `aclose()` after use."""
 
     forge: Forge
     repo: ForgeRepo
@@ -250,24 +237,16 @@ class Hosting:
 
 
 def describe_http_error(err: HttpError, action: str) -> str:
-    """Srozumitelná zpráva pro chybu API hostingu (`action` = např. „vytvoření PR“)."""
+    """Readable message for a host API error (`action` = e.g. "creating the PR")."""
     if isinstance(err, AuthError):
-        return _("Hosting odmítl token (neplatný nebo expirovaný) při: {action}.").format(
-            action=action
-        )
+        return f"The host rejected the token (invalid or expired) while: {action}."
     if isinstance(err, ForbiddenError):
-        return _(
-            "Token nemá právo zápisu při: {action}. Potřebuje Contents a Pull requests: read & write (GitLab scope api)."
-        ).format(action=action)
+        return f"The token has no write permission while: {action}. It needs Contents and Pull requests: read & write (GitLab scope api)."
     if isinstance(err, NotFoundError):
-        return _(
-            "Hosting vrátil 404 při: {action} – repo neexistuje nebo k němu token nemá přístup."
-        ).format(action=action)
+        return f"The host returned 404 while: {action} – the repo does not exist or the token has no access to it."
     if err.status in (405, 409, 422):
-        return _("Hosting odmítl ({status}) při: {action} – {detail}").format(
-            status=err.status, action=action, detail=str(err)
-        )
-    return _("{action}: {err}").format(action=action, err=err)
+        return f"The host refused ({err.status}) while: {action} – {err!s}"
+    return f"{action}: {err}"
 
 
 async def connect(
@@ -278,37 +257,31 @@ async def connect(
     transport: httpx.AsyncBaseTransport | None = None,
     ssh_config: SshConfig | None = None,
 ) -> Hosting:
-    """Najde hosting podle URL remotu a připojí se k němu tokenem z konfigurace."""
+    """Finds the host by the remote URL and connects to it with the token from the configuration."""
     url = git.remotes().get(remote)
     parsed: RemoteURL | None = parse_remote(url, ssh_config or SshConfig.load()) if url else None
     forge_config = match_forge(parsed, config.forges) if parsed else None
     if parsed is None or forge_config is None:
         raise PublishRefused(
-            _(
-                "Remote {remote} nepatří žádnému nastavenému hostingu – přidej ho na obrazovce Hostingy (2)."
-            ).format(remote=remote)
+            f"Remote {remote} does not belong to any configured host – add it on the Hosts screen (2)."
         )
     try:
         forge = connect_forge(forge_config, transport=transport, ttl=0)
     except ForgeUnavailable as err:
-        raise PublishRefused(
-            _("Hosting {name} nejde použít: {why}").format(name=forge_config.name, why=err)
-        ) from err
+        raise PublishRefused(f"Host {forge_config.name} cannot be used: {err}") from err
     if not forge.authenticated:
         await forge.client.aclose()
         raise PublishRefused(
-            _("Hosting {name} nemá token – PR a merge vyžadují token s právem zápisu.").format(
-                name=forge_config.name
-            )
+            f"Host {forge_config.name} has no token – PRs and merges need a token with write permission."
         )
     try:
         repo = await forge.get_repo(parsed.path)
     except HttpError as err:
         await forge.client.aclose()
-        raise PublishRefused(describe_http_error(err, _("načtení repa"))) from err
+        raise PublishRefused(describe_http_error(err, "loading the repo")) from err
     if repo.archived:
         await forge.client.aclose()
-        raise PublishRefused(_("Repo je na hostingu archivované (jen pro čtení)."))
+        raise PublishRefused("The repo is archived on the host (read-only).")
     return Hosting(forge, repo, remote, parsed.path)
 
 
@@ -319,7 +292,7 @@ async def with_hosting[T](
     *,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> T:
-    """Připojí hosting remotu repa, spustí `work` a klienta vždy zavře."""
+    """Connects to the host of the repo's remote, runs `work` and always closes the client."""
     hosting = await connect(git, config, pick_remote(git, config), transport=transport)
     try:
         return await work(hosting)
@@ -342,21 +315,19 @@ class PRPlan:
 
 
 def pr_text(commits: list[CommitInfo]) -> tuple[str, str]:
-    """Titulek a popis PR z commitů opravné větve (jen to, co repo-doctor samo napsal)."""
+    """PR title and description from the fix branch commits (only what repo-doctor wrote itself)."""
     if len(commits) == 1:
         title = commits[0].subject
     else:
-        title = _("chore(repo-doctor): automatické opravy ({n})").format(n=len(commits))
+        title = f"chore(repo-doctor): automatic fixes ({len(commits)})"
     lines = [
-        _("Automatické opravy z repo-doctor – {commits}:").format(
-            commits=czech.commits(len(commits))
-        ),
+        f"Automatic fixes from repo-doctor – {words.commits(len(commits))}:",
         "",
     ]
     for c in commits:
         lines.append(f"- `{c.short}` {c.subject}")
         lines.extend(f"  {line}".rstrip() for line in c.body.splitlines())
-    lines += ["", _("Vytvořeno nástrojem repo-doctor. Změny zkontroluj před mergem.")]
+    lines += ["", "Created by repo-doctor. Review the changes before merging."]
     return redact(title), redact("\n".join(lines))
 
 
@@ -366,40 +337,30 @@ async def plan_pr(git: Git, hosting: Hosting, config: Config, branch: str | None
     sha = git.rev_parse(f"refs/heads/{name}")
     if git.rev_parse(f"refs/remotes/{hosting.remote}/{name}") != sha:
         raise PublishRefused(
-            _(
-                "Větev {branch} není na {remote} v aktuální podobě – nejdřív ji pošli (push)."
-            ).format(branch=name, remote=hosting.remote)
+            f"Branch {name} is not on {hosting.remote} in its current form – push it first."
         )
     base = hosting.repo.default_branch
     if not base:
-        raise PublishRefused(_("Hosting nehlásí výchozí větev repa."))
+        raise PublishRefused("The host does not report a default branch for the repo.")
     try:
         existing = await hosting.forge.find_pr(hosting.repo, name)
     except HttpError as err:
-        raise PublishRefused(describe_http_error(err, _("hledání PR"))) from err
+        raise PublishRefused(describe_http_error(err, "looking up the PR")) from err
     if existing is not None and existing.state == "open":
-        raise PublishRefused(
-            _("PR už existuje: #{number} {url}").format(number=existing.number, url=existing.url)
-        )
+        raise PublishRefused(f"A PR already exists: #{existing.number} {existing.url}")
     if existing is not None and existing.state == "merged":
         raise PublishRefused(
-            _("PR #{number} z této větve už je mergnutý: {url}").format(
-                number=existing.number, url=existing.url
-            )
+            f"PR #{existing.number} from this branch is already merged: {existing.url}"
         )
     commits = _new_commits(git, f"refs/remotes/{hosting.remote}/{base}", name)
     if not commits:
-        raise PublishRefused(
-            _("Větev {branch} nemá oproti {base} žádné nové commity.").format(
-                branch=name, base=base
-            )
-        )
+        raise PublishRefused(f"Branch {name} has no new commits compared with {base}.")
     title, body = pr_text(commits)
     return PRPlan(name, base, title, body, hosting.forge.name, hosting.owner_path, commits)
 
 
 def _new_commits(git: Git, base_ref: str, branch: str) -> list[CommitInfo]:
-    """Commity `branch`, které nejsou v `base_ref`; bez `base_ref` ty, které nejsou na žádném remote."""
+    """Commits of `branch` not in `base_ref`; without `base_ref`, those not on any remote."""
     if git.rev_parse(base_ref) is None:
         return [CommitInfo(*c) for c in git.commits_not_on_remotes(f"refs/heads/{branch}")]
     return _commit_infos(git, f"{base_ref}..refs/heads/{branch}")
@@ -408,16 +369,18 @@ def _new_commits(git: Git, base_ref: str, branch: str) -> list[CommitInfo]:
 async def apply_pr(git: Git, hosting: Hosting, config: Config, plan: PRPlan) -> PullRequestInfo:
     fresh = await plan_pr(git, hosting, config, plan.branch)
     if fresh.base != plan.base:
-        raise PublishRefused(_("Výchozí větev hostingu se od náhledu změnila – zkus to znovu."))
+        raise PublishRefused(
+            "The default branch on the host changed since the preview – try again."
+        )
     try:
         return await hosting.forge.create_pr(
             hosting.repo, head=plan.branch, base=plan.base, title=plan.title, body=plan.body
         )
     except HttpError as err:
-        raise PublishRefused(describe_http_error(err, _("vytvoření PR"))) from err
+        raise PublishRefused(describe_http_error(err, "creating the PR")) from err
 
 
-# ---------------------------------------------------------------------------- merge na hostingu
+# ---------------------------------------------------------------------------- merge on the host
 
 
 @dataclass
@@ -436,11 +399,11 @@ def _ci_blocker(ci: CIStatus) -> str | None:
     if ci.state in ("success", "none"):
         return None
     if ci.state == "pending":
-        return _("CI ještě běží – počkej, až doběhne.")
+        return "CI is still running – wait until it finishes."
     if ci.state == "failure":
-        return _("CI selhala – oprav ji, než PR mergneš.")
-    why = ci.note or _("token nemá právo ho číst")
-    return _("Stav CI nejde zjistit ({why}) – merge se nenabízí.").format(why=why)
+        return "CI failed – fix it before merging the PR."
+    why = ci.note or "the token is not allowed to read it"
+    return f"The CI status cannot be determined ({why}) – merge is not offered."
 
 
 async def plan_merge(
@@ -452,21 +415,15 @@ async def plan_merge(
     try:
         found = await forge.find_pr(repo, name)
         if found is None:
-            raise PublishRefused(
-                _("Pro větev {branch} není žádný PR – nejdřív ho vytvoř.").format(branch=name)
-            )
-        pr = await forge.get_pr(repo, found.number)  # seznam nemá `mergeable`
+            raise PublishRefused(f"There is no PR for branch {name} – create it first.")
+        pr = await forge.get_pr(repo, found.number)  # the list has no `mergeable`
         ci = await forge.pr_ci(repo, pr)
     except HttpError as err:
-        raise PublishRefused(describe_http_error(err, _("načtení PR"))) from err
+        raise PublishRefused(describe_http_error(err, "loading the PR")) from err
     if pr.state == "merged":
-        raise PublishRefused(
-            _("PR #{number} už je mergnutý: {url}").format(number=pr.number, url=pr.url)
-        )
+        raise PublishRefused(f"PR #{pr.number} is already merged: {pr.url}")
     if pr.state == "closed":
-        raise PublishRefused(
-            _("PR #{number} je zavřený: {url}").format(number=pr.number, url=pr.url)
-        )
+        raise PublishRefused(f"PR #{pr.number} is closed: {pr.url}")
     return MergePlan(
         pr,
         ci,
@@ -476,18 +433,20 @@ async def plan_merge(
 
 
 def _merge_blockers(pr: PullRequestInfo, ci: CIStatus, local_sha: str | None) -> list[str]:
-    """Co brání mergi PR (prázdné = jde mergnout)."""
+    """What blocks merging the PR (empty = it can be merged)."""
     blockers: list[str] = []
     if local_sha and pr.head_sha and local_sha != pr.head_sha:
         blockers.append(
-            _(
-                "Větev na hostingu se liší od lokální – srovnej je (push nebo fetch) a zkus to znovu."
-            )
+            "The branch on the host differs from the local one – sync them (push or fetch) and try again."
         )
     if pr.mergeable is False:
-        blockers.append(_("PR nejde mergnout (konflikt, ochrana větve nebo chybějící schválení)."))
+        blockers.append(
+            "The PR cannot be merged (conflict, branch protection or missing approval)."
+        )
     elif pr.mergeable is None:
-        blockers.append(_("Hosting ještě zjišťuje, jestli jde PR mergnout – zkus to za chvíli."))
+        blockers.append(
+            "The host is still working out whether the PR can be merged – try again in a moment."
+        )
     if blocker := _ci_blocker(ci):
         blockers.append(blocker)
     return blockers
@@ -496,44 +455,46 @@ def _merge_blockers(pr: PullRequestInfo, ci: CIStatus, local_sha: str | None) ->
 async def apply_merge(
     git: Git, hosting: Hosting, config: Config, plan: MergePlan
 ) -> PullRequestInfo:
-    """Mergne PR. Stav (včetně CI) se načte znovu, a pokud něco brání, nemerguje."""
+    """Merges the PR. The state (including CI) is loaded again, and if anything blocks it, it does not merge."""
     fresh = await plan_merge(git, hosting, config, plan.pr.head_branch or None)
     if fresh.pr.number != plan.pr.number or fresh.pr.head_sha != plan.pr.head_sha:
-        raise PublishRefused(_("PR se od náhledu změnil – zkus to znovu."))
+        raise PublishRefused("The PR changed since the preview – try again.")
     if not fresh.ready:
         raise PublishRefused("\n".join(fresh.blockers))
     try:
         await hosting.forge.merge_pr(hosting.repo, fresh.pr, fresh.method)
         return await hosting.forge.get_pr(hosting.repo, fresh.pr.number)
     except HttpError as err:
-        raise PublishRefused(describe_http_error(err, _("merge PR"))) from err
+        raise PublishRefused(describe_http_error(err, "merging the PR")) from err
 
 
-# ---------------------------------------------------------------------------- stav (stránka Odeslání)
+# ---------------------------------------------------------------------------- status (Publishing fixes page)
 
 
 @dataclass
 class PublishStatus:
-    """Kde je oprava na cestě ven – pro stránku Odeslání. Nic nemění a nic nevyžaduje.
+    """Where the fix is on its way out – for the Publishing fixes page. Changes nothing and requires nothing.
 
-    Místní část (`branch`…`default_ahead`) se zjistí vždy; část z hostingu (`pr`, `ci`,
-    `blockers`) jen když se k němu jde připojit – jinak je v `hosting_note` proč ne.
+    The local part (`branch`…`default_ahead`) is always determined; the host part (`pr`, `ci`,
+    `blockers`) only when the host can be reached – otherwise `hosting_note` says why not.
     """
 
     branch: str | None = None
     default: str | None = None
     remote: str | None = None
-    commits: list[CommitInfo] = field(default_factory=list)  # opravná větev oproti výchozí
-    pushed: bool | None = None  # opravná větev je na remote ve stejné podobě
+    commits: list[CommitInfo] = field(
+        default_factory=list
+    )  # fix branch compared with the default one
+    pushed: bool | None = None  # the fix branch is on the remote in the same form
     can_merge_local: bool = False
-    merge_local_note: str = ""  # proč lokální merge teď nejde
-    no_remote: bool = False  # repo nemá žádný remote
-    default_ahead: int = 0  # commity výchozí větev, které nejsou na žádném remote
+    merge_local_note: str = ""  # why a local merge is not possible now
+    no_remote: bool = False  # the repo has no remote
+    default_ahead: int = 0  # default branch commits that are not on any remote
     pr: PullRequestInfo | None = None
     ci: CIStatus | None = None
     blockers: list[str] = field(default_factory=list)
     hosting_note: str = ""
-    local_note: str = ""  # proč chybí místní část (např. žádná opravná větev)
+    local_note: str = ""  # why the local part is missing (e.g. no fix branch)
 
     @property
     def can_merge(self) -> bool:
@@ -541,13 +502,13 @@ class PublishStatus:
 
     @property
     def local_only(self) -> bool:
-        """Repo bez remote: cesta opravy vede jen přes lokální merge – push, PR ani merge na
-        hostingu nejdou (#230)."""
+        """Repo without a remote: the fix path goes only through a local merge – push, PR and merge on
+        the host are not possible (#230)."""
         return self.no_remote
 
 
 def local_status(git: Git, config: Config) -> PublishStatus:
-    """Místní část stavu: opravná větev, jestli je na remote, a co jde mergnout/poslat."""
+    """Local part of the status: the fix branch, whether it is on the remote, and what can be merged/sent."""
     st = PublishStatus()
     try:
         _check_repo(git)
@@ -562,25 +523,21 @@ def local_status(git: Git, config: Config) -> PublishStatus:
         st.no_remote = not git.remotes()
     try:
         st.default_ahead = len(git.commits_not_on_remotes(f"refs/heads/{st.default}"))
-    except GitError:  # pragma: no cover - repo, které git nepřečte
+    except GitError:  # pragma: no cover - a repo git cannot read
         st.default_ahead = 0
     every = fix_branches(git)
     found = pending_fix_branches(git, st.default)
     if not found:
         st.local_note = (
-            _(
-                "Opravná větev {branch} je už sloučená do {default} – není co odesílat. Nová vznikne léčbou (f)."
-            ).format(branch=every[0], default=st.default)
+            f"The fix branch {every[0]} is already merged into {st.default} – there is nothing to publish. Treatment (f) creates a new one."
             if every
-            else _("Repo nemá žádnou opravnou větev {prefix}* – nejdřív proveď léčbu (f).").format(
-                prefix=BRANCH_PREFIX
-            )
+            else f"The repo has no fix branch {BRANCH_PREFIX}* – run the fixes first (f)."
         )
         return st
     st.branch = found[0]
     sha = git.rev_parse(f"refs/heads/{st.branch}")
-    # commity navíc proti výchozí větvi (jako u lokálního merge), ne všechny commity větve –
-    # bez remote by commits_not_on_remotes vrátil celou historii (#199)
+    # commits beyond the default branch (as in a local merge), not all commits of the branch –
+    # without a remote, commits_not_on_remotes would return the whole history (#199)
     if git.rev_parse(f"refs/heads/{st.default}") is not None:
         st.commits = _commit_infos(git, f"refs/heads/{st.default}..refs/heads/{st.branch}")
     else:
@@ -598,7 +555,7 @@ def local_status(git: Git, config: Config) -> PublishStatus:
 
 
 async def hosting_status(git: Git, hosting: Hosting, status: PublishStatus) -> None:
-    """Doplní do `status` PR, CI (i po jednotlivých kontrolách) a překážky mergi z hostingu."""
+    """Fills `status` with the PR, CI (also per check) and merge blockers from the host."""
     if status.branch is None:
         return
     forge, repo = hosting.forge, hosting.repo
@@ -609,11 +566,11 @@ async def hosting_status(git: Git, hosting: Hosting, status: PublishStatus) -> N
         pr = await forge.get_pr(repo, found.number)
         ci = await forge.pr_ci(repo, pr)
     except HttpError as err:
-        status.hosting_note = describe_http_error(err, _("načtení PR"))
+        status.hosting_note = describe_http_error(err, "loading the PR")
         return
     status.pr, status.ci = pr, ci
     if ci.jobs and pr.head_sha:
-        sha = pr.head_sha  # závislosti jobů (`needs`) API nevrací, čtou se z workflow na commitu PR
+        sha = pr.head_sha  # the API does not return job dependencies (`needs`), they are read from the workflow at the PR commit
 
         def read(path: str) -> str | None:
             blob = git.show_file(sha, path)
@@ -622,7 +579,7 @@ async def hosting_status(git: Git, hosting: Hosting, status: PublishStatus) -> N
         try:
             attach_needs(ci.jobs, read)
         except (GitError, OSError, RecursionError, ValueError, TypeError, MemoryError):
-            for job in ci.jobs:  # volitelné obohacení; při chybě zůstane plochý seznam
+            for job in ci.jobs:  # optional enrichment; on error the flat list stays
                 job.needs = []
     if pr.state == "open":
         status.blockers = _merge_blockers(pr, ci, git.rev_parse(f"refs/heads/{status.branch}"))
@@ -635,12 +592,12 @@ async def publish_status(
     online: bool = True,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> PublishStatus:
-    """Celý stav; hosting se čte jen s `online` a když má repo token – jinak je to v poznámce."""
+    """The full status; the host is read only with `online` and when the repo has a token – otherwise the note says so."""
     status = local_status(git, config)
     if status.branch is None or status.remote is None:
         return status
     if not online:
-        status.hosting_note = _("Offline režim – PR a CI se nenačítají.")
+        status.hosting_note = "Offline mode – PR and CI are not loaded."
         return status
     try:
         hosting = await connect(git, config, status.remote, transport=transport)
@@ -654,20 +611,20 @@ async def publish_status(
     return status
 
 
-# ---------------------------------------------------------------------------- lokální merge
+# ---------------------------------------------------------------------------- local merge
 
 
 @dataclass
 class LocalMergePlan:
     branch: str
     target: str
-    old: str  # SHA výchozí větve před mergem
-    new: str  # SHA opravné větve
+    old: str  # SHA of the default branch before the merge
+    new: str  # SHA of the fix branch
     commits: list[CommitInfo] = field(default_factory=list)
     files: list[str] = field(default_factory=list)
-    checked_out: bool = False  # výchozí větev je v tomto pracovním stromě → změní se soubory
-    kept: list[str] = field(default_factory=list)  # přestanou se verzovat, na disku zůstanou
-    restored: list[str] = field(default_factory=list)  # po merge vrácené na disk (#198)
+    checked_out: bool = False  # the default branch is in this working tree → files will change
+    kept: list[str] = field(default_factory=list)  # stop being tracked, stay on disk
+    restored: list[str] = field(default_factory=list)  # put back on disk after the merge (#198)
 
 
 def plan_merge_local(git: Git, config: Config, branch: str | None = None) -> LocalMergePlan:
@@ -675,32 +632,22 @@ def plan_merge_local(git: Git, config: Config, branch: str | None = None) -> Loc
     name = resolve_branch(git, branch)
     target = default_branch(git)
     if name == target:
-        raise PublishRefused(_("Opravná větev je zároveň výchozí – není co mergovat."))
+        raise PublishRefused("The fix branch is also the default branch – nothing to merge.")
     old = git.rev_parse(f"refs/heads/{target}")
     new = git.rev_parse(f"refs/heads/{name}")
-    if old is None or new is None:  # pragma: no cover - ošetřeno výše
-        raise PublishRefused(_("Větev neexistuje."))
+    if old is None or new is None:  # pragma: no cover - handled above
+        raise PublishRefused("The branch does not exist.")
     if old == new or git.is_ancestor(new, old):
-        raise PublishRefused(
-            _("Větev {branch} už ve {target} je – není co mergovat.").format(
-                branch=name, target=target
-            )
-        )
+        raise PublishRefused(f"Branch {name} is already in {target} – nothing to merge.")
     if not git.is_ancestor(old, new):
         raise PublishRefused(
-            _(
-                "Výchozí větev {target} mezitím povyrostla (historie se rozdělila). repo-doctor dělá jen fast-forward – větev {branch} si srovnej ručně (rebase nebo merge)."
-            ).format(target=target, branch=name)
+            f"The default branch {target} has moved on in the meantime (history diverged). repo-doctor only does fast-forward – bring {name} up to date manually (rebase or merge)."
         )
     other = git.worktree_branches().get(target)
     here = git.toplevel()
     checked_out = other is not None and here is not None and Path(other) == here
     if other is not None and not checked_out:
-        raise PublishRefused(
-            _("Větev {target} je checkoutnutá v jiném pracovním stromě ({path}).").format(
-                target=target, path=other
-            )
-        )
+        raise PublishRefused(f"Branch {target} is checked out in another working tree ({other}).")
     files = [f for f in git.run("diff", "--name-only", "-z", old, new, "--").split("\0") if f]
     kept: list[str] = []
     if checked_out:
@@ -713,29 +660,29 @@ def plan_merge_local(git: Git, config: Config, branch: str | None = None) -> Loc
 
 
 def _check_worktree(git: Git, files: list[str]) -> None:
-    """Fast-forward změní soubory – smí to jen v čistém pracovním stromě."""
+    """A fast-forward changes files – allowed only in a clean working tree."""
     from repo_doctor.sync import overwrite_clash
 
     st = git.status()
-    tracked = st.staged + st.modified + st.conflicted  # nesledované řeší `overwrite_clash`
+    tracked = (
+        st.staged + st.modified + st.conflicted
+    )  # untracked ones are handled by `overwrite_clash`
     if tracked:
         raise PublishRefused(
-            _(
-                "Repo má necommitnuté změny ({files}) a výchozí větev je právě checkoutnutá – commitni je nebo ulož do stashe."
-            ).format(files=czech.files(tracked))
+            f"The repo has uncommitted changes ({words.files(tracked)}) and the default branch is checked out – commit them or stash them."
         )
     if not git.worktree_is_path():
         raise PublishRefused(
-            _("Pracovní strom repa je jinde než repo (core.worktree) – nic se nemění.")
+            "The repo working tree is elsewhere than the repo (core.worktree) – nothing is changed."
         )
     if any(k.startswith(("filter.", "merge.")) for k, _v in git.hardening_pairs()):
         raise PublishRefused(
-            _("Repo má vlastní filtry/drivery v .git/config – mergni ručně (git merge --ff-only).")
+            "The repo has its own filters/drivers in .git/config – merge manually (git merge --ff-only)."
         )
     clash = overwrite_clash(git, files)
     if clash:
         raise PublishRefused(
-            _("Nesledované nebo ignorované soubory by se přepsaly: {files}").format(
+            "Untracked or ignored files would be overwritten: {files}".format(
                 files=", ".join(clash[:3])
             )
         )
@@ -744,20 +691,18 @@ def _check_worktree(git: Git, files: list[str]) -> None:
 def apply_merge_local(git: Git, config: Config, plan: LocalMergePlan) -> LocalMergePlan:
     fresh = plan_merge_local(git, config, plan.branch)
     if (fresh.old, fresh.new) != (plan.old, plan.new):
-        raise PublishRefused(_("Větve se od náhledu změnily – zkus to znovu."))
+        raise PublishRefused("The branches changed since the preview – try again.")
     try:
         if plan.checked_out:
             git.run("merge", "--ff-only", "--no-edit", "--quiet", plan.new)
         else:
             git.move_branch(plan.target, plan.new, plan.old)
     except GitError as err:
-        raise PublishRefused(
-            _("Merge selhal: {why}").format(why=(err.stderr.strip() or str(err))[:300])
-        ) from err
+        raise PublishRefused(f"Merge failed: {(err.stderr.strip() or str(err))[:300]}") from err
     if plan.checked_out:
         from repo_doctor.sync import kept_files, restore_files
 
-        # soubory, které oprava přestala verzovat (env-committed), git při merge smazal z disku
+        # files the fix stopped tracking (env-committed) were deleted from disk by git during the merge
         keep = sorted(set(plan.kept) | set(kept_files(git, plan.old, plan.new, after=True)))
         plan.restored = restore_files(git, plan.old, keep)
     return plan

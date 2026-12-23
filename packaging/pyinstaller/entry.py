@@ -1,4 +1,4 @@
-"""Vstupní bod sestavené aplikace (PyInstaller) – totéž co příkaz `repo-doctor`."""
+"""Entry point of the built app (PyInstaller) - the same as the `repo-doctor` command."""
 
 import sys
 

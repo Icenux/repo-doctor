@@ -1,4 +1,4 @@
-"""Hygiena repozitáře: README, licence, CI, pre-commit, .gitignore, velké soubory."""
+"""Repository hygiene: README, license, CI, pre-commit, .gitignore, large files."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from repo_doctor import templates
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.ecosystem import Ecosystem
 from repo_doctor.gitwrap import GitTimeout
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import (
     Category,
     FileChange,
@@ -25,8 +24,9 @@ def _create(repo: RepoContext, path: str, content: str) -> FileChange:
 
 
 def _precommit_change(repo: RepoContext, content: str) -> FileChange:
-    """Vytvoření `.pre-commit-config.yaml`. Založí-li ho dřív v téže léčbě prepush-guard,
-    připojí se položky `repos:` šablony (#192); vlastní šablona bez `repos:` na konci ne."""
+    """Create `.pre-commit-config.yaml`. If prepush-guard created it earlier in the same fix,
+    the template's `repos:` entries are appended (#192); a custom template without `repos:` at
+    the end is not."""
     change = _create(repo, ".pre-commit-config.yaml", content)
     _head, sep, items = content.partition("\nrepos:\n")
     if not sep and content.startswith("repos:\n"):
@@ -50,7 +50,7 @@ def _top_level_names(repo: RepoContext) -> set[str]:
 @register
 class ReadmeMissing(Check):
     id = "readme-missing"
-    title = N_("Chybí README")
+    title = "No README"
     severity = Severity.LOW
     category = Category.MAINTENANCE
     fixable = True
@@ -59,7 +59,7 @@ class ReadmeMissing(Check):
         names = _top_level_names(repo)
         if any(n.startswith("readme") for n in names):
             return []
-        return [self.finding(_("V kořeni repozitáře není README."), key="readme")]
+        return [self.finding("There is no README in the repository root.", key="readme")]
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
         eco = _primary_ecosystem(repo)
@@ -75,8 +75,8 @@ class ReadmeMissing(Check):
         )
         return Patch(
             check_id=self.id,
-            title=_("Kostra README"),
-            summary=_("README.md pro {name}").format(name=repo.name),
+            title="README skeleton",
+            summary=f"README.md for {repo.name}",
             changes=[_create(repo, "README.md", content)],
         )
 
@@ -84,7 +84,7 @@ class ReadmeMissing(Check):
 @register
 class LicenseMissing(Check):
     id = "license-missing"
-    title = N_("Chybí licence")
+    title = "No license"
     severity = Severity.LOW
     category = Category.MAINTENANCE
     fixable = True
@@ -93,7 +93,9 @@ class LicenseMissing(Check):
         names = _top_level_names(repo)
         if any(n.startswith(("license", "licence", "copying", "unlicense")) for n in names):
             return []
-        return [self.finding(_("V kořeni repozitáře není LICENSE (ani COPYING)."), key="license")]
+        return [
+            self.finding("There is no LICENSE (or COPYING) in the repository root.", key="license")
+        ]
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
         lic = repo.config.license
@@ -117,7 +119,7 @@ class LicenseMissing(Check):
 @register
 class CiMissing(Check):
     id = "ci-missing"
-    title = N_("Chybí CI")
+    title = "No CI"
     severity = Severity.LOW
     category = Category.MAINTENANCE
     fixable = True
@@ -144,9 +146,7 @@ class CiMissing(Check):
                 return []
         return [
             self.finding(
-                _(
-                    "Nenalezena konfigurace CI (.github/workflows, .gitlab-ci.yml, .forgejo/workflows…)."
-                ),
+                "No CI configuration found (.github/workflows, .gitlab-ci.yml, .forgejo/workflows…).",
                 key="ci",
             )
         ]
@@ -158,7 +158,7 @@ class CiMissing(Check):
         return Patch(
             check_id=self.id,
             title="GitHub Actions CI",
-            summary=_("lint + testy ({key})").format(key=key),
+            summary=f"lint + tests ({key})",
             changes=[_create(repo, ".github/workflows/ci.yml", content)],
         )
 
@@ -166,7 +166,7 @@ class CiMissing(Check):
 @register
 class PrecommitMissing(Check):
     id = "precommit-missing"
-    title = N_("Chybí pre-commit")
+    title = "No pre-commit"
     severity = Severity.LOW
     category = Category.MAINTENANCE
     fixable = True
@@ -179,14 +179,14 @@ class PrecommitMissing(Check):
             return []
         return [
             self.finding(
-                _("Chybí .pre-commit-config.yaml (kontrola tajemství a formátu před commitem)."),
+                "No .pre-commit-config.yaml (secret and format checks before each commit).",
                 key="precommit",
             )
         ]
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
-        default = _(templates.PRECOMMIT_BASE)
-        extras = ["gitleaks", "trailing whitespace", _("velké soubory")]
+        default = templates.PRECOMMIT_BASE
+        extras = ["gitleaks", "trailing whitespace", "large files"]
         if Ecosystem.PYTHON in repo.ecosystems:
             default += templates.PRECOMMIT_PYTHON
             extras.append("ruff")
@@ -196,14 +196,14 @@ class PrecommitMissing(Check):
         content = templates.render("pre-commit-config.yaml", default, repo.config.templates_dir)
         return Patch(
             check_id=self.id,
-            title=_("Základní pre-commit"),
+            title="Basic pre-commit",
             summary=", ".join(extras),
             changes=[_precommit_change(repo, content)],
-            notes=[_("Po checkoutu větve spusť `pre-commit install`.")],
+            notes=["After checking out the branch, run `pre-commit install`."],
         )
 
 
-# Položky .gitignore podle ekosystému: (řádek do .gitignore, reprezentativní cesta pro check-ignore)
+# .gitignore entries per ecosystem: (line for .gitignore, representative path for check-ignore)
 COMMON_IGNORES: list[tuple[str, str]] = [(".env", ".env"), (".env.*", ".env.local")]
 ECOSYSTEM_IGNORES: dict[Ecosystem, list[tuple[str, str]]] = {
     Ecosystem.PYTHON: [
@@ -222,7 +222,7 @@ def _env_template(path: str) -> bool:
 
 
 def _builds_python_package(repo: RepoContext) -> bool:
-    """`dist/` dává smysl jen u balíčku (build-system v pyproject.toml nebo setup.py)."""
+    """`dist/` only makes sense for a package (build-system in pyproject.toml or setup.py)."""
     if repo.exists("setup.py"):
         return True
     text = repo.read_text("pyproject.toml") or ""
@@ -234,7 +234,7 @@ def required_ignores(repo: RepoContext) -> list[tuple[str, str]]:
     for eco in sorted(repo.ecosystems):
         for item in ECOSYSTEM_IGNORES.get(eco, []):
             if eco == Ecosystem.PYTHON and item[0] == "dist/" and not _builds_python_package(repo):
-                continue  # skript nebo aplikace bez balíčku dist/ nevytváří (#197)
+                continue  # a script or app without a package does not create dist/ (#197)
             if item[0] not in {r[0] for r in result}:
                 result.append(item)
     return result
@@ -249,7 +249,7 @@ def missing_ignores(repo: RepoContext) -> list[str]:
 @register
 class GitignoreMissing(Check):
     id = "gitignore-missing"
-    title = N_("Chybí .gitignore")
+    title = "No .gitignore"
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
     fixable = True
@@ -257,23 +257,20 @@ class GitignoreMissing(Check):
     def run(self, repo: RepoContext) -> list[Finding]:
         if repo.exists(".gitignore"):
             return []
-        eco = ", ".join(sorted(repo.ecosystems)) or _("obecný")
+        eco = ", ".join(sorted(repo.ecosystems)) or "generic"
         return [
             self.finding(
-                _("Repozitář nemá .gitignore (ekosystém: {eco}).").format(eco=eco), key="gitignore"
+                f"The repository has no .gitignore (ecosystem: {eco}).",
+                key="gitignore",
             )
         ]
 
     def fix(self, repo: RepoContext, findings: list[Finding]) -> Patch | None:
         entries = [entry for entry, _ in required_ignores(repo)]
-        content = (
-            _("# repo-doctor: vytvořeno {now:%Y-%m-%d}\n").format(now=repo.now)
-            + "\n".join(entries)
-            + "\n"
-        )
+        content = f"# repo-doctor: created {repo.now:%Y-%m-%d}\n" + "\n".join(entries) + "\n"
         return Patch(
             check_id=self.id,
-            title=_("Nový .gitignore"),
+            title="New .gitignore",
             summary="+ " + ", ".join(entries),
             changes=[_create(repo, ".gitignore", content)],
         )
@@ -282,19 +279,19 @@ class GitignoreMissing(Check):
 @register
 class GitignoreIncomplete(Check):
     id = "gitignore-incomplete"
-    title = N_("Neúplný .gitignore")
+    title = "Incomplete .gitignore"
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
     fixable = True
 
     def run(self, repo: RepoContext) -> list[Finding]:
         if not repo.exists(".gitignore"):
-            return []  # řeší gitignore-missing
+            return []  # handled by gitignore-missing
         missing = missing_ignores(repo)
         if not missing:
             return []
-        # MEDIUM jen tehdy, když v pracovním stromu opravdu leží neignorovaný .env (#197);
-        # chybějící vzor bez takového souboru je prevence, ne problém
+        # MEDIUM only when an unignored .env really sits in the working tree (#197);
+        # a missing pattern without such a file is prevention, not a problem
         env_files = [
             f
             for f in repo.all_files
@@ -307,7 +304,7 @@ class GitignoreIncomplete(Check):
         )
         return [
             self.finding(
-                _("chybí {join}").format(join=", ".join(missing)),
+                "missing {join}".format(join=", ".join(missing)),
                 severity=severity,
                 path=".gitignore",
                 key="gitignore-incomplete",
@@ -327,12 +324,12 @@ class GitignoreIncomplete(Check):
             path=".gitignore",
             action="append",
             content="\n".join(missing),
-            header=_("# repo-doctor: doplněno {now:%Y-%m-%d}").format(now=repo.now),
+            header=f"# repo-doctor: added {repo.now:%Y-%m-%d}",
             old=repo.read_text(".gitignore"),
         )
         return Patch(
             check_id=self.id,
-            title=_("Doplnit .gitignore"),
+            title="Complete .gitignore",
             summary="+ " + ", ".join(missing),
             changes=[change],
         )
@@ -348,7 +345,7 @@ BINARY_EXT = re.compile(
 @register
 class LargeFiles(Check):
     id = "large-files"
-    title = N_("Velké soubory mimo Git LFS")
+    title = "Large files outside Git LFS"
     severity = Severity.MEDIUM
     category = Category.MAINTENANCE
 
@@ -369,11 +366,11 @@ class LargeFiles(Check):
         for e in sorted(candidates, key=lambda e: -e.size):
             if lfs.get(e.path) == "lfs":
                 continue
-            kind = _("binárka") if BINARY_EXT.search(e.path) else _("soubor")
+            kind = "binary" if BINARY_EXT.search(e.path) else "file"
             sev = Severity.MEDIUM if e.size > limit else Severity.LOW
             findings.append(
                 self.finding(
-                    _("{kind} {human} v aktuálním stromu").format(kind=kind, human=_human(e.size)),
+                    f"{kind} {_human(e.size)} in the current tree",
                     severity=sev,
                     path=e.path,
                     key=f"tree:{e.path}",
@@ -384,7 +381,7 @@ class LargeFiles(Check):
         return findings
 
     def _history(self, repo: RepoContext, limit: int, current: set[str]) -> list[Finding]:
-        """Bloby nad limitem, které už v aktuálním stromu nejsou (stále ale zvětšují klon)."""
+        """Blobs over the limit that are no longer in the current tree (but still enlarge the clone)."""
         omitted: list[str] = []
         try:
             for line in repo.git.stream_lines(
@@ -402,7 +399,7 @@ class LargeFiles(Check):
         except GitTimeout:
             return [
                 self.incomplete(
-                    _("historie je příliš velká, velké soubory v ní nebyly prověřeny celé")
+                    "the history is too large, it was not fully checked for large files"
                 )
             ]
         if not omitted:
@@ -423,9 +420,7 @@ class LargeFiles(Check):
             path = names.get(sha) or f"blob {sha[:7]}"
             findings.append(
                 self.finding(
-                    _(
-                        "{human} v historii (už není v aktuálním stromu, ale zvětšuje každý klon)"
-                    ).format(human=_human(size)),
+                    f"{_human(size)} in history (no longer in the current tree, but it enlarges every clone)",
                     path=path,
                     key=f"history:{sha}",
                     size=size,

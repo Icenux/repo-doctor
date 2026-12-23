@@ -1,13 +1,13 @@
-"""Vyléčit a dotáhnout až do mergi: léčba → push → PR → čekání na CI → merge (#70).
+"""Fix and carry through to merge: fix → push → PR → wait for CI → merge (#70).
 
-Jen řetězí existující kroky z `fixes` a `publish`, takže platí všechny jejich pojistky: žádný
-force, posílá se jen opravná větev, stav se před každým zápisem ověří znovu a **merge rozhoduje
-jen `publish.apply_merge`** – po zelené CI. Nic nového se nezapisuje mimo ně.
+It only chains existing steps from `fixes` and `publish`, so all their safeguards apply: no
+force, only the fix branch is pushed, the state is re-checked before every write and **only
+`publish.apply_merge` decides on a merge** – after green CI. Nothing new is written outside them.
 
-Workflow se zastaví na prvním problému (CI selhala, CI se nespustila, konflikt, odmítnutí
-hostingu, zrušení) a řekne to přes `emit`. Opravná větev i PR zůstanou, takže na ně jde navázat
-ručně na stránce Odeslání, nebo znovu `publish_existing` – ta přeskočí kroky, které už jsou hotové.
-Funkce jsou synchronní (uvnitř `asyncio.run`) a patří do pracovního vlákna.
+The workflow stops at the first problem (CI failed, CI did not start, conflict, rejection by the
+host, cancellation) and reports it via `emit`. The fix branch and PR remain, so they can be picked
+up manually on the Publish page, or again with `publish_existing` – it skips steps already done.
+The functions are synchronous (wrapping `asyncio.run`) and belong in a worker thread.
 """
 
 from __future__ import annotations
@@ -27,23 +27,22 @@ from repo_doctor.fixes import FixRefused, apply, unchanged_note
 from repo_doctor.forges.base import CIStatus, PullRequestInfo
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.httpclient import HttpError
-from repo_doctor.i18n import _
 from repo_doctor.masking import redact
 from repo_doctor.models import Patch
 
-POLL_SECONDS = 15.0  # jak často se ptát hostingu na CI
-CI_GRACE_SECONDS = 90.0  # tak dlouho se čeká, až se po vytvoření PR CI vůbec objeví
-CI_TIMEOUT_SECONDS = 45 * 60.0  # nejdéle čekání na doběhnutí CI
-MERGEABLE_RETRIES = 8  # hosting ještě zjišťuje, jestli jde PR mergnout
+POLL_SECONDS = 15.0  # how often to ask the host about CI
+CI_GRACE_SECONDS = 90.0  # how long to wait for CI to appear at all after the PR is created
+CI_TIMEOUT_SECONDS = 45 * 60.0  # longest wait for CI to finish
+MERGEABLE_RETRIES = 8  # the host is still working out whether the PR can be merged
 
 Level = Literal["info", "ok", "warn", "error"]
 Kind = Literal[
-    "healed",  # větev s opravami vznikla
+    "healed",  # the fix branch was created
     "pushed",
     "pr",
-    "waiting",  # průběh (CI běží) – neukládá se mezi notifikace
+    "waiting",  # progress (CI running) – not stored among notifications
     "merged",
-    "nothing",  # hotovo bez odesílání (jen lokální opravy)
+    "nothing",  # done without publishing (local fixes only)
     "ci_failed",
     "no_ci",
     "timeout",
@@ -51,7 +50,7 @@ Kind = Literal[
     "cancelled",
     "refused",
 ]
-# Události, které workflow ukončují (úspěšně nebo zastavením).
+# Events that end the workflow (successfully or by stopping).
 FINAL: frozenset[Kind] = frozenset(
     {"merged", "nothing", "ci_failed", "no_ci", "timeout", "blocked", "cancelled", "refused"}
 )
@@ -66,7 +65,7 @@ class Event:
 
     @property
     def stored(self) -> bool:
-        """Do notifikací patří vše kromě průběžného „čekám na CI“."""
+        """Everything goes into notifications except the interim "waiting for CI"."""
         return self.kind != "waiting"
 
     @property
@@ -75,7 +74,7 @@ class Event:
 
 
 class Stop(Exception):
-    """Workflow se zastaví – bere se jako výsledek, ne jako chyba programu."""
+    """The workflow stops – treated as a result, not as a program error."""
 
     def __init__(self, event: Event) -> None:
         super().__init__(event.text)
@@ -87,7 +86,7 @@ Sleep = Callable[[float], Awaitable[None]]
 
 @dataclass
 class Context:
-    """Vše, co workflow potřebuje zvenku (a co se v testech nahrazuje)."""
+    """Everything the workflow needs from outside (and what tests replace)."""
 
     emit: Callable[[Event], None]
     transport: httpx.AsyncBaseTransport | None = None
@@ -98,7 +97,7 @@ class Context:
     timeout: float = CI_TIMEOUT_SECONDS
 
     async def wait(self, seconds: float) -> None:
-        """Čeká po částech, aby šlo čekání přerušit (zavření aplikace, zrušení)."""
+        """Wait in slices so the wait can be interrupted (app closing, cancellation)."""
         if self.sleep is not None:
             await self.sleep(seconds)
         else:
@@ -115,25 +114,23 @@ class Context:
                 Event(
                     "cancelled",
                     "warn",
-                    _(
-                        "Workflow přerušeno. Opravná větev a případný PR zůstaly – dokončit je jde na stránce Odeslání."
-                    ),
+                    "Workflow interrupted. The fix branch and any PR remain – finish them on the Publish page.",
                 )
             )
 
 
-# ---------------------------------------------------------------------------- vstupy
+# ---------------------------------------------------------------------------- entry points
 
 
 def heal_and_publish(
     git: Git, config: Config, patches: list[Patch], ctx: Context, *, today: date | None = None
 ) -> None:
-    """Aplikuje vybrané opravy a dotáhne je přes push a PR až do mergu. Výsledek jde do `emit`."""
+    """Apply the selected fixes and carry them through push and PR to merge (result via `emit`)."""
     _run(_heal_and_publish(git, config, patches, ctx, today), ctx)
 
 
 def publish_existing(git: Git, config: Config, ctx: Context, branch: str | None = None) -> None:
-    """Dotáhne už existující opravnou větev (push, PR, CI, merge); hotové kroky přeskočí."""
+    """Carry an existing fix branch through (push, PR, CI, merge); skip steps already done."""
     _run(_publish_existing(git, config, ctx, branch), ctx)
 
 
@@ -154,12 +151,10 @@ async def _guard(coro: Awaitable[None]) -> None:
     except FixRefused as err:
         raise Stop(Event("refused", "error", str(err))) from err
     except GitError as err:
-        raise Stop(
-            Event("refused", "error", _("git selhal: {err}").format(err=err.stderr))
-        ) from err
+        raise Stop(Event("refused", "error", f"git failed: {err.stderr}")) from err
     except HttpError as err:
         raise Stop(
-            Event("refused", "error", publish.describe_http_error(err, _("práce s hostingem")))
+            Event("refused", "error", publish.describe_http_error(err, "working with the host"))
         ) from err
     except OSError as err:
         raise Stop(Event("refused", "error", str(err))) from err
@@ -172,7 +167,7 @@ async def _heal_and_publish(
     hosting: publish.Hosting | None = None
     try:
         if any(p.changes for p in patches):
-            # hosting se ověří dřív než léčba, aby se kvůli chybějícímu tokenu netvořila větev zbytečně
+            # check the host before fixing, so a missing token does not leave a useless branch
             hosting = await publish.connect(
                 git, config, publish.pick_remote(git, config), transport=ctx.transport
             )
@@ -184,7 +179,7 @@ async def _heal_and_publish(
                 Event(
                     "nothing",
                     "ok",
-                    _("Léčba hotová, lokální změny v .git/ provedeny. Není co odesílat."),
+                    "Healing done, local changes in .git/ applied. Nothing to publish.",
                 )
             )
             return
@@ -192,14 +187,12 @@ async def _heal_and_publish(
             Event(
                 "healed",
                 "info",
-                _("Větev {branch} vznikla ({n} {commits}).").format(
-                    branch=result.branch, n=n, commits=_commits(n)
-                )
+                f"Branch {result.branch} created ({n} {_commits(n)})."
                 + (f" {note}." if note else ""),
             )
         )
-        if hosting is None:  # pragma: no cover - větev vzniká jen z oprav souborů
-            raise Stop(Event("refused", "error", _("Chybí spojení s hostingem.")))
+        if hosting is None:  # pragma: no cover - a branch is only created by file fixes
+            raise Stop(Event("refused", "error", "No connection to the host."))
         await _chain(git, hosting, config, result.branch, ctx)
     finally:
         if hosting is not None:
@@ -219,10 +212,10 @@ async def _publish_existing(git: Git, config: Config, ctx: Context, branch: str 
 
 
 def _commits(n: int) -> str:
-    return _("commit") if n == 1 else _("commity") if 1 < n < 5 else _("commitů")
+    return "commit" if n == 1 else "commits"
 
 
-# ---------------------------------------------------------------------------- řetěz
+# ---------------------------------------------------------------------------- chain
 
 
 async def _chain(
@@ -235,7 +228,7 @@ async def _chain(
             Event(
                 "merged",
                 "ok",
-                _("PR #{number} už je mergnutý.").format(number=pr.number),
+                f"PR #{pr.number} is already merged.",
                 pr.url,
             )
         )
@@ -247,14 +240,14 @@ def _push(git: Git, hosting: publish.Hosting, config: Config, branch: str, ctx: 
     ctx.check_cancel()
     sha = git.rev_parse(f"refs/heads/{branch}")
     if git.rev_parse(f"refs/remotes/{hosting.remote}/{branch}") == sha:
-        return  # už je poslaná
+        return  # already pushed
     plan = publish.plan_push(git, config, branch)
     publish.apply_push(git, plan, config)
     ctx.emit(
         Event(
             "pushed",
             "info",
-            _("Větev {branch} poslána na {remote}.").format(branch=branch, remote=plan.remote),
+            f"Branch {branch} pushed to {plan.remote}.",
         )
     )
 
@@ -272,7 +265,7 @@ async def _ensure_pr(
         Event(
             "pr",
             "info",
-            _("PR #{number} vytvořen, čekám na CI.").format(number=pr.number),
+            f"PR #{pr.number} created, waiting for CI.",
             pr.url,
         )
     )
@@ -281,9 +274,9 @@ async def _ensure_pr(
 
 def _progress(ci: CIStatus) -> str:
     if not ci.checks:
-        return _("CI běží…")
+        return "CI running…"
     done = sum(1 for c in ci.checks if c.state not in ("pending", "none", "unknown"))
-    return _("CI běží ({done}/{total} kontrol)").format(done=done, total=len(ci.checks))
+    return f"CI running ({done}/{len(ci.checks)} checks)"
 
 
 async def _wait_and_merge(
@@ -304,9 +297,7 @@ async def _wait_and_merge(
                 Event(
                     "ci_failed",
                     "error",
-                    _(
-                        "CI u PR #{number} selhala{detail}. Merge se nekoná, PR zůstává otevřený."
-                    ).format(number=pr.number, detail=redact(detail)),
+                    f"CI of PR #{pr.number} failed{redact(detail)}. No merge, the PR stays open.",
                     pr.url,
                 )
             )
@@ -315,9 +306,9 @@ async def _wait_and_merge(
                 Event(
                     "blocked",
                     "warn",
-                    _(
-                        "Stav CI u PR #{number} nejde zjistit ({why}) – mergni ručně, pokud je to v pořádku."
-                    ).format(number=pr.number, why=ci.note or _("token nemá právo ho číst")),
+                    "The CI status of PR #{number} cannot be determined ({why}) – merge manually if it is fine.".format(
+                        number=pr.number, why=ci.note or "the token is not allowed to read it"
+                    ),
                     pr.url,
                 )
             )
@@ -326,9 +317,7 @@ async def _wait_and_merge(
                 Event(
                     "no_ci",
                     "warn",
-                    _(
-                        "U PR #{number} se CI nespustila (ani po {sec} s) – workflow nemerguje naslepo. Mergni ručně, pokud CI nemáš."
-                    ).format(number=pr.number, sec=int(ctx.grace)),
+                    f"CI did not start for PR #{pr.number} (even after {int(ctx.grace)} s) – the workflow does not merge blindly. Merge by hand if you have no CI.",
                     pr.url,
                 )
             )
@@ -343,15 +332,15 @@ async def _wait_and_merge(
                     Event(
                         "blocked",
                         "warn",
-                        _("CI u PR #{number} je zelená, ale merge nejde: {why}").format(
+                        "CI of PR #{number} is green, but it cannot be merged: {why}".format(
                             number=pr.number, why=" ".join(plan.blockers)
                         ),
                         pr.url,
                     )
                 )
-        text = _progress(ci) if state == "pending" else _("Čekám, až se spustí CI…")
+        text = _progress(ci) if state == "pending" else "Waiting for CI to start…"
         if state == "success":
-            text = _("CI je zelená, čekám na hosting…")
+            text = "CI is green, waiting for the host…"
         if text != last:
             last = text
             ctx.emit(Event("waiting", "info", text, pr.url))
@@ -360,9 +349,7 @@ async def _wait_and_merge(
                 Event(
                     "timeout",
                     "warn",
-                    _(
-                        "CI u PR #{number} neskončila do {min} minut – workflow končí, PR zůstává otevřený."
-                    ).format(number=pr.number, min=int(ctx.timeout // 60)),
+                    f"CI of PR #{pr.number} did not finish within {int(ctx.timeout // 60)} minutes – the workflow ends, the PR stays open.",
                     pr.url,
                 )
             )
@@ -380,9 +367,7 @@ async def _merge(
             Event(
                 "merged",
                 "ok",
-                _("PR #{number} mergnut po zelené CI. Změny stáhneš v Synchronizaci.").format(
-                    number=done.number
-                ),
+                f"PR #{done.number} merged after green CI. Pull the changes in Sync.",
                 done.url,
             )
         )
@@ -391,9 +376,7 @@ async def _merge(
             Event(
                 "blocked",
                 "warn",
-                _("Hosting merge přijal, PR #{number} ale zatím není mergnutý.").format(
-                    number=done.number
-                ),
+                f"The host accepted the merge, but PR #{done.number} is not merged yet.",
                 done.url,
             )
         )

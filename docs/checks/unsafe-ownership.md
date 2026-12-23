@@ -1,20 +1,20 @@
-# unsafe-ownership – Nedůvěryhodný vlastník
+# unsafe-ownership – Untrusted owner
 
-**Kategorie:** Stav gitu · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Git state · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Git odmítl s repem pracovat, protože jeho složka patří jinému uživateli než tomu, pod kterým běží repo-doctor (`fatal: detected dubious ownership in repository`). Typicky jde o repo zkopírované z jiného disku, připojený svazek, kontejner nebo složku vytvořenou přes `sudo`.
+Git refused to work with the repo because its folder belongs to a different user than the one repo-doctor runs as (`fatal: detected dubious ownership in repository`). Typically a repo copied from another disk, a mounted volume, a container or a folder created with `sudo`.
 
-## Proč to vadí
+## Why it matters
 
-Cizí repo může v `.git/config` nastavit příkazy, které by git spustil (hooky, filtry, `core.fsmonitor`…), proto ho git ve výchozím stavu odmítá. repo-doctor ho z bezpečnostních důvodů nijak neobchází: nespustí v něm žádný další příkaz gitu, nečte jeho `.repo-doctor.toml` a skóre nepočítá (v triáži je `–` a skupina **NELZE ZKONTROLOVAT**).
+A foreign repo can set commands in `.git/config` that git would run (hooks, filters, `core.fsmonitor`…), which is why git refuses it by default. For security reasons repo-doctor does not work around this in any way: it runs no further git command in it, does not read its `.repo-doctor.toml` and computes no score (triage shows `–` and the group **CANNOT BE CHECKED**).
 
-repo-doctor `safe.directory` nikdy sám nenastavuje a nepřebíjí ho ani přes `git -c`.
+repo-doctor never sets `safe.directory` itself and never overrides it with `git -c` either.
 
-## Postup
+## Steps
 
-1. Ověř, komu složka patří: `ls -ld <cesta>`.
-2. Pokud je to tvoje repo s chybným vlastníkem, oprav vlastníka: `sudo chown -R "$USER" <cesta>`.
-3. Pokud repu věříš a vlastníka měnit nechceš, povol ho ručně: `git config --global --add safe.directory <cesta>`.
-4. Spusť sken znovu.
+1. Check who owns the folder: `ls -ld <path>`.
+2. If it is your repo with the wrong owner, fix the owner: `sudo chown -R "$USER" <path>`.
+3. If you trust the repo and do not want to change the owner, allow it by hand: `git config --global --add safe.directory <path>`.
+4. Run the scan again.

@@ -1,9 +1,9 @@
 #!/bin/sh
-# Po instalaci i aktualizaci balíčku (deb postinst, rpm %post): nastaví zdroj balíčků Icenux.
-# Soubory zdroje nepatří balíčku (jinak by se u dalších aplikací Icenux v dpkg tloukly o
-# jednu cestu): zapíše je tento skript, a to jen když chybí. Klíč se obnoví vždy.
-# Zároveň odstraní starý samostatný repozitář repo-doctoru (luquas95.github.io/repo-doctor),
-# který balíček dřív přidával; jeho klíč zmizí s aktualizací, takže by apt hlásil chybu.
+# After package install and upgrade (deb postinst, rpm %post): sets up the shared package source.
+# The source files are not owned by the package (otherwise other apps from the same source would
+# clash over the same path in dpkg): this script writes them, and only when they are missing.
+# The key is always refreshed. It also removes the old standalone repo-doctor repository that the
+# package used to add; its key disappears with the upgrade, so apt would report an error.
 set -e
 lib=/usr/lib/repo-doctor
 

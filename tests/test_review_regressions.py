@@ -1,4 +1,4 @@
-"""Regresní testy pro nálezy z revize detekce."""
+"""Regression tests for findings from the detection review."""
 
 from __future__ import annotations
 
@@ -86,8 +86,8 @@ def test_sensitive_pem_names() -> None:
 
 def test_public_ip_ranges() -> None:
     assert scan_infra("netmask: 255.255.255.0\ndoc: 192.0.2.10\nbench: 198.18.0.1\n") == set()
-    assert scan_infra("db: 172.20.0.5") == {"privátní IP adresy"}
-    assert "adresy fd7a:115c:a1e0:: (Tailscale)" in scan_infra("node: fd7a:115c:a1e0:ab12::1")
+    assert scan_infra("db: 172.20.0.5") == {"private IP addresses"}
+    assert "fd7a:115c:a1e0:: addresses (Tailscale)" in scan_infra("node: fd7a:115c:a1e0:ab12::1")
 
 
 def test_docker_env_non_secrets(tmp_path: Path) -> None:
@@ -98,7 +98,7 @@ def test_docker_env_non_secrets(tmp_path: Path) -> None:
         "ENV TOKEN_URL=https://auth.example.com/token\nUSER root:root\n",
     ).write(".dockerignore", ".git\n").commit()
     msgs = [f.message for f in run("docker-hygiene", rb.path) if ":digest:" not in f.key]
-    assert msgs == ["kontejner běží pod rootem (ve finální fázi chybí USER)"]
+    assert msgs == ["the container runs as root (no USER in the final stage)"]
 
 
 def test_discovery_finds_repo_named_build(tmp_path: Path) -> None:
@@ -119,7 +119,7 @@ def test_fresh_branch_not_stale(tmp_path: Path) -> None:
 def test_windows_path_is_not_ssh() -> None:
     r = parse_remote("C:\\Users\\me\\repo")
     assert r is not None and r.scheme == "file"
-    assert os.sep  # jen pro mypy/ruff
+    assert os.sep  # only for mypy/ruff
 
 
 def test_local_packages_not_sent_to_osv() -> None:

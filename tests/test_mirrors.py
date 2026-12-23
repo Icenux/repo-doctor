@@ -1,4 +1,4 @@
-"""Repa jen na hostingu: kopie v mezipaměti, sken jako u lokálních klonů, žádné zápisy."""
+"""Hosting-only repos: cached copy, scanned like local clones, no writes."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ API = "https://api.github.com"
 
 
 def upstream(tmp: Path, name: str, secret: bool = False) -> tuple[RepoBuilder, Path]:
-    """Bare repo jako „hosting“ (file://) a pracovní repo, ze kterého se do něj pushuje."""
+    """A bare repo as the "hosting" (file://) and a working repo that pushes to it."""
     seed = RepoBuilder.create(tmp / f"{name}-seed")
     seed.write("README.md", f"# {name}\n").commit("init")
     if secret:
@@ -55,18 +55,18 @@ def listing(*repos: dict[str, Any]) -> list[dict[str, Any]]:
 
 def setup(tmp: Path, monkeypatch: pytest.MonkeyPatch, **forge: Any) -> tuple[Config, Path, Path]:
     monkeypatch.setenv("GH_TOKEN_TEST", "ghp_" + "t" * 36)
-    root = tmp / "projekty"
+    root = tmp / "projects"
     local = RepoBuilder.create(root / "local")
     local.write("README.md", "# local\n").commit()
-    local.git("remote", "add", "origin", "git@github.com:nekdo/local.git")
-    _, projekt = upstream(tmp, "projekt", secret=True)
+    local.git("remote", "add", "origin", "git@github.com:someone/local.git")
+    _, project = upstream(tmp, "project", secret=True)
     _, fork = upstream(tmp, "fork")
     respx.get(f"{API}/user/repos").respond(
         json=listing(
-            {"full_name": "nekdo/local", "clone_url": "https://github.com/nekdo/local.git"},
-            {"full_name": "nekdo/projekt", "clone_url": projekt.as_uri()},
-            {"full_name": "nekdo/fork", "clone_url": fork.as_uri(), "fork": True},
-            {"full_name": "nekdo/huge", "clone_url": fork.as_uri(), "size": 900 * 1024},
+            {"full_name": "someone/local", "clone_url": "https://github.com/someone/local.git"},
+            {"full_name": "someone/project", "clone_url": project.as_uri()},
+            {"full_name": "someone/fork", "clone_url": fork.as_uri(), "fork": True},
+            {"full_name": "someone/huge", "clone_url": fork.as_uri(), "size": 900 * 1024},
         )
     )
     respx.route(host="api.github.com").respond(404)
@@ -74,7 +74,7 @@ def setup(tmp: Path, monkeypatch: pytest.MonkeyPatch, **forge: Any) -> tuple[Con
         roots=[RootConfig(path=str(root))],
         forges=[ForgeConfig(name="githost", type="github", token_env="GH_TOKEN_TEST", **forge)],
     )
-    return cfg, root, projekt
+    return cfg, root, project
 
 
 async def scan(cfg: Config, **options: Any) -> tuple[Any, list[ScanEvent]]:
@@ -97,34 +97,34 @@ async def scan(cfg: Config, **options: Any) -> tuple[Any, list[ScanEvent]]:
 async def test_hosting_only_repo_is_cloned_and_scanned(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allow_file: None
 ) -> None:
-    # vestavěný skener (výsledek gitleaksu závisí na jeho verzi v systému)
+    # built-in scanner (the gitleaks result depends on its installed version)
     monkeypatch.setattr("repo_doctor.checks.secrets.gitleaks_available", lambda: False)
-    cfg, _, projekt = setup(tmp_path, monkeypatch)
+    cfg, _, project = setup(tmp_path, monkeypatch)
     result, events = await scan(cfg)
     repos = {r.name: r for r in result.repos}
-    # lokální klon se neklonuje znovu, fork a velké repo se přeskočí
-    assert set(repos) == {"local", "projekt"}
+    # a local clone is not cloned again, the fork and the huge repo are skipped
+    assert set(repos) == {"local", "project"}
     assert not repos["local"].hosting_only
-    hosted = repos["projekt"]
-    copy = mirrors.mirror_path("githost", "nekdo/projekt")
+    hosted = repos["project"]
+    copy = mirrors.mirror_path("githost", "someone/project")
     assert hosted.hosting_only and hosted.root == "githost:"
     assert Path(hosted.path) == copy.resolve() and (copy / "README.md").is_file()
     ids = {f.check_id for f in hosted.findings}
-    assert "secrets-history" in ids  # celá historie, ne jen pracovní strom
-    # lokální kontroly (změny, větve, hooky) se u kopie nespouští
+    assert "secrets-history" in ids  # the whole history, not just the working tree
+    # local checks (changes, branches, hooks) do not run on the copy
     assert not ids & {"no-remote", "prepush-guard", "uncommitted", "stale-branches"}
-    assert any("nekdo/huge" in w and "scan_max_mb" in w for w in result.warnings)
-    assert any(e.kind == "mirror" and e.repo == "githost:nekdo/projekt" for e in events)
+    assert any("someone/huge" in w and "scan_max_mb" in w for w in result.warnings)
+    assert any(e.kind == "mirror" and e.repo == "githost:someone/project" for e in events)
     assert next(e for e in events if e.kind == "discovered").total == 2
 
-    # další sken kopii srovná s hostingem (i po přepsané historii)
-    seed = RepoBuilder(tmp_path / "projekt-seed")
-    seed.write("NEW.md", "x").commit("novinka")
+    # the next scan syncs the copy with the hosting (even after rewritten history)
+    seed = RepoBuilder(tmp_path / "project-seed")
+    seed.write("NEW.md", "x").commit("news")
     seed.git("push", "-q", "origin", "HEAD:main")
     await scan(cfg)
     assert (
         Git(copy).head_sha()
-        == git(tmp_path, "--git-dir", str(projekt), "rev-parse", "main").strip()
+        == git(tmp_path, "--git-dir", str(project), "rev-parse", "main").strip()
     )
 
 
@@ -134,18 +134,18 @@ async def test_copies_of_repos_gone_from_hosting_are_removed(
 ) -> None:
     cfg, _, _ = setup(tmp_path, monkeypatch)
     await scan(cfg)
-    copy = mirrors.mirror_path("githost", "nekdo/projekt")
+    copy = mirrors.mirror_path("githost", "someone/project")
     assert copy.is_dir()
     respx.get(f"{API}/user/repos").respond(json=[])
     result, _ = await scan(cfg)
     assert not copy.exists() and [r.name for r in result.repos] == ["local"]
-    # výpadek API kopie nemaže
-    respx.get(f"{API}/user/repos").respond(json=listing({"full_name": "nekdo/projekt"}))
+    # an API outage does not delete copies
+    respx.get(f"{API}/user/repos").respond(json=listing({"full_name": "someone/project"}))
     (copy.parent).mkdir(parents=True, exist_ok=True)
     git(tmp_path, "init", "-q", str(copy))
     respx.get(f"{API}/user/repos").respond(500)
     result, _ = await scan(cfg)
-    assert copy.is_dir() and any("seznam rep" in w for w in result.warnings)
+    assert copy.is_dir() and any("repository list cannot be loaded" in w for w in result.warnings)
 
 
 @respx.mock
@@ -156,7 +156,7 @@ async def test_hosting_repos_can_be_turned_off(
     result, _ = await scan(cfg)
     assert [r.name for r in result.repos] == ["local"]
     cfg.forges[0].scan_remote = True
-    result, _ = await scan(cfg, hosting_repos=False)  # CLI --local-only / zadaná cesta
+    result, _ = await scan(cfg, hosting_repos=False)  # CLI --local-only / an explicit path
     assert [r.name for r in result.repos] == ["local"]
     result, _ = await scan(cfg, offline=True)
     assert [r.name for r in result.repos] == ["local"]
@@ -168,40 +168,42 @@ async def test_forks_and_limit_are_configurable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allow_file: None
 ) -> None:
     cfg, _, _ = setup(tmp_path, monkeypatch, scan_forks=True, scan_max_mb=1000)
-    cfg.ignore_repos = ["nekdo/projekt"]
+    cfg.ignore_repos = ["someone/project"]
     result, _ = await scan(cfg)
     assert {r.name for r in result.repos} == {"local", "fork", "huge"}
 
 
 @respx.mock
 async def test_clone_failure_is_a_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg, _, _ = setup(tmp_path, monkeypatch)  # bez allow_file: file:// git odmítne
+    cfg, _, _ = setup(tmp_path, monkeypatch)  # without allow_file: git refuses file://
     result, _ = await scan(cfg)
     assert [r.name for r in result.repos] == ["local"]
-    assert any("githost:nekdo/projekt" in w and "nejde stáhnout" in w for w in result.warnings)
-    # problémy hostingu jsou pohromadě pro obrazovku Hostingy (ne jen počet varování)
+    assert any(
+        "githost:someone/project" in w and "cannot be downloaded" in w for w in result.warnings
+    )
+    # hosting problems are gathered for the Hostings screen (not just a warning count)
     issues = result.hosting_issues["githost"]
-    assert any("nejde stáhnout" in i and "nekdo/projekt" in i for i in issues)
-    assert any("scan_max_mb" in i and "nekdo/huge" in i for i in issues)
-    assert any("hosting repo nezná" in i and "nekdo/local" in i for i in issues)
+    assert any("cannot be downloaded" in i and "someone/project" in i for i in issues)
+    assert any("scan_max_mb" in i and "someone/huge" in i for i in issues)
+    assert any("hosting does not know the repo" in i and "someone/local" in i for i in issues)
 
 
 @respx.mock
 async def test_forbidden_reason_reaches_hosting_issues(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allow_file: None
 ) -> None:
-    respx.get(f"{API}/repos/nekdo/local").respond(
-        403, json={"message": "The 'nekdo' organization forbids access via a fine-grained token"}
+    respx.get(f"{API}/repos/someone/local").respond(
+        403, json={"message": "The 'someone' organization forbids access via a fine-grained token"}
     )
     cfg, _, _ = setup(tmp_path, monkeypatch)
     result, _ = await scan(cfg)
-    (issue,) = [i for i in result.hosting_issues["githost"] if "nekdo/local" in i]
-    assert "token přístup" in issue and "forbids access" in issue and "1 rep" in issue
+    (issue,) = [i for i in result.hosting_issues["githost"] if "someone/local" in i]
+    assert "has no access" in issue and "forbids access" in issue and "1 repo (" in issue
 
 
 def test_mirror_paths_stay_inside_cache(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
-        mirrors.mirror_path("githost", "../ven")
+        mirrors.mirror_path("githost", "../out")
     assert mirrors.identify(mirrors.mirror_path("githost", "a/b")) == ("githost", "a/b")
     assert mirrors.identify(tmp_path / "x") is None
     outside = tmp_path / "keep"
@@ -226,7 +228,7 @@ async def test_tui_refuses_writes_to_hosting_only_repo(tmp_path: Path) -> None:
         app.open_publish(repo.path)
         await pilot.pause()
         assert len(app.screen_stack) == screens
-        assert any("jen na hostingu" in str(n.message) for n in notes(app))
+        assert any("exists only on the hosting" in str(n.message) for n in notes(app))
 
 
 async def test_tui_shows_hosting_issues(tmp_path: Path) -> None:
@@ -234,15 +236,17 @@ async def test_tui_shows_hosting_issues(tmp_path: Path) -> None:
     from tests.tui_helpers import screen_text
 
     app = make_app(tmp_path)
-    app.result.hosting_issues = {"github": ["k repu nemá token přístup (hosting: X) – 3 rep (a/b)"]}
+    app.result.hosting_issues = {
+        "github": ["the token has no access to the repo (hosting: X) – 3 repos (a/b)"]
+    }
     async with app.run_test(size=(140, 40)) as pilot:
         await pilot.pause()
         header = screen_text(app)
-        # lišta ukáže samotný problém, ne jen název hostingu a klávesu
-        assert "⚠ GitHub:" in header and "k repu nemá token přístup" in header
-        assert "(Hostingy," not in header
+        # the bar shows the problem itself, not just the hosting name and the key
+        assert "⚠ GitHub:" in header and "the token has no access to the repo" in header
+        assert "(Hostings," not in header
         app.push_screen(ForgesScreen())
         await pilot.pause()
         text = screen_text(app)
-        assert "1 problém při skenu" in text
-        assert "Problémy z posledního skenu" in text and "nemá token přístup" in text
+        assert "1 problem during the scan" in text
+        assert "Problems from the last scan" in text and "has no access" in text

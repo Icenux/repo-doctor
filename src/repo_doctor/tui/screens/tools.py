@@ -1,8 +1,8 @@
-"""Nástroje: volitelné programy (gitleaks, schránka, prohlížeč, upozornění) a klíčenka.
+"""Tools: optional programs (gitleaks, clipboard, browser, notifications) and the keyring.
 
-Ukáže stav a původ (systém / stažený repo-doctorem), doinstaluje chybějící, aktualizuje
-stažené binárky na připnutou verzi a stažené odebere. Systémové balíčky spravuje správce
-balíčků – repo-doctor je jen nainstaluje (viditelně přes sudo), neodinstalovává.
+Shows the state and origin (system / downloaded by repo-doctor), installs missing ones, updates
+downloaded binaries to the pinned version and removes downloaded ones. System packages are managed by the
+package manager – repo-doctor only installs them (visibly via sudo), it does not uninstall them.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from textual.app import ComposeResult, SuspendNotSupported
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
-from repo_doctor.i18n import _
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import BaseScreen, deliver, notify_from_thread
 from repo_doctor.tui.screens.dialogs import ConfirmDialog
@@ -46,7 +45,7 @@ class ToolsScreen(BaseScreen):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Vertical(classes="page panel") as page:
-            page.border_title = _(" nástroje ")
+            page.border_title = " tools "
             yield Static(id="tools-note", classes="page-header")
             yield DataTable(id="tools", cursor_type="row")
             yield Static(id="tools-keyring", classes="page-header")
@@ -63,15 +62,12 @@ class ToolsScreen(BaseScreen):
         p = self.rd.palette
         self.query_one("#tools-note", Static).update(
             Text(
-                _(
-                    "Volitelné – repo-doctor funguje i bez nich, s nimi umí víc. "
-                    "Systémové balíčky odinstaluješ správcem balíčků."
-                ),
+                "Optional – repo-doctor works without them, with them it can do more. Uninstall system packages with the package manager.",
                 style=Style(color=p.muted),
             )
         )
         table = self.query_one(DataTable)
-        table.add_columns("", _("nástroj"), _("k čemu"), _("původ"), _("cesta"))
+        table.add_columns("", "tool", "purpose", "source", "path")
         table.focus()
         self.refresh_tools()
 
@@ -111,11 +107,11 @@ class ToolsScreen(BaseScreen):
         ok, detail = keyring
         self.query_one("#tools-keyring", Static).update(
             Text(
-                _("{v} klíčenka · {detail}").format(v="✓" if ok else "✗", detail=detail)
+                "{v} keyring · {detail}".format(v="✓" if ok else "✗", detail=detail)
                 + (
                     ""
                     if ok
-                    else _("\nKlíčenka se neinstaluje – Secret Service musí běžet v relaci.")
+                    else "\nThe keyring is not installed by repo-doctor – Secret Service must run in your session."
                 ),
                 style=Style(color=p.ok if ok else p.muted),
             )
@@ -133,7 +129,7 @@ class ToolsScreen(BaseScreen):
         if st is None:
             return
         if st.installed:
-            self.notify(_("{id} už je nainstalovaný.").format(id=st.tool.id), severity="warning")
+            self.notify(f"{st.tool.id} is already installed.", severity="warning")
             return
         self.prepare_install(st.tool)
 
@@ -145,18 +141,20 @@ class ToolsScreen(BaseScreen):
         backend = self.rd.tools_backend
         missing = [only] if only is not None else backend.missing()
         if not missing:
-            notify_from_thread(self, _("Všechny volitelné nástroje jsou nainstalované."))
+            notify_from_thread(self, "All optional tools are installed.")
             return
         plan = backend.plan(missing, backend.detect_manager())
-        deliver(self, self._confirm, plan, _("Nainstalovat nástroje"), _("Nainstalovat"))
+        deliver(self, self._confirm, plan, "Install tools", "Install")
 
     def action_tools_update(self) -> None:
         backend = self.rd.tools_backend
         outdated = backend.outdated()
         if not outdated:
-            self.notify(_("Stažené nástroje jsou aktuální. Systémové aktualizuje správce balíčků."))
+            self.notify(
+                "Downloaded tools are up to date. System ones are updated by the package manager."
+            )
             return
-        self._confirm(backend.update_plan(outdated), _("Aktualizovat nástroje"), _("Aktualizovat"))
+        self._confirm(backend.update_plan(outdated), "Update tools", "Update")
 
     def _confirm(self, plan: Any, title: str, label: str) -> None:
         lines = self.rd.tools_backend.describe(plan)
@@ -166,10 +164,7 @@ class ToolsScreen(BaseScreen):
         body = Text("\n" + "\n".join(lines) + "\n")
         if plan.command:
             body.append(
-                _(
-                    "\nTUI se na chvíli pozastaví a správce balíčků se v terminálu zeptá "
-                    "na heslo (sudo) a potvrzení.\n"
-                )
+                "\nThe TUI pauses for a moment and the package manager asks for your password (sudo) and confirmation in the terminal.\n"
             )
 
         def done(ok: bool | None) -> None:
@@ -194,9 +189,7 @@ class ToolsScreen(BaseScreen):
                 return
             notify_from_thread(
                 self,
-                _("{name} {version} nainstalován do {path}.").format(
-                    name=d.name, version=d.version, path=path
-                ),
+                f"{d.name} {d.version} installed to {path}.",
             )
         deliver(self, self._run_command, plan)
 
@@ -208,12 +201,12 @@ class ToolsScreen(BaseScreen):
                     print(f"\n$ {' '.join(plan.command)}", flush=True)
                     code = backend.run_command(plan)
                     with contextlib.suppress(EOFError, OSError):
-                        input(_("\nStiskni Enter pro návrat do repo-doctoru…"))
+                        input("\nPress Enter to return to repo-doctor…")
             except backend.ToolsError as err:
                 self.notify(str(err), severity="error", timeout=15)
             except SuspendNotSupported:
                 self.notify(
-                    _("Terminál nejde pozastavit – spusť ručně: {join}").format(
+                    "The terminal cannot be suspended – run manually: {join}".format(
                         join=" ".join(plan.command)
                     ),
                     severity="warning",
@@ -221,35 +214,35 @@ class ToolsScreen(BaseScreen):
                 )
             else:
                 if code == 0:
-                    self.notify(_("Nástroje jsou nainstalované."))
+                    self.notify("The tools are installed.")
                 else:
                     self.notify(
-                        _("Správce balíčků skončil s kódem {code}.").format(code=code),
+                        f"The package manager exited with code {code}.",
                         severity="error",
                         timeout=15,
                     )
         self.refresh_tools()
 
-    # ------------------------------------------------------------------ odebrání
+    # ------------------------------------------------------------------ removal
     def action_tools_remove(self) -> None:
         st = self._selected()
         if st is None:
             return
         if not st.installed:
-            self.notify(_("{id} není nainstalovaný.").format(id=st.tool.id), severity="warning")
+            self.notify(f"{st.tool.id} is not installed.", severity="warning")
             return
         if not st.downloaded:
             self.notify(
-                _("{id} je ze systému – odinstaluj ho správcem balíčků.").format(id=st.tool.id),
+                f"{st.tool.id} comes from the system – uninstall it with the package manager.",
                 severity="warning",
             )
             return
         body = Text(
-            _("\nSmazat {id} ({home_path})?\n").format(
+            "\nDelete {id} ({home_path})?\n".format(
                 id=st.tool.id, home_path=home_path(st.path or "")
             )
         )
-        body.append(_("Kontroly, které ho používají, pak poběží bez něj.\n"))
+        body.append("Checks that use it will then run without it.\n")
 
         def done(ok: bool | None) -> None:
             if not ok:
@@ -260,9 +253,9 @@ class ToolsScreen(BaseScreen):
             except backend.ToolsError as err:
                 self.notify(str(err), severity="error", timeout=15)
             else:
-                self.notify(_("{id} odebrán.").format(id=st.tool.id))
+                self.notify(f"{st.tool.id} removed.")
             self.refresh_tools()
 
         self.app.push_screen(
-            ConfirmDialog(_("Odebrat nástroj"), body, confirm_label=_("Odebrat"), danger=True), done
+            ConfirmDialog("Remove tool", body, confirm_label="Remove", danger=True), done
         )

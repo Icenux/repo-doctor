@@ -18,12 +18,12 @@ from repo_doctor.tui.app import RepoDoctorApp
 from tests.sample import NOW, sample_result
 
 CONFIG = """\
-# testovací konfigurace
+# test configuration
 [[roots]]
-path = "~/projekty"
+path = "~/projects"
 
 [[roots]]
-path = "~/git-archiv"
+path = "~/git-archive"
 
 [[roots]]
 path = "~/sandbox"
@@ -41,7 +41,7 @@ url = "https://git.example.ts.net:3000"
 
 
 class FakeTools:
-    """Náhrada `repo_doctor.tools` pro TUI: deterministický stav, nic nespouští ani nestahuje."""
+    """Stand-in for `repo_doctor.tools` in the TUI: deterministic state, runs and downloads nothing."""
 
     ToolsError = tools.ToolsError
 
@@ -50,7 +50,7 @@ class FakeTools:
         *,
         missing: tuple[str, ...] = (),
         manager: str | None = "apt",
-        downloaded: dict[str, str | None] | None = None,  # id → verze stažené binárky
+        downloaded: dict[str, str | None] | None = None,  # id → version of the downloaded binary
     ) -> None:
         self.missing_ids = set(missing)
         self.manager = manager
@@ -86,7 +86,9 @@ class FakeTools:
 
     def remove_download(self, tool: tools.Tool) -> Path:
         if tool.id not in self.downloaded:
-            raise tools.ToolsError(f"{tool.id} není stažený – odinstaluj ho správcem balíčků.")
+            raise tools.ToolsError(
+                f"{tool.id} was not downloaded by repo-doctor – uninstall it with the package manager."
+            )
         del self.downloaded[tool.id]
         self.missing_ids.add(tool.id)
         self.removed.append(tool.id)
@@ -98,7 +100,7 @@ class FakeTools:
     def detect_manager(self) -> tools.PackageManager | None:
         if self.manager is None:
             return None
-        has = self.manager != "apt"  # „apt“ = Debian 12 bez gitleaks v repozitáři
+        has = self.manager != "apt"  # "apt" = Debian 12 without gitleaks in the repository
         return tools.PackageManager(
             self.manager,  # type: ignore[arg-type]
             runner=lambda _cmd: subprocess.CompletedProcess([], 0 if has else 1, "", ""),
@@ -120,9 +122,9 @@ class FakeTools:
 
 
 def notes(app: RepoDoctorApp) -> list[Any]:
-    """Všechny hlášky aplikace: stavový řádek (#214) i vyskakovací (chyby, dlouhé texty)."""
+    """All app messages: the status line (#214) and pop-ups (errors, long texts)."""
     shown = {m.text for m in app.status_log}
-    # dlouhá hláška jde do stavového řádku i do vyskakovací – počítá se jednou
+    # a long message goes to both the status line and a pop-up – it counts once
     return [*app.status_log, *(n for n in app._notifications if n.message not in shown)]
 
 
@@ -149,7 +151,7 @@ def make_app(
 
 
 class FakeScanner:
-    """Scanner, který vydává předpřipravené výsledky postupně (pro test průběžného plnění)."""
+    """Scanner that emits prepared results one by one (for testing progressive filling)."""
 
     def __init__(
         self,
@@ -161,7 +163,9 @@ class FakeScanner:
         self.repos = repos
         self.on_event = on_event
         self.delay = delay
-        self.hold = hold  # sken stojí před prvním hotovým repem, dokud test událost nenastaví
+        self.hold = (
+            hold  # the scan waits before the first finished repo until the test sets the event
+        )
         self.cancelled = False
 
     def cancel(self) -> None:
@@ -203,7 +207,7 @@ def fake_factory(
 
 
 def screen_text(app: RepoDoctorApp) -> str:
-    """Viditelný text obrazovky (z SVG screenshotu, bez značek)."""
+    """Visible screen text (from the SVG screenshot, without markup)."""
     svg = app.export_screenshot()
     parts = re.findall(r"<text[^>]*>(.*?)</text>", svg, flags=re.DOTALL)
     return html.unescape("\n".join(parts)).replace("\xa0", " ")
@@ -212,19 +216,19 @@ def screen_text(app: RepoDoctorApp) -> str:
 async def wait_until(
     pilot: Any, condition: Callable[[], object], what: str, timeout: float = 30.0
 ) -> None:
-    """Čeká na stav aplikace, ne na pevný čas (#277): pod zátěží stroje se pevná pauza nemusí stihnout.
+    """Waits for an app state, not a fixed time (#277): under machine load a fixed pause may not be enough.
 
-    Mezi pokusy nechá aplikaci zpracovat zprávy; po `timeout` sekundách selže se jménem stavu."""
+    Between attempts it lets the app process messages; after `timeout` seconds it fails with the state's name."""
     deadline = time.monotonic() + timeout
     while not condition():
         if time.monotonic() > deadline:
-            raise AssertionError(f"nedočkal jsem se: {what}")
+            raise AssertionError(f"timed out waiting for: {what}")
         await pilot.pause(0.02)
 
 
 async def settle(app: RepoDoctorApp, pilot: Any) -> None:
-    """Počká, až doběhnou všichni pracovníci – i ti, které spustil teprve jiný pracovník nebo
-    zpráva zpracovaná během čekání (`wait_for_complete` bere jen ty, kteří už existují, #277)."""
+    """Waits until all workers finish – including those started only by another worker or by
+    a message handled while waiting (`wait_for_complete` only takes those that already exist, #277)."""
     await pilot.pause(0.3)
-    await wait_until(pilot, lambda: all(w.is_finished for w in app.workers), "pracovníci doběhli")
+    await wait_until(pilot, lambda: all(w.is_finished for w in app.workers), "workers finished")
     await pilot.pause()

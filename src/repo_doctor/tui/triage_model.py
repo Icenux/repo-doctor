@@ -1,4 +1,4 @@
-"""Čistá logika Dashboardu: filtry, řazení a seskupení (bez závislosti na Textualu)."""
+"""Pure Dashboard logic: filters, sorting and grouping (no dependency on Textual)."""
 
 from __future__ import annotations
 
@@ -7,24 +7,23 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from repo_doctor.checks.duplicates import remote_key
-from repo_doctor.i18n import _
 from repo_doctor.models import Category, RepoResult, ScanResult, Severity
 from repo_doctor.scoring import Band, band, sort_score
 from repo_doctor.tui.util import git_state
 
 SORT_COLUMNS: tuple[str, ...] = ("score", "name", "high", "medium", "low", "git", "forge", "pulse")
 SORT_LABELS = {
-    "score": _("skóre"),
-    "name": _("název"),
+    "score": "score",
+    "name": "name",
     "high": "▲",
     "medium": "◆",
     "low": "●",
     "git": "git",
     "forge": "hosting",
-    "pulse": _("aktivita"),
+    "pulse": "activity",
 }
 GroupBy = Literal["triage", "root", "forge", "remote"]
-GROUP_LABELS = {"triage": _("triáž"), "root": _("složka"), "forge": "hosting", "remote": "remote"}
+GROUP_LABELS = {"triage": "triage", "root": "folder", "forge": "hosting", "remote": "remote"}
 
 
 @dataclass
@@ -33,7 +32,7 @@ class Filters:
     problems_only: bool = False
     category: Category | None = None
     root: str | None = None
-    forge: str | None = None  # "-" = bez remote
+    forge: str | None = None  # "-" = no remote
     query: str = ""
 
     def active(self) -> bool:
@@ -54,7 +53,7 @@ class Group:
     repos: list[RepoResult]
     note: str = ""
     band: Band | None = None
-    ignored: bool = False  # skupina ignorovaných rep (#299): šedě
+    ignored: bool = False  # group of ignored repos (#299): greyed out
 
 
 IGNORED_KEY = "ignored"
@@ -76,7 +75,7 @@ def forge_key(repo: RepoResult) -> str:
 def matches(repo: RepoResult, f: Filters) -> bool:
     if f.problems_only and not repo.findings:
         return False
-    # závažnost jako u skupin: HIGH odhad je MED (#252, #285), filtr HIGH = skupina HIGH
+    # severity as for groups: a HIGH guess is MED (#252, #285), filter HIGH = group HIGH
     if f.min_severity and not any(
         x.band_severity.rank >= f.min_severity.rank for x in repo.findings
     ):
@@ -101,7 +100,7 @@ def matches(repo: RepoResult, f: Filters) -> bool:
 
 def sort_key(repo: RepoResult, column: str) -> tuple[object, ...]:
     c = repo.counts()
-    score = sort_score(repo.score)  # repo bez skóre až na konec
+    score = sort_score(repo.score)  # repo without a score goes last
     keys: dict[str, object] = {
         "score": score,
         "name": repo.name.lower(),
@@ -110,10 +109,10 @@ def sort_key(repo: RepoResult, column: str) -> tuple[object, ...]:
         "low": -c[Severity.LOW],
         "git": git_state(repo),
         "forge": forge_key(repo),
-        # nejčerstvější commit nahoře, repo bez commitu na konec
+        # newest commit on top, repo without commits last
         "pulse": -repo.state.last_commit.timestamp() if repo.state.last_commit else float("inf"),
     }
-    # při shodném skóre je výš repo s vážnějšími nálezy
+    # with an equal score the repo with more serious findings is higher
     return (
         keys[column],
         score,
@@ -130,8 +129,8 @@ def build_groups(
     forge_labels: Mapping[str, str] | None = None,
     ignored: Collection[str] = (),
 ) -> list[Group]:
-    """Skupiny Dashboardu. Ignorovaná repa (`ignored`, cesty) jsou v triáži ve vlastní skupině
-    pod BEZ NÁLEZŮ (#299); v ostatních seskupeních zůstávají na svém místě (jen šedě)."""
+    """Dashboard groups. Ignored repos (`ignored`, paths) are in their own group in triage
+    below NO FINDINGS (#299); in the other groupings they stay in place (only greyed out)."""
     repos = [r for r in result.repos if matches(r, state.filters)]
     repos.sort(key=lambda r: sort_key(r, state.sort), reverse=state.reverse)
     groups: dict[str, Group] = {}
@@ -140,16 +139,16 @@ def build_groups(
             groups[b.value] = Group(b.value, b.label, [], "", b)
             if b is Band.NONE:
                 groups[IGNORED_KEY] = Group(
-                    IGNORED_KEY, _("IGNOROVANÁ"), [], _("jen vzhled, skenují se dál"), ignored=True
+                    IGNORED_KEY, "IGNORED", [], "display only, still scanned", ignored=True
                 )
         for r in repos:
             groups[IGNORED_KEY if r.path in ignored else band(r).value].repos.append(r)
         unchecked = groups[Band.UNCHECKED.value]
         if unchecked.repos:
             unchecked.note = (
-                _("cizí vlastník – viz nález")
+                "foreign owner – see finding"
                 if all(r.untrusted_owner for r in unchecked.repos)
-                else _("důvod je na kartě repa")
+                else "the reason is on the repo card"
             )
         return [g for g in groups.values() if g.repos]
     for r in repos:
@@ -157,7 +156,7 @@ def build_groups(
             key = remote_key(r) or ("?" if r.remotes else "-")
         else:
             key = r.root if state.group_by == "root" else forge_key(r)
-        label = {"-": _("bez remote"), "?": _("neznámý remote")}.get(key, key)
+        label = {"-": "no remote", "?": "unknown remote"}.get(key, key)
         if state.group_by == "forge":
             label = (forge_labels or {}).get(key, label)
         groups.setdefault(

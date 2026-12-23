@@ -1,4 +1,4 @@
-"""Mezery v detekci tajemství a osobních údajů z nezávislé kontroly (#266)."""
+"""Gaps in secret and personal data detection found by an independent review (#266)."""
 
 from __future__ import annotations
 
@@ -25,8 +25,8 @@ H = "/" + "home"
 
 # ------------------------------------------------------------------ gitleaks
 def _gl_item(rule: str, secret: str, file: str, line: int, commit: str = "") -> dict[str, Any]:
-    """Položka reportu ve formátu gitleaks 8.30 (`--report-format json`), jak ji skutečně
-    vypíše: bez pole `Line`; `File` je bez `--no-git` relativní k repu, s ním absolutní."""
+    """A report item in the gitleaks 8.30 format (`--report-format json`) as it really
+    prints it: no `Line` field; `File` is relative to the repo without `--no-git`, absolute with it."""
     return {
         "RuleID": rule,
         "Description": "x",
@@ -105,8 +105,8 @@ def _vendor_repo(tmp_path: Path) -> tuple[RepoBuilder, dict[str, str]]:
 
 
 def _vendor_report(rb: RepoBuilder, v: dict[str, str]) -> list[dict[str, Any]]:
-    """Co skutečný gitleaks 8.30 v takovém repu najde (zjištěno spuštěním): nové vendory
-    nezná a `.npmrc`, Docker i Azure označí obecným `generic-api-key`."""
+    """What real gitleaks 8.30 finds in such a repo (found by running it): it does not know
+    the new vendors and labels `.npmrc`, Docker and Azure with the generic `generic-api-key`."""
     root = str(rb.path) + "/"
     return [
         _gl_item("generic-api-key", v["docker"], root + ".docker/config.json", 1),
@@ -125,20 +125,20 @@ def test_builtin_rules_apply_with_gitleaks(tmp_path: Path, monkeypatch: pytest.M
     builtin = run("secrets-tree", rb.path)
     kinds = {f.kind for f in builtin}
     assert {
-        "Discord token bota",
+        "Discord bot token",
         "Discord webhook",
-        "Mailgun API klíč",
+        "Mailgun API key",
         "PyPI token",
-        "Tailscale klíč",
-        "Telegram token bota",
+        "Tailscale key",
+        "Telegram bot token",
         "Slack token",
-        "Klíč servisního účtu Google Cloud",
-        "Přihlašovací údaj v .npmrc",
-        "Přihlašovací údaje k Docker registru",
-        "Azure klíč (storage / connection string)",
+        "Google Cloud service account key",
+        "Credential in .npmrc",
+        "Docker registry credentials",
+        "Azure key (storage / connection string)",
         "Hugging Face token",
     } <= kinds
-    assert "Obecné tajemství" not in kinds
+    assert "Generic secret" not in kinds
     assert len(builtin) == 14
     _fake_gitleaks(monkeypatch, _vendor_report(rb, values))
     with_gitleaks = run("secrets-tree", rb.path)
@@ -155,10 +155,10 @@ def test_gitleaks_adds_its_own_rules(tmp_path: Path, monkeypatch: pytest.MonkeyP
         monkeypatch,
         [
             _gl_item("github-pat", token, root + "a.py", 1),
-            _gl_item("shopify-access-token", other, root + "a.py", 2),  # pravidlo jen gitleaksu
+            _gl_item("shopify-access-token", other, root + "a.py", 2),  # a rule only gitleaks has
             _gl_item(
                 "stripe-access-token", other[:30], root + "a.py", 1
-            ),  # jiný formát, stejný řádek
+            ),  # another format, same line
         ],
     )
     found = run("secrets-tree", rb.path)
@@ -198,7 +198,7 @@ def test_gitleaks_history_honours_allow_on_committed_line(
     allowed, leaked = fx.fake_github_token(41), fx.fake_github_token(42)
     rb.write("b.py", f't = "{allowed}"  # repo-doctor:allow\nk = "{leaked}"\n').commit()
     sha = rb.head()
-    rb.write("b.py", "x = 1\n").commit()  # v pracovním stromu už řádek není
+    rb.write("b.py", "x = 1\n").commit()  # the line is no longer in the working tree
     report = [
         _gl_item("github-pat", allowed, "b.py", 1, sha),
         _gl_item("github-pat", leaked, "b.py", 2, sha),
@@ -218,7 +218,7 @@ def test_gitleaks_history_keeps_finding_when_line_unreadable(
     token = fx.fake_github_token(43)
     _fake_gitleaks(monkeypatch, [_gl_item("github-pat", token, "gone.py", 3, "0" * 40)])
     (m,) = secrets_scan.run_gitleaks(rb.path, history=True, timeout=10)
-    assert m.line == 3  # nejde ověřit značku → nález zůstává
+    assert m.line == 3  # the marker cannot be checked → the finding stays
 
 
 def test_gitleaks_history_parity_with_builtin(
@@ -236,12 +236,12 @@ def test_gitleaks_history_parity_with_builtin(
         return _shape(found)
 
     builtin = history()
-    assert {k[1] for k in builtin} == {"PyPI token", "Přihlašovací údaj v .npmrc"}
+    assert {k[1] for k in builtin} == {"PyPI token", "Credential in .npmrc"}
     _fake_gitleaks(monkeypatch, [_gl_item("generic-api-key", npmrc, ".npmrc", 1, sha)])
     assert history() == builtin
 
 
-# ------------------------------------------------------------------ zjevné výmysly
+# ------------------------------------------------------------------ obvious fakes
 @pytest.mark.parametrize(
     "value",
     [
@@ -263,7 +263,7 @@ def test_obvious_fakes_of_vendor_rules(value: str) -> None:
         fx.fake_telegram_token(),
         fx.fake_hf_token(),
         fx.fake_github_token(),
-        "hunter2hunter2hunter2",  # lidské heslo smí být periodické
+        "hunter2hunter2hunter2",  # a human password may be periodic
     ],
 )
 def test_real_looking_values_are_not_fakes(value: str) -> None:
@@ -292,17 +292,17 @@ def test_azure_rule_is_linear() -> None:
     assert time.process_time() - start < cpu_budget(2.0)
 
 
-# ------------------------------------------------------------------ notebooky
+# ------------------------------------------------------------------ notebooks
 def test_notebook_finds_every_secret_in_outputs() -> None:
     tokens = [fx.fake_github_token(50 + i) for i in range(4)]
     nb = {
         "cells": [
             {
                 "cell_type": "code",
-                "source": [f't0 = "{tokens[0]}"'],  # bez `\n` na konci
+                "source": [f't0 = "{tokens[0]}"'],  # no `\n` at the end
                 "outputs": [
                     {"output_type": "stream", "text": [f"t1 {tokens[1]}"]},
-                    {"output_type": "error", "traceback": [f"t2 {tokens[2]}", "dalsi"]},
+                    {"output_type": "error", "traceback": [f"t2 {tokens[2]}", "more"]},
                     {"output_type": "execute_result", "data": {"text/plain": [f"'{tokens[3]}'"]}},
                 ],
             }
@@ -314,7 +314,7 @@ def test_notebook_finds_every_secret_in_outputs() -> None:
     assert found == {secrets_scan.fingerprint(t) for t in tokens}
 
 
-# ------------------------------------------------------------------ binárky
+# ------------------------------------------------------------------ binaries
 def test_binary_outside_archives_is_scanned(tmp_path: Path) -> None:
     token = fx.fake_github_token(60)
     rb = RepoBuilder.create(tmp_path / "r")
@@ -349,7 +349,7 @@ def test_binary_strings_are_linear() -> None:
     assert time.process_time() - start < cpu_budget(3.0)
 
 
-# ------------------------------------------------------------------ stash a nedosažitelné
+# ------------------------------------------------------------------ stash and unreachable
 def _history(rb: RepoBuilder) -> list[Finding]:
     return [f for f in run("secrets-history", rb.path) if f.check_id == "secrets-history"]
 
@@ -397,7 +397,7 @@ def test_unreachable_message_scanned_with_gitleaks(
     assert [f.data["source"] for f in _history(rb)] == ["message"]
 
 
-# ------------------------------------------------------------------ maskování URL
+# ------------------------------------------------------------------ URL masking
 @pytest.mark.parametrize(
     ("url", "expected"),
     [
@@ -447,70 +447,70 @@ def test_url_masking_is_linear() -> None:
         assert time.process_time() - start < cpu_budget(1.0)
 
 
-# ------------------------------------------------------------------ osobní údaje
+# ------------------------------------------------------------------ personal data
 def _terms(*terms: str) -> Config:
     return Config(my_terms=list(terms))
 
 
 def test_non_ascii_term_in_other_case_found_in_history(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
-    rb.write("a.txt", "Autor: ŽLUŤOUČKÝ KŮŇ\n").commit()
+    rb.write("a.txt", "Author: ØYSTEIN ÅSEN\n").commit()
     rb.remove("a.txt").commit()
-    found = run("personal-data", rb.path, config=_terms("žluťoučký"), visibility="private")
+    found = run("personal-data", rb.path, config=_terms("øystein"), visibility="private")
     assert [f.key for f in found] == ["term-history:0:a.txt"]
 
 
 def test_non_ascii_ere_has_both_cases() -> None:
-    assert personal._ere_term("Kůň") == "K(Ů|ů)(Ň|ň)"
+    assert personal._ere_term("Søå") == "S(Ø|ø)(Å|å)"
     assert personal._ere_term("a.b") == "a\\.b"
 
 
 def test_home_paths_of_users_with_same_initial_are_separate(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
-    rb.write("run.sh", f"cd {H}/nekdo/app\ncd {H}/novak/app\ncd {H}/nekdo/x\n").commit()
+    rb.write("run.sh", f"cd {H}/sam/app\ncd {H}/sara/app\ncd {H}/sam/x\n").commit()
     found = run("personal-data", rb.path, visibility="private")
-    assert sorted(f.key for f in found) == ["home:n***#2:run.sh", "home:n***:run.sh"]
+    assert sorted(f.key for f in found) == ["home:s***#2:run.sh", "home:s***:run.sh"]
     assert [f.location.line for f in sorted(found, key=lambda f: f.location.line or 0)] == [1, 2]
     for f in found:
-        assert "nekdo" not in f.message and "novak" not in f.message
+        assert "sam" not in f.message and "sara" not in f.message
 
 
 def test_own_home_in_history_has_clear_message(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HOME", f"{H}/nekdo")
+    monkeypatch.setenv("HOME", f"{H}/sam")
     rb = RepoBuilder.create(tmp_path / "r")
-    rb.write("run.sh", f"cd {H}/nekdo/app\n").commit()
+    rb.write("run.sh", f"cd {H}/sam/app\n").commit()
     rb.remove("run.sh").commit()
     (f,) = run("personal-data", rb.path, visibility="private")
     assert f.key == "term-history:home:run.sh"
-    assert "domovské složky" in f.message and "/***" not in f.message
-    assert "nekdo" not in f.message
+    assert "your home folder" in f.message and "/***" not in f.message
+    assert "sam" not in f.message
 
 
 def test_own_home_in_tree_not_reported_again_from_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HOME", f"{H}/nekdo")
+    monkeypatch.setenv("HOME", f"{H}/sam")
     rb = RepoBuilder.create(tmp_path / "r")
-    rb.write("run.sh", f"cd {H}/nekdo/app\n").commit()
+    rb.write("run.sh", f"cd {H}/sam/app\n").commit()
     assert [f.key for f in run("personal-data", rb.path, visibility="private")] == [
-        "home:n***:run.sh"
+        "home:s***:run.sh"
     ]
 
 
 def test_unknown_gitleaks_rule_on_builtin_line_is_kept() -> None:
-    """Neznámé pravidlo gitleaks na řádku s vestavěným nálezem může být jiné tajemství."""
+    """An unknown gitleaks rule on a line with a built-in finding may be another secret."""
     from repo_doctor.secrets_scan import SecretMatch, merge_gitleaks
 
     def match(rule: str, fingerprint: str) -> SecretMatch:
-        return SecretMatch(rule, "druh", "x…", fingerprint, "conf.txt", 3)
+        return SecretMatch(rule, "kind", "x…", fingerprint, "conf.txt", 3)
 
     builtin = [match("github-token", "fp-1")]
     extra = [
-        match("some-vendor-rule-gitleaks-knows", "fp-2"),  # neznámé pravidlo: zůstává
-        match("generic-api-key", "fp-3"),  # obecné na stejném řádku: vynechá se
-        match("whatever", "fp-1"),  # stejné tajemství: vynechá se
+        match("some-vendor-rule-gitleaks-knows", "fp-2"),  # unknown rule: kept
+        match("generic-api-key", "fp-3"),  # generic on the same line: dropped
+        match("whatever", "fp-1"),  # the same secret: dropped
     ]
     kept = merge_gitleaks(builtin, extra)
     assert [m.fingerprint for m in kept] == ["fp-2"]

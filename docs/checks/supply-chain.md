@@ -1,39 +1,39 @@
-# supply-chain – Rizika dodavatelského řetězce
+# supply-chain – Supply chain risks
 
-**Kategorie:** Bezpečnost · **Severity:** MED (`requirements` bez hashů LOW) · **Automatická oprava:** ne
+**Category:** Security · **Severity:** MED (`requirements` without hashes LOW) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Cesty, kudy se do projektu může dostat cizí kód při instalaci nebo sestavení. Soubory se jen čtou (text, JSON, TOML), nic se nespouští ani nestahuje. Prochází soubory do hloubky 3 mimo `fixtures/`, `testdata/`, `node_modules/` a `vendor/`. Za soubor požadavků pipu se bere `requirements*.txt` / `.in`, `*-requirements.txt`, `*_requirements.txt` i cokoli ve složce `requirements/` (`requirements/base.txt`).
+Ways foreign code can get into the project during installation or a build. Files are only read (text, JSON, TOML), nothing is run or downloaded. Files up to depth 3 are checked, outside `fixtures/`, `testdata/`, `node_modules/` and `vendor/`. A pip requirements file is `requirements*.txt` / `.in`, `*-requirements.txt`, `*_requirements.txt` and anything in a `requirements/` folder (`requirements/base.txt`).
 
 - **Dependency confusion:**
-  - `--extra-index-url` v `requirements*.txt` / `requirements*.in` a `extra-index-url` v `pip.conf` / `pip.ini` – pip vybírá z obou indexů vyšší verzi, takže stejnojmenný balíček na veřejném PyPI přebije privátní.
-  - `index-strategy = "unsafe-…"` u uv v `pyproject.toml`.
-  - neskopované balíčky (`interni`, ne `@firma/interni`) z privátního registru nastaveného v `.npmrc` – stejný název na veřejném npm může instalaci převzít.
-- **Podvržený lockfile:**
-  - `resolved` v `package-lock.json`, `npm-shrinkwrap.json` nebo `yarn.lock` vede na server, který není oficiální registr (`registry.npmjs.org`, `registry.yarnpkg.com`) ani registr z `.npmrc` / `.yarnrc(.yml)` / `bunfig.toml`;
-  - balíček v `package-lock.json` (verze 2 a 3 v `packages`, verze 1 ve stromu `dependencies`) nebo v `yarn.lock` bez `integrity` – obsah se při instalaci neověří. Starší `yarn.lock` s kontrolním součtem jen v URL (`…tgz#<sha1>`) se nehlásí, yarn ho ověřuje;
-  - `uv.lock` s indexem, který `pyproject.toml` neuvádí.
+  - `--extra-index-url` in `requirements*.txt` / `requirements*.in` and `extra-index-url` in `pip.conf` / `pip.ini` – pip picks the higher version from both indexes, so a package with the same name on the public PyPI wins over the private one.
+  - `index-strategy = "unsafe-…"` for uv in `pyproject.toml`.
+  - unscoped packages (`internal`, not `@company/internal`) from a private registry configured in `.npmrc` – the same name on the public npm can take over the installation.
+- **Tampered lockfile:**
+  - `resolved` in `package-lock.json`, `npm-shrinkwrap.json` or `yarn.lock` points to a server that is neither the official registry (`registry.npmjs.org`, `registry.yarnpkg.com`) nor a registry from `.npmrc` / `.yarnrc(.yml)` / `bunfig.toml`;
+  - a package in `package-lock.json` (versions 2 and 3 in `packages`, version 1 in the `dependencies` tree) or in `yarn.lock` without `integrity` – its content is not verified on install. An older `yarn.lock` with the checksum only in the URL (`…tgz#<sha1>`) is not reported, yarn verifies it;
+  - `uv.lock` with an index that `pyproject.toml` does not list.
 
-  Závislosti z gitu (`git+…`, tarbally z GitHubu, GitLabu a Bitbucketu) a lokální cesty se tu nehodnotí, hlídá je `deps-unpinned`.
-- **Registr přes `http://`** – v `requirements`, `pip.conf`, `pyproject.toml` (`url = "http://…"`), `.npmrc`, `.yarnrc.yml`, `uv.lock` i v `resolved` lockfilu. `localhost` a `127.0.0.1` (lokální registr) se nehlásí.
-- **`requirements*.txt` bez hashů** – soubor připíná verze (`==`), ale nikde nemá `--hash` – LOW.
-- **Commitnutá spustitelná binárka** – `.jar`, `.war`, `.so`, `.dll`, `.exe`, `.dylib`, `.msi`. Gradle a Maven wrapper (`gradle/wrapper/gradle-wrapper.jar`, `.mvn/wrapper/maven-wrapper.jar`, v kořeni i v podsložce monorepa, vždy jen na tomto místě a jen když je ve stejné složce v gitu i jeho nastavení `gradle-wrapper.properties`, resp. `maven-wrapper.properties`, které generátor zapisuje vedle jaru – `libs/gradle-wrapper.jar` nebo jar bez nastavení vedle se hlásí, i v kořeni) a soubory ve složkách s testovacími daty (`test`, `tests`, `fixtures`, `testdata`, `examples` …) se nehlásí.
-- **`curl … | sh` při sestavení** – v receptech `Makefile` / `*.mk` (i rozdělených zpětným lomítkem na víc řádků) a ve `scripts` v `package.json`; počítají se i `sh -c "$(curl …)"`, `bash <(curl …)` a `curl … | python3 -`. Ve workflow CI to hlásí `ci-security`, v Dockerfile `docker-hygiene`, ve skriptech `*.sh` `shell-risks`.
+  Dependencies from git (`git+…`, tarballs from GitHub, GitLab and Bitbucket) and local paths are not assessed here, `deps-unpinned` covers them.
+- **Registry over `http://`** – in `requirements`, `pip.conf`, `pyproject.toml` (`url = "http://…"`), `.npmrc`, `.yarnrc.yml`, `uv.lock` and in a lockfile's `resolved`. `localhost` and `127.0.0.1` (a local registry) are not reported.
+- **`requirements*.txt` without hashes** – the file pins versions (`==`) but has no `--hash` anywhere – LOW.
+- **Committed executable binary** – `.jar`, `.war`, `.so`, `.dll`, `.exe`, `.dylib`, `.msi`. The Gradle and Maven wrappers (`gradle/wrapper/gradle-wrapper.jar`, `.mvn/wrapper/maven-wrapper.jar`, at the root or in a monorepo subfolder, but only at exactly that place and only when its settings file `gradle-wrapper.properties` or `maven-wrapper.properties`, which the generator writes next to the jar, is tracked in the same folder – `libs/gradle-wrapper.jar` or a jar without the settings next to it is reported, at the root too) and files in test data folders (`test`, `tests`, `fixtures`, `testdata`, `examples` …) are not reported.
+- **`curl … | sh` during a build** – in `Makefile` / `*.mk` recipes (also split over several lines with a backslash) and in `scripts` in `package.json`; `sh -c "$(curl …)"`, `bash <(curl …)` and `curl … | python3 -` count too. In CI workflows `ci-security` reports it, in Dockerfiles `docker-hygiene`, in `*.sh` scripts `shell-risks`.
 
-Škodlivé balíčky z OSV.dev (záznamy `MAL-…`) hlásí `deps-vulnerable`, vždy jako HIGH.
+Malicious packages from OSV.dev (`MAL-…` records) are reported by `deps-vulnerable`, always as HIGH.
 
-## Proč to vadí
+## Why it matters
 
-Útočník nemusí prolomit tvůj kód – stačí mu podstrčit balíček. Při dependency confusion nahraje na veřejný registr balíček se jménem tvého interního a vyšší verzí a instalace ho vezme sama. Úprava `resolved` v lockfilu v pull requestu je skoro neviditelná a bez `integrity` ani hashů se podvržený obsah nepozná. Přes `http://` může balíček podvrhnout kdokoli na cestě. Binárka v repu se nedá zkontrolovat a `curl | sh` spustí, co zrovna leží na serveru.
+An attacker does not have to break your code – slipping in a package is enough. With dependency confusion they publish a package with the name of your internal one and a higher version to the public registry, and the installation picks it up on its own. Changing `resolved` in a lockfile in a pull request is almost invisible, and without `integrity` or hashes tampered content goes unnoticed. Over `http://` anyone on the way can swap a package. A binary in the repo cannot be reviewed, and `curl | sh` runs whatever is on the server right now.
 
-## Postup
+## Steps
 
-1. **pip:** místo `--extra-index-url` používej jeden index, který zrcadlí i veřejné PyPI, nebo uv s výchozí strategií `first-index` a balíčky přiřazené indexu (`[tool.uv.sources] interni = { index = "firma" }`).
-2. **npm:** interní balíčky přejmenuj na skopované (`@firma/…`) a scope přiřaď registru v `.npmrc` (`@firma:registry=https://…`). Na veřejném npm si scope zaregistruj, aby ho nikdo nezabral.
-3. **Lockfile:** u nečekaného `resolved` lockfile smaž a vygeneruj znovu z oficiálního registru (`npm install`); v CI instaluj přes `npm ci`, které `integrity` ověřuje.
-4. **Hashe:** `pip-compile --generate-hashes` (nebo `uv pip compile --generate-hashes`) a instalace přes `pip install --require-hashes -r requirements.txt`.
-5. **http://:** přepni registr na `https://`.
-6. **Binárky:** stahuj je při sestavení z ověřeného zdroje s kontrolním součtem nebo je sestav ze zdrojů; nepatří-li do repa, smaž je z historie (`git filter-repo`).
-7. **Jar wrapperu:** repo-doctor jar Gradle wrapperu podle kontrolního součtu neověřuje – oficiální součty jsou jen na webu Gradle a s aplikací se nedodávají. Ověř ho ručně: `sha256sum gradle/wrapper/gradle-wrapper.jar` a porovnej se součtem pro svou verzi na stránce Gradle Distribution and Wrapper JAR Checksum Reference, nebo jar vygeneruj znovu z ověřené instalace Gradle (`gradle wrapper`). V CI to hlídá akce `gradle/actions/wrapper-validation`. U Maven wrapperu stáhni jar znovu (`mvn wrapper:wrapper`) a nastav `wrapperSha256Sum` v `maven-wrapper.properties`.
-8. **`curl | sh`:** stáhni skript do souboru, ověř `sha256sum -c` a teprve pak spusť, nebo použij balíček ze správce balíčků.
+1. **pip:** instead of `--extra-index-url` use a single index that also mirrors the public PyPI, or uv with the default `first-index` strategy and packages assigned to an index (`[tool.uv.sources] internal = { index = "company" }`).
+2. **npm:** rename internal packages to scoped ones (`@company/…`) and assign the scope to the registry in `.npmrc` (`@company:registry=https://…`). Register the scope on the public npm so nobody else can take it.
+3. **Lockfile:** for an unexpected `resolved`, delete the lockfile and generate it again from the official registry (`npm install`); in CI install with `npm ci`, which verifies `integrity`.
+4. **Hashes:** `pip-compile --generate-hashes` (or `uv pip compile --generate-hashes`) and install with `pip install --require-hashes -r requirements.txt`.
+5. **http://:** switch the registry to `https://`.
+6. **Binaries:** download them during the build from a verified source with a checksum or build them from source; if they do not belong in the repo, remove them from history (`git filter-repo`).
+7. **Wrapper jar:** repo-doctor does not verify the Gradle wrapper jar by checksum – the official checksums are only on the Gradle website and are not shipped with the app. Check it by hand: `sha256sum gradle/wrapper/gradle-wrapper.jar` and compare it with the checksum for your version on the Gradle Distribution and Wrapper JAR Checksum Reference page, or generate the jar again from a verified Gradle installation (`gradle wrapper`). In CI the `gradle/actions/wrapper-validation` action guards this. For the Maven wrapper download the jar again (`mvn wrapper:wrapper`) and set `wrapperSha256Sum` in `maven-wrapper.properties`.
+8. **`curl | sh`:** download the script to a file, check it with `sha256sum -c` and only then run it, or use a package from a package manager.

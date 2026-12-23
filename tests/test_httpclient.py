@@ -32,7 +32,7 @@ async def test_get_and_ttl_cache(tmp_path: Path) -> None:
         assert await c.get_json("/x") == {"a": 1}
         assert await c.get_json("/x") == {"a": 1}
     assert route.call_count == 1
-    # nový klient čte z disku
+    # a new client reads from disk
     async with HttpClient(base_url="https://api.test", cache=ResponseCache(tmp_path)) as c:
         assert await c.get_json("/x") == {"a": 1}
     assert route.call_count == 1

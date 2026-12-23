@@ -584,7 +584,7 @@
       "type": "object"
     },
     "RepoDetails": {
-      "description": "Popis repa pro kartu a reporty (offline z gitu; `forge_*` z API hostingu).",
+      "description": "Repo details for the card and reports (offline from git; `forge_*` from the hosting API).",
       "properties": {
         "languages": {
           "items": {

@@ -1,16 +1,16 @@
-# large-files – Velké soubory mimo Git LFS
+# large-files – Large files outside Git LFS
 
-**Kategorie:** Údržba · **Severity:** MED (binárky LOW) · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** MED (binaries LOW) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Hledá soubory nad `limits.large_file_mb` (výchozí 5 MB) a binárky nad `limits.binary_file_kb` (výchozí 1 MB) v aktuálním stromu i v historii (`git rev-list --objects --all` + `git cat-file --batch-check`). Soubory spravované Git LFS se nehlásí.
+Looks for files over `limits.large_file_mb` (default 5 MB) and binaries over `limits.binary_file_kb` (default 1 MB) in the current tree and in history (`git rev-list --objects --all` + `git cat-file --batch-check`). Files managed by Git LFS are not reported.
 
-## Proč to vadí
+## Why it matters
 
-Velké bloby zpomalují každý klon a fetch a z historie nezmizí smazáním.
+Large blobs slow down every clone and fetch, and deleting them does not remove them from history.
 
-## Postup
+## Steps
 
-1. Pro nové binárky použij Git LFS (`git lfs track "*.zip"`).
-2. Z historie je odstraníš `git filter-repo --strip-blobs-bigger-than 5M` (přepis historie – rozhodnutí je na tobě).
+1. Use Git LFS for new binaries (`git lfs track "*.zip"`).
+2. Remove them from history with `git filter-repo --strip-blobs-bigger-than 5M` (rewrites history – the decision is yours).

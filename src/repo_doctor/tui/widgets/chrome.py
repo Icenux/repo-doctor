@@ -1,7 +1,7 @@
-"""Společná kostra obrazovek (#214): horní lišta se záložkami a řádek s drobečky a postupem.
+"""Shared screen frame (#214): top bar with tabs and a line with breadcrumbs and progress.
 
-Obsah bere z obrazovky, na které je: `tab` (aktivní záložka), `crumbs()` (drobečky)
-a `chrome_right()` (vpravo postup repa, na Dashboardu „Co teď“).
+It takes the content from the screen it is on: `tab` (active tab), `crumbs()` (breadcrumbs)
+and `chrome_right()` (on the right the repo progress, on the Dashboard "What now").
 """
 
 from __future__ import annotations
@@ -13,42 +13,41 @@ from rich.style import Style
 from rich.text import Text
 from textual.widgets import Static
 
-from repo_doctor.czech import plural
-from repo_doctor.i18n import N_, _
 from repo_doctor.tui.progress import Step
+from repo_doctor.words import plural
 
 if TYPE_CHECKING:
     from repo_doctor.tui.app import RepoDoctorApp
 
-# (záložka, akce v keymap, název, krátký název) – pořadí podle návrhu, čísla se nemění
+# (tab, action in keymap, name, short name) – order per the design, the numbers do not change
 TABS: tuple[tuple[str, str, str, str], ...] = (
     ("dashboard", "screen_overview", "Dashboard", "Dash."),
-    ("folders", "screen_folders", N_("Složky"), N_("Složky")),
-    ("forges", "screen_forges", N_("Hostingy"), N_("Host.")),
-    ("remote", "screen_remote", N_("Vzdálená"), N_("Vzdál.")),
-    ("cleanup", "screen_cleanup", N_("Úklid"), N_("Úklid")),
+    ("folders", "screen_folders", "Folders", "Folders"),
+    ("forges", "screen_forges", "Hostings", "Host."),
+    ("remote", "screen_remote", "Remote", "Remote"),
+    ("cleanup", "screen_cleanup", "Cleanup", "Cleanup"),
     ("sync", "screen_sync", "Sync", "Sync"),
     ("export", "screen_export", "Export", "Exp."),
-    ("settings", "screen_settings", N_("Nastavení"), N_("Nast.")),
-    ("tools", "screen_tools", N_("Nástroje"), N_("Nástr.")),
+    ("settings", "screen_settings", "Settings", "Sett."),
+    ("tools", "screen_tools", "Tools", "Tools"),
 )
 
 
 def tab_label(tab: str) -> str:
-    return next((_(name) for t, _a, name, _s in TABS if t == tab), tab)
+    return next((name for t, _a, name, _s in TABS if t == tab), tab)
 
 
 def _tabs_text(app: RepoDoctorApp, active: str, width: int) -> Text:
-    """Záložky, které se vejdou: plné názvy → zkrácené → jen čísla (aktivní s názvem).
+    """Tabs that fit: full names → shortened → numbers only (the active one with its name).
 
-    Název aplikace v liště není (#285): místo dostanou záložky."""
+    The application name is not in the bar (#285): the tabs get the space."""
     return _tabs_fit(app, active, width)[0]
 
 
 def _tabs_fit(app: RepoDoctorApp, active: str, width: int) -> tuple[Text, bool]:
-    """Jako `_tabs_text`, navíc jestli jsou to plné názvy.
+    """Like `_tabs_text`, plus whether these are the full names.
 
-    Režim se nepozná z textu: anglicky má např. „Tools“ plný i zkrácený název stejný."""
+    The mode cannot be told from the text: e.g. "Tools" has the same full and short name."""
     p = app.palette
     modes = ("full", "short", "numbers")
     for mode in modes:
@@ -56,7 +55,7 @@ def _tabs_fit(app: RepoDoctorApp, active: str, width: int) -> tuple[Text, bool]:
         for tab, action, name, short in TABS:
             key = app.key(action)
             on = tab == active
-            label = _(name) if mode == "full" or on else _(short) if mode == "short" else ""
+            label = name if mode == "full" or on else short if mode == "short" else ""
             chunk = f" {key} {label} " if label else f" {key} "
             if on:
                 t.append(chunk, style=Style(color=p.background, bgcolor=p.accent, bold=True))
@@ -73,25 +72,23 @@ def _tabs_fit(app: RepoDoctorApp, active: str, width: int) -> tuple[Text, bool]:
 
 
 def connection_text(app: RepoDoctorApp, *, short: bool = False) -> Text:
-    """`● online · sken 10:46 · 2 hostingy`; `short` jen stav připojení."""
+    """`● online · scan 10:46 · 2 hostings`; `short` only the connection state."""
     p = app.palette
     t = Text()
     if app.offline:
         t.append("○ ", style=Style(color=p.muted))
-        t.append(_("offline"), style=Style(color=p.muted))
+        t.append("offline", style=Style(color=p.muted))
     else:
         t.append("● ", style=Style(color=p.ok))
-        t.append(_("online"), style=Style(color=p.ok))
+        t.append("online", style=Style(color=p.ok))
     if short:
         return t
     when = app.result.finished_at
     if when is not None:
-        t.append(
-            _(" · sken {time:%H:%M}").format(time=when.astimezone()), style=Style(color=p.muted)
-        )
+        t.append(f" · scan {when.astimezone():%H:%M}", style=Style(color=p.muted))
     n = len(app.config.forges)
     t.append(
-        f" · {n} {plural(n, _('hosting'), _('hostingy'), _('hostingů'))}",
+        f" · {n} {plural(n, 'hosting', 'hostings')}",
         style=Style(color=p.muted),
     )
     return t
@@ -109,8 +106,8 @@ def crumbs_text(app: RepoDoctorApp, crumbs: Sequence[str]) -> Text:
 
 
 def progress_text(app: RepoDoctorApp, steps: Sequence[Step], width: int) -> Text:
-    """`✓ sken ── ● léčba ── ○ push …`; když se nevejde, s kratšími oddělovači, a teprve
-    pak jen značky `✓ ● ○ ○ ○ ○` – popisky mají přednost, dokud se vejdou (#230)."""
+    """`✓ scan ── ● treatment ── ○ push …`; when it does not fit, with shorter separators, and only
+    then just the marks `✓ ● ○ ○ ○ ○` – labels take priority as long as they fit (#230)."""
     p = app.palette
     colors = {
         "done": p.ok,
@@ -137,7 +134,7 @@ def progress_text(app: RepoDoctorApp, steps: Sequence[Step], width: int) -> Text
 
 
 class TopBar(Static):
-    """Dva řádky nahoře: záložky se stavem připojení a drobečky s postupem repa."""
+    """Two lines at the top: tabs with the connection state and breadcrumbs with the repo progress."""
 
     DEFAULT_CSS = """
     TopBar { height: 2; dock: top; background: $background; padding: 0 1; }
@@ -154,11 +151,11 @@ class TopBar(Static):
             return
         app: RepoDoctorApp = self.app  # type: ignore[assignment]
         screen = self.screen
-        # před rozvržením je `size` nulová: obsah lišty je o odsazení (0 1) užší než okno,
-        # jinak by byl stav připojení o kus jinde než po rozvržení (#285)
+        # before layout `size` is zero: the bar content is narrower than the window by the padding (0 1),
+        # otherwise the connection state would be somewhere else than after layout (#285)
         width = max(20, (self.size.width or app.size.width - 2) - 2)
         active = getattr(screen, "tab", "")
-        # záložky mají přednost: když se plné nevejdou, zkrátí se nejdřív stav připojení
+        # tabs take priority: when the full ones do not fit, the connection state is shortened first
         for right in (connection_text(app), connection_text(app, short=True)):
             tabs, full = _tabs_fit(app, active, width - right.cell_len - 1)
             if full:
@@ -191,7 +188,7 @@ def _justify(left: Text, right: Text | None, width: int) -> Text:
 
 
 def now_text(app: RepoDoctorApp, width: int) -> Text | None:
-    """Řádek „Co teď“ na Dashboardu: co čeká na uživatele napříč repy (#214, #215)."""
+    """The "What now" line on the Dashboard: what waits for the user across repos (#214, #215)."""
     from repo_doctor.tui.next_step import now_counts, now_label, waiting
 
     p = app.palette
@@ -203,7 +200,7 @@ def now_text(app: RepoDoctorApp, width: int) -> Text | None:
     ]
     if not items:
         return None
-    t = Text(_("Co teď: "), style=Style(color=p.accent, bold=True))
+    t = Text("What now: ", style=Style(color=p.accent, bold=True))
     for i, (text, color) in enumerate(items):
         if i:
             t.append(" · ", style=Style(color=p.muted))

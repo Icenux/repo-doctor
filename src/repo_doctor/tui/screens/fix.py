@@ -1,4 +1,4 @@
-"""Léčba: výběr oprav (předpis), barevný náhled diffu a potvrzení."""
+"""Treatment: choosing fixes (the prescription), a coloured diff preview and confirmation."""
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from repo_doctor.checkdocs import left_steps
 from repo_doctor.checkdocs import load as load_doc
 from repo_doctor.checks.base import RepoContext
 from repo_doctor.config import ConfigError, effective_for_repo, load_repo_overrides
-from repo_doctor.czech import count
 from repo_doctor.fixes import (
     ApplyResult,
     Blocked,
@@ -34,7 +33,6 @@ from repo_doctor.fixes import (
     would_commit,
 )
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Patch, RepoResult, Severity, decode_blob
 from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.screens.base import (
@@ -48,6 +46,7 @@ from repo_doctor.tui.theme import Palette
 from repo_doctor.tui.widgets.chrome import TopBar
 from repo_doctor.tui.widgets.keybar import KeyBar
 from repo_doctor.tui.widgets.panel import split_title
+from repo_doctor.words import count
 
 if TYPE_CHECKING:
     from repo_doctor.tui.app import RepoDoctorApp, StatusMessage
@@ -77,17 +76,17 @@ def _head_files(git: Git, patches: list[Patch]) -> dict[str, str | None]:
     out: dict[str, str | None] = {}
     for path in {c.path for pt in patches for c in pt.changes if c.action != "untrack"}:
         blob = git.show_file("HEAD", path)
-        out[path] = decode_blob(blob)  # bajty mimo UTF-8 beze ztráty, jako léčba (#259)
+        out[path] = decode_blob(blob)  # bytes outside UTF-8 without loss, like treatment (#259)
     return out
 
 
 def commits_word(n: int) -> str:
-    return _("commit") if n == 1 else _("commity") if 1 < n < 5 else _("commitů")
+    return "commit" if n == 1 else "commits"
 
 
 def patch_files(patch: Patch) -> list[str]:
-    """Dotčené soubory opravy; u přestání verzovat „(jen z gitu)“, lokální úpravy v .git/."""
-    out = [c.path + (_(" (jen z gitu)") if c.action == "untrack" else "") for c in patch.changes]
+    """Files affected by a fix; for stop-tracking "(only from git)", local edits in .git/."""
+    out = [c.path + (" (from git only)" if c.action == "untrack" else "") for c in patch.changes]
     out += [f".git/{'config' if a.kind == 'git_config' else 'hooks/' + a.key}" for a in patch.local]
     return list(dict.fromkeys(out))
 
@@ -95,26 +94,28 @@ def patch_files(patch: Patch) -> list[str]:
 def files_text(files: list[str]) -> str:
     shown = " · ".join(files[:FILES_SHOWN])
     more = len(files) - FILES_SHOWN
-    return shown + (_(" · +{n} dalších").format(n=more) if more > 0 else "")
+    return shown + (f" · +{more} more" if more > 0 else "")
 
 
-INDENT = "\u00a0" * 4  # nezlomitelné mezery – OptionList běžné mezery na začátku řádku zahodí
+INDENT = (
+    "\u00a0" * 4
+)  # non-breaking spaces – OptionList drops ordinary spaces at the start of a line
 
 
 def wrapped(text: str, width: int, indent: str = INDENT) -> str:
-    """Zalomení bez ořezu (#217), pokračovací řádky odsazené jako první."""
+    """Wrapping without cutting (#217), continuation lines indented like the first one."""
     lines = textwrap.wrap(text, max(10, width - len(indent))) or [""]
     return "\n".join(indent + line for line in lines)
 
 
 class FixScreen(RepoChromeMixin, BaseScreen):
     help_context = "fix"
-    crumb_label = N_("Léčba")
+    crumb_label = "Treatment"
     BINDINGS = [
         *BaseScreen.BINDINGS,
         *[b for b in bindings("fix") if b.id != "confirm_fix"],
         Binding(
-            "enter", "confirm_fix", _("potvrdit"), key_display="⏎", priority=True, id="confirm_fix"
+            "enter", "confirm_fix", "confirm", key_display="⏎", priority=True, id="confirm_fix"
         ),
     ]
 
@@ -123,15 +124,15 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         self.path = path
         self.focus_check = focus_check
         self.patches: list[Patch] = []
-        self.blocked: list[Blocked] = []  # opravitelné nálezy, jejichž oprava nejde udělat
+        self.blocked: list[Blocked] = []  # fixable findings whose fix cannot be done
         self.branch = ""
         self.dirty = 0
         self.ready = False
         self.current: Patch | None = None
         self.selected: set[str] | None = None
-        self.rows: list[str] = []  # kontroly v předpisu, jedna položka na kontrolu (#217)
-        self.variant: dict[str, int] = {}  # zvolená varianta u kontrol s víc variantami
-        # obsah dotčených souborů v HEAD – předpověď počtu commitů (would_commit)
+        self.rows: list[str] = []  # checks in the prescription, one item per check (#217)
+        self.variant: dict[str, int] = {}  # chosen variant for checks with several variants
+        # content of the affected files in HEAD – predicting the number of commits (would_commit)
         self.head_files: dict[str, str | None] = {}
 
     @property
@@ -153,19 +154,19 @@ class FixScreen(RepoChromeMixin, BaseScreen):
                 yield Static(id="diff")
         yield KeyBar(
             [
-                ("confirm_fix", _("vytvořit větev")),
-                ("fix_publish", _("dotáhnout až k merge")),
-                ("toggle_fix", _("vybrat")),
-                ("select_all", _("vše / nic")),
-                ("j/k", _("pohyb")),
+                ("confirm_fix", "create branch"),
+                ("fix_publish", "carry through to merge"),
+                ("toggle_fix", "select"),
+                ("select_all", "all / none"),
+                ("j/k", "move"),
             ]
         )
 
     def on_mount(self) -> None:
         self.load_progress()
-        self.query_one("#rx-panel").border_title = _(" PŘEDPIS ")
-        self.query_one("#diff-panel").border_title = _(" NÁHLED ZMĚN ")
-        self._header(_("připravuji opravy…"))
+        self.query_one("#rx-panel").border_title = " PRESCRIPTION "
+        self.query_one("#diff-panel").border_title = " PREVIEW OF CHANGES "
+        self._header("preparing fixes…")
         self.prepare()
 
     def on_resize(self, event: Resize) -> None:
@@ -179,10 +180,10 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         repo = self.repo
         header = self.query_one("#fix-header", Static)
         n = len(self.patches)
-        right = count(n, _("opravitelný nález"), _("opravitelné nálezy"), _("opravitelných nálezů"))
+        right = count(n, "fixable finding", "fixable findings")
         split_title(
             header,
-            _("léčba · {v}").format(v=repo.name if repo else "?"),
+            "treatment · {v}".format(v=repo.name if repo else "?"),
             right if self.ready else "",
         )
         header.update(message)
@@ -205,7 +206,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
     def prepare(self) -> None:
         repo = self.repo
         if repo is None:
-            deliver(self, self._header, _("Repo už není ve výsledcích skenu."))
+            deliver(self, self._header, "The repo is no longer in the scan results.")
             return
         try:
             ctx = self._repo_context(repo)
@@ -218,7 +219,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
                 self,
                 self._header,
                 Text(
-                    _("Opravy nejde připravit: {err}").format(err=err),
+                    f"Cannot prepare the fixes: {err}",
                     style=Style(color=self.rd.palette.high),
                 ),
             )
@@ -235,34 +236,32 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         if not patches and self.blocked:
             self._header(
                 Text(
-                    _("Opravu teď nejde udělat – důvod je u nálezu v seznamu. Esc zpět."),
+                    "The fix cannot be made now – the reason is next to the finding in the list. Esc back.",
                     style=Style(color=p.med),
                 )
             )
         elif not patches:
             self._header(
                 Text(
-                    _("Žádné automaticky opravitelné nálezy. Esc zpět."), style=Style(color=p.muted)
+                    "No automatically fixable findings. Esc to go back.", style=Style(color=p.muted)
                 )
             )
         elif dirty:
             local = (
-                _(" Jen lokální úpravy (.git/) jde provést i tak.")
+                " Local-only changes (.git/) can be applied anyway."
                 if any(pt.local_only for pt in patches)
                 else ""
             )
             self._header(
                 Text(
-                    _(
-                        "Repo má necommitnuté změny (~{dirty}) – opravy souborů se nespustí, repo-doctor na ně nesahá. Commitni je nebo ulož do stashe.{local}"
-                    ).format(dirty=dirty, local=local),
+                    f"The repo has uncommitted changes (~{dirty}) – file fixes will not run, repo-doctor does not touch them. Commit them or stash them.{local}",
                     style=Style(color=p.med),
                 )
             )
         else:
             self._header(
                 Text(
-                    _("Vyber, co opravit. Změny vzniknou v nové větvi, nic se nepushne."),
+                    "Choose what to fix. Changes are made in a new branch, nothing is pushed.",
                     style=Style(color=p.text),
                 )
             )
@@ -270,7 +269,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         self.query_one("#rx", OptionList).focus()
 
     def _unmark_blocked(self) -> None:
-        """Nálezy s neproveditelnou opravou už nejsou „opravitelné“ (přehled, karta repa)."""
+        """Findings with an impossible fix are no longer "fixable" (overview, repo card)."""
         repo = self.repo
         ids = {b.check_id for b in self.blocked}
         if repo is None or not ids:
@@ -293,7 +292,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         return max(found, key=lambda s: s.rank) if found else None
 
     def _merged_with(self, patch: Patch) -> list[str]:
-        """Vybrané opravy, které mění stejný soubor – složí se do něj (#217)."""
+        """Selected fixes that change the same file – they are combined into it (#217)."""
         mine = {c.path for c in patch.changes if c.action != "untrack"}
         return [
             pt.check_id
@@ -303,7 +302,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         ]
 
     def _row(self, check_id: str, width: int, p: Palette) -> Text:
-        """Položka předpisu: zaškrtnutí a kontrola, co oprava udělá a poznámka (#217)."""
+        """Prescription item: checkbox and check, what the fix does and a note (#217)."""
         patch = self.patch_for(check_id)
         on_ = patch.key in (self.selected or set())
         t = Text("[x] " if on_ else "[ ] ", style=Style(color=p.ok if on_ else p.muted, bold=on_))
@@ -311,26 +310,24 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         if sev is not None:
             t.append(f"{sev.symbol} ", style=Style(color=p.severity(sev)))
         t.append(check_id, style=Style(color=p.text, bold=True))
-        t.append("\n" + wrapped(patch.summary or _(patch.title), width), style=Style(color=p.text))
+        t.append("\n" + wrapped(patch.summary or patch.title, width), style=Style(color=p.text))
         notes: list[str] = []
         files = patch_files(patch)
         if patch.changes:
-            notes.append(_("1 commit") + (" · " + files_text(files) if files else ""))
+            notes.append("1 commit" + (" · " + files_text(files) if files else ""))
         elif files:
-            notes.append(
-                _("jen lokálně, nic se necommituje · {files}").format(files=files_text(files))
-            )
+            notes.append(f"local only, nothing is committed · {files_text(files)}")
         merged = self._merged_with(patch) if on_ else []
         if merged:
             notes.append(
-                _("složí se s opravou {other} do jednoho souboru").format(other=", ".join(merged))
+                "merged with the fix {other} into one file".format(other=", ".join(merged))
             )
         options = self.variants(check_id)
         if len(options) > 1:
             idx = options.index(patch)
             nxt = options[(idx + 1) % len(options)]
             notes.append(
-                _("varianta {i} ze {n} · {key} přepne na „{other}“").format(
+                "variant {i} of {n} · {key} switches to “{other}”".format(
                     i=idx + 1, n=len(options), key=self.rd.key("fix_variant"), other=nxt.title
                 )
             )
@@ -340,18 +337,18 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         repo = self.repo
         mine = [f for f in (repo.findings if repo else []) if f.check_id == check_id]
         if doc and (steps := left_steps(doc, mine)):
-            left = _("ručně: {step}").format(step=steps[0].replace("`", ""))
+            left = "by hand: {step}".format(step=steps[0].replace("`", ""))
             t.append("\n" + wrapped(left, width), style=Style(color=p.med))
-        t.append("\n")  # mezera mezi položkami
+        t.append("\n")  # space between items
         return t
 
     def _render_list(self) -> None:
-        """Předpis: jedna položka na kontrolu, pod ní sekce „Nejde opravit automaticky“."""
+        """Prescription: one item per check, below it the section "Cannot be fixed automatically"."""
         p = self.rd.palette
         lst = self.query_one("#rx", OptionList)
         self.rows = list(dict.fromkeys(pt.check_id for pt in self.patches))
         if self.selected is None:
-            # na repu s necommitnutými změnami nic nepředvybíráme – oprava se stejně nespustí
+            # on a repo with uncommitted changes nothing is preselected – the fix would not run anyway
             self.selected = (
                 set()
                 if self.dirty
@@ -365,9 +362,9 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         for cid in self.rows:
             lst.add_option(Option(self._row(cid, width, p), id=cid))
         if self.blocked:
-            # za opravami, aby index v seznamu dál odpovídal self.rows
+            # after the fixes, so the index in the list still matches self.rows
             head = Text(
-                _("NEJDE OPRAVIT AUTOMATICKY · {n}").format(n=len(self.blocked)),
+                f"CANNOT BE FIXED AUTOMATICALLY · {len(self.blocked)}",
                 style=Style(color=p.accent, bold=True),
             )
             lst.add_option(Option(head, id="blocked-head", disabled=True))
@@ -394,18 +391,14 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         n = self.commit_count(self._chosen())
         keys: list[str | tuple[str, str]] = []
         if self.patches and (not self.dirty or any(pt.local_only for pt in self.patches)):
-            label = (
-                _("vytvořit větev ({n} {commits_word})").format(n=n, commits_word=commits_word(n))
-                if n
-                else _("provést vybrané")
-            )
+            label = f"create branch ({n} {commits_word(n)})" if n else "apply selected"
             keys.append(("confirm_fix", label))
         if self.patches and not self.dirty:
-            keys.append(("fix_publish", _("dotáhnout až k merge")))
-        keys += [("toggle_fix", _("vybrat")), ("select_all", _("vše / nic"))]
+            keys.append(("fix_publish", "carry through to merge"))
+        keys += [("toggle_fix", "select"), ("select_all", "all / none")]
         if any(len(self.variants(cid)) > 1 for cid in self.rows):
-            keys.append(("fix_variant", _("jiná varianta")))
-        keys.append(("j/k", _("pohyb")))
+            keys.append(("fix_variant", "another variant"))
+        keys.append(("j/k", "move"))
         self.query_one(KeyBar).set_items(keys)
 
     def status_default(self) -> StatusMessage | None:
@@ -416,51 +409,49 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         repo = self.repo
         default = (repo.state.default_branch or repo.state.branch or "main") if repo else "main"
         return StatusMessage(
-            _(
-                "Nic se nezmění, dokud nepotvrdíš. Pracovní strom ani větev {default} se nedotkne, nic se nepushne."
-            ).format(default=default),
+            f"Nothing changes until you confirm. The working tree and branch {default} stay untouched, nothing is pushed.",
             "information",
         )
 
     def commit_count(self, chosen: list[Patch]) -> int:
-        """Kolik commitů léčba opravdu vytvoří – oprava, která nic nezmění, se nepočítá."""
+        """How many commits treatment really creates – a fix that changes nothing is not counted."""
         return sum(would_commit(chosen, lambda path: self.head_files.get(path)))
 
     def _chosen(self) -> list[Patch]:
         return [pt for pt in self.patches if pt.key in (self.selected or set())]
 
     def _summary(self) -> None:
-        """Blok „Co se stane“: větev, commity, soubory a dvě cesty dál (#217)."""
+        """The "What happens" block: branch, commits, files and two ways forward (#217)."""
         p = self.rd.palette
         muted, text = Style(color=p.muted), Style(color=p.text)
         chosen = self._chosen()
         c = self.commit_count(chosen)
-        t = Text(_("CO SE STANE\n"), style=Style(color=p.accent, bold=True))
+        t = Text("WHAT HAPPENS\n", style=Style(color=p.accent, bold=True))
         if not chosen:
             t.append(
-                _("nic není vybráno – {key} vybere opravu").format(key=self.rd.key("toggle_fix")),
+                "nothing selected – {key} selects a fix".format(key=self.rd.key("toggle_fix")),
                 style=muted,
             )
             self.query_one("#rx-summary", Static).update(t)
             return
-        label_w = max(len(_("větev")), len(_("soubory")), len(_("potom"))) + 1
-        t.append(f"{_('větev'):<{label_w}}", style=muted)
+        label_w = max(len("branch"), len("files"), len("then")) + 1
+        t.append(f"{'branch':<{label_w}}", style=muted)
         if c:
             t.append(self.branch, style=Style(color=p.accent, bold=True))
             t.append(f"  ·  {c} {commits_word(c)}\n", style=text)
         else:
-            t.append(_("žádná – vybrané opravy mění jen .git/\n"), style=text)
+            t.append("none – the selected fixes change only .git/\n", style=text)
         files = list(dict.fromkeys(f for pt in chosen for f in patch_files(pt)))
-        t.append(f"{_('soubory'):<{label_w}}", style=muted)
+        t.append(f"{'files':<{label_w}}", style=muted)
         t.append(files_text(files) + "\n", style=text)
-        t.append(f"{_('potom'):<{label_w}}", style=muted)
+        t.append(f"{'then':<{label_w}}", style=muted)
         key = Style(color=p.accent, bold=True)
         t.append(self.rd.key("confirm_fix").replace("enter", "⏎"), style=key)
-        t.append(_(" jen větev, odešleš ji sám na další stránce\n"), style=text)
+        t.append(" branch only, you send it yourself on the next page\n", style=text)
         if c and not self.dirty:
             t.append(" " * label_w)
             t.append(self.rd.key("fix_publish"), style=key)
-            t.append(_(" větev → push → PR → merge až po zelené CI"), style=text)
+            t.append(" branch → push → PR → merge only after green CI", style=text)
         self.query_one("#rx-summary", Static).update(t)
 
     def _render_diff(self) -> None:
@@ -469,7 +460,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         panel = self.query_one("#diff-panel")
         patch = self.current or (self.patches[0] if self.patches else None)
         if patch is None:
-            # bez opravy aspoň vysvětlení, proč ji nejde udělat (#201)
+            # without a fix at least an explanation why it cannot be done (#201)
             text = Text()
             for item in self.blocked:
                 text.append(
@@ -481,14 +472,14 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             self.query_one("#diff", Static).update(text)
             return
         n_files = len(patch_files(patch))
-        panel.border_title = _(" NÁHLED ZMĚN · {check} · {files} ").format(
+        panel.border_title = " PREVIEW · {check} · {files} ".format(
             check=patch.check_id,
-            files=count(n_files, _("soubor"), _("soubory"), _("souborů")),
+            files=count(n_files, "file", "files"),
         )
         width = max(20, panel.size.width - 4)
         text = diff_text(patch.diff(), self.rd.palette, width)
         if patch.notes:
-            # upozornění hned pod diffem, ne až ve výsledné hlášce (#217)
+            # notice right below the diff, not only in the final message (#217)
             text.append("\n")
             for note in patch.notes:
                 text.append(
@@ -517,20 +508,20 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         if patch.key in self.selected:
             self.selected.discard(patch.key)
         else:
-            # varianty jedné kontroly se vylučují
+            # variants of one check are mutually exclusive
             self.selected -= {o.key for o in self.variants(patch.check_id)}
             self.selected.add(patch.key)
         self._render_list()
 
     def action_fix_variant(self) -> None:
-        """Přepne položku na další variantu opravy; vybraná zůstane vybraná (#217)."""
+        """Switches the item to the next fix variant; a selected one stays selected (#217)."""
         lst = self.query_one("#rx", OptionList)
         if lst.highlighted is None or lst.highlighted >= len(self.rows) or self.selected is None:
             return
         cid = self.rows[lst.highlighted]
         options = self.variants(cid)
         if len(options) < 2:
-            self.notify(_("Tahle oprava má jen jednu variantu."))
+            self.notify("This fix has only one variant.")
             return
         old = self.patch_for(cid)
         self.variant[cid] = (options.index(old) + 1) % len(options)
@@ -554,12 +545,12 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         chosen = [pt for pt in self.patches if pt.key in (self.selected or set())]
         if self.dirty and any(pt.changes for pt in chosen):
             self.notify(
-                _("Repo má necommitnuté změny – opravy souborů se nespustí."), severity="error"
+                "The repo has uncommitted changes – file fixes will not run.", severity="error"
             )
             return
         if not chosen:
             self.notify(
-                _("Nic není vybráno ({key} vybere, {key2} vše).").format(
+                "Nothing is selected ({key} selects, {key2} all).".format(
                     key=self.rd.key("toggle_fix"), key2=self.rd.key("select_all")
                 ),
                 severity="warning",
@@ -570,16 +561,14 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         n = self.commit_count(chosen)
         body = Text()
         if n:
-            body.append(_("\nVznikne nová větev\n  "))
+            body.append("\nA new branch will be created\n  ")
             body.append(self.branch, style=Style(color=self.rd.palette.accent, bold=True))
             body.append(
-                _(
-                    "\nPočet commitů: {n}. Nic se nepushne, {default} zůstane\nbeze změny a necommitnuté soubory nedotčené.\n"
-                ).format(n=n, commits_word=commits_word(n), default=default)
+                f"\nCommits: {n}. Nothing is pushed, {default} stays\nunchanged and uncommitted files are left alone.\n"
             )
         local = [a.description for pt in chosen for a in pt.local]
         if local:
-            body.append(_("\nJen lokálně v .git/ (nic se necommituje):\n"))
+            body.append("\nLocal only in .git/ (nothing is committed):\n")
             for desc in local:
                 body.append(f"  • {desc}\n")
 
@@ -587,20 +576,20 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             if ok:
                 self.do_apply(chosen)
             else:
-                self.notify(_("Léčba zrušena – nic se nezměnilo."))
+                self.notify("Treatment cancelled – nothing changed.")
 
         self.app.push_screen(
-            ConfirmDialog(_("Potvrdit léčbu"), body, confirm_label=_("Aplikovat")), decided
+            ConfirmDialog("Confirm treatment", body, confirm_label="Apply"), decided
         )
 
     def action_fix_publish(self) -> None:
-        """Vyléčit vybrané a na pozadí dotáhnout push → PR → CI → merge (#70)."""
+        """Treat the selected ones and carry them through push → PR → CI → merge in the background (#70)."""
         if not self.ready:
             return
         chosen = [pt for pt in self.patches if pt.key in (self.selected or set())]
         if not chosen:
             self.notify(
-                _("Nic není vybráno ({key} vybere, {key2} vše).").format(
+                "Nothing is selected ({key} selects, {key2} all).".format(
                     key=self.rd.key("toggle_fix"), key2=self.rd.key("select_all")
                 ),
                 severity="warning",
@@ -608,13 +597,13 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             return
         if self.dirty:
             self.notify(
-                _("Repo má necommitnuté změny – opravy se nespustí, workflow nejde zahájit."),
+                "The repo has uncommitted changes – fixes will not run, the workflow cannot start.",
                 severity="error",
             )
             return
         if self.rd.offline:
             self.notify(
-                _("Workflow potřebuje hosting – vypni offline režim ({key}).").format(
+                "The workflow needs the host – turn off offline mode ({key}).".format(
                     key=self.rd.key("toggle_offline")
                 ),
                 severity="warning",
@@ -622,7 +611,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             return
         if not any(pt.changes for pt in chosen):
             self.notify(
-                _("Vybrané opravy mění jen .git/ – není co odesílat, použij {key}.").format(
+                "The selected fixes only change .git/ – nothing to publish, use {key}.".format(
                     key=self.rd.key("confirm_fix")
                 ),
                 severity="warning",
@@ -632,41 +621,31 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         default = (repo.state.default_branch or repo.state.branch or "main") if repo else "main"
         n = self.commit_count(chosen)
         body = Text()
-        body.append(_("\nNa pozadí proběhne postupně:\n"))
+        body.append("\nIn the background, in order:\n")
+        body.append(f"  1. new branch {self.branch} ({n} {commits_word(n)})\n")
+        body.append("  2. push of this branch only (never force)\n")
+        body.append(f"  3. pull request into {default}\n")
+        body.append("  4. waiting for CI\n")
         body.append(
-            _("  1. nová větev {branch} ({n} {commits_word})\n").format(
-                branch=self.branch, n=n, commits_word=commits_word(n)
-            )
-        )
-        body.append(_("  2. push jen této větve (nikdy force)\n"))
-        body.append(_("  3. pull request do {default}\n").format(default=default))
-        body.append(_("  4. čekání na CI\n"))
-        body.append(
-            _(
-                "  5. po ZELENÉ CI merge na hostingu (repo-doctor ho nevrací, jde jen revert commitem)\n"
-            )
+            "  5. after GREEN CI, merge on the host (repo-doctor does not undo it; only a revert commit can)\n"
         )
         body.append(
-            _(
-                "\nPři chybě CI, konfliktu nebo odmítnutí hostingu se workflow zastaví a upozorní tě v bloku Běží a čeká na Dashboardu. Větev i PR zůstanou k ručnímu dokončení.\n"
-            )
+            "\nOn a CI failure, a conflict or a refusal by the host the workflow stops and notifies you in Running and waiting on the Dashboard. The branch and the PR stay for finishing by hand.\n"
         )
 
         def decided(ok: bool | None) -> None:
             if not ok:
-                self.notify(_("Zrušeno – nic se nezměnilo."))
+                self.notify("Cancelled – nothing was changed.")
                 return
             if self.rd.workflows.start_heal(self.path, chosen):
                 self.notify(
-                    _("Workflow běží na pozadí. Průběh je v bloku Běží a čeká na Dashboardu."),
-                    title=_("Léčba a odeslání"),
+                    "The workflow is running in the background. Progress is in Running and waiting on the Dashboard.",
+                    title="Heal and publish",
                 )
                 self.app.pop_screen()
 
         self.app.push_screen(
-            ConfirmDialog(
-                _("Vyléčit a dotáhnout do mergi"), body, confirm_label=_("Spustit workflow")
-            ),
+            ConfirmDialog("Heal and carry through to merge", body, confirm_label="Start workflow"),
             decided,
         )
 
@@ -684,7 +663,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         except (FixRefused, GitError) as err:
             message = str(err) if isinstance(err, FixRefused) else f"git selhal: {err.stderr}"
             notify_from_thread(
-                self, message, title=_("Léčba se nepovedla"), severity="error", timeout=10
+                self, message, title="Treatment failed", severity="error", timeout=10
             )
             return
         deliver(self, self._applied, result, closed=self._report_applied)
@@ -692,7 +671,7 @@ class FixScreen(RepoChromeMixin, BaseScreen):
     def _applied(self, result: ApplyResult) -> None:
         self._report_applied(result)
         if result.branch:
-            # rovnou na Odeslání oprav – z přehledu by `p` znamenalo filtr, ne odeslání (#199)
+            # straight to Publishing fixes – from the overview `p` would mean the filter, not publishing (#199)
             from repo_doctor.tui.screens.publish import PublishScreen
 
             self.app.switch_screen(PublishScreen(self.path))
@@ -700,14 +679,12 @@ class FixScreen(RepoChromeMixin, BaseScreen):
             self.app.pop_screen()
 
     def _report_applied(self, result: ApplyResult) -> None:
-        """Výsledek léčby – oznámí se i po zavření obrazovky (pak už se nikam nepřepíná)."""
+        """Treatment result – announced even after the screen is closed (then it no longer switches anywhere)."""
         n = len(result.commits)
         parts = []
         if result.branch:
             parts.append(
-                _(
-                    "Vytvořena větev {branch} ({n} {commits_word}). Nic se nepushnulo – tady na stránce Odeslání oprav ji zkontroluješ a odešleš, Esc zpět."
-                ).format(branch=result.branch, n=n, commits_word=commits_word(n))
+                f"Created branch {result.branch} ({n} {commits_word(n)}). Nothing was pushed – review and send it here on the Publishing fixes page, Esc to go back."
             )
         parts.extend(f"✓ {desc}" for desc in result.local)
         if note := unchanged_note(result):
@@ -715,4 +692,4 @@ class FixScreen(RepoChromeMixin, BaseScreen):
         msg = "\n".join(parts)
         for note in result.notes:
             msg += f"\n! {note}"
-        self.notify(msg, title=_("Léčba hotová"), timeout=15)
+        self.notify(msg, title="Treatment done", timeout=15)

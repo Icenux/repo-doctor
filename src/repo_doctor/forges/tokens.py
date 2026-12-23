@@ -1,7 +1,7 @@
-"""Zdroje tokenů: proměnná prostředí, příkaz (token_cmd), systémová klíčenka nebo soubor s právy 600.
+"""Token sources: environment variable, command (token_cmd), system keyring or a file with mode 600.
 
-Token se nikdy neukládá do config.toml, neloguje a výstup `token_cmd` nikam nepropaguje
-(ani do chybových hlášek).
+The token is never stored in config.toml, never logged, and the output of `token_cmd` is never
+passed on (not even into error messages).
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from repo_doctor import paths
-from repo_doctor.i18n import _
 from repo_doctor.masking import Token
 
 KEYRING_SERVICE = "repo-doctor"
@@ -26,7 +25,7 @@ if TYPE_CHECKING:
 
 
 class TokenError(Exception):
-    """Token nelze získat. Zpráva nikdy neobsahuje hodnotu tokenu ani výstup příkazu."""
+    """The token cannot be obtained. The message never contains the token value or the command output."""
 
 
 def _kill_group(proc: subprocess.Popen[str]) -> None:
@@ -42,11 +41,11 @@ def _run_cmd(cmd: str, timeout: float) -> str:
     try:
         args = shlex.split(cmd)
     except ValueError as err:
-        raise TokenError(_("token_cmd nejde rozparsovat: {err}").format(err=err)) from None
+        raise TokenError(f"token_cmd cannot be parsed: {err}") from None
     if not args:
-        raise TokenError(_("token_cmd je prázdný"))
+        raise TokenError("token_cmd is empty")
     try:
-        # vlastní skupina procesů: při timeoutu ukončíme i potomky, kteří by drželi rouru
+        # own process group: on timeout we also kill children that would keep the pipe open
         proc = subprocess.Popen(
             args,
             stdout=subprocess.PIPE,
@@ -56,22 +55,20 @@ def _run_cmd(cmd: str, timeout: float) -> str:
             start_new_session=True,
         )
     except FileNotFoundError:
-        raise TokenError(f"token_cmd: program {args[0]!r} nebyl nalezen") from None
+        raise TokenError(f"token_cmd: program {args[0]!r} was not found") from None
     try:
         stdout, _stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill_group(proc)
-        raise TokenError(_("token_cmd nedoběhl do {timeout:g} s").format(timeout=timeout)) from None
+        raise TokenError(f"token_cmd did not finish within {timeout:g} s") from None
     if proc.returncode != 0:
         raise TokenError(
-            _(
-                "token_cmd skončil s kódem {returncode} (výstup se z bezpečnostních důvodů nezobrazuje)"
-            ).format(returncode=proc.returncode)
+            f"token_cmd exited with code {proc.returncode} (output is not shown for security reasons)"
         )
     for line in stdout.splitlines():
         if line.strip():
             return line.strip()
-    raise TokenError(_("token_cmd nevrátil žádný výstup"))
+    raise TokenError("token_cmd returned no output")
 
 
 def _keyring_get(name: str) -> str | None:
@@ -81,13 +78,9 @@ def _keyring_get(name: str) -> str | None:
     try:
         value: str | None = keyring.get_password(KEYRING_SERVICE, name)
     except KeyringError as err:
-        raise TokenError(
-            _("klíčenka není dostupná: {error}").format(error=type(err).__name__)
-        ) from None
-    except Exception as err:  # backendy keyringu hází různé výjimky
-        raise TokenError(
-            _("klíčenka není dostupná: {error}").format(error=type(err).__name__)
-        ) from None
+        raise TokenError(f"the keyring is not available: {type(err).__name__}") from None
+    except Exception as err:  # keyring backends raise various exceptions
+        raise TokenError(f"the keyring is not available: {type(err).__name__}") from None
     return value
 
 
@@ -98,19 +91,19 @@ def store_in_keyring(name: str, value: str) -> None:
         keyring.set_password(KEYRING_SERVICE, name, value)
     except Exception as err:
         raise TokenError(
-            _("token nelze uložit do klíčenky: {error}").format(error=type(err).__name__)
+            f"the token cannot be stored in the keyring: {type(err).__name__}"
         ) from None
 
 
 def delete_from_keyring(name: str) -> None:
     import keyring
 
-    with contextlib.suppress(Exception):  # token v klíčence být nemusí
+    with contextlib.suppress(Exception):  # the token may not be in the keyring
         keyring.delete_password(KEYRING_SERVICE, name)
 
 
 def token_file_path(name: str) -> Path:
-    """Soubor s tokenem hostingu: <config>/tokens/<název> (název hostingu je jen [A-Za-z0-9_.-])."""
+    """Host token file: <config>/tokens/<name> (the host name is only [A-Za-z0-9_.-])."""
     return paths.config_dir() / "tokens" / name
 
 
@@ -119,20 +112,16 @@ def _file_get(name: str) -> str | None:
     try:
         mode = path.stat().st_mode
         if mode & 0o077:
-            raise TokenError(
-                _("soubor s tokenem má příliš široká práva (potřeba 600): {path}").format(path=path)
-            )
+            raise TokenError(f"the token file has too broad permissions (600 required): {path}")
         return path.read_text(encoding="utf-8").strip() or None
     except FileNotFoundError:
         return None
     except OSError as err:
-        raise TokenError(
-            _("soubor s tokenem nejde přečíst: {error}").format(error=type(err).__name__)
-        ) from None
+        raise TokenError(f"the token file cannot be read: {type(err).__name__}") from None
 
 
 def store_in_file(name: str, value: str) -> None:
-    """Uloží token do souboru s právy 600 v adresáři 700 (atomicky, bez okna s širokými právy)."""
+    """Stores the token in a 600 file in a 700 directory (atomically, no window with wide permissions)."""
     path = token_file_path(name)
     tmp = path.with_name(f".{path.name}.tmp")
     try:
@@ -144,19 +133,18 @@ def store_in_file(name: str, value: str) -> None:
     except OSError as err:
         with contextlib.suppress(OSError):
             tmp.unlink()
-        raise TokenError(
-            _("token nelze uložit do souboru: {error}").format(error=type(err).__name__)
-        ) from None
+        raise TokenError(f"the token cannot be saved to a file: {type(err).__name__}") from None
 
 
 def delete_token_file(name: str) -> None:
-    with contextlib.suppress(OSError):  # soubor být nemusí
+    with contextlib.suppress(OSError):  # the file may not exist
         token_file_path(name).unlink()
 
 
 def store_forge_token(forge: ForgeConfig, value: str) -> str | None:
-    """Uloží token podle zdroje hostingu. Nejde-li klíčenka (server bez Secret Service),
-    uloží ho do souboru a zdroj přepne na `file`. Vrací upozornění o přepnutí, jinak None."""
+    """Stores the token according to the host's source. If the keyring is unavailable (a server
+    without Secret Service), stores it in a file and switches the source to `file`. Returns a
+    notice about the switch, otherwise None."""
     if forge.token_source == "file":
         store_in_file(forge.name, value)
         return None
@@ -165,14 +153,12 @@ def store_forge_token(forge: ForgeConfig, value: str) -> str | None:
     except TokenError:
         store_in_file(forge.name, value)
         forge.token_source = "file"
-        return _("Klíčenka není dostupná – token uložen do souboru s právy 600 ({path}).").format(
-            path=token_file_path(forge.name)
-        )
+        return f"Keyring unavailable – token saved to a file with 600 permissions ({token_file_path(forge.name)})."
     return None
 
 
 class TokenConfig(Protocol):
-    """Cokoli s nastavením tokenu (hosting, ntfy)."""
+    """Anything to do with setting up a token (host, ntfy)."""
 
     @property
     def name(self) -> str: ...
@@ -199,18 +185,16 @@ def resolve_token(
         name = forge.token_env or ""
         value = os.environ.get(name, "").strip()
         if not value:
-            raise TokenError(_("proměnná prostředí {name} není nastavená").format(name=name))
+            raise TokenError(f"environment variable {name} is not set")
         return Token(value)
     if source == "cmd":
         return Token(cmd_runner(forge.token_cmd or "", timeout))
     if source == "file":
         from_file = file_get(forge.name)
         if not from_file:
-            raise TokenError(
-                _("soubor s tokenem hostingu {name} neexistuje").format(name=forge.name)
-            )
+            raise TokenError(f"the token file of hosting {forge.name} does not exist")
         return Token(from_file)
     stored = keyring_get(forge.name)
     if not stored:
-        raise TokenError(_("v klíčence není token pro hosting {name}").format(name=forge.name))
+        raise TokenError(f"there is no token for hosting {forge.name} in the keyring")
     return Token(stored.strip())

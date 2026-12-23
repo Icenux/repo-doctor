@@ -1,28 +1,28 @@
-# iac-risks – Rizikové nastavení infrastruktury (Kubernetes, Terraform, Ansible)
+# iac-risks – Risky infrastructure settings (Kubernetes, Terraform, Ansible)
 
-**Kategorie:** Bezpečnost · **Severity:** MED (tajemství v Terraformu HIGH, ostatní podle pravidla) · **Automatická oprava:** ne
+**Category:** Security · **Severity:** MED (secrets in Terraform HIGH, others per rule) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-**Kubernetes a Helm.** Manifest se pozná podle obsahu (`apiVersion` a `kind`), ne podle cesty. U podů a objektů, které je vytvářejí (`Deployment`, `StatefulSet`, `DaemonSet`, `ReplicaSet`, `Job`, `CronJob`, `List`), hlásí: `privileged: true`, svazek `hostPath`, `hostNetwork: true`, `hostPID` / `hostIPC: true` (MED), kontejner, který může běžet pod rootem – chybí `runAsNonRoot: true` nebo `runAsUser` > 0 u kontejneru ani u podu (LOW), a kontejner bez `resources.limits` (LOW). Helm šablony (`templates/` s `{{ }}`) nejsou platný YAML, proto se čtou po řádcích a hledá se jen `privileged`, `hostNetwork`, `hostPID`/`hostIPC` a `hostPath`.
+**Kubernetes and Helm.** A manifest is recognised by its content (`apiVersion` and `kind`), not by its path. For pods and the objects that create them (`Deployment`, `StatefulSet`, `DaemonSet`, `ReplicaSet`, `Job`, `CronJob`, `List`), it reports: `privileged: true`, a `hostPath` volume, `hostNetwork: true`, `hostPID` / `hostIPC: true` (MED), a container that may run as root – no `runAsNonRoot: true` or `runAsUser` > 0 on either the container or the pod (LOW), and a container without `resources.limits` (LOW). Helm templates (`templates/` with `{{ }}`) are not valid YAML, so they are read line by line and only `privileged`, `hostNetwork`, `hostPID`/`hostIPC` and `hostPath` are looked for.
 
-**Terraform** (`*.tf`, čte se po řádcích, bez parseru HCL): vstupní pravidla s `0.0.0.0/0` nebo `::/0` (blok `ingress` v `aws_security_group`, `aws_security_group_rule` s `type = "ingress"`, `aws_vpc_security_group_ingress_rule`, `google_compute_firewall`, `azurerm_network_security_rule` se zdrojem `*`), veřejné buckety (`acl = "public-read"`, vypnutý public access block, `allUsers` / `allAuthenticatedUsers`) (MED) a tajemství ve výchozí hodnotě proměnné, jejíž název zní jako heslo nebo token (HIGH; hodnota se ve zprávě neukazuje). Komentáře a heredoc se přeskakují.
+**Terraform** (`*.tf`, read line by line, without an HCL parser): ingress rules with `0.0.0.0/0` or `::/0` (an `ingress` block in `aws_security_group`, `aws_security_group_rule` with `type = "ingress"`, `aws_vpc_security_group_ingress_rule`, `google_compute_firewall`, `azurerm_network_security_rule` with source `*`), public buckets (`acl = "public-read"`, a disabled public access block, `allUsers` / `allAuthenticatedUsers`) (MED) and a secret in the default value of a variable whose name sounds like a password or token (HIGH; the value is not shown in the message). Comments and heredocs are skipped.
 
-**Ansible** (playbooky, `tasks/`, `handlers/`, `group_vars/`, `host_vars/`, `defaults/` a `vars/` v rolích, inventáře `hosts`/`inventory` a soubory ve složce `inventory/` v YAML i INI): hesla a tokeny v čistém textu mimo ansible-vault – v proměnných, v argumentech úloh (i ve volném zápisu `mysql_user: name=app password=…`; u `shell`/`command` ne, to je příkazová řádka) a v inventáři (`ansible_password:`, `ansible_ssh_pass=…` v `hosts.ini`) (MED; hodnoty `!vault`, `{{ … }}` a soubory zašifrované celé se nehlásí) a úlohy s parametrem `password`, `*_password`, `secret` nebo `token` bez `no_log: true` (LOW).
+**Ansible** (playbooks, `tasks/`, `handlers/`, `group_vars/`, `host_vars/`, `defaults/` and `vars/` in roles, `hosts`/`inventory` inventories and files in an `inventory/` folder, in YAML and INI): passwords and tokens in plain text outside ansible-vault – in variables, in task arguments (also in the free-form `mysql_user: name=app password=…`; not for `shell`/`command`, that is a command line) and in the inventory (`ansible_password:`, `ansible_ssh_pass=…` in `hosts.ini`) (MED; `!vault` values, `{{ ... }}` and fully encrypted files are not reported) and tasks with a `password`, `*_password`, `secret` or `token` parameter without `no_log: true` (LOW).
 
-Soubory se jen čtou, nic se nenasazuje. YAML se čte přes `yaml.safe_load_all` (vlastní tagy se nevytvářejí), procházení má limit uzlů i hloubky a hluboce vnořené soubory se přeskočí, takže zlomyslný YAML sken nezahltí. Workflow CI (`.github/` apod.) řeší kontrola `ci-security`, Compose `compose-risks` a Dockerfile `docker-hygiene`.
+The files are only read; nothing is deployed. YAML is read with `yaml.safe_load_all` (custom tags are not constructed), traversal is limited in nodes and depth, and deeply nested files are skipped, so malicious YAML cannot overwhelm the scan. CI workflows (`.github/` etc.) are covered by `ci-security`, Compose by `compose-risks` and Dockerfiles by `docker-hygiene`.
 
-Manifest Kubernetes (podle `apiVersion` a `kind`) nebo soubor Ansible, který není platný YAML, se ohlásí jako `scan-incomplete`. Jiné neplatné YAML soubory a šablony s `{{ … }}` se nehlásí, kontrola je nezkoumá.
+A Kubernetes manifest (by `apiVersion` and `kind`) or an Ansible file that is not valid YAML is reported as `scan-incomplete`. Other invalid YAML files and templates with `{{ … }}` are not reported, the check does not look at them.
 
-Každý nález nese pravidlo (`kind`, stejný název jako v klíči nálezu, např. `privileged`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+Each finding carries its rule (`kind`, the same name as in the finding key, e.g. `privileged`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
 
-## Proč to vadí
+## Why it matters
 
-Privilegovaný pod, `hostPath` nebo `hostNetwork` dávají kontejneru přístup k uzlu clusteru; kdo prolomí aplikaci, ovládne uzel a často celý cluster. Kontejner bez limitů může vyčerpat paměť uzlu. Bezpečnostní skupina otevřená na `0.0.0.0/0` vystaví službu (často SSH nebo databázi) celému internetu a veřejný bucket je častý zdroj úniku dat. Výchozí hodnota proměnné s heslem leží v repu i ve stavu Terraformu. Heslo v proměnných Ansiblu je v čistém textu v gitu a úloha bez `no_log` ho vypíše do logu CI.
+A privileged pod, `hostPath` or `hostNetwork` give the container access to the cluster node; whoever breaks the application controls the node and often the whole cluster. A container without limits can exhaust the node's memory. A security group open to `0.0.0.0/0` exposes the service (often SSH or a database) to the whole internet, and a public bucket is a common source of data leaks. A variable default with a password lies in the repository and in the Terraform state. A password in Ansible variables is in plain text in git, and a task without `no_log` prints it to the CI log.
 
-## Postup
+## Steps
 
-1. Kubernetes: odeber `privileged`, `hostPath`, `hostNetwork` a `hostPID`, kde nejsou nezbytné; nastav `securityContext: {runAsNonRoot: true}` a `resources.limits`.
-2. Terraform: vstup omez na konkrétní rozsahy adres (VPN, load balancer); bucket nech soukromý a sdílej přes podepsané URL nebo CDN; proměnné s tajemstvím bez `default`, s `sensitive = true`, hodnotu předávej přes `TF_VAR_…` nebo správce tajemství.
-3. Ansible: hesla zašifruj (`ansible-vault encrypt_string`) a k úlohám s heslem přidej `no_log: true`.
-4. Je-li nastavení záměrné (např. DaemonSet pro monitoring s `hostPath`), nález potlač přes allowlist.
+1. Kubernetes: remove `privileged`, `hostPath`, `hostNetwork` and `hostPID` where they are not essential; set `securityContext: {runAsNonRoot: true}` and `resources.limits`.
+2. Terraform: limit ingress to specific address ranges (VPN, load balancer); keep buckets private and share through signed URLs or a CDN; secret variables without `default`, with `sensitive = true`, the value passed through `TF_VAR_...` or a secrets manager.
+3. Ansible: encrypt passwords (`ansible-vault encrypt_string`) and add `no_log: true` to tasks that handle a password.
+4. If a setting is intentional (e.g. a monitoring DaemonSet with `hostPath`), suppress the finding with the allowlist.

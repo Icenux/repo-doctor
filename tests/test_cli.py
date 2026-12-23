@@ -26,7 +26,7 @@ def test_no_tty_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main([]) == 0
     out = capsys.readouterr().out
     assert "scan" in out and "explain" in out
-    assert cli.main(["/some/path"]) == 2  # cesty bez TTY → nápověda, žádné TUI
+    assert cli.main(["/some/path"]) == 2  # paths without a TTY → help, no TUI
 
 
 def test_tty_launches_tui(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -56,16 +56,16 @@ def test_scan_formats_and_exit_codes(
 ) -> None:
     code = cli.main(["scan", str(tree), "--offline", "--report", fmt, "--jobs", "2"])
     out = capsys.readouterr().out
-    assert code == 1  # tajemství = HIGH
+    assert code == 1  # secret = HIGH
     assert fx.fake_aws_key() not in out
-    assert "AKIA…(20 znaků)" in out
+    assert "AKIA…(20 characters)" in out
     if fmt == "json":
         data = json.loads(out)
         assert data["schema_version"] == 3 and data["summary"]["repos"] == 2
 
 
 def test_scan_thresholds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    rb = healthy_python_repo(tmp_path / "r")  # jen no-remote (LOW – málo commitů, #197)
+    rb = healthy_python_repo(tmp_path / "r")  # only no-remote (LOW – few commits, #197)
     assert cli.main(["scan", str(rb.path), "--offline"]) == 0
     assert cli.main(["scan", str(rb.path), "--offline", "--fail-on", "medium"]) == 0
     assert cli.main(["scan", str(rb.path), "--offline", "--fail-on", "low"]) == 1
@@ -93,7 +93,7 @@ def test_scan_output_file(tree: Path, tmp_path: Path, capsys: pytest.CaptureFixt
         ["scan", "--report", "pdf"],
         ["scan", "--fail-on", "critical"],
         ["scan", "--only", "nope"],
-        ["scan"],  # bez konfigurace a cest
+        ["scan"],  # without configuration and paths
         ["explain", "nope"],
         ["forges", "test"],
         ["nonsense-subcommand-flag", "--x"],
@@ -110,7 +110,7 @@ def test_invalid_config_exit_2(capsys: pytest.CaptureFixture[str]) -> None:
     paths.config_file().parent.mkdir(parents=True, exist_ok=True)
     paths.config_file().write_text('[[forges]]\nname="x"\ntype="github"\ntoken="plaintext"\n')
     assert cli.main(["scan"]) == 2
-    assert "prostý text" in capsys.readouterr().err
+    assert "plain text" in capsys.readouterr().err
     assert cli.main(["config", "validate"]) == 2
 
 
@@ -118,19 +118,19 @@ def test_config_commands(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["config", "path"]) == 0
     assert capsys.readouterr().out.strip() == str(paths.config_file())
     assert cli.main(["config", "validate"]) == 0
-    assert "neexistuje" in capsys.readouterr().out
+    assert "does not exist" in capsys.readouterr().out
     paths.config_file().parent.mkdir(parents=True, exist_ok=True)
     paths.config_file().write_text('[[roots]]\npath="/tmp"\n[keys]\nscan_all="F5"\n')
     assert cli.main(["config", "validate"]) == 0
     paths.config_file().write_text('[keys]\nscan_all="j"\n')
     assert cli.main(["config", "validate"]) == 2
-    assert "kolize" in capsys.readouterr().err
+    assert "conflict" in capsys.readouterr().err
 
 
 def test_explain_and_checks(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["explain", "secrets-history"]) == 0
     out = capsys.readouterr().out
-    assert "git filter-repo" in out and "rotace" in out.lower()
+    assert "git filter-repo" in out and "rotate" in out.lower()
     assert cli.main(["checks"]) == 0
     listing = capsys.readouterr().out
     for cid in check_ids():
@@ -140,28 +140,33 @@ def test_explain_and_checks(capsys: pytest.CaptureFixture[str]) -> None:
 def test_every_check_is_documented() -> None:
     from repo_doctor.checkdocs import load
 
+    docs = Path(__file__).resolve().parent.parent / "docs" / "checks"
     for cid in check_ids():
+        assert (docs / f"{cid}.md").is_file(), cid
         doc = load(cid)
         assert doc is not None, cid
-        assert doc.why and doc.steps, cid
+        assert doc.what and doc.why and doc.steps, cid
+    assert not (docs / "en").exists()
     assert load("../etc/passwd") is None
 
 
-@pytest.mark.parametrize("lang", ["cs", "en"])
-def test_every_fixable_check_says_what_the_treatment_does(lang: str) -> None:
-    """#216: karta repa ukazuje „Co udělá léčba“ – každá kontrola s opravou ho musí mít."""
-    from repo_doctor import i18n
+def test_every_fixable_check_says_what_the_treatment_does() -> None:
+    """#216: the repo card shows "What the treatment does" – every check with a fix needs it."""
     from repo_doctor.checkdocs import load
     from repo_doctor.checks import all_checks
 
-    i18n.set_language(lang)
-    try:
-        fixable = [c.id for c in all_checks() if c.fixable]
-        assert fixable
-        missing = [cid for cid in fixable if not (doc := load(cid)) or not doc.treatment]
-        assert not missing
-    finally:
-        i18n.set_language("cs")
+    fixable = [c.id for c in all_checks() if c.fixable]
+    assert fixable
+    missing = [cid for cid in fixable if not (doc := load(cid)) or not doc.treatment]
+    assert not missing
+
+
+def test_obsolete_lang_option_is_ignored(capsys: pytest.CaptureFixture[str]) -> None:
+    """Old scripts may still pass `--lang`; it is dropped, the output is English."""
+    assert cli.main(["--lang", "cs", "explain", "secrets-history"]) == 0
+    assert "## Why it matters" in capsys.readouterr().out
+    assert cli.main(["--lang=cs", "--version"]) == 0
+    assert "repo-doctor" in capsys.readouterr().out
 
 
 def test_cli_never_modifies_repos(
@@ -192,16 +197,16 @@ def test_forges_test_command(
         '[[forges]]\nname="home"\ntype="forgejo"\nurl="https://git.home.ts.net:3000"\nverify_tls=false\n'
     )
     respx.get("https://api.github.com/user").respond(
-        json={"login": "nekdo"}, headers={"X-OAuth-Scopes": "repo"}
+        json={"login": "someone"}, headers={"X-OAuth-Scopes": "repo"}
     )
     respx.get("https://api.github.com/user/repos").respond(json=[{"full_name": "a/b"}])
     respx.get("https://git.home.ts.net:3000/api/v1/user").respond(401)
     code = cli.main(["forges", "test"])
     out = capsys.readouterr().out
     assert code == 1
-    assert "✓ github" in out and "vidí 1" in out and "široká práva" in out
+    assert "✓ github" in out and "sees 1" in out and "broad permissions" in out
     assert "✗ nokey" in out and "MISSING_ENV_TOKEN" in out
-    assert "✗ home" in out and "TLS je vypnuté" in out
+    assert "✗ home" in out and "TLS verification is disabled" in out
     assert token not in out
     assert cli.main(["forges", "test", "github"]) == 0
     capsys.readouterr()

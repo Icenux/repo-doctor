@@ -19,7 +19,7 @@ TREE = [
     "lfs-not-applied",
 ]
 
-# Značky se skládají za běhu, aby je v tomto zdrojáku nenašel žádný skener konfliktů.
+# The markers are assembled at runtime so that no conflict scanner finds them in this source.
 START, MID, END = "<" * 7, "=" * 7, ">" * 7
 
 
@@ -51,13 +51,13 @@ def test_committed_artifacts_are_grouped(tmp_path: Path) -> None:
         "pkg/__pycache__": 1,
         "old.pyc": 1,
         "assets/.DS_Store": 1,
-    }  # `target/` bez Cargo.toml není artefakt
+    }  # `target/` without Cargo.toml is not an artifact
     rb.write("Cargo.toml", "[package]\n").commit()
     paths = {f.location.path for f in run("committed-artifacts", rb.path)}
     assert "target" in paths
 
 
-@pytest.mark.skipif(os.name == "nt", reason="symlinky")
+@pytest.mark.skipif(os.name == "nt", reason="symlinks")
 def test_broken_symlinks(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("real.txt", "x").write("sub/keep.txt", "x")
@@ -69,7 +69,7 @@ def test_broken_symlinks(tmp_path: Path) -> None:
     rb.write(".gitignore", "build.out\n").write("build.out", "x")
     rb.commit()
     found = {f.location.path: f for f in run("broken-symlinks", rb.path)}
-    # symlink na ignorovaný soubor je pro každého, kdo repo naklonuje, rozbitý
+    # a symlink to an ignored file is broken for anyone who clones the repo
     assert set(found) == {"bad", "generated"}
     assert "missing/file" in found["bad"].message
     assert found["bad"].severity is Severity.LOW
@@ -92,7 +92,7 @@ def test_line_endings_mixed_and_policy(tmp_path: Path) -> None:
     keys = sorted(f.key for f in run("line-endings", rb.path))
     assert keys == ["mixed:mixed.txt", "policy"]
     rb.write(".gitattributes", "* text=auto\n").commit()
-    # win.txt zůstává v indexu CRLF, ale pravidlo už existuje → žádná „policy“ výjimka
+    # win.txt stays CRLF in the index, but the rule already exists → no "policy" exception
     assert "policy" not in [f.key for f in run("line-endings", rb.path)]
 
 
@@ -147,13 +147,13 @@ def test_lfs_not_applied(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("data/model.bin", b"x" * 4096).write("small.bin", b"x" * 10)
     rb.write("tool.bin", b"y" * 4096).commit()
-    assert run("lfs-not-applied", rb.path) == []  # bez LFS pravidel nic
+    assert run("lfs-not-applied", rb.path) == []  # nothing without LFS rules
     rb.write(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n").commit()
     paths = sorted(f.location.path or "" for f in run("lfs-not-applied", rb.path))
-    assert paths == ["data/model.bin", "tool.bin"]  # small.bin se vejde do pointeru
+    assert paths == ["data/model.bin", "tool.bin"]  # small.bin fits into the pointer
 
 
-@pytest.mark.skipif(os.name == "nt", reason="symlinky")
+@pytest.mark.skipif(os.name == "nt", reason="symlinks")
 def test_symlinks_pointing_outside_are_not_touched(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("README.md", "x")

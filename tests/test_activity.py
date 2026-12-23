@@ -1,4 +1,4 @@
-"""Aktivita místo grafu tepu: stáří posledního commitu a počet commitů za 30 dní."""
+"""Activity instead of a pulse chart: age of the last commit and the number of commits in 30 days."""
 
 from __future__ import annotations
 
@@ -31,19 +31,19 @@ def _repo(
 
 
 def test_short_age() -> None:
-    assert short_age(None, NOW) == "bez commitu"
-    assert short_age(NOW - timedelta(hours=3), NOW) == "dnes"
-    assert short_age(NOW - timedelta(days=1, hours=2), NOW) == "včera"
-    assert short_age(NOW - timedelta(days=6), NOW) == "před 6 d"
-    assert short_age(NOW - timedelta(days=21), NOW) == "před 3 týd"
-    assert short_age(NOW - timedelta(days=150), NOW) == "před 5 měs"
-    assert short_age(NOW - timedelta(days=800), NOW) == "před 2 r"
+    assert short_age(None, NOW) == "no commit"
+    assert short_age(NOW - timedelta(hours=3), NOW) == "today"
+    assert short_age(NOW - timedelta(days=1, hours=2), NOW) == "yesterday"
+    assert short_age(NOW - timedelta(days=6), NOW) == "6d ago"
+    assert short_age(NOW - timedelta(days=21), NOW) == "3w ago"
+    assert short_age(NOW - timedelta(days=150), NOW) == "5mo ago"
+    assert short_age(NOW - timedelta(days=800), NOW) == "2y ago"
 
 
 def test_activity_shows_age_and_absolute_count() -> None:
-    assert activity_text(_repo("a", 0.1, 14), PALETTE, NOW, 90).plain.split() == ["dnes", "14"]
-    # stáří bez commitů za 30 dní: počet se nevypisuje
-    assert activity_text(_repo("b", 150), PALETTE, NOW, 90).plain.split() == ["před", "5", "měs"]
+    assert activity_text(_repo("a", 0.1, 14), PALETTE, NOW, 90).plain.split() == ["today", "14"]
+    # age without commits in 30 days: the count is not shown
+    assert activity_text(_repo("b", 150), PALETTE, NOW, 90).plain.split() == ["5mo", "ago"]
     assert activity_text(_repo("c", None, hosting_only=True), PALETTE, NOW, 90).plain.strip() == "—"
 
 
@@ -60,7 +60,7 @@ def test_activity_colour_by_age() -> None:
 def test_activity_column_aligned_and_in_header() -> None:
     cols = Columns(width=140, show_activity=True, show_host=True)
     head = header_text(cols, PALETTE).plain
-    assert "AKTIVITA" in head and "POSLEDNÍ MĚSÍC" in head and "TEP" not in head
+    assert "ACTIVITY" in head and "LAST MONTH" in head and "PULSE" not in head
     rows = [
         repo_row(r, cols, PALETTE, now=NOW).plain
         for r in (_repo("a", 0.1, 14), _repo("b", 6, 3), _repo("c", 150))
@@ -78,24 +78,18 @@ def test_sort_by_activity_newest_first_without_commit_last() -> None:
 def test_activity_summary_in_top_bar() -> None:
     result = ScanResult(started_at=NOW, repos=[_repo("a", 1, 3), _repo("b", 150), _repo("c", 2, 1)])
     text = activity_summary(result, PALETTE, 80, wide=True).plain
-    assert "aktivní 2/3" in text
-    # #285: nesrozumitelný počet „bez tepu“ ze souhrnu zmizel
-    assert "tep" not in text and "puls" not in text
+    assert "active 2/3" in text
+    # #285: the unclear "no pulse" count is gone from the summary
+    assert "pulse" not in text
     assert activity_summary(result, PALETTE, 10, wide=True).plain == ""
 
 
-def test_vitals_without_no_pulse_in_both_languages() -> None:
-    from repo_doctor import i18n
+def test_vitals_without_no_pulse() -> None:
     from repo_doctor.tui.widgets.vitals import vitals_text
 
     result = ScanResult(started_at=NOW, repos=[_repo("a", 1, 3), _repo("b", 150)])
-    for lang in ("cs", "en"):
-        i18n.set_language(lang)
-        try:
-            text = vitals_text(
-                result, PALETTE, 140, no_pulse_days=90, scanning=False, done=0, total=0, current=""
-            ).plain
-        finally:
-            i18n.set_language("cs")
-        assert "bez tepu" not in text and "no pulse" not in text, lang
-        assert ("aktivní 1/2" if lang == "cs" else "active 1/2") in text, lang
+    text = vitals_text(
+        result, PALETTE, 140, no_pulse_days=90, scanning=False, done=0, total=0, current=""
+    ).plain
+    assert "no pulse" not in text
+    assert "active 1/2" in text

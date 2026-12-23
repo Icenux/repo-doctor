@@ -1,4 +1,4 @@
-"""#254: přímá / tranzitivní a běhová / vývojová závislost u deps-vulnerable."""
+"""#254: direct / transitive and runtime / development dependency in deps-vulnerable."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ PKG_LOCK_V3 = json.dumps(
             "node_modules/jest": {"version": "29.0.0", "dev": True},
             "node_modules/babel": {"version": "7.0.0", "dev": True},
             "node_modules/fsevents": {"version": "2.3.0", "devOptional": True},
-            # stejný balíček jednou vývojový, jednou běhový → běhový
+            # the same package once dev, once runtime → runtime
             "node_modules/jest/node_modules/ms": {"version": "2.1.0", "dev": True},
             "node_modules/ms": {"version": "2.1.0"},
             "node_modules/both": {"version": "1.0.0"},
@@ -51,7 +51,10 @@ def test_package_lock_dev_flag_and_direct() -> None:
         "babel": ("transitive", "dev"),
         "fsevents": ("transitive", "runtime"),
         "ms": ("transitive", "runtime"),
-        "both": ("direct", "runtime"),  # v devDependencies, ale lockfile ji instaluje i v produkci
+        "both": (
+            "direct",
+            "runtime",
+        ),  # in devDependencies, but the lockfile installs it in production too
     }
 
 
@@ -66,7 +69,7 @@ def test_package_lock_v1_tree() -> None:
         }
     )
     got = _collect({"package-lock.json": lock})
-    # bez package.json není známo, co je přímé → „unknown“, ne odhad; vnořené je vždy tranzitivní
+    # without package.json it is unknown what is direct → "unknown", not a guess; nested is always transitive
     assert got == {
         "express": ("unknown", "runtime"),
         "qs": ("transitive", "runtime"),
@@ -75,7 +78,7 @@ def test_package_lock_v1_tree() -> None:
 
 
 def test_package_lock_nested_copy_of_direct_name_is_transitive() -> None:
-    """Přímá `uuid` na nejvyšší úrovni, starší `uuid` vnořená v jiném balíčku je tranzitivní."""
+    """A direct `uuid` at the top level; an older `uuid` nested in another package is transitive."""
     lock = json.dumps(
         {
             "lockfileVersion": 3,
@@ -83,7 +86,9 @@ def test_package_lock_nested_copy_of_direct_name_is_transitive() -> None:
                 "": {"name": "app"},
                 "node_modules/uuid": {"version": "9.0.1"},
                 "node_modules/gaxios/node_modules/uuid": {"version": "8.3.2"},
-                "node_modules/a/node_modules/uuid": {"version": "9.0.1"},  # i nahoře → přímá
+                "node_modules/a/node_modules/uuid": {
+                    "version": "9.0.1"
+                },  # also at the top → direct
             },
         }
     )
@@ -141,7 +146,7 @@ version = "1.0.0"
 source = { registry = "https://pypi.org/simple" }
 
 [[package]]
-name = "osamely"
+name = "orphan"
 version = "1.0.0"
 source = { registry = "https://pypi.org/simple" }
 """
@@ -164,10 +169,10 @@ def test_uv_lock_graph() -> None:
     assert got == {
         "requests": ("direct", "runtime"),
         "urllib3": ("transitive", "runtime"),
-        "orjson": ("direct", "runtime"),  # extra projektu = běhová
+        "orjson": ("direct", "runtime"),  # project extra = runtime
         "pytest": ("direct", "dev"),
         "pluggy": ("transitive", "dev"),
-        "osamely": ("transitive", "unknown"),  # nic na něj nevede
+        "orphan": ("transitive", "unknown"),  # nothing leads to it
     }
 
 
@@ -194,7 +199,7 @@ version = "1.0.0"
 category = "main"
 
 [[package]]
-name = "nic"
+name = "lonely"
 version = "1.0.0"
 """
     pdm = '[[package]]\nname = "rich"\nversion = "13.0.0"\ngroups = ["default"]\n'
@@ -204,7 +209,7 @@ version = "1.0.0"
         "black": "dev",
         "old-dev": "dev",
         "old-main": "runtime",
-        "nic": "unknown",
+        "lonely": "unknown",
         "rich": "runtime",
     }
 
@@ -242,7 +247,7 @@ def test_pipfile_composer_pubspec() -> None:
     assert got == {
         "django": ("direct", "runtime"),
         "pytest": ("direct", "dev"),
-        "six": ("transitive", "runtime"),  # v default i develop → běhová
+        "six": ("transitive", "runtime"),  # in both default and develop → runtime
         "slim/slim": ("direct", "runtime"),
         "phpunit/phpunit": ("transitive", "dev"),
         "http": ("direct", "runtime"),
@@ -264,10 +269,10 @@ def test_formats_without_info_stay_unknown() -> None:
         }
     )
     assert got == {
-        "jest": ("direct", "dev"),  # z package.json
-        "ms": ("transitive", "unknown"),  # yarn.lock vývojové balíčky neoznačuje
-        "serde": ("unknown", "unknown"),  # bez Cargo.toml nevíme, co je přímé
-        "com.google:guava": ("unknown", "unknown"),  # Maven: build.gradle nečteme
+        "jest": ("direct", "dev"),  # from package.json
+        "ms": ("transitive", "unknown"),  # yarn.lock does not mark dev packages
+        "serde": ("unknown", "unknown"),  # without Cargo.toml we do not know what is direct
+        "com.google:guava": ("unknown", "unknown"),  # Maven: we do not read build.gradle
     }
 
 
@@ -283,12 +288,12 @@ def _dep(relation: D.Relation, scope: D.Scope) -> D.Dependency:
     ("relation", "scope", "osv", "expected"),
     [
         ("direct", "runtime", Severity.HIGH, Severity.HIGH),
-        ("unknown", "unknown", Severity.HIGH, Severity.HIGH),  # nezjištěno → bez snížení
-        ("transitive", "runtime", Severity.HIGH, Severity.HIGH),  # běží v produkci → beze změny
-        ("transitive", "unknown", Severity.HIGH, Severity.HIGH),  # použití nezjištěno → beze změny
+        ("unknown", "unknown", Severity.HIGH, Severity.HIGH),  # unknown → not lowered
+        ("transitive", "runtime", Severity.HIGH, Severity.HIGH),  # runs in production → unchanged
+        ("transitive", "unknown", Severity.HIGH, Severity.HIGH),  # usage unknown → unchanged
         ("direct", "dev", Severity.MEDIUM, Severity.LOW),
         ("direct", "dev", Severity.HIGH, Severity.MEDIUM),
-        ("transitive", "dev", Severity.HIGH, Severity.MEDIUM),  # jen o jeden stupeň
+        ("transitive", "dev", Severity.HIGH, Severity.MEDIUM),  # only by one level
         ("transitive", "dev", Severity.LOW, Severity.LOW),
     ],
 )
@@ -303,8 +308,8 @@ def test_vulnerable_severity_lowered(
     assert f.severity is expected
     assert f.data["relation"] == relation and f.data["scope"] == scope
     assert f.data["osv_severity"] == osv.value
-    assert f.key == f"npm:{dep.name}:1.0.0"  # klíč beze změny
-    assert ("o stupeň nižší" in f.message) is (expected is not osv)
+    assert f.key == f"npm:{dep.name}:1.0.0"  # key unchanged
+    assert ("one level lower" in f.message) is (expected is not osv)
 
 
 def test_vulnerable_message_and_malicious(tmp_path: Path) -> None:
@@ -325,12 +330,12 @@ def test_vulnerable_message_and_malicious(tmp_path: Path) -> None:
         network_done=True,
     )
     out = {f.data["package"]: f for f in run("deps-vulnerable", rb.path, deps=data)}
-    assert out[mal.name].severity is Severity.HIGH  # škodlivý balíček vždy HIGH
-    assert out[tr.name].severity is Severity.HIGH  # tranzitivní běhová si závažnost nechává
-    assert out[tr.name].message == f"{tr.name} 1.0.0 (npm, tranzitivní, běhová): GHSA-2"
-    dev = out[mal.name].message  # MAL- u vývojové tranzitivní: bez poznámky o snížení
-    assert "o stupeň nižší" not in dev
-    assert "nezjištěno, zda přímá, nezjištěno, zda vývojová" in out[unk.name].message
+    assert out[mal.name].severity is Severity.HIGH  # a malicious package is always HIGH
+    assert out[tr.name].severity is Severity.HIGH  # a transitive runtime one keeps its severity
+    assert out[tr.name].message == f"{tr.name} 1.0.0 (npm, transitive, runtime): GHSA-2"
+    dev = out[mal.name].message  # MAL- on a dev transitive one: no note about lowering
+    assert "one level lower" not in dev
+    assert "unknown if direct, unknown if development" in out[unk.name].message
     act = out["tj-actions/changed-files"]
     assert act.severity is Severity.HIGH
     assert act.message == "tj-actions/changed-files 45 (GitHub Actions): GHSA-4"
@@ -338,7 +343,7 @@ def test_vulnerable_message_and_malicious(tmp_path: Path) -> None:
 
 @respx.mock
 async def test_scope_survives_enrich(tmp_path: Path) -> None:
-    """Rozparsovaný lockfile → dotaz na OSV (respx) → nález s údaji o závislosti."""
+    """Parsed lockfile → OSV query (respx) → finding with dependency details."""
     data = D.collect(
         ["package.json", "package-lock.json"],
         {"package.json": PACKAGE_JSON, "package-lock.json": PKG_LOCK_V3}.get,

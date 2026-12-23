@@ -1,11 +1,10 @@
-"""Dashboard (#285): název záložky, barvy filtru, skrytí náhledu, HIGH odhad v seznamu a tvary čísel."""
+"""Dashboard (#285): tab name, filter colours, hiding the preview, guessed HIGH in the list and plural forms."""
 
 from __future__ import annotations
 
 import tomllib
 from pathlib import Path
 
-from repo_doctor import i18n
 from repo_doctor.models import Confidence, Finding, RepoResult, ScanResult, Severity
 from repo_doctor.scoring import Band, band, score
 from repo_doctor.tui.next_step import now_label, secrets_text
@@ -22,24 +21,24 @@ def _guess(f: Finding) -> Finding:
 
 
 def _guessed_repo() -> RepoResult:
-    """Repo, jehož jediný HIGH nález je odhad: skupina MED, ale ve sloupci ▲ jednička."""
+    """Repo whose only HIGH finding is a guess: MED group, but a one in the ▲ column."""
     findings = [
-        _guess(F("secrets-tree", "ukázkový klíč v návodu · docs/setup.md", path="docs/setup.md")),
-        F("ci-missing", "repo nemá CI"),
+        _guess(F("secrets-tree", "sample key in a guide · docs/setup.md", path="docs/setup.md")),
+        F("ci-missing", "repo has no CI"),
     ]
-    return repo("odhad", "projekty", findings)
+    return repo("guessed", "projects", findings)
 
 
 def _sure_repo() -> RepoResult:
-    findings = [F("secrets-tree", "klíč v konfiguraci · app.env", path="app.env")]
-    return repo("jisty", "projekty", findings)
+    findings = [F("secrets-tree", "key in configuration · app.env", path="app.env")]
+    return repo("sure", "projects", findings)
 
 
 def _result(*repos: RepoResult) -> ScanResult:
     return ScanResult(started_at=NOW, finished_at=NOW, repos=list(repos))
 
 
-# ---------------------------------------------------------------------- HIGH odhad (bod 8)
+# ---------------------------------------------------------------------- guessed HIGH (point 8)
 def test_guessed_high_repo_is_med_and_marked_in_list() -> None:
     guessed, sure = _guessed_repo(), _sure_repo()
     assert guessed.counts()[Severity.HIGH] == 1 and band(guessed) is Band.MEDIUM
@@ -47,14 +46,14 @@ def test_guessed_high_repo_is_med_and_marked_in_list() -> None:
     cols = Columns(width=140, show_activity=False, show_host=True)
     row = repo_row(guessed, cols, PALETTE).plain
     sure_row = repo_row(sure, cols, PALETTE).plain
-    assert " 1? " in row  # ▲? jako na kartě repa
+    assert " 1? " in row  # ▲? as on the repo card
     assert "?" not in sure_row
-    # značka nahrazuje mezeru, sloupce zůstanou zarovnané
+    # the mark replaces a space, columns stay aligned
     assert len(row) == len(sure_row)
 
 
 def test_repo_without_high_has_no_mark() -> None:
-    clean = repo("bez-high", "projekty", [F("ci-missing", "repo nemá CI")])
+    clean = repo("no-high", "projects", [F("ci-missing", "repo has no CI")])
     assert not only_guessed_high(clean)
     assert (
         "?"
@@ -65,14 +64,14 @@ def test_repo_without_high_has_no_mark() -> None:
 
 
 def test_high_filter_matches_high_group() -> None:
-    """Filtr ▲ HIGH ukáže stejná repa jako skupina HIGH; HIGH odhad patří k MED (#252)."""
+    """The ▲ HIGH filter shows the same repos as the HIGH group; a guessed HIGH belongs to MED (#252)."""
     result = _result(_guessed_repo(), _sure_repo())
     groups = {g.key: [r.name for r in g.repos] for g in build_groups(result, TriageState())}
-    assert groups == {"high": ["jisty"], "medium": ["odhad"]}
+    assert groups == {"high": ["sure"], "medium": ["guessed"]}
     high = [r.name for r in result.repos if matches(r, Filters(min_severity=Severity.HIGH))]
     med = [r.name for r in result.repos if matches(r, Filters(min_severity=Severity.MEDIUM))]
     assert high == groups["high"]
-    assert sorted(med) == ["jisty", "odhad"]  # „MED a výš“
+    assert sorted(med) == ["guessed", "sure"]  # "MED and above"
 
 
 async def test_sidebar_high_count_equals_group_and_uses_severity_colours(tmp_path: Path) -> None:
@@ -84,7 +83,7 @@ async def test_sidebar_high_count_equals_group_and_uses_severity_colours(tmp_pat
         rows = {o.id: o.prompt for o in sb.options if o.id and o.id.startswith("f:sev:")}
         high = rows["f:sev:high"].plain  # type: ignore[union-attr]
         med = rows["f:sev:medium"].plain  # type: ignore[union-attr]
-        assert "▲ HIGH" in high and high.split()[3] == "1", high  # jako skupina HIGH · 1
+        assert "▲ HIGH" in high and high.split()[3] == "1", high  # same as the HIGH · 1 group
         assert "◆ MED" in med and med.split()[3] == "1", med
         for sev in Severity:
             prompt = rows[f"f:sev:{sev.value}"]
@@ -97,7 +96,7 @@ async def test_sidebar_high_count_equals_group_and_uses_severity_colours(tmp_pat
         assert "HIGH · 1" in screen_text(app)
 
 
-# ---------------------------------------------------------------------- náhled (bod 6)
+# ---------------------------------------------------------------------- preview (point 6)
 async def test_preview_toggle_saves_ui_config_and_gives_rows_to_list(tmp_path: Path) -> None:
     app = make_app(tmp_path)
     async with app.run_test(size=(150, 45)) as pilot:
@@ -106,13 +105,13 @@ async def test_preview_toggle_saves_ui_config_and_gives_rows_to_list(tmp_path: P
         assert isinstance(screen, DashboardScreen)
         preview = screen.query_one("#preview")
         lst = screen.query_one(TriageList)
-        assert preview.display and "NÁHLED" in screen_text(app)
-        assert "náhled" in screen_text(app)  # klávesa v liště dole
+        assert preview.display and "PREVIEW" in screen_text(app)
+        assert "preview" in screen_text(app)  # key in the bottom bar
         rows = lst.size.height
         await pilot.press("v")
         await pilot.pause()
-        assert not preview.display and "NÁHLED ·" not in screen_text(app)
-        assert lst.size.height > rows  # seznam dostal řádky náhledu
+        assert not preview.display and "PREVIEW ·" not in screen_text(app)
+        assert lst.size.height > rows  # the list got the preview's rows
         saved = tomllib.loads((tmp_path / "config.toml").read_text("utf-8"))
         assert saved["ui"]["show_preview"] is False
         assert app.config.ui.show_preview is False
@@ -130,7 +129,7 @@ async def test_preview_hidden_from_config_on_start(tmp_path: Path) -> None:
     async with app.run_test(size=(150, 45)) as pilot:
         await pilot.pause()
         assert not app.screen.query_one("#preview").display
-        assert "NÁHLED ·" not in screen_text(app)
+        assert "PREVIEW ·" not in screen_text(app)
 
 
 async def test_preview_key_remappable_and_in_help(tmp_path: Path) -> None:
@@ -141,7 +140,7 @@ async def test_preview_key_remappable_and_in_help(tmp_path: Path) -> None:
         await pilot.pause()
         await pilot.press("v")
         await pilot.pause()
-        assert app.screen.query_one("#preview").display  # v už náhled nepřepíná
+        assert app.screen.query_one("#preview").display  # v no longer toggles the preview
         await pilot.press("V")
         await pilot.pause()
         assert not app.screen.query_one("#preview").display
@@ -152,7 +151,7 @@ async def test_preview_key_remappable_and_in_help(tmp_path: Path) -> None:
 
         assert isinstance(app.screen, HelpScreen)
         help_text = " ".join(body_text(app.screen).split())
-        assert "V náhled pod seznamem: skrýt / ukázat" in help_text
+        assert "V preview below the list: hide / show" in help_text
 
 
 def test_show_preview_defaults_to_true() -> None:
@@ -161,7 +160,7 @@ def test_show_preview_defaults_to_true() -> None:
     assert Config().ui.show_preview is True
 
 
-# ---------------------------------------------------------------------- název (bod 1, 2)
+# ---------------------------------------------------------------------- name (points 1, 2)
 async def test_dashboard_name_in_tabs_crumbs_and_palette(tmp_path: Path) -> None:
     from repo_doctor.tui.commands import RepoCommands
 
@@ -172,16 +171,16 @@ async def test_dashboard_name_in_tabs_crumbs_and_palette(tmp_path: Path) -> None
 
         text = screen_text(app)
         tabs, crumbs = str(app.screen.query_one(TopBar).content).split("\n")
-        assert "Dashboard" in text and "Přehled" not in text
-        assert "repo-doctor" not in tabs  # #285: název aplikace v liště není
+        assert "Dashboard" in text and "Overview" not in text
+        assert "repo-doctor" not in tabs  # #285: the app name is not in the bar
         assert tabs.startswith(" 0 Dashboard ") and crumbs.startswith("Dashboard › ")
         names = [name for name, _cb, _help in RepoCommands._commands(_FakeProvider(app))]  # type: ignore[arg-type]
         assert any(n.startswith("Dashboard: ") for n in names)
-        assert not any(n.startswith("Přehled") for n in names)
+        assert not any(n.startswith("Overview") for n in names)
 
 
 class _FakeProvider:
-    """Jen to, co `RepoCommands._commands` potřebuje (bez obrazovky palety)."""
+    """Only what `RepoCommands._commands` needs (without the palette screen)."""
 
     def __init__(self, app: object) -> None:
         self.rd = app
@@ -191,59 +190,42 @@ class _FakeProvider:
     def _category(self, cat: object) -> None: ...
 
 
-def test_keymap_context_renamed_in_both_languages() -> None:
+def test_keymap_context_renamed() -> None:
     from repo_doctor.keymap import CONTEXTS, grouped
 
-    assert "Dashboard (triáž)" in grouped()
-    i18n.set_language("en")
-    try:
-        assert i18n._(CONTEXTS["dashboard"]) == "Dashboard (triage)"
-    finally:
-        i18n.set_language("cs")
+    assert "Dashboard (triage)" in grouped()
+    assert CONTEXTS["dashboard"] == "Dashboard (triage)"
 
 
-# ---------------------------------------------------------------------- tvary čísel (bod 7)
-def test_secrets_plural_in_both_languages() -> None:
-    assert secrets_text(1) == "1 tajemství ručně"
-    assert secrets_text(3) == "3 tajemství ručně"
-    i18n.set_language("en")
-    try:
-        assert secrets_text(1) == "1 secret by hand"
-        assert secrets_text(2) == "2 secrets by hand"
-        assert now_label("ci", 1) == "1 PR waiting for CI"
-        assert now_label("ci", 5) == "5 PRs waiting for CI"
-    finally:
-        i18n.set_language("cs")
-    assert now_label("ci", 1) == "1 PR čeká na CI"
-    assert now_label("ci", 3) == "3 PR čekají na CI"
-    assert now_label("ci", 5) == "5 PR čeká na CI"
+# ---------------------------------------------------------------------- plural forms (point 7)
+def test_secrets_and_ci_singular_and_plural() -> None:
+    assert secrets_text(1) == "1 secret by hand"
+    assert secrets_text(2) == "2 secrets by hand"
+    assert now_label("ci", 1) == "1 PR waiting for CI"
+    assert now_label("ci", 5) == "5 PRs waiting for CI"
 
 
-def test_next_step_and_preview_use_singular_in_english() -> None:
+def test_next_step_and_preview_use_singular() -> None:
     from repo_doctor.tui.next_step import next_step
     from repo_doctor.tui.widgets.triage import preview_text
 
     r = _sure_repo()
-    i18n.set_language("en")
-    try:
-        step = next_step(r)
-        preview = preview_text(r, 120, PALETTE).plain
-    finally:
-        i18n.set_language("cs")
+    step = next_step(r)
+    preview = preview_text(r, 120, PALETTE).plain
     assert step.text == "card · 1 secret by hand"
     assert "1 secret by hand" in preview and "secrets by hand" not in preview
 
 
-# ---------------------------------------------------------------------- souhrn (bod 5)
+# ---------------------------------------------------------------------- summary (point 5)
 async def test_summary_box_has_no_pulse_term(tmp_path: Path) -> None:
     app = make_app(tmp_path)
     async with app.run_test(size=(150, 45)) as pilot:
         await pilot.pause()
         text = screen_text(app)
-        assert "aktivní" in text and "bez tepu" not in text and "bez pulzu" not in text
+        assert "active" in text and "no pulse" not in text
 
 
 def test_guessed_repo_score_stays_out_of_high_band() -> None:
-    """Pomocná data testu: odhad nesrazí skóre do pásma HIGH (1–39)."""
+    """Test data check: a guess does not drop the score into the HIGH band (1–39)."""
     r = _guessed_repo()
     assert r.score == score(r.findings) and r.score is not None and r.score >= 40

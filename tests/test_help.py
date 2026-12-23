@@ -1,4 +1,4 @@
-"""Nápověda v TUI: záložka k obrazovce a záložka „Vše“ (#30)."""
+"""Help in the TUI: a tab for the screen and an "All" tab (#30)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from tests.tui_helpers import make_app, screen_text
 
 
 def body_text(screen: HelpScreen) -> str:
-    """Celý obsah aktuální záložky (i to, co se nevejde na obrazovku)."""
+    """The whole content of the current tab (including what does not fit on screen)."""
     console = Console(width=100, record=True, file=io.StringIO())
     console.print(screen._all() if screen.tab == "all" else screen._screen())
     return console.export_text()
@@ -36,7 +36,7 @@ def tab_of(screen: HelpScreen) -> str:
 
 
 def test_every_screen_context_has_help_page() -> None:
-    """Nová obrazovka (kontext v keymapu) musí mít i text nápovědy."""
+    """A new screen (context in the keymap) must also have a help text."""
     assert set(CONTEXTS) - {"global", "nav"} == set(PAGES)
     assert all(page.intro for page in PAGES.values())
     assert GENERAL
@@ -81,8 +81,8 @@ async def test_dashboard_detail_and_fix_help(tmp_path: Path) -> None:
         assert isinstance(app.screen, HelpScreen)
         assert app.screen.context == "dashboard"
         text = body_text(app.screen)
-        assert "DASHBOARD (TRIÁŽ)" in text and "POHYB" in text and "GLOBÁLNÍ" in text
-        assert "KARTA REPA" not in text and "TYPICKÝ POSTUP" not in text
+        assert "DASHBOARD (TRIAGE)" in text and "MOVEMENT" in text and "GLOBAL" in text
+        assert "REPO CARD" not in text and "TYPICAL WORKFLOW" not in text
         await pilot.press("escape")
         assert isinstance(app.screen, DashboardScreen)
         await pilot.press("enter")
@@ -109,12 +109,12 @@ async def test_tab_switches_between_screen_and_all(tmp_path: Path) -> None:
         await pilot.pause()
         help_screen = app.screen
         assert isinstance(help_screen, HelpScreen) and tab_of(help_screen) == "screen"
-        assert "TYPICKÝ POSTUP" not in body_text(help_screen)
+        assert "TYPICAL WORKFLOW" not in body_text(help_screen)
         await pilot.press("tab")
         await pilot.pause()
         assert tab_of(help_screen) == "all"
         text = body_text(help_screen)
-        assert "TYPICKÝ POSTUP" in text and "KARTA REPA" in text
+        assert "TYPICAL WORKFLOW" in text and "REPO CARD" in text
         await pilot.press("tab")
         await pilot.pause()
         assert tab_of(help_screen) == "screen"
@@ -128,13 +128,15 @@ async def test_h_opens_full_help_and_switches_tab(tmp_path: Path) -> None:
         await pilot.pause()
         assert isinstance(app.screen, HelpScreen)
         assert app.screen.tab == "all"
-        assert "CO JE REPO-DOCTOR" in screen_text(app)
+        assert "WHAT REPO-DOCTOR IS" in screen_text(app)
         await pilot.press("escape")
         assert isinstance(app.screen, DashboardScreen)
         await pilot.press("question_mark")
         await pilot.pause()
         assert isinstance(app.screen, HelpScreen) and tab_of(app.screen) == "screen"
-        await pilot.press("H")  # uvnitř nápovědy přepne na „Vše“, nepřidává další vrstvu
+        await pilot.press(
+            "H"
+        )  # inside the help it switches to "All", it does not add another layer
         await pilot.pause()
         assert isinstance(app.screen, HelpScreen) and tab_of(app.screen) == "all"
         await pilot.press("escape")

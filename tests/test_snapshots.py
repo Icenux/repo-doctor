@@ -11,7 +11,7 @@ from tests import factory as fx
 from tests.sample import grouped_result, sample_result
 from tests.tui_helpers import make_app
 
-SIZES = [(80, 24), (100, 30), (160, 48)]  # #220: úzký, střední a široký terminál
+SIZES = [(80, 24), (100, 30), (160, 48)]  # #220: narrow, medium and wide terminal
 
 
 def _fix_app(tmp: Path) -> Any:
@@ -54,13 +54,13 @@ def test_fix_confirm(snap_compare: Any, tmp_path: Path, size: tuple[int, int]) -
 
 @pytest.mark.parametrize("expand", [False, True], ids=["sbaleno", "rozbaleno"])
 def test_detail_grouped(snap_compare: Any, tmp_path: Path, expand: bool) -> None:
-    """Stejné nálezy jako jeden řádek s počtem míst; Enter rozbalí seznam míst (#255)."""
+    """Identical findings as one row with a place count; Enter expands the places (#255)."""
     press = ["enter", "enter", "j"] if expand else ["enter"]
     app = make_app(tmp_path, result=grouped_result())
     assert snap_compare(app, terminal_size=(100, 30), press=press)
 
 
-# Velikost wireframů (100×31) – zdroj obrázků v dokumentaci.
+# Wireframe size (100×31) – source of the images in the docs.
 def test_wireframe_dashboard(snap_compare: Any, tmp_path: Path) -> None:
     assert snap_compare(make_app(tmp_path), terminal_size=(100, 31))
 
@@ -80,7 +80,7 @@ def test_wireframe_fix(snap_compare: Any, tmp_path: Path) -> None:
 
 
 def test_dashboard_unchecked_repo(snap_compare: Any, tmp_path: Path) -> None:
-    """Repo cizího vlastníka: skóre „–“ a skupina NELZE ZKONTROLOVAT (80×24)."""
+    """Repo of a foreign owner: score "–" and the CANNOT BE CHECKED group (80×24)."""
     from repo_doctor.checks.meta import UnsafeOwnership
     from repo_doctor.models import RepoResult
 
@@ -100,7 +100,7 @@ def test_dashboard_unchecked_repo(snap_compare: Any, tmp_path: Path) -> None:
 
 
 def test_detail_unchecked_repo(snap_compare: Any, tmp_path: Path) -> None:
-    """Karta repa cizího vlastníka (80×24): jen skóre „–“, vysvětlení a nález s postupem."""
+    """Repo card of a foreign owner (80×24): only score "–", an explanation and a finding with steps."""
     from repo_doctor.checks.meta import UnsafeOwnership
     from repo_doctor.models import RepoResult
 
@@ -120,15 +120,15 @@ def test_detail_unchecked_repo(snap_compare: Any, tmp_path: Path) -> None:
 
 
 def test_chrome_tab_screen(snap_compare: Any, tmp_path: Path) -> None:
-    """Společná kostra (#214) na obrazovce se záložkou: aktivní záložka, drobečky, patička."""
+    """Shared frame (#214) on a tabbed screen: active tab, breadcrumbs, footer."""
     assert snap_compare(make_app(tmp_path), terminal_size=(120, 30), press=["2"])
 
 
 def test_chrome_statusline(snap_compare: Any, tmp_path: Path) -> None:
-    """Hláška akce jde do stavového řádku, ne do vyskakovací (#214)."""
+    """An action message goes to the status line, not a popup (#214)."""
 
     async def run_before(pilot: Any) -> None:
-        pilot.app.notify("Ukázková hláška ve stavovém řádku.")
+        pilot.app.notify("Sample message in the status line.")
         await pilot.pause()
 
     assert snap_compare(make_app(tmp_path), terminal_size=(100, 31), run_before=run_before)
@@ -138,7 +138,7 @@ def test_chrome_statusline(snap_compare: Any, tmp_path: Path) -> None:
 def test_publish_states(
     snap_compare: Any, tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Odeslání oprav (#218): před pushem, čeká na CI, CI selhala, připraveno, po merge."""
+    """Publishing fixes (#218): before push, waiting for CI, CI failed, ready, after merge."""
     import time
 
     from repo_doctor.tui.screens.publish import PublishScreen
@@ -156,14 +156,14 @@ def test_publish_states(
         if screen._timer is not None:
             screen._timer.stop()
         if kind == "failure":
-            await pilot.press("down", "down", "enter")  # rozbalí kroky selhaného jobu
+            await pilot.press("down", "down", "enter")  # expands the steps of the failed job
         await pilot.pause()
 
     assert snap_compare(make_app(tmp_path), terminal_size=(160, 40), run_before=run_before)
 
 
 def test_publish_two_rows(snap_compare: Any, tmp_path: Path) -> None:
-    """#220: v užším terminálu jsou karty kroků Odeslání ve dvou řadách."""
+    """#220: in a narrower terminal the Publishing step cards are in two rows."""
     from repo_doctor.tui.screens.publish import PublishScreen
     from tests.publish_states import state
 
@@ -179,5 +179,5 @@ def test_publish_two_rows(snap_compare: Any, tmp_path: Path) -> None:
 
 
 def test_too_narrow(snap_compare: Any, tmp_path: Path) -> None:
-    """#220: pod 80 sloupců srozumitelná hláška s minimální šířkou."""
+    """#220: below 80 columns a clear message with the minimum width."""
     assert snap_compare(make_app(tmp_path), terminal_size=(70, 24))

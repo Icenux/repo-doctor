@@ -19,14 +19,14 @@ from repo_doctor.forges.urls import (
     ("url", "expected"),
     [
         (
-            "git@github.com:nekdo/infra-notes.git",
-            RemoteURL("ssh", "github.com", None, "nekdo/infra-notes", "git"),
+            "git@github.com:someone/infra-notes.git",
+            RemoteURL("ssh", "github.com", None, "someone/infra-notes", "git"),
         ),
         (
-            "git@github.com:nekdo/infra-notes",
-            RemoteURL("ssh", "github.com", None, "nekdo/infra-notes", "git"),
+            "git@github.com:someone/infra-notes",
+            RemoteURL("ssh", "github.com", None, "someone/infra-notes", "git"),
         ),
-        ("github.com:nekdo/x.git", RemoteURL("ssh", "github.com", None, "nekdo/x", None)),
+        ("github.com:someone/x.git", RemoteURL("ssh", "github.com", None, "someone/x", None)),
         (
             "ssh://git@git.example.ts.net:2222/owner/repo.git",
             RemoteURL("ssh", "git.example.ts.net", 2222, "owner/repo", "git"),
@@ -37,8 +37,14 @@ from repo_doctor.forges.urls import (
         ),
         ("git+ssh://git@host/o/r.git", RemoteURL("ssh", "host", None, "o/r", "git")),
         ("ssh://git@host/~/o/r.git", RemoteURL("ssh", "host", None, "o/r", "git")),
-        ("https://github.com/nekdo/repo.git", RemoteURL("https", "github.com", None, "nekdo/repo")),
-        ("https://GitHub.com/nekdo/repo/", RemoteURL("https", "github.com", None, "nekdo/repo")),
+        (
+            "https://github.com/someone/repo.git",
+            RemoteURL("https", "github.com", None, "someone/repo"),
+        ),
+        (
+            "https://GitHub.com/someone/repo/",
+            RemoteURL("https", "github.com", None, "someone/repo"),
+        ),
         (
             "https://git.example.ts.net:3000/owner/repo.git",
             RemoteURL("https", "git.example.ts.net", 3000, "owner/repo"),
@@ -76,7 +82,7 @@ def test_bad_port() -> None:
 
 
 SSH_CONFIG = """\
-# komentář
+# comment
 Host forgejo homelab-git
     HostName git.tailnet-name.ts.net
     Port 2222
@@ -121,16 +127,18 @@ def test_ssh_include_and_load(tmp_path: Path) -> None:
     (ssh / "conf.d" / "a.conf").write_text("Host inc\n  HostName included.example\n")
     (ssh / "config").write_text("HostName global.example\nInclude conf.d/*.conf\n")
     cfg = SshConfig.load(ssh / "config")
-    assert cfg.resolve("inc")[0] == "global.example"  # globální volba bez Host platí pro vše
+    assert (
+        cfg.resolve("inc")[0] == "global.example"
+    )  # a global option without Host applies to everything
     assert SshConfig.load(tmp_path / "missing").resolve("x") == ("x", None)
     cfg2 = SshConfig.parse("Include conf.d/*.conf\n", base=ssh)
     assert cfg2.resolve("inc") == ("included.example", None)
 
 
 def test_match_forge() -> None:
-    gh = ForgeConfig(name="github", type="github", user="nekdo")
+    gh = ForgeConfig(name="github", type="github", user="someone")
     gh_work = ForgeConfig(name="gh-work", type="github", org="firma")
-    fj = ForgeConfig(name="domaci", type="forgejo", url="https://git.example.ts.net:3000")
+    fj = ForgeConfig(name="home", type="forgejo", url="https://git.example.ts.net:3000")
     gl = ForgeConfig(name="gl", type="gitlab")
     ghe = ForgeConfig(name="ghe", type="github", url="https://ghe.corp.example/api/v3")
     off = ForgeConfig(name="off", type="gitea", url="https://off.example", enabled=False)
@@ -138,9 +146,9 @@ def test_match_forge() -> None:
     assert forge_web_host(gh) == "github.com"
     assert forge_web_host(fj) == "git.example.ts.net"
     assert match_forge(parse_remote("git@github.com:firma/x.git"), forges) is gh_work  # type: ignore[arg-type]
-    assert match_forge(parse_remote("git@github.com:nekdo/x.git"), forges) is gh  # type: ignore[arg-type]
-    assert match_forge(parse_remote("git@github.com:cizi/x.git"), forges) is gh  # type: ignore[arg-type]
-    # SSH port (2222) se liší od webového (3000) – rozhoduje jen hostname
+    assert match_forge(parse_remote("git@github.com:someone/x.git"), forges) is gh  # type: ignore[arg-type]
+    assert match_forge(parse_remote("git@github.com:stranger/x.git"), forges) is gh  # type: ignore[arg-type]
+    # the SSH port (2222) differs from the web one (3000) – only the hostname matters
     assert match_forge(parse_remote("ssh://git@git.example.ts.net:2222/o/r"), forges) is fj  # type: ignore[arg-type]
     assert match_forge(parse_remote("https://gitlab.com/g/s/p"), forges) is gl  # type: ignore[arg-type]
     assert match_forge(parse_remote("git@ghe.corp.example:t/r"), forges) is ghe  # type: ignore[arg-type]

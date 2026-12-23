@@ -1,7 +1,7 @@
-"""Spodek obrazovky (#214): stavový řádek a klávesy generované z registru zkratek.
+"""Bottom of the screen (#214): status line and keys generated from the shortcut registry.
 
-Vlevo jsou akce obrazovky, první (nebo `primary`) je zvýrazněná jako hlavní. Vpravo jsou
-vždy `esc zpět`, `? nápověda` a `ctrl+p příkazy`.
+On the left are the screen's actions, the first one (or `primary`) is highlighted as the main one. On the right
+there are always `esc back`, `? help` and `ctrl+p commands`.
 """
 
 from __future__ import annotations
@@ -12,14 +12,13 @@ from rich.style import Style
 from rich.text import Text
 from textual.widgets import Static
 
-from repo_doctor.i18n import _
 from repo_doctor.keymap import BY_ID, display_key
 
 if TYPE_CHECKING:
     from repo_doctor.tui.app import RepoDoctorApp
 
-Item = str | tuple[str, str]  # id akce z registru, (id akce, vlastní popis), nebo (klávesa, popis)
-# vždy vpravo – v seznamech obrazovek se proto vynechávají
+Item = str | tuple[str, str]  # action id from the registry, (action id, own label), or (key, label)
+# always on the right – so they are left out of the screens' lists
 ALWAYS_IDS = {"back", "help", "command_palette", "quit"}
 ALWAYS_LITERALS = {"esc", "q"}
 STATUS_MARKS = {"information": "i", "warning": "!", "error": "✗", "progress": "⟳", "ok": "✓"}
@@ -48,7 +47,7 @@ class KeyBar(Static):
         self.render_bar()
 
     def _parts(self, app: RepoDoctorApp) -> list[tuple[str, str, str]]:
-        """(id, klávesa, popis) akcí obrazovky bez těch, které jsou vždy vpravo."""
+        """(id, key, label) of the screen's actions without those that are always on the right."""
         parts: list[tuple[str, str, str]] = []
         for item in self.items:
             action_id, desc = (item, None) if isinstance(item, str) else item
@@ -65,9 +64,9 @@ class KeyBar(Static):
 
     def _always(self, app: RepoDoctorApp) -> list[tuple[str, str]]:
         return [
-            ("esc", _("zpět")),
-            (app.key("help"), _("nápověda")),
-            (app.key("command_palette"), _("příkazy")),
+            ("esc", "back"),
+            (app.key("help"), "help"),
+            (app.key("command_palette"), "commands"),
         ]
 
     def render_bar(self) -> None:
@@ -75,7 +74,7 @@ class KeyBar(Static):
             return
         app: RepoDoctorApp = self.app  # type: ignore[assignment]
         p = app.palette
-        # stejně jako horní lišta: před rozvržením šířka okna bez odsazení (#285)
+        # same as the top bar: before layout the window width without padding (#285)
         width = max(10, self.size.width or app.size.width - 2) - 2
         parts = self._parts(app)
         primary = self.primary or (parts[0][0] if parts else None)
@@ -88,7 +87,7 @@ class KeyBar(Static):
             return sum(len(k) + len(d) + 4 for _i, k, d in items)
 
         while parts and cost(parts) + right.cell_len + 1 > width:
-            # vypouští se zprava, hlavní akce zůstává
+            # dropped from the right, the main action stays
             idx = max(i for i, part in enumerate(parts) if part[0] != primary or len(parts) == 1)
             del parts[idx]
         keys = Text()
@@ -128,7 +127,7 @@ class KeyBar(Static):
         return self._with_right(app, t, width)
 
     def _with_right(self, app: RepoDoctorApp, left: Text, width: int) -> Text:
-        """Doplní vpravo `status_right()` obrazovky (např. „Běží a čeká“ v úzkém terminálu)."""
+        """Adds the screen's `status_right()` on the right (e.g. "Running and waiting" in a narrow terminal)."""
         get = getattr(app.screen, "status_right", None)
         right = get() if callable(get) else None
         if not isinstance(right, Text) or not right.cell_len:

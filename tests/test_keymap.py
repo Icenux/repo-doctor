@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from repo_doctor.i18n import catalog
 from repo_doctor.keymap import (
     ACTIONS,
     KeymapError,
@@ -30,7 +29,7 @@ def test_remap_ok() -> None:
 
 
 def test_every_function_has_one_action() -> None:
-    """Jedna funkce = jedna akce = jedna klávesa (#32)."""
+    """One function = one action = one key (#32)."""
     actions = [a.action for a in ACTIONS]
     assert len(actions) == len(set(actions))
     descriptions = [(a.context, a.description) for a in ACTIONS]
@@ -43,26 +42,26 @@ def test_legacy_ids_still_work() -> None:
     assert migrate_overrides({"screen_detail": "F2"}) == {"open_card": "F2"}
     km = build_keymap({"detail_fix": "ctrl+f", "screen_overview": "F1"})
     assert km["open_fix"] == "ctrl+f"
-    assert km["screen_overview"] == "f1"  # od #214 zase platná akce (záložka 0 Dashboard)
+    assert km["screen_overview"] == "f1"  # a valid action again since #214 (tab 0 Dashboard)
 
 
 def test_open_fix_conflicts_in_both_contexts() -> None:
-    with pytest.raises(KeymapError, match="kolize"):
-        build_keymap({"open_fix": "o"})  # o = editor v kartě repa
-    with pytest.raises(KeymapError, match="kolize"):
-        build_keymap({"open_fix": "z"})  # z = sbalit na přehledu
+    with pytest.raises(KeymapError, match="conflict"):
+        build_keymap({"open_fix": "o"})  # o = editor on the repo card
+    with pytest.raises(KeymapError, match="conflict"):
+        build_keymap({"open_fix": "z"})  # z = collapse on the overview
 
 
 @pytest.mark.parametrize(
     ("overrides", "needle"),
     [
-        ({"nope": "x"}, "neznámá akce"),
-        ({"scan_all": "ctrl+"}, "neplatná klávesa"),
-        ({"scan_all": "foo"}, "neplatná klávesa"),
-        ({"scan_all": "esc"}, "vyhrazená"),
-        ({"scan_all": "j"}, "kolize"),  # s pohybem
-        ({"allowlist": "o"}, "kolize"),  # v rámci karty
-        ({"clone": "O"}, "kolize"),  # s globální
+        ({"nope": "x"}, "unknown action"),
+        ({"scan_all": "ctrl+"}, "invalid key"),
+        ({"scan_all": "foo"}, "invalid key"),
+        ({"scan_all": "esc"}, "is reserved"),
+        ({"scan_all": "j"}, "conflict"),  # with movement
+        ({"allowlist": "o"}, "conflict"),  # within the card
+        ({"clone": "O"}, "conflict"),  # with a global one
     ],
 )
 def test_invalid(overrides: dict[str, str], needle: str) -> None:
@@ -72,7 +71,7 @@ def test_invalid(overrides: dict[str, str], needle: str) -> None:
 
 
 def test_same_key_in_different_contexts_ok() -> None:
-    build_keymap({"clone": "e"})  # e = export i upravit jinde, ale jiný kontext
+    build_keymap({"clone": "e"})  # e = export and edit elsewhere, but a different context
 
 
 def test_helpers() -> None:
@@ -81,23 +80,22 @@ def test_helpers() -> None:
     assert display_key("question_mark") == "?"
     assert is_valid_key("alt+1") and is_valid_key("f12") and not is_valid_key("+")
     g = grouped()
-    assert ("?", "nápověda") in g["Globální"]
-    assert ("R", "skenovat všechna repa") in g["Globální"]
+    assert ("?", "help") in g["Global"]
+    assert ("R", "scan all repos") in g["Global"]
     g2 = grouped({**build_keymap({"scan_all": "F5"})})
-    assert ("f5", "skenovat všechna repa") in g2["Globální"]
+    assert ("f5", "scan all repos") in g2["Global"]
 
 
 def test_readme_key_tables_match_keymap() -> None:
     readme = (Path(__file__).parent.parent / "README.md").read_text("utf-8")
-    en = catalog("en")  # README je anglicky, popisy zkratek se berou z locale/en.po
     for ctx, rows in grouped().items():
-        assert f"**{en.get(ctx, ctx)}**" in readme
+        assert f"**{ctx}**" in readme
         for key, desc in rows:
-            assert f"| `{key}` | {en.get(desc, desc)} |" in readme, (ctx, key)
+            assert f"| `{key}` | {desc} |" in readme, (ctx, key)
 
 
 def test_repo_screens_key_has_one_meaning() -> None:
-    """#219: na přehledu, kartě, léčbě a odeslání má klávesa všude stejný význam."""
+    """#219: on the overview, card, treatment and publishing a key means the same everywhere."""
     from repo_doctor.keymap import KEY_EXCEPTIONS, REPO_CONTEXTS
 
     by_key: dict[str, dict[str, set[str]]] = {}
@@ -115,7 +113,7 @@ def test_legacy_keys_point_to_real_actions() -> None:
     for ctx, old, action_id in LEGACY_KEYS:
         action = BY_ID[action_id]
         assert ctx in action.contexts and old != action.key
-        # stará klávesa nesmí v kontextu zakrýt jinou akci
+        # an old key must not hide another action in its context
         assert not any(a.key == old and ctx in a.contexts for a in ACTIONS)
 
 

@@ -1,19 +1,19 @@
-# unsigned-commits – Nepodepsané commity a tagy na výchozí větvi
+# unsigned-commits – Unsigned commits and tags on the default branch
 
-**Kategorie:** Bezpečnost · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Security · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Posledních 100 commitů výchozí větve a všechny tagy, lokálně a bez sítě. Hlásí nepodepsané commity, když repo podepisování zavedlo (část commitů podepsaná je) nebo když podpisy vyžaduje ochrana větve na hostingu. Tagy hlásí, když jsou některé podepsané a jiné ne (odlehčený tag podepsaný být nemůže). Repo, které nepodepisuje vůbec a hosting podpisy nevyžaduje, se nehlásí.
+The last 100 commits of the default branch and all tags, locally and without network. It reports unsigned commits when the repo has adopted signing (some commits are signed) or when the branch protection on the hosting requires signatures. It reports tags when some are signed and others are not (a lightweight tag cannot be signed). A repo that does not sign at all and whose hosting does not require signatures is not reported.
 
-Kontrola jen zjišťuje, jestli commit nebo tag podpis má (GPG, SSH i X.509) – podpis neověřuje a nespouští `gpg` ani `ssh-keygen`.
+The check only finds out whether a commit or tag has a signature (GPG, SSH or X.509) – it does not verify it and does not run `gpg` or `ssh-keygen`.
 
-## Proč to vadí
+## Why it matters
 
-Podpis dokládá, že commit nebo vydání opravdu pochází od tebe. Když jsou v historii podepsané i nepodepsané commity, nepodepsaný může být podvržený (jméno a e-mail autora si nastaví kdokoli) a nikdo si toho nevšimne.
+A signature proves that a commit or release really comes from you. When the history mixes signed and unsigned commits, an unsigned one may be forged (anyone can set the author name and e-mail) and nobody notices.
 
-## Postup
+## Steps
 
-1. Zapni podepisování: `git config commit.gpgsign true` a `git config tag.gpgSign true` (s `gpg.format = ssh` stačí SSH klíč).
-2. Klíč přidej na hosting jako podpisový, aby commity ukazoval jako ověřené.
-3. Starší nepodepsané commity v publikované historii nepřepisuj – nález pro ně přidej do allowlistu.
+1. Enable signing: `git config commit.gpgsign true` and `git config tag.gpgSign true` (with `gpg.format = ssh` an SSH key is enough).
+2. Add the key to the hosting as a signing key so that commits show as verified.
+3. Do not rewrite older unsigned commits in published history – add the finding to the allowlist.

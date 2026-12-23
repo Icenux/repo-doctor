@@ -7,7 +7,7 @@ from repo_doctor.models import Severity
 from tests.factory import RepoBuilder, fake_generic_secret, healthy_python_repo
 from tests.helpers import run
 
-# Obsah .gitmodules a .gitattributes je jen text pro detektor – nic se neklonuje ani nespouští.
+# The .gitmodules and .gitattributes content is just text for the detector – nothing is cloned or run.
 
 CHECK = "gitmodules-gitattributes"
 
@@ -24,9 +24,9 @@ def test_healthy_repo_has_no_findings(tmp_path: Path) -> None:
         ".gitmodules",
         _gitmodules(
             [
-                ("lib", "vendor/lib", "https://git.example.ts.net/nekdo/lib.git"),
+                ("lib", "vendor/lib", "https://git.example.ts.net/someone/lib.git"),
                 ("rel", "vendor/rel", "../rel.git"),
-                ("ssh", "vendor/ssh", "git@git.example.ts.net:nekdo/ssh.git"),
+                ("ssh", "vendor/ssh", "git@git.example.ts.net:someone/ssh.git"),
             ]
         ),
     )
@@ -76,7 +76,7 @@ def test_malicious_gitmodules(tmp_path: Path) -> None:
 
 
 def test_gitmodules_only_from_index(tmp_path: Path) -> None:
-    """Nesledovaný .gitmodules se nehodnotí (jde o to, co dostane klon)."""
+    """An untracked .gitmodules is not evaluated (what matters is what a clone gets)."""
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("README.md", "x\n").commit()
     rb.write(".gitmodules", _gitmodules([("x", "../x", "ext::sh")]))
@@ -112,7 +112,7 @@ def test_defined_driver_is_medium(tmp_path: Path) -> None:
 
 
 def test_merge_ours_with_true_driver_is_not_reported(tmp_path: Path) -> None:
-    # #273: `merge=ours` s ovladačem `driver = true` (ustálený tvar) git nic cizího nespustí
+    # #273: with `merge=ours` and the driver `driver = true` (the common form) git runs nothing foreign
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write(".gitattributes", "*.lock merge=ours\n").commit()
     rb.git("config", "merge.ours.driver", "true")
@@ -125,7 +125,7 @@ def test_merge_driver_outside_the_exact_shape_stays_reported(tmp_path: Path) -> 
             ("true; curl https://example.invalid", None),
             ("/bin/true", None),
             (":", None),
-            ("true", "./merge.sh %A"),  # globální ovladač s příkazem
+            ("true", "./merge.sh %A"),  # global driver with a command
         ]
     ):
         rb = RepoBuilder.create(tmp_path / f"r{i}")
@@ -138,13 +138,13 @@ def test_merge_driver_outside_the_exact_shape_stays_reported(tmp_path: Path) -> 
         assert finding.severity == Severity.MEDIUM
         if glob is not None:
             rb.git("config", "--global", "--unset", "merge.ours.driver")
-    # vedle `driver = true` ještě další volba ovladače → výjimka neplatí
+    # another driver option next to `driver = true` → the exception does not apply
     rb = RepoBuilder.create(tmp_path / "extra")
     rb.write(".gitattributes", "*.lock merge=ours\n").commit()
     rb.git("config", "merge.ours.driver", "true")
     rb.git("config", "--add", "merge.ours.driver", "./evil.sh")
     assert [f.severity for f in run(CHECK, rb.path)] == [Severity.MEDIUM]
-    # nenastavený ovladač zůstává LOW (návod z repa by ho mohl nastavit)
+    # an unset driver stays LOW (instructions from the repo could set it)
     rb = RepoBuilder.create(tmp_path / "unset")
     rb.write(".gitattributes", "*.lock merge=ours\n").commit()
     assert [f.severity for f in run(CHECK, rb.path)] == [Severity.LOW]

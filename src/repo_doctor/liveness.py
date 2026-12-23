@@ -1,21 +1,25 @@
-"""Volitelné ověření, jestli nalezený token ještě platí (#258).
+"""Optional check whether a found token is still valid (#258).
 
-Nejcitlivější věc, kterou repo-doctor umí: nalezený token se pošle poskytovateli a ten
-řekne, jestli platí. Proto:
+The most sensitive thing repo-doctor can do: a found token is sent to its provider, which
+reports whether it is valid. Therefore:
 
-- Nikdy samo. Žádný sken, plánovaný sken, `guard` ani MCP server tenhle modul nevolá (hlídá
-  to test); spouští ho jen výslovná akce na jednom nálezu v TUI nebo příkaz `verify-token`,
-  vždy po náhledu a potvrzení (výchozí „Zrušit“).
-- Token jde jen na oficiální API hostitele poskytovatele podle jeho formátu (pevná tabulka
-  `PROVIDERS`), nikdy na host z repa, nálezu nebo přesměrování. Jen `https`, přesměrování se
-  nenásledují, proxy z prostředí ani `allow_http_hosts` se nepoužijí. Vlastní instance
-  (GitLab) jen tehdy, když ji má uživatel v konfiguraci jako svůj hosting a repo k ní patří.
-- Jen dotaz pro čtení „kdo jsem“ – nic, co mění stav, vypisuje data nebo token ruší
-  (instalační token GitHub App, který „kdo jsem“ volat nesmí, jen stav limitu dotazů).
-- Hodnota tokenu se čte z pracovního stromu nebo commitu až při akci, je jen v paměti
-  v `masking.Token` a nikam se nezapisuje. Z odpovědi zůstane jen verdikt.
-- Verdikt je opatrný: „neplatí“ nález neschová ani nesníží (401 může znamenat i omezení IP
-  nebo token pro jinou instanci), „platí“ zvýší jistotu na jistou, chyba sítě = nejde ověřit.
+- Never on its own. No scan, scheduled scan, `guard` or MCP server calls this module (a test
+  enforces it); only an explicit action on a single finding in the TUI or the `verify-token`
+  command runs it, always after a preview and confirmation (default "Cancel").
+- The token goes only to the provider's official API host matching its format (fixed table
+  `PROVIDERS`), never to a host from the repo, the finding or a redirect. Only `https`,
+  redirects are not followed, proxies from the environment and `allow_http_hosts` are not used.
+  A self-hosted instance (GitLab) only when the user has it configured as their hosting and the
+  repo belongs to it.
+- Only a read-only "who am I" request – nothing that changes state, lists data or revokes the
+  token (for a GitHub App installation token, which may not call "who am I", only the rate
+  limit status).
+- The token value is read from the working tree or a commit only at the time of the action,
+  is kept only in memory in `masking.Token` and is never written anywhere. Only the verdict is
+  kept from the response.
+- The verdict is cautious: "invalid" neither hides the finding nor lowers it (401 can also mean
+  an IP restriction or a token for another instance), "valid" raises confidence to certain,
+  a network error = cannot verify.
 """
 
 from __future__ import annotations
@@ -34,16 +38,15 @@ from repo_doctor.config import Config
 from repo_doctor.forges.urls import forge_web_host
 from repo_doctor.gitwrap import Git, GitError
 from repo_doctor.httpclient import USER_AGENT
-from repo_doctor.i18n import N_, _
 from repo_doctor.masking import Token, mask
 from repo_doctor.models import Confidence, Finding, RepoResult
 from repo_doctor.netpolicy import normalize_host
 from repo_doctor.secrets_scan import RULES, fingerprint
 
-TIMEOUT_S = 10.0  # jeden dotaz, bez opakování
-MAX_FILE_BYTES = 4 * 1024 * 1024  # větší soubor se kvůli jednomu tokenu nečte
+TIMEOUT_S = 10.0  # one request, no retries
+MAX_FILE_BYTES = 4 * 1024 * 1024  # a larger file is not read just for one token
 SECRET_CHECKS = ("secrets-tree", "secrets-history")
-DATA_KEY = "liveness"  # verdikt v `Finding.data` (jen "live" / "dead" / "unknown")
+DATA_KEY = "liveness"  # verdict in `Finding.data` (only "live" / "dead" / "unknown")
 
 Auth = Literal["bearer", "private-token"]
 
@@ -56,31 +59,31 @@ class Verdict(StrEnum):
     @property
     def label(self) -> str:
         return {
-            "live": _("platí"),
-            "dead": _("neplatí"),
-            "unknown": _("nejde ověřit"),
+            "live": "live",
+            "dead": "not live",
+            "unknown": "cannot verify",
         }[self.value]
 
 
 @dataclass(frozen=True)
 class Provider:
-    """Poskytovatel tokenu: formát, oficiální API host a neškodný dotaz „kdo jsem“."""
+    """Token provider: format, official API host and a harmless "who am I" request."""
 
     id: str
     label: str
-    pattern: re.Pattern[str]  # celý token (fullmatch)
+    pattern: re.Pattern[str]  # the whole token (fullmatch)
     host: str
     path: str
     auth: Auth = "bearer"
-    # Typ hostingu, který vydává stejný formát i na vlastních instancích. `issuer`:
-    # "remote" = instanci určí remote repa (veřejná služba `web_host`, nebo tvůj https
-    # hosting z konfigurace), jinak se odmítne; "public" = veřejná služba, pokud repo nemá
-    # remote na tvé vlastní instanci (GitHub Enterprise); "" = jen veřejná služba.
+    # Hosting type that issues the same format on self-hosted instances too. `issuer`:
+    # "remote" = the repo's remote decides the instance (public service `web_host`, or your
+    # https hosting from the config), otherwise refused; "public" = the public service unless
+    # the repo has a remote on your own instance (GitHub Enterprise); "" = public service only.
     forge_type: str | None = None
     web_host: str | None = None
     issuer: Literal["", "remote", "public"] = ""
-    slack: bool = False  # Slack odpovídá vždy 200, verdikt je v těle (`ok`, `error`)
-    # `/rate_limit` GitHubu odpoví 200 i bez přihlášení: „platí“ jen s limitem přihlášeného
+    slack: bool = False  # Slack always answers 200, the verdict is in the body (`ok`, `error`)
+    # GitHub's `/rate_limit` answers 200 even without auth: "valid" only with an authenticated limit
     rate_limit: bool = False
 
 
@@ -88,8 +91,8 @@ def _p(pattern: str) -> re.Pattern[str]:
     return re.compile(pattern)
 
 
-# Pevná tabulka (#258). Obnovovací tokeny (ghr_, xoxr-, dor_v1_) se jako přihlášení
-# nepoužívají – dotaz by vždy skončil 401 a mylně „neplatí“, proto chybí.
+# Fixed table (#258). Refresh tokens (ghr_, xoxr-, dor_v1_) are not used for authentication –
+# the request would always end with 401 and a wrong "invalid", so they are missing.
 PROVIDERS: tuple[Provider, ...] = (
     Provider(
         "github",
@@ -101,10 +104,10 @@ PROVIDERS: tuple[Provider, ...] = (
         web_host="github.com",
         issuer="public",
     ),
-    # Instalační token GitHub App (`ghs_`, i GITHUB_TOKEN z Actions) není uživatel: `/user`
-    # vrací 403. `/rate_limit` smí volat (je v seznamu GitHubu pro instalační tokeny), nic
-    # nemění, nevrací žádná data repozitářů ani účtu, jen počty dotazů, a do limitu se
-    # nepočítá; neplatný token odmítne 401 jako každý dotaz s přihlášením.
+    # A GitHub App installation token (`ghs_`, also GITHUB_TOKEN from Actions) is not a user:
+    # `/user` returns 403. It may call `/rate_limit` (on GitHub's list for installation tokens),
+    # which changes nothing, returns no repository or account data, only request counts, and
+    # does not count against the limit; an invalid token gets 401 like any authenticated request.
     Provider(
         "github-app",
         "GitHub",
@@ -158,29 +161,26 @@ PROVIDERS: tuple[Provider, ...] = (
         "/v1/account",
     ),
 )
-# Limit dotazů GitHubu bez přihlášení (podle IP adresy); přihlášený token má vyšší
+# GitHub's rate limit without auth (per IP address); an authenticated token has a higher one
 ANONYMOUS_RATE_LIMIT = 60
-# Slack: chyby, které znamenají neplatný token (ostatní, např. `ratelimited`, = nejde ověřit)
+# Slack: errors that mean an invalid token (others, e.g. `ratelimited`, = cannot verify)
 SLACK_DEAD = frozenset(
     {"invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive"}
 )
-UNSUPPORTED_NOTE = N_(
-    "Ověřit jde jen tokeny GitHubu, GitLabu, npm, Slacku, Hugging Face, DigitalOcean a Stripe. "
-    "PyPI ani AWS dotaz jen pro čtení, který by token ověřil, nenabízejí."
-)
+UNSUPPORTED_NOTE = "Only GitHub, GitLab, npm, Slack, Hugging Face, DigitalOcean and Stripe tokens can be verified. Neither PyPI nor AWS offers a read-only request that would check a token."
 
 
 class LivenessRefused(Exception):
-    """Ověření se neprovede; zpráva je pro uživatele a token nikdy neobsahuje."""
+    """The check is not performed; the message is for the user and never contains the token."""
 
 
 @dataclass(frozen=True)
 class Target:
     provider: Provider
-    host: str  # hostname bez portu
+    host: str  # hostname without port
     port: int | None
     url: str
-    forge: str | None = None  # název hostingu z konfigurace, je-li to vlastní instance
+    forge: str | None = None  # hosting name from the config if it is a self-hosted instance
 
     @property
     def netloc(self) -> str:
@@ -189,7 +189,7 @@ class Target:
 
 @dataclass(frozen=True, repr=False)
 class Plan:
-    """Připravené ověření jednoho nálezu. Token je jen v paměti a `repr` ho neprozradí."""
+    """A prepared check of one finding. The token is only in memory and `repr` does not reveal it."""
 
     finding_key: str
     kind: str
@@ -213,7 +213,7 @@ def identify(value: str) -> Provider | None:
 
 
 def supports(finding: Finding) -> bool:
-    """Nález tajemství, u kterého jde token dohledat (otisk v klíči `pravidlo:otisk`)."""
+    """A secret finding whose token can be looked up (fingerprint in the key `rule:fingerprint`)."""
     return finding.check_id in SECRET_CHECKS and ":" in (finding.key or "")
 
 
@@ -222,7 +222,7 @@ def _fp(finding: Finding) -> str:
 
 
 def _find(text: str, fp: str) -> Token | None:
-    """Token s otiskem `fp` v textu – jen hodnota, kterou umí ověřit některý poskytovatel."""
+    """Token with fingerprint `fp` in the text – only a value some provider can verify."""
     seen: set[str] = set()
     for line in text.splitlines():
         for rule in RULES:
@@ -251,12 +251,10 @@ def _read_text(repo_path: Path, finding: Finding) -> str:
                 or not target.is_file()
                 or target.stat().st_size > MAX_FILE_BYTES
             ):
-                raise LivenessRefused(
-                    _("Soubor {path} v pracovním stromu není nebo je moc velký.").format(path=rel)
-                )
+                raise LivenessRefused(f"File {rel} is not in the working tree or is too large.")
             return target.read_bytes().decode("utf-8", "replace")
         except OSError as err:
-            raise LivenessRefused(_("Soubor {path} nejde přečíst.").format(path=rel)) from err
+            raise LivenessRefused(f"File {rel} cannot be read.") from err
     git = Git(repo_path)
     try:
         if source == "message" and where.commit:
@@ -266,17 +264,15 @@ def _read_text(repo_path: Path, finding: Finding) -> str:
             if data is not None and len(data) <= MAX_FILE_BYTES:
                 return data.decode("utf-8", "replace")
             raise LivenessRefused(
-                _("Soubor {path} v commitu {commit} už v gitu není.").format(
-                    path=where.path, commit=where.commit[:7]
-                )
+                f"File {where.path} in commit {where.commit[:7]} is no longer in git."
             )
     except GitError as err:
-        raise LivenessRefused(_("git nedokázal obsah přečíst.")) from err
-    raise LivenessRefused(_("Token ve stashi nebo v anotaci tagu se neověřuje."))
+        raise LivenessRefused("git could not read the content.") from err
+    raise LivenessRefused("A token in a stash or a tag annotation is not verified.")
 
 
 def _remote_hosts(repo: RepoResult) -> list[str]:
-    """Hosty remote repa (z detekce při skenu), malými písmeny; nečitelné se vynechají."""
+    """Hosts of the repo's remotes (detected during the scan), lowercase; unreadable ones are skipped."""
     out: list[str] = []
     for remote in repo.remotes:
         host = normalize_host(remote.host or "")
@@ -287,21 +283,20 @@ def _remote_hosts(repo: RepoResult) -> list[str]:
 
 def _unknown_instance(provider: Provider, hosts: list[str]) -> LivenessRefused:
     return LivenessRefused(
-        _(
-            "Nejde určit, ze které instance {provider} token je (remote repa: {hosts}) – nic se "
-            "neodeslalo. Ověř ho ručně na své instanci."
-        ).format(provider=provider.label, hosts=", ".join(hosts) or _("žádný"))
+        "Cannot tell which {provider} instance the token is from (repo remotes: {hosts}) – nothing was sent. Check it by hand on your instance.".format(
+            provider=provider.label, hosts=", ".join(hosts) or "none"
+        )
     )
 
 
 def target_for(provider: Provider, config: Config, repo: RepoResult) -> Target:
-    """Kam se token pošle – jen k poskytovateli, který ho mohl vydat.
+    """Where the token is sent – only to the provider that could have issued it.
 
-    GitLab: gitlab.com jen s remote na gitlab.com, vlastní instance jen jako hosting typu
-    gitlab z konfigurace s adresou přes https a s remote na stejném hostu; jinak (jiný host,
-    bez remote, dvě instance) odmítne. GitHub: api.github.com, kromě repa s remote na
-    GitHub Enterprise z konfigurace (stejný formát tokenu) – tam odmítne.
-    `allow_http_hosts` tu neplatí."""
+    GitLab: gitlab.com only with a remote on gitlab.com, a self-hosted instance only as a hosting
+    of type gitlab from the config with an https address and a remote on the same host; otherwise
+    (other host, no remote, two instances) refused. GitHub: api.github.com, except for a repo with
+    a remote on GitHub Enterprise from the config (same token format) – refused there.
+    `allow_http_hosts` does not apply here."""
     official = Target(provider, provider.host, None, f"https://{provider.host}{provider.path}")
     if not provider.issuer:
         return official
@@ -315,11 +310,7 @@ def target_for(provider: Provider, config: Config, repo: RepoResult) -> Target:
         for host in hosts:
             if (forge := own.get(host)) is not None:
                 raise LivenessRefused(
-                    _(
-                        "Repo má remote na {host}, tvém GitHub Enterprise ({name}) – token "
-                        "může být odtamtud, na {official} se proto neposílá. Nic se "
-                        "neodeslalo, ověř ho ručně na své instanci."
-                    ).format(host=host, name=forge.name, official=provider.host)
+                    f"The repo has a remote on {host}, your GitHub Enterprise ({forge.name}) – the token may come from there, so it is not sent to {provider.host}. Nothing was sent, check it by hand on your instance."
                 )
         return official
     candidates: list[Target] = []
@@ -333,10 +324,7 @@ def target_for(provider: Provider, config: Config, repo: RepoResult) -> Target:
         parts = urlsplit(forge.url)
         if parts.scheme != "https" or not parts.hostname:
             raise LivenessRefused(
-                _(
-                    "Hosting {name} má adresu přes http – token se po nešifrovaném spojení "
-                    "neposílá, nic se neodeslalo."
-                ).format(name=forge.name)
+                f"Hosting {forge.name} has an http address – the token is not sent over an unencrypted connection, nothing was sent."
             )
         candidates.append(
             Target(
@@ -353,7 +341,7 @@ def target_for(provider: Provider, config: Config, repo: RepoResult) -> Target:
 
 
 def allowed_netlocs(provider: Provider, config: Config) -> set[str]:
-    """Hosty, na které smí token tohoto poskytovatele odejít (oficiální a tvé hostingy)."""
+    """Hosts this provider's token may be sent to (official ones and your hostings)."""
     out = {provider.host}
     if provider.issuer == "remote":
         for forge in config.forges:
@@ -367,21 +355,23 @@ def allowed_netlocs(provider: Provider, config: Config) -> set[str]:
 
 
 def prepare(repo: RepoResult, finding: Finding, config: Config, *, offline: bool) -> Plan:
-    """Dohledá token nálezu (až teď, z pracovního stromu nebo commitu) a určí, kam půjde."""
+    """Look up the finding's token (only now, from the working tree or a commit) and decide where it goes."""
     if offline:
-        raise LivenessRefused(_("Offline režim: ověření tokenu potřebuje síť, nic se neodeslalo."))
+        raise LivenessRefused(
+            "Offline mode: checking the token needs the network, nothing was sent."
+        )
     if not supports(finding):
-        raise LivenessRefused(_("Ověřit jde jen token z kontrol secrets-tree a secrets-history."))
+        raise LivenessRefused(
+            "Only a token from the secrets-tree and secrets-history checks can be verified."
+        )
     text = _read_text(Path(repo.path), finding)
     token = _find(text, _fp(finding))
     if token is None:
         raise LivenessRefused(
-            _("Token k nálezu se nenašel, nebo ho repo-doctor ověřit neumí. {note}").format(
-                note=_(UNSUPPORTED_NOTE)
-            )
+            f"The token of this finding was not found, or repo-doctor cannot verify it. {UNSUPPORTED_NOTE}"
         )
     provider = identify(token.reveal())
-    assert provider is not None  # noqa: S101 - `_find` vrací jen rozpoznané tokeny
+    assert provider is not None  # noqa: S101 - `_find` returns only recognized tokens
     return Plan(
         finding_key=finding.key,
         kind=finding.kind or provider.label,
@@ -392,51 +382,29 @@ def prepare(repo: RepoResult, finding: Finding, config: Config, *, offline: bool
 
 
 def preview(plan: Plan) -> str:
-    """Náhled pro potvrzení: kam přesně token odejde a co se s odpovědí stane."""
+    """Preview for confirmation: exactly where the token goes and what happens to the response."""
     t = plan.target
     lines = [
-        _("Token {masked} ({kind}) opustí tento počítač: odešle se na {url}.").format(
-            masked=plan.masked, kind=plan.kind, url=t.url
-        ),
-        _(
-            "Je to jediný dotaz jen pro čtení („kdo jsem“) na oficiální API {provider}; nic "
-            "nemění a token neruší. Bez opakování, časový limit {timeout:g} s, přesměrování "
-            "se nenásledují."
-        ).format(provider=t.provider.label, timeout=TIMEOUT_S),
-        _(
-            "Hodnota tokenu se nikam neuloží ani nevypíše. Z odpovědi zůstane jen výsledek "
-            "platí / neplatí / nejde ověřit."
-        ),
+        f"Token {plan.masked} ({plan.kind}) will leave this machine: it will be sent to {t.url}.",
+        f"It is a single read-only request (“who am I”) to the official {t.provider.label} API; it changes nothing and does not revoke the token. No retries, a {TIMEOUT_S:g} s time limit, redirects are not followed.",
+        "The token value is never saved or printed. Only the verdict is kept from the response: live / not live / cannot verify.",
     ]
     if t.provider.rate_limit:
         lines.append(
-            _(
-                "Instalační token GitHub App (ghs_) dotaz „kdo jsem“ volat nesmí, proto se ptá "
-                "na stav limitu dotazů: odpověď obsahuje jen počty dotazů, žádná data "
-                "repozitářů ani účtu, a do limitu se nepočítá."
-            )
+            "A GitHub App installation token (ghs_) may not call the “who am I” request, so it asks for the rate limit status instead: the answer holds only request counts, no repository or account data, and it does not count against the limit."
         )
     if t.forge:
         lines.append(
-            _(
-                "{host} je tvůj hosting {name} z konfigurace repo-doctoru a remote repa je na "
-                "stejném hostu."
-            ).format(host=t.netloc, name=t.forge)
+            f"{t.netloc} is your hosting {t.forge} from the repo-doctor configuration and the repo's remote is on the same host."
         )
     elif t.provider.issuer == "remote":
-        lines.append(_("Remote repa je na {host}.").format(host=t.provider.web_host))
+        lines.append(f"The repo's remote is on {t.provider.web_host}.")
     elif t.provider.issuer == "public":
         lines.append(
-            _(
-                "Repo nemá remote na GitHub Enterprise z konfigurace. Je-li token z jiné "
-                "instance GitHub Enterprise, zruš to – odešel by na {host}."
-            ).format(host=t.host)
+            f"The repo has no remote on a GitHub Enterprise from the configuration. If the token is from another GitHub Enterprise instance, cancel – it would go to {t.host}."
         )
     lines.append(
-        _(
-            "„Neplatí“ nález neschová ani nesníží jeho závažnost: odmítnutí může znamenat i "
-            "omezení IP adres nebo token pro jinou instanci. Rotuj ho tak jako tak."
-        )
+        "“Not live” neither hides the finding nor lowers its severity: a rejection can also mean an IP allowlist or a token for another instance. Rotate it anyway."
     )
     return "\n\n".join(lines)
 
@@ -458,15 +426,14 @@ def _check_target(target: Target, config: Config) -> None:
         or parts.username is not None
     ):
         raise LivenessRefused(
-            _(
-                "Host {host} není oficiální API pro {provider} ani tvůj hosting – nic se "
-                "neodeslalo."
-            ).format(host=parts.hostname or "?", provider=target.provider.label)
+            "Host {host} is neither the official {provider} API nor your hosting – nothing was sent.".format(
+                host=parts.hostname or "?", provider=target.provider.label
+            )
         )
 
 
 def _authenticated_limit(resp: httpx.Response) -> bool:
-    """Odpověď `/rate_limit` patří přihlášenému tokenu: limit `core` nad limitem bez přihlášení."""
+    """The `/rate_limit` response belongs to an authenticated token: `core` limit above the anonymous limit."""
     try:
         body = json.loads(resp.content)
     except ValueError:
@@ -483,7 +450,7 @@ def _verdict(target: Target, resp: httpx.Response) -> Result:
     if 300 <= status < 400:
         return Result(
             Verdict.UNKNOWN,
-            _("{host} přesměrovává jinam – přesměrování se nenásleduje.").format(host=host),
+            f"{host} redirects elsewhere – the redirect is not followed.",
             status,
         )
     if target.provider.slack and status == 200:
@@ -494,41 +461,37 @@ def _verdict(target: Target, resp: httpx.Response) -> Result:
         ok = body.get("ok") if isinstance(body, dict) else None
         error = body.get("error") if isinstance(body, dict) else None
         if ok is True:
-            return Result(Verdict.LIVE, _("{host} token přijal.").format(host=host), status)
+            return Result(Verdict.LIVE, f"{host} accepted the token.", status)
         if isinstance(error, str) and error in SLACK_DEAD:
             return Result(
                 Verdict.DEAD,
-                _("{host} token odmítl ({error}).").format(host=host, error=error),
+                f"{host} rejected the token ({error}).",
                 status,
             )
         return Result(
             Verdict.UNKNOWN,
-            _("{host} odpověděl nečekaně – nejde říct, jestli token platí.").format(host=host),
+            f"{host} gave an unexpected answer – cannot tell whether the token works.",
             status,
         )
     if target.provider.rate_limit and status == 200 and not _authenticated_limit(resp):
         return Result(
             Verdict.UNKNOWN,
-            _("{host} odpověděl jako bez přihlášení – nejde říct, jestli token platí.").format(
-                host=host
-            ),
+            f"{host} answered as if unauthenticated – cannot tell whether the token works.",
             status,
         )
     if status == 200:
-        return Result(Verdict.LIVE, _("{host} token přijal.").format(host=host), status)
+        return Result(Verdict.LIVE, f"{host} accepted the token.", status)
     if status == 401:
-        return Result(Verdict.DEAD, _("{host} token odmítl (HTTP 401).").format(host=host), status)
+        return Result(Verdict.DEAD, f"{host} rejected the token (HTTP 401).", status)
     if status == 403:
         return Result(
             Verdict.UNKNOWN,
-            _(
-                "{host} vrátil HTTP 403 – token možná platí, jen nemá oprávnění na tento dotaz."
-            ).format(host=host),
+            f"{host} returned HTTP 403 – the token may work, it just lacks permission for this request.",
             status,
         )
     return Result(
         Verdict.UNKNOWN,
-        _("{host} vrátil HTTP {status}.").format(host=host, status=status),
+        f"{host} returned HTTP {status}.",
         status,
     )
 
@@ -540,21 +503,21 @@ async def verify(
     timeout: float = TIMEOUT_S,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> Result:
-    """Jeden dotaz na cíl z plánu. Chyba sítě, limit i nečekaná odpověď = nejde ověřit."""
+    """One request to the planned target. Network error, rate limit or unexpected response = cannot verify."""
     target = plan.target
     _check_target(target, config)
 
     async def guard(request: httpx.Request) -> None:
-        # pojistka i pro případ, že by httpx adresu jakkoli změnil
+        # safeguard in case httpx changes the address in any way
         if request.url.scheme != "https" or request.url.netloc.decode().lower() != target.netloc:
-            raise LivenessRefused(_("Dotaz mimo ověřený host – nic se neodeslalo."))
+            raise LivenessRefused("Request outside the checked host – nothing was sent.")
 
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json", **_headers(plan)}
     try:
         async with httpx.AsyncClient(
             timeout=timeout,
             follow_redirects=False,
-            trust_env=False,  # žádné proxy ani .netrc z prostředí
+            trust_env=False,  # no proxies or .netrc from the environment
             verify=True,
             transport=transport,
             event_hooks={"request": [guard]},
@@ -564,21 +527,19 @@ async def verify(
     except httpx.TimeoutException:
         return Result(
             Verdict.UNKNOWN,
-            _("{host} neodpověděl do {timeout:g} s.").format(host=target.netloc, timeout=timeout),
+            f"{target.netloc} did not answer within {timeout:g} s.",
         )
     except httpx.HTTPError as err:
         return Result(
             Verdict.UNKNOWN,
-            _("{host} není dostupný ({error}).").format(
-                host=target.netloc, error=type(err).__name__
-            ),
+            f"{target.netloc} is not reachable ({type(err).__name__}).",
         )
     return _verdict(target, resp)
 
 
 def apply(repo: RepoResult, finding_key: str, check_id: str, result: Result) -> Finding | None:
-    """Verdikt do nálezu v paměti: „platí“ zvýší jistotu na jistou, jinak se nemění nic
-    kromě poznámky. Závažnost se nikdy nesníží a nález se neschová."""
+    """Apply the verdict to the in-memory finding: "valid" raises confidence to certain, otherwise
+    nothing changes except the note. Severity is never lowered and the finding is never hidden."""
     from repo_doctor.scoring import score
 
     for i, f in enumerate(repo.findings):

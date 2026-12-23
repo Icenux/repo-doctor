@@ -1,4 +1,4 @@
-"""Chybí ochrana proti pushnutí tajemství (`prepush-guard`)."""
+"""Missing protection against pushing secrets (`prepush-guard`)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import yaml
 
 from repo_doctor.checks.base import Check, RepoContext, register
 from repo_doctor.guard import HOOK_MARKER, HOOK_SCRIPT
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import (
     Category,
     FileChange,
@@ -36,11 +35,11 @@ PRECOMMIT_BLOCK = """\
 
 
 def _precommit_block() -> str:
-    return PRECOMMIT_BLOCK.format(name=_("tajemství před pushem"))
+    return PRECOMMIT_BLOCK.format(name="secrets before push")
 
 
 def precommit_protects(text: str) -> bool:
-    """Má `.pre-commit-config.yaml` hlídač tajemství, který běží i při `pre-push`?"""
+    """Does `.pre-commit-config.yaml` have a secret scanner that also runs on `pre-push`?"""
     try:
         data: Any = yaml.safe_load(text)
     except yaml.YAMLError:
@@ -65,8 +64,8 @@ def precommit_protects(text: str) -> bool:
 
 
 def _read_hook(path: Path) -> str:
-    """Začátek hooku. Symlink nebo jiný než běžný soubor se nečte (cizí .git ho může
-    podstrčit, např. na /dev/zero) – vrátí "", takže se bere jako cizí hook."""
+    """Start of the hook. A symlink or anything other than a regular file is not read (a foreign
+    .git could plant one, e.g. to /dev/zero) – returns "", so it is treated as a foreign hook."""
     try:
         if path.is_symlink() or not path.is_file():
             return ""
@@ -84,14 +83,14 @@ def _hook_ok(path: Path) -> bool:
 class PrepushGuard(Check):
     id = "prepush-guard"
     local_only = True
-    title = N_("Chybí ochrana proti pushnutí tajemství")
+    title = "No protection against pushing secrets"
     severity = Severity.LOW
     category = Category.SECURITY
     fixable = True
 
     def run(self, repo: RepoContext) -> list[Finding]:
         if not repo.git.remotes():
-            return []  # bez remote není kam pushnout
+            return []  # without a remote there is nowhere to push
         hooks_path = repo.git.user_hooks_path()
         hook_dir = (
             (repo.path / os.path.expanduser(hooks_path)) if hooks_path else repo.git.hooks_dir()
@@ -103,14 +102,11 @@ class PrepushGuard(Check):
                 text = repo.read_text(name) or ""
                 if precommit_protects(text):
                     return []
-        # „opravitelné“ jen tehdy, když léčba opravdu nabídne aspoň jednu variantu (#201)
+        # "fixable" only when the fix really offers at least one variant (#201)
         offered = any(pt.changes or pt.local for pt in self.fixes(repo, []))
         return [
             self.finding(
-                _(
-                    "repo nemá hook pre-push, který by zastavil push s tajemstvím "
-                    "(ani gitleaks / repo-doctor guard v pre-commitu pro stage pre-push)"
-                ),
+                "the repo has no pre-push hook that would stop a push containing a secret (nor gitleaks / repo-doctor guard in pre-commit for the pre-push stage)",
                 key="prepush",
                 fixable=offered,
             )
@@ -130,7 +126,7 @@ class PrepushGuard(Check):
         new: str | None = None
         if text is None and name is None:
             new = "repos:\n" + _precommit_block()
-            # založí-li soubor ve stejné léčbě precommit-missing, blok se k němu připojí (#192)
+            # if precommit-missing creates the file in the same fix, the block is appended to it (#192)
             change = FileChange(
                 path=".pre-commit-config.yaml",
                 action="create",
@@ -144,71 +140,57 @@ class PrepushGuard(Check):
         reasons: list[str] = []
         if new is None:
             reasons.append(
-                _(
-                    "{name}: repos není poslední klíč souboru – blok s hookem doplň ručně "
-                    "(repo-doctor explain prepush-guard)"
-                ).format(name=name)
+                f"{name}: repos is not the last key of the file – add the hook block by hand (repo-doctor explain prepush-guard)"
             )
         if new is not None:
             patches.append(
                 Patch(
                     check_id=self.id,
                     variant="precommit",
-                    title=_("do repa přes pre-commit"),
-                    summary=_(
-                        "hook repo-doctor guard pro stage pre-push v .pre-commit-config.yaml "
-                        "(sdílené s ostatními, commit do větve oprav)"
-                    ),
+                    title="in the repo via pre-commit",
+                    summary="repo-doctor guard hook for the pre-push stage in .pre-commit-config.yaml (shared with others, commit to the fixes branch)",
                     changes=[change],
                     notes=[
-                        _(
-                            "Aktivace u každého: pre-commit install --hook-type pre-push "
-                            "(hook potřebuje repo-doctor v PATH)."
-                        ),
+                        "Everyone activates it with: pre-commit install --hook-type pre-push (the hook needs repo-doctor in PATH).",
                     ],
                 )
             )
         hook = repo.git.hooks_dir() / "pre-push"
         if repo.git.user_hooks_path():
-            reasons.append(
-                _("core.hooksPath je nastavené – lokální hook se do .git/hooks neinstaluje")
-            )
+            reasons.append("core.hooksPath is set – no local hook is installed into .git/hooks")
         elif (hook.exists() or hook.is_symlink()) and HOOK_MARKER not in _read_hook(hook):
-            # apply by vlastní hook nepřepsal a skončil chybou (#201)
+            # apply would not overwrite a custom hook and would fail (#201)
             reasons.append(
-                _(
-                    "{hook} už existuje (vlastní hook) – doplň do něj ručně: repo-doctor guard"
-                ).format(hook=".git/hooks/pre-push")
+                "{hook} already exists (your own hook) – add this to it by hand: repo-doctor guard".format(
+                    hook=".git/hooks/pre-push"
+                )
             )
         else:
             patches.append(
                 Patch(
                     check_id=self.id,
                     variant="local",
-                    title=_("jen lokálně (.git/hooks)"),
-                    summary=_(
-                        "nainstaluje .git/hooks/pre-push, který spustí repo-doctor guard "
-                        "(jen tvůj klon, nic se necommituje)"
-                    ),
+                    title="local only (.git/hooks)",
+                    summary="installs .git/hooks/pre-push, which runs repo-doctor guard (your clone only, nothing is committed)",
                     local=[
                         LocalAction(
                             kind="hook",
                             key="pre-push",
-                            value=_(HOOK_SCRIPT),
+                            value=HOOK_SCRIPT,
                             description="hook .git/hooks/pre-push → repo-doctor guard",
                         )
                     ],
-                    notes=[_("Jednorázové obejití: git push --no-verify. Odinstalace: smaž hook.")],
+                    notes=["One-off bypass: git push --no-verify. To uninstall, delete the hook."],
                 )
             )
         if not patches:
-            # bez varianty jen nosič důvodů, léčba je ukáže u nálezu (#201)
+            # without a variant just a carrier of reasons; the fix shows them at the finding (#201)
             patches.append(
-                Patch(check_id=self.id, title=_("hook pre-push"), summary="", notes=reasons)
+                Patch(check_id=self.id, title="pre-push hook", summary="", notes=reasons)
             )
         return patches
 
 
 def _repos_is_last_top_level(text: str) -> bool:
-    """Lze blok bezpečně připojit na konec? (`repos:` je poslední klíč nejvyšší úrovně)."""
+    """Can the block be safely appended at the end? (`repos:` is the last top-level key)."""
     return last_top_level_key(text) == "repos"

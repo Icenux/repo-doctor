@@ -1,15 +1,15 @@
-# forge-no-branch-protection – Výchozí branche bez ochrany
+# forge-no-branch-protection – Default branch without protection
 
-**Kategorie:** Hosting · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Výchozí branche nemá na hostingu ochranu (tam, kde to API umí zjistit; jinak je kontrola přeskočena). U archivovaných rep se nehlásí.
+The default branch has no protection on the hosting (where the API can tell; otherwise the check is skipped). Not reported for archived repos.
 
-## Proč to vadí
+## Why it matters
 
-Bez ochrany jde hlavní větev omylem force-pushnout nebo smazat.
+Without protection the main branch can be force-pushed or deleted by mistake.
 
-## Postup
+## Steps
 
-1. Zapni ochranu větve v nastavení repa na hostingu (zákaz force push a mazání, případně povinné review/CI).
+1. Turn on branch protection in the repo settings on the hosting (no force push or deletion, optionally required review/CI).

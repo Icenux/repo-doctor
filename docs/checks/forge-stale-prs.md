@@ -1,15 +1,15 @@
-# forge-stale-prs – Neaktivní pull requesty a issues
+# forge-stale-prs – Inactive pull requests and issues
 
-**Kategorie:** Hosting · **Severity:** LOW · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Otevřené PR/MR a issues bez aktivity déle než `limits.stale_pr_days` (výchozí 30). Informativní.
+Open PRs/MRs and issues without activity for longer than `limits.stale_pr_days` (default 30). Informational.
 
-## Proč to vadí
+## Why it matters
 
-Visící PR zastarávají a hromadí konflikty.
+Hanging PRs go stale and pile up conflicts.
 
-## Postup
+## Steps
 
-1. Dokonči, zavři nebo okomentuj.
+1. Finish, close or comment on them.

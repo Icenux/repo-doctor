@@ -1,21 +1,21 @@
-name: Týdenní aktualizace závislostí
-# Každé pondělí přegeneruje zámky (requirements-dev.txt, requirements-build.txt) na nejnovější vyhovující verze,
-# ověří je (ruff, mypy, pytest) a otevře PR `chore/weekly-dependency-update`. Nic nového = nic se nevytvoří.
-# Akce GitHub Actions hlídá Dependabot (.github/dependabot.yml, také v pondělí).
+name: Weekly dependency update
+# Every Monday regenerates the locks (requirements-dev.txt, requirements-build.txt) to the newest matching versions,
+# verifies them (ruff, mypy, pytest) and opens the PR `chore/weekly-dependency-update`. Nothing new = nothing is created.
+# GitHub Actions are watched by Dependabot (.github/dependabot.yml, also on Mondays).
 #
-# Dva joby: `update` spouští kód ze závislostí (pip-compile, pytest), proto nemá žádné secrety ani právo zápisu;
-# `pr` jen vezme hotové zámky z artefaktu, pushne a otevře PR a žádný kód ze závislostí nespouští.
-# Aby na PR běžela i CI, přidej secret DEPENDENCY_PR_TOKEN (fine-grained PAT jen pro toto repo, contents +
+# Two jobs: `update` runs code from the dependencies (pip-compile, pytest), so it has no secrets and no write access;
+# `pr` only takes the finished locks from the artifact, pushes and opens the PR, and runs no dependency code.
+# To have CI run on the PR too, add the secret DEPENDENCY_PR_TOKEN (fine-grained PAT for this repo only, contents +
 # pull requests: write).
-# PR vytvořený výchozím GITHUB_TOKENEM CI nespouští – výsledek testů je pak v popisu PR. Bez PATu musí být
-# v Settings → Actions → General zapnuté „Allow GitHub Actions to create and approve pull requests“.
-# Commit vzniká přes API (createCommitOnBranch), takže je podepsaný GitHubem.
-# Komu se PR přiřadí, určuje proměnná repozitáře PR_ASSIGNEE (Settings → Secrets and variables → Actions →
-# Variables, hodnota = uživatelské jméno na GitHubu). Když není nastavená, PR zůstane bez přiřazení.
-# Ruční spuštění: Actions → "Týdenní aktualizace závislostí" → Run workflow.
+# A PR created with the default GITHUB_TOKEN does not trigger CI - the test result is then in the PR description. Without
+# a PAT, "Allow GitHub Actions to create and approve pull requests" must be enabled in Settings → Actions → General.
+# The commit is created via the API (createCommitOnBranch), so it is signed by GitHub.
+# The PR assignee is set by the repository variable PR_ASSIGNEE (Settings → Secrets and variables → Actions →
+# Variables, value = GitHub username). When it is not set, the PR stays unassigned.
+# Manual run: Actions → "Weekly dependency update" → Run workflow.
 on:
   schedule:
-    - cron: "0 5 * * 1" # pondělí 05:00 UTC
+    - cron: "0 5 * * 1" # Monday 05:00 UTC
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,25 +34,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Zámky jsou generované Pythonem 3.12, stejná verze musí běžet i tady.
+      # The locks are generated with Python 3.12, the same version must run here.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: přegenerovat zámky
+      - name: regenerate locks
         run: |
           python -m pip install pip-tools==7.7.0
           pip-compile --upgrade --generate-hashes --allow-unsafe --strip-extras --extra dev -o requirements-dev.txt pyproject.toml
           pip-compile --upgrade --generate-hashes --allow-unsafe --strip-extras --extra build -o requirements-build.txt pyproject.toml
-      - name: změnilo se něco?
+      - name: anything changed?
         id: diff
         run: |
           if git diff --quiet -- requirements-dev.txt requirements-build.txt; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Zámky jsou aktuální, není co dělat."
+            echo "Locks are up to date, nothing to do."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: seznam změn verzí
+      - name: list of version changes
         if: steps.diff.outputs.changed == 'true'
         run: |
           mkdir -p out
@@ -65,12 +65,12 @@ jobs:
               new = pins(open(name, encoding="utf-8").read())
               rows = [f"- `{k}`: {old.get(k, '–')} → {new.get(k, '–')}" for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)]
               print(f"### `{name}` ({len(rows)})")
-              print("\n".join(rows) or "- beze změny")
+              print("\n".join(rows) or "- no changes")
               print()
           PY
           cat out/changes.md
           cp requirements-dev.txt requirements-build.txt out/
-      - name: ověření (ruff, mypy, pytest)
+      - name: verify (ruff, mypy, pytest)
         if: steps.diff.outputs.changed == 'true'
         id: verify
         continue-on-error: true
@@ -112,8 +112,8 @@ jobs:
         run: |
           set -euo pipefail
           export GH_TOKEN="$TOKEN"
-          # Větev = aktuální výchozí větev, pak commit přes API: GitHub ho podepíše (všechny commity
-          # v repu musí být podepsané, git commit v runneru by podpis neměl).
+          # Branch = current default branch, then a commit via the API: GitHub signs it (all commits
+          # in the repo must be signed, a git commit in the runner would have no signature).
           base="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" \
@@ -131,33 +131,33 @@ jobs:
               variables: {input: {
                 branch: {repositoryNameWithOwner: $repo, branchName: $branch},
                 expectedHeadOid: $head,
-                message: {headline: "chore(deps): týdenní aktualizace zamčených závislostí"},
+                message: {headline: "chore(deps): weekly update of pinned dependencies"},
                 fileChanges: {additions: [
                   {path: "requirements-dev.txt", contents: $dev},
                   {path: "requirements-build.txt", contents: $build}]}}}}' \
             > "$RUNNER_TEMP/commit.json"
           gh api graphql --input "$RUNNER_TEMP/commit.json" --jq .data.createCommitOnBranch.commit.oid
           if [ "$VERIFY" = "success" ]; then
-            verdict="✅ Ruff, mypy a pytest na Pythonu 3.12 prošly."
+            verdict="✅ Ruff, mypy and pytest passed on Python 3.12."
             draft=""
           else
-            verdict="❌ Ověření (ruff, mypy, pytest) selhalo – viz běh workflow, PR je proto koncept."
+            verdict="❌ Verification (ruff, mypy, pytest) failed - see the workflow run, so the PR is a draft."
             draft="--draft"
           fi
           {
-            echo "**Typ změny:** chore"
+            echo "**Change type:** chore"
             echo
-            echo "## Souhrn"
-            echo "Automatická týdenní aktualizace zamčených závislostí (\`pip-compile --upgrade\`, Python 3.12, s hashi)."
+            echo "## Summary"
+            echo "Automatic weekly update of pinned dependencies (\`pip-compile --upgrade\`, Python 3.12, with hashes)."
             echo
-            echo "## Co bylo změněno"
+            echo "## What changed"
             cat "$RUNNER_TEMP/locks/changes.md"
-            echo "## Jak ověřit"
+            echo "## How to verify"
             echo "$verdict"
-            echo "Běh: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "Na Pythonu 3.13 a ve snapshotech TUI ověří změnu CI tohoto PR (pokud neběží, spusť ji znovu tlačítkem „Re-run“ nebo PR zavři a znovu otevři)."
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "CI of this PR verifies the change on Python 3.13 and in the TUI snapshots (if it does not run, re-run it with the \"Re-run\" button or close and reopen the PR)."
           } > "$RUNNER_TEMP/body.md"
-          title="chore(deps): týdenní aktualizace zamčených závislostí"
+          title="chore(deps): weekly update of pinned dependencies"
           if gh pr view "$BRANCH" --json state --jq '.state' 2>/dev/null | grep -q OPEN; then
             gh pr edit "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           else
@@ -167,8 +167,8 @@ jobs:
             gh pr create --base "$DEFAULT_BRANCH" --head "$BRANCH" \
               --title "$title" --body-file "$RUNNER_TEMP/body.md" "${assignee[@]}" $draft
           fi
-      - name: ověření selhalo
+      - name: verification failed
         if: needs.update.outputs.verify == 'failure'
         run: |
-          echo "::error::Aktualizované závislosti neprošly ruff/mypy/pytest – PR je koncept."
+          echo "::error::The updated dependencies failed ruff/mypy/pytest - the PR is a draft."
           exit 1

@@ -1,4 +1,4 @@
-"""Pozastavení TUI se obnoví i po výjimce (chybějící editor nesmí nechat terminál prázdný)."""
+"""Suspending the TUI restores it even after an exception (a missing editor must not leave the terminal blank)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class FakeApp:
 
     @contextmanager
     def suspend(self) -> Iterator[None]:
-        # stejně jako Textual: obnoví se jen po normálním konci bloku
+        # just like Textual: restores only after the block ends normally
         self.events.append("suspend")
         yield
         self.events.append("resume")

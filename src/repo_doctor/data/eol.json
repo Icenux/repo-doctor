@@ -1,5 +1,5 @@
 {
-  "_comment": "Konec podpory (end of life) – přibalená tabulka, aby kontroly fungovaly offline. Aktualizuje se s vydáním. Zdroj: endoflife.date (u distribucí konec bezpečnostních aktualizací, u Debianu včetně LTS).",
+  "_comment": "End of life – bundled table so the checks work offline. Updated with each release. Source: endoflife.date (for distributions the end of security updates, for Debian including LTS).",
   "updated": "2026-12-14",
   "runtimes": {
     "python": {

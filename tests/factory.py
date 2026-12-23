@@ -1,6 +1,6 @@
-"""Továrna na testovací git repozitáře (vše v tmp_path, bez sítě).
+"""Factory for test git repositories (everything in tmp_path, no network).
 
-Falešná tajemství se skládají až za běhu, aby je v tomto zdrojáku nenašel žádný skener.
+Fake secrets are assembled only at runtime so that no scanner finds them in this source file.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def fake_github_token(seed: int = 2) -> str:
 
 
 def fake_github_app_token(seed: int = 31) -> str:
-    """Instalační token GitHub App (i GITHUB_TOKEN z Actions)."""
+    """GitHub App installation token (also GITHUB_TOKEN from Actions)."""
     return "gh" + "s_" + _rand(string.ascii_letters + string.digits, 36, seed)
 
 
@@ -97,7 +97,7 @@ def fake_google_api_key(seed: int = 12) -> str:
 
 
 def fake_gcp_service_account(seed: int = 13) -> str:
-    """Jeden řádek JSON klíče servisního účtu (tak, jak ho vypíše `json.dumps`)."""
+    """A service account key as one JSON line (as `json.dumps` prints it)."""
     header = "-----BEGIN " + "PRIVATE KEY-----"
     body = _rand(ALNUM + "+/", 64, seed)
     return '{"type": "service_account", "private_' + 'key": "' + header + "\\n" + body + '"}'
@@ -109,7 +109,7 @@ def fake_azure_storage_key(seed: int = 14) -> str:
 
 
 def fake_azure_bare_key(seed: int = 29) -> str:
-    """Samotný klíč účtu Azure Storage (64 bajtů v base64), bez `AccountKey=`."""
+    """A bare Azure Storage account key (64 bytes in base64), without `AccountKey=`."""
     return _rand(ALNUM + "+/", 86, seed) + "=="
 
 
@@ -285,7 +285,7 @@ class RepoBuilder:
         return git(self.path, "rev-parse", "HEAD").strip()
 
     def snapshot(self) -> dict[str, str]:
-        """Stav repa pro porovnání před/po (HEAD, branche, status, index, soubory)."""
+        """Repo state for a before/after comparison (HEAD, branches, status, index, files)."""
         files = {}
         for p in sorted(self.path.rglob("*")):
             if ".git" in p.relative_to(self.path).parts or not p.is_file():
@@ -303,7 +303,7 @@ class RepoBuilder:
 
 
 def with_remote(tmp: Path, name: str = "proj", *, ahead: int = 0) -> tuple[RepoBuilder, Path]:
-    """Repo naklonované z lokálního bare remote (plně offline)."""
+    """A repo cloned from a local bare remote (fully offline)."""
     bare = tmp / f"{name}-remote.git"
     seed = RepoBuilder.create(tmp / f"{name}-seed")
     seed.write("README.md", "# seed\n").commit("init")

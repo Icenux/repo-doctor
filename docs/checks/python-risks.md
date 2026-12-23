@@ -1,22 +1,22 @@
-# python-risks – Rizikové vzory v Pythonu
+# python-risks – Risky patterns in Python
 
-**Kategorie:** Bezpečnost · **Severity:** MED (některá pravidla LOW) · **Automatická oprava:** ne
+**Category:** Security · **Severity:** MED (some rules LOW) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Parsuje `*.py` soubory (`ast.parse`, nic se nespouští ani neimportuje) a hledá: `eval()`/`exec()` s nekonstantním argumentem, `shell=True`, `os.system()`/`os.popen()`, `pickle.load(s)`/`marshal.load(s)`, `yaml.load()` bez `SafeLoader`, `verify=False`, `app.run(debug=True)`, SQL pro `execute()`/`executemany()`/`raw()` skládané z proměnných (f-string, `%`, `+` – i s textem za proměnnou, `.format()` u textu začínajícího `SELECT`/`INSERT`/`UPDATE`/`DELETE`…, i zabalené v `text(…)` ze SQLAlchemy); nehlásí se dotaz s parametry, do kterého se vkládají jen zástupné znaky (`IN ({placeholders})`, `",".join("?" * len(ids))`), `hashlib.md5`/`sha1` nad proměnnou s heslem (`password`, `pwd`), funkce modulu `random` přiřazené do proměnné s tokenem, tajemstvím, heslem nebo solí, `extractall()` bez `filter=` v souboru, který importuje `tarfile` (u `zipfile` ne – ten cesty mimo cíl ořízne sám; pozná se i proměnná z `zf = zipfile.ZipFile(…)` nebo `with ZipFile(…) as zf`), Jinja2 `Environment`/`Template` s `autoescape=False`, paramiko `AutoAddPolicy`/`WarningPolicy`, `ssl._create_unverified_context` a `ssl.CERT_NONE`, natvrdo zapsaný `SECRET_KEY`/`JWT_SECRET`/`app.secret_key` (aspoň 8 znaků, bez zástupných hodnot jako `change-me`) (všechno MED), dále bind na `0.0.0.0` (`app.run(host="0.0.0.0")`, `sock.bind(("0.0.0.0", port))`, LOW), holé `except:`, `breakpoint()`/`pdb.set_trace()`, `tempfile.mktemp()` a `DEBUG = True` v souboru `settings*.py` (LOW). Testy (`tests/`, `test_*.py`) a vendorovaný kód (`node_modules`, `vendor`, `.venv`) se přeskakují. Jeden nález na soubor a pravidlo, s prvním řádkem a počtem výskytů; nad 50 nálezů se přidá nález „Nekompletní sken“.
+Parses `*.py` files (`ast.parse`, nothing is executed or imported) and looks for: `eval()`/`exec()` with a non-constant argument, `shell=True`, `os.system()`/`os.popen()`, `pickle.load(s)`/`marshal.load(s)`, `yaml.load()` without `SafeLoader`, `verify=False`, `app.run(debug=True)`, SQL for `execute()`/`executemany()`/`raw()` composed from variables (f-string, `%`, `+` – also with text after the variable, `.format()` on text starting with `SELECT`/`INSERT`/`UPDATE`/`DELETE`…, also wrapped in SQLAlchemy `text(…)`); a query with parameters into which only placeholders are inserted (`IN ({placeholders})`, `",".join("?" * len(ids))`) is not reported, `hashlib.md5`/`sha1` over a variable holding a password (`password`, `pwd`), functions of the `random` module assigned to a variable holding a token, secret, password or salt, `extractall()` without `filter=` in a file that imports `tarfile` (not for `zipfile` – it trims paths outside the target itself; a variable from `zf = zipfile.ZipFile(…)` or `with ZipFile(…) as zf` is recognised too), Jinja2 `Environment`/`Template` with `autoescape=False`, paramiko `AutoAddPolicy`/`WarningPolicy`, `ssl._create_unverified_context` and `ssl.CERT_NONE`, a hard-coded `SECRET_KEY`/`JWT_SECRET`/`app.secret_key` (at least 8 characters, without placeholder values such as `change-me`) (all MED), further a bind to `0.0.0.0` (`app.run(host="0.0.0.0")`, `sock.bind(("0.0.0.0", port))`, LOW), bare `except:`, `breakpoint()`/`pdb.set_trace()`, `tempfile.mktemp()` and `DEBUG = True` in a `settings*.py` file (LOW). Tests (`tests/`, `test_*.py`) and vendored code (`node_modules`, `vendor`, `.venv`) are skipped. One finding per file and rule, with the first line and the number of occurrences; above 50 findings an "Incomplete scan" finding is added.
 
-Soubor, který nejde naparsovat (konfliktní značky `<<<<<<<`, překlep), projde záložní hledání nejhorších vzorů po řádcích (`eval(`/`exec(` s nekonstantním argumentem, `shell=True`, `os.system`/`os.popen`, `pickle`/`marshal.load(s)`, `verify=False`) a navíc se ohlásí jako `scan-incomplete` se seznamem souborů, protože ostatní pravidla se na něj nepoužila. Šablony (`{{ … }}`, `{% … %}`, složky cookiecutteru) se přeskakují tiše: kontroluje se až vygenerovaný kód. Python 2 (`print "…"`, `except X, e:`) projde jen záložní hledání, bez nálezu `scan-incomplete`.
+A file that cannot be parsed (conflict markers `<<<<<<<`, a typo) goes through a fallback line-by-line search for the worst patterns (`eval(`/`exec(` with a non-constant argument, `shell=True`, `os.system`/`os.popen`, `pickle`/`marshal.load(s)`, `verify=False`) and is also reported as `scan-incomplete` with the list of files, because the other rules were not applied to it. Templates (`{{ … }}`, `{% … %}`, cookiecutter folders) are skipped silently: the generated code is what gets checked. Python 2 (`print "…"`, `except X, e:`) only goes through the fallback search, without a `scan-incomplete` finding.
 
-Každý nález nese pravidlo (`kind`, stejný název jako v klíči nálezu, např. `sql-concat`); podle něj se stejné nálezy na kartě repa a v reportu seskupují do jednoho řádku, různá pravidla zůstávají zvlášť.
+Each finding carries its rule (`kind`, the same name as in the finding key, e.g. `sql-concat`); identical findings are grouped into one row on the repo card and in the report by it, different rules stay apart.
 
-## Proč to vadí
+## Why it matters
 
-Tyhle vzory jsou nejčastější cesta k vstřikování příkazů, spuštění cizího kódu při načtení dat nebo odposlechu přes vypnuté TLS. Ladicí zbytky a holé `except:` schovají chyby, které pak nikdo nevidí.
+These patterns are the most common route to command injection, code execution when loading data, or eavesdropping through disabled TLS. Debugging leftovers and bare `except:` hide errors nobody then sees.
 
-## Postup
+## Steps
 
-1. Nahraď `shell=True` seznamem argumentů: `subprocess.run(["ls", path], check=True)`.
-2. Místo `eval`/`pickle`/`yaml.load` použij `ast.literal_eval`, JSON a `yaml.safe_load`.
-3. SQL piš s parametry (`cur.execute("… WHERE id = ?", (id,))`), hesla hashuj přes bcrypt/scrypt/argon2, tokeny ber z modulu `secrets`, `SECRET_KEY` z proměnné prostředí a `tarfile` rozbaluj s `filter="data"`.
-4. Je-li použití záměrné a vstup důvěryhodný, dej nález do allowlistu a přidej komentář proč.
+1. Replace `shell=True` with an argument list: `subprocess.run(["ls", path], check=True)`.
+2. Use `ast.literal_eval`, JSON and `yaml.safe_load` instead of `eval`/`pickle`/`yaml.load`.
+3. Write SQL with parameters (`cur.execute("… WHERE id = ?", (id,))`), hash passwords with bcrypt/scrypt/argon2, take tokens from the `secrets` module, `SECRET_KEY` from an environment variable, and extract `tarfile` archives with `filter="data"`.
+4. If the use is intentional and the input trusted, add the finding to the allowlist and comment why.

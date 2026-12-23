@@ -1,4 +1,4 @@
-"""Plánovaný sken: uživatelský systemd timer, upozornění jen na změny, bez tajemství."""
+"""Scheduled scan: user systemd timer, notifications only on changes, no secrets."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def test_install_status_remove_user_units(systemd: FakeSystemctl) -> None:
     assert "ExecStart=/usr/bin/repo-doctor scan --scheduled" in service
     assert "OnCalendar=*-*-* 07:30:00" in timer and "Persistent=true" in timer
     assert ["systemctl", "--user", "enable", "--now", "repo-doctor.timer"] in systemd.calls
-    assert all("--user" in c for c in systemd.calls)  # nic jako root / systémově
+    assert all("--user" in c for c in systemd.calls)  # nothing as root / system-wide
     st = schedule.status()
     assert st.installed and st.active and st.schedule == "*-*-* 07:30:00"
     assert st.next_run and "08:00" in st.next_run
@@ -68,16 +68,16 @@ def test_without_systemd_offers_cron(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(schedule, "systemd_available", lambda runner=None: False)
     with pytest.raises(schedule.ScheduleError) as exc:
         schedule.install("weekly", "08:00")
-    assert "není k dispozici" in str(exc.value)
+    assert "is not available" in str(exc.value)
     assert "0 8 * * 1 " in str(exc.value) and "scan --scheduled" in str(exc.value)
     assert not schedule.unit_dir().exists()
 
 
-# ------------------------------------------------------------------ změny a text
-def _finding(check: str, sev: Severity, key: str, path: str = "config/tajne.env") -> Finding:
+# ------------------------------------------------------------------ changes and text
+def _finding(check: str, sev: Severity, key: str, path: str = "config/secret.env") -> Finding:
     return Finding(
         check_id=check, severity=sev, category=Category.SECURITY, title=check,
-        message=f"zpráva s cestou {path}", key=key,
+        message=f"message with path {path}", key=key,
     )  # fmt: skip
 
 
@@ -89,7 +89,7 @@ def _result(**repos: list[Finding]) -> ScanResult:
 
 def test_diff_only_new_things() -> None:
     old = _result(a=[_finding("secrets-tree", Severity.HIGH, "k1")], b=[])
-    assert not notify.diff(None, old)  # první běh neupozorňuje
+    assert not notify.diff(None, old)  # the first run does not notify
     assert not notify.diff(old, old)
     new = _result(
         a=[
@@ -104,10 +104,10 @@ def test_diff_only_new_things() -> None:
     assert changes.new_high == {"a": 1, "b": 2} and changes.new_vulns == {"b": 1}
     assert changes.newly_public == ["b"]
     text = changes.text()
-    assert "3 nové HIGH" in text and "tajne.env" not in text and "/r/" not in text
+    assert "3 new HIGH findings" in text and "secret.env" not in text and "/r/" not in text
 
 
-# ------------------------------------------------------------------ kanály
+# ------------------------------------------------------------------ channels
 def test_ntfy_https_with_token(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[httpx.Request] = []
 
@@ -117,9 +117,11 @@ def test_ntfy_https_with_token(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("NTFY_TOKEN_TEST", "tk_" + "a" * 20)
     cfg = NotifyConfig(ntfy_url="https://ntfy.example/repo", token_env="NTFY_TOKEN_TEST")
-    d = notify.send_ntfy(cfg, "repo-doctor", "2 nové HIGH", transport=httpx.MockTransport(handler))
+    d = notify.send_ntfy(
+        cfg, "repo-doctor", "2 new HIGH findings", transport=httpx.MockTransport(handler)
+    )
     assert d.ok and seen[0].headers["authorization"] == "Bearer tk_" + "a" * 20
-    assert seen[0].content == "2 nové HIGH".encode()
+    assert seen[0].content == b"2 new HIGH findings"
 
 
 def test_ntfy_http_only_for_allowed_hosts() -> None:
@@ -128,7 +130,7 @@ def test_ntfy_http_only_for_allowed_hosts() -> None:
     cfg = parse_config(
         {"allow_http_hosts": ["ntfy.local"], "notify": {"ntfy_url": "http://ntfy.local/t"}}
     )
-    netpolicy.configure([])  # seznam se mezitím vyprázdnil → nic se nepošle
+    netpolicy.configure([])  # the list was emptied in the meantime → nothing is sent
     called: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -153,13 +155,13 @@ def test_desktop_and_email(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     sendmail.chmod(0o755)
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    assert not notify.send_desktop("t", "x").ok  # bez grafické relace nic
+    assert not notify.send_desktop("t", "x").ok  # nothing without a graphical session
     monkeypatch.setattr(
         "repo_doctor.notify.shutil.which",
         lambda name: str(sendmail) if name == "sendmail" else None,
     )
-    d = notify.send_email("ja@example.com", "repo-doctor", "1 nový HIGH nález (a)")
-    assert d.ok and "To: ja@example.com" in log.read_text() and "1 nový HIGH" in log.read_text()
+    d = notify.send_email("user@user.abc", "repo-doctor", "1 new HIGH finding (a)")
+    assert d.ok and "To: user@user.abc" in log.read_text() and "1 new HIGH" in log.read_text()
 
 
 def test_scheduled_scan_notifies_only_on_change(
@@ -172,18 +174,18 @@ def test_scheduled_scan_notifies_only_on_change(
         return [notify.Delivery("desktop", True)]
 
     monkeypatch.setattr(notify, "deliver", fake_deliver)
-    rb = RepoBuilder.create(tmp_path / "projekty" / "app")
+    rb = RepoBuilder.create(tmp_path / "projects" / "app")
     rb.write("README.md", "x").commit()
-    root = str(tmp_path / "projekty")
+    root = str(tmp_path / "projects")
     args = ["scan", root, "--offline", "--scheduled"]
     assert cli.main(args) == 0
     assert cli.main(args) == 0
-    assert sent == []  # beze změn žádné upozornění
+    assert sent == []  # no changes, no notification
     secret = fx.fake_aws_key(9)
-    rb.write("config/prod.env", f"AWS={secret}\n").commit("omylem")
+    rb.write("config/prod.env", f"AWS={secret}\n").commit("by mistake")
     assert cli.main(args) == 0
     out = capsys.readouterr().out
-    assert len(sent) == 1 and "nové HIGH nálezy" in sent[0] and "app" in sent[0]
+    assert len(sent) == 1 and "new HIGH finding" in sent[0] and "app" in sent[0]
     assert secret not in sent[0] and "prod.env" not in sent[0] and secret not in out
     state = notify.load_state()
     assert state is not None and state.changes == sent[0] and state.deliveries[0]["ok"] is True
@@ -192,13 +194,13 @@ def test_scheduled_scan_notifies_only_on_change(
 
 def test_schedule_cli(systemd: FakeSystemctl, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["schedule", "status"]) == 0
-    assert "není nainstalovaný" in capsys.readouterr().out
+    assert "is not installed" in capsys.readouterr().out
     assert cli.main(["schedule", "install", "--interval", "daily", "--time", "06:15"]) == 0
     assert cli.main(["schedule", "status"]) == 0
-    assert "aktivní" in capsys.readouterr().out
+    assert "Scheduled scan: active" in capsys.readouterr().out
     assert cli.main(["schedule", "install", "--interval", "hourly"]) == 2
     assert cli.main(["schedule", "remove"]) == 0
-    assert "odebrán" in capsys.readouterr().out
+    assert "Scheduled scan removed." in capsys.readouterr().out
 
 
 # ------------------------------------------------------------------ TUI
@@ -212,7 +214,7 @@ class FakeBackend:
         if self.installed:
             interval, time = self.installed
             when = schedule.on_calendar("weekly" if interval == "weekly" else "daily", time)
-            return schedule.Status(True, True, when, "Po 19. 10. 08:00")
+            return schedule.Status(True, True, when, "Mon 2026-10-19 08:00")
         return schedule.Status(False)
 
     def install(self, interval: str, time: str) -> list[Path]:
@@ -236,7 +238,7 @@ def test_settings_schedule_snapshot(
         await pilot.press("4")
         await settle(pilot.app, pilot)
 
-    fixed = Path("/tmp/repo-doctor-snapshot")  # cesta ke konfiguraci je vidět v nastavení
+    fixed = Path("/tmp/repo-doctor-snapshot")  # the config path is visible in settings
     fixed.mkdir(exist_ok=True)
     app = make_app(fixed, schedule_backend=FakeBackend())
     assert snap_compare(app, terminal_size=size, run_before=run_before)  # type: ignore[operator]
@@ -257,7 +259,7 @@ async def test_settings_install_and_remove(tmp_path: Path) -> None:
         settings.query_one("#schedule-time", Input).value = "06:45"
         settings.query_one("#schedule-install", Button).press()
         await pilot.pause()
-        assert isinstance(app.screen, ConfirmDialog)  # náhled souborů, výchozí Zrušit
+        assert isinstance(app.screen, ConfirmDialog)  # file preview, default Cancel
         assert "repo-doctor.timer" in str(app.screen.query_one("#confirm-body").render())
         await pilot.press("enter")
         await pilot.pause()
@@ -268,7 +270,7 @@ async def test_settings_install_and_remove(tmp_path: Path) -> None:
         await settle(app, pilot)
         assert backend.installed == ("weekly", "06:45")
         status = str(settings.query_one("#schedule-status").render())
-        assert "zapnutý" in status and "týdně v pondělí 06:45" in status
+        assert status.startswith("on ·") and "weekly on Monday at 06:45" in status
         settings.query_one("#schedule-remove", Button).press()
         await pilot.pause()
         app.screen.query_one("#ok", Button).press()
@@ -276,18 +278,11 @@ async def test_settings_install_and_remove(tmp_path: Path) -> None:
         assert backend.installed is None
 
 
-def test_scheduled_with_report_is_refused_in_the_chosen_language(
+def test_scheduled_with_report_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from repo_doctor import i18n
-
-    root = str(tmp_path / "projekty")
-    try:
-        code = cli.main(
-            ["--lang", "en", "scan", root, "--offline", "--scheduled", "--report", "json"]
-        )
-        err = capsys.readouterr().err
-    finally:
-        i18n.set_language("cs")
+    root = str(tmp_path / "projects")
+    code = cli.main(["scan", root, "--offline", "--scheduled", "--report", "json"])
+    err = capsys.readouterr().err
     assert code == 2
     assert "--scheduled cannot be combined with --report or --output." in err

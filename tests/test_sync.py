@@ -1,4 +1,4 @@
-"""Synchronizace: jen fast-forward, jen čistá repa; nikdy merge commit, rebase, reset ani push."""
+"""Sync: fast-forward only, clean repos only; never a merge commit, rebase, reset or push."""
 
 from __future__ import annotations
 
@@ -16,20 +16,20 @@ from tests.tui_helpers import settle
 pytestmark = pytest.mark.usefixtures("allow_file")
 
 
-def _setup(tmp_path: Path, name: str = "obet") -> tuple[RepoBuilder, RepoBuilder]:
-    """(lokální klon pozadu, klon, ze kterého se pushují novinky)."""
+def _setup(tmp_path: Path, name: str = "victim") -> tuple[RepoBuilder, RepoBuilder]:
+    """(local clone that is behind, clone from which new commits are pushed)."""
     upstream = tmp_path / f"{name}-up.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(upstream))
-    other = RepoBuilder.create(tmp_path / f"{name}-jinde")
+    other = RepoBuilder.create(tmp_path / f"{name}-elsewhere")
     other.write("a.txt", "a\n").commit("init")
     other.remote("origin", str(upstream))
     other.git("push", "-q", "-u", "origin", "main")
-    local = RepoBuilder.create(tmp_path / "projekty" / name)
+    local = RepoBuilder.create(tmp_path / "projects" / name)
     local.remote("origin", str(upstream))
     local.git("fetch", "-q", "origin")
     local.git("checkout", "-q", "-B", "main", "--track", "origin/main")
-    other.write("b.txt", "b\n").commit("druhý")
-    other.write("a.txt", "a2\n").commit("třetí")
+    other.write("b.txt", "b\n").commit("second")
+    other.write("a.txt", "a2\n").commit("third")
     other.git("push", "-q", "origin", "main")
     return local, other
 
@@ -42,7 +42,7 @@ def test_fast_forward_behind_repo(tmp_path: Path) -> None:
     assert sorted(st.files) == ["a.txt", "b.txt"]
     result = fast_forward([local.path])
     assert result.updated == [(local.path, 2)]
-    assert local.head() == other.head()  # přesně upstream – žádný merge commit
+    assert local.head() == other.head()  # exactly upstream – no merge commit
     assert git(local.path, "rev-list", "--count", f"{before}..HEAD").strip() == "2"
     assert (local.path / "a.txt").read_text() == "a2\n"
     assert status(local.path).state == "clean"
@@ -66,19 +66,19 @@ def test_refused_cases_leave_repo_untouched(tmp_path: Path, case: str) -> None:
     local, _ = _setup(tmp_path)
     status(local.path, fetch=True)
     if case == "dirty":
-        local.write("a.txt", "rozdělané\n")
+        local.write("a.txt", "work in progress\n")
     elif case == "untracked-clash":
-        local.write("b.txt", "můj nesledovaný\n")
+        local.write("b.txt", "my untracked\n")
     elif case == "ignored-clash":
         (local.path / ".git" / "info").mkdir(exist_ok=True)
         (local.path / ".git" / "info" / "exclude").write_text("b.txt\n")
-        local.write("b.txt", "MYSECRET\n")  # ignorovaný lokální soubor (třeba .env)
+        local.write("b.txt", "MYSECRET\n")  # ignored local file (e.g. .env)
     elif case == "diverged":
-        local.write("c.txt", "c").commit("lokální")
+        local.write("c.txt", "c").commit("local")
     elif case == "filters":
-        local.git("config", "filter.tajne.smudge", "cat")
-    else:  # cizí .git/config přesměruje pracovní strom (např. do $HOME)
-        victim = tmp_path / "obet-home"
+        local.git("config", "filter.secret.smudge", "cat")
+    else:  # a foreign .git/config redirects the working tree (e.g. to $HOME)
+        victim = tmp_path / "victim-home"
         victim.mkdir()
         (victim / "a.txt").write_text("a\n")
         local.git("config", "core.worktree", str(victim))
@@ -89,17 +89,17 @@ def test_refused_cases_leave_repo_untouched(tmp_path: Path, case: str) -> None:
     assert result.updated == [] and result.skipped
     assert local.snapshot() == before
     if case == "worktree":
-        assert sorted(p.name for p in (tmp_path / "obet-home").iterdir()) == ["a.txt"]
+        assert sorted(p.name for p in (tmp_path / "victim-home").iterdir()) == ["a.txt"]
 
 
 def test_other_states(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     local, _ = _setup(tmp_path)
-    assert status(local.path).state == "clean"  # bez fetch o novinkách neví
+    assert status(local.path).state == "clean"  # without fetch it does not know about new commits
     local.write("x", "x").commit("ahead")
     assert status(local.path).state == "ahead"
     local.git("checkout", "-q", "--detach")
     assert status(local.path).state == "detached"
-    local.git("checkout", "-q", "-b", "bez-upstreamu")
+    local.git("checkout", "-q", "-b", "no-upstream")
     assert status(local.path).state == "no-upstream"
     monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
     st = status(local.path)
@@ -109,38 +109,38 @@ def test_other_states(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_reverified_before_apply(tmp_path: Path) -> None:
     local, _ = _setup(tmp_path)
     assert status(local.path, fetch=True).can_fast_forward
-    local.write("a.txt", "změna mezi náhledem a potvrzením\n")
+    local.write("a.txt", "change between preview and confirmation\n")
     result = fast_forward([local.path])
-    assert result.updated == [] and "necommitnuté" in result.skipped[0][1]
+    assert result.updated == [] and "uncommitted" in result.skipped[0][1]
 
 
 def test_cli_sync(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     local, other = _setup(tmp_path)
-    root = str(tmp_path / "projekty")
-    assert cli.main(["sync", root]) == 0  # výchozí bez fetch – nic nového nevidí
-    assert "aktuální" in capsys.readouterr().out
+    root = str(tmp_path / "projects")
+    assert cli.main(["sync", root]) == 0  # default without fetch – sees nothing new
+    assert "up to date" in capsys.readouterr().out
     assert cli.main(["sync", root, "--fetch"]) == 0
     out = capsys.readouterr().out
-    assert "pozadu" in out and "dožene 2 commity" in out and "Nic se nezměnilo" in out
-    assert cli.main(["sync", str(tmp_path / "neni")]) == 2
+    assert "behind" in out and "catches up 2 commits" in out and "Nothing was changed" in out
+    assert cli.main(["sync", str(tmp_path / "missing")]) == 2
     assert local.head() != other.head()
     assert cli.main(["sync", root, "--apply"]) == 0
-    assert "Dohnáno fast-forwardem: 1 repo" in capsys.readouterr().out
+    assert "Fast-forwarded: 1 repo" in capsys.readouterr().out
     assert local.head() == other.head()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="cesty")
+@pytest.mark.skipif(sys.platform == "win32", reason="paths")
 @pytest.mark.parametrize("size", [(80, 24), (160, 48)], ids=["80x24", "160x48"])
 def test_sync_screen_snapshot(snap_compare: object, tmp_path: Path, size: tuple[int, int]) -> None:
     from repo_doctor.models import RepoResult, ScanResult
     from tests.tui_helpers import make_app
 
-    behind, _ = _setup(tmp_path, "pozadu")
+    behind, _ = _setup(tmp_path, "behind")
     git(behind.path, "fetch", "-q", "origin")
-    diverged, _ = _setup(tmp_path, "rozdelene")
+    diverged, _ = _setup(tmp_path, "diverged")
     git(diverged.path, "fetch", "-q", "origin")
-    diverged.write("c.txt", "c").commit("lokální")
-    clean, _ = _setup(tmp_path, "aktualni")
+    diverged.write("c.txt", "c").commit("local")
+    clean, _ = _setup(tmp_path, "current")
     result = ScanResult(
         repos=[
             RepoResult(path=str(r.path), name=r.path.name, root="~")
@@ -163,21 +163,21 @@ async def test_sync_screen_confirm_default_cancel_then_apply(tmp_path: Path) -> 
     from tests.tui_helpers import make_app
 
     local, other = _setup(tmp_path)
-    result = ScanResult(repos=[RepoResult(path=str(local.path), name="obet", root="~")])
+    result = ScanResult(repos=[RepoResult(path=str(local.path), name="victim", root="~")])
     app = make_app(tmp_path, result=result)
     async with app.run_test(size=(140, 40)) as pilot:
         await pilot.press("7")
         await settle(app, pilot)
         screen = app.screen
         assert isinstance(screen, SyncScreen)
-        assert screen.chosen() == []  # bez fetch je repo „aktuální“
+        assert screen.chosen() == []  # without fetch the repo is "up to date"
         await pilot.press("f")
         await settle(app, pilot)
-        assert [s.name for s in screen.chosen()] == ["obet"]
+        assert [s.name for s in screen.chosen()] == ["victim"]
         await pilot.press("enter")
         await pilot.pause()
         assert isinstance(app.screen, ConfirmDialog)
-        await pilot.press("enter")  # Zrušit
+        await pilot.press("enter")  # Cancel
         await pilot.pause()
         assert local.head() != other.head()
         await pilot.press("enter")

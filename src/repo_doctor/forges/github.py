@@ -1,4 +1,4 @@
-"""GitHub (REST v3), včetně GitHub Enterprise přes vlastní URL."""
+"""GitHub (REST v3), including GitHub Enterprise via a custom URL."""
 
 from __future__ import annotations
 
@@ -44,7 +44,6 @@ from repo_doctor.forges.base import (
     webhook_from_url,
 )
 from repo_doctor.httpclient import ForbiddenError, HttpClient, HttpError, NotFoundError
-from repo_doctor.i18n import _
 
 BROAD_SCOPES = {
     "repo",
@@ -87,7 +86,7 @@ def _merge_methods(d: dict[str, object]) -> tuple[str, ...]:
 
 
 def _run_check(run: dict[str, Any]) -> CICheck:
-    """Check run (Actions) → řádek CI: dokud neskončil, běží; neutral a skipped se berou jako prošlé."""
+    """Check run (Actions) → CI row: running until it finishes; neutral and skipped count as passed."""
     state: CIState
     if run.get("status") != "completed":
         state = "pending"
@@ -99,7 +98,7 @@ def _run_check(run: dict[str, Any]) -> CICheck:
 
 
 def _status_checks(statuses: dict[str, Any]) -> list[CICheck]:
-    """Klasické commit statusy (třetí strany) jako řádky CI."""
+    """Classic (third-party) commit statuses as CI rows."""
     mapped: dict[str, CIState] = {"success": "success", "failure": "failure", "error": "failure"}
     return [
         CICheck(
@@ -172,7 +171,7 @@ def _feature(saa: dict[str, Any], key: str) -> bool | None:
 
 
 def _features(d: dict[str, object]) -> SecurityFeatures | None:
-    """`security_and_analysis` – GitHub ho vrací jen správcům repa."""
+    """`security_and_analysis` – GitHub returns it only to repo admins."""
     saa = sub_dict(d, "security_and_analysis")
     if not saa:
         return None
@@ -188,7 +187,7 @@ def _admin(d: dict[str, object]) -> bool | None:
 
 
 def _classic_rules(prot: dict[str, Any]) -> BranchRules:
-    """Klasická ochrana větve (`/branches/{b}/protection`)."""
+    """Classic branch protection (`/branches/{b}/protection`)."""
     reviews = prot.get("required_pull_request_reviews")
     return BranchRules(
         required_reviews=int_field(reviews, "required_approving_review_count")
@@ -203,7 +202,7 @@ def _classic_rules(prot: dict[str, Any]) -> BranchRules:
 
 
 def _apply_rulesets(rules: BranchRules, items: list[Any]) -> None:
-    """Pravidla z rulesets (`/rules/branches/{b}`) – můžou ochranu jen zpřísnit."""
+    """Rules from rulesets (`/rules/branches/{b}`) – they can only tighten the protection."""
     for item in items:
         if not isinstance(item, dict):
             continue
@@ -222,7 +221,7 @@ def _apply_rulesets(rules: BranchRules, items: list[Any]) -> None:
 
 
 WRITE_ROLES = ("admin", "maintain", "write")
-# odpověď API alertů, když je funkce v repu vypnutá (ne chybějící práva tokenu)
+# alert API response when the feature is disabled in the repo (not missing token permissions)
 _DISABLED = re.compile(r"\b(?:disabled|not enabled)\b", re.IGNORECASE)
 
 
@@ -242,7 +241,7 @@ def _webhook(d: object) -> Webhook | None:
     return webhook_from_url(
         config.get("url"),
         ssl_verify=str(config.get("insecure_ssl", "0")) != "1",
-        has_secret="secret" in config,  # GitHub vrací jen „********“, je-li nastavený
+        has_secret="secret" in config,  # GitHub returns only "********" if one is set
         active=bool(d.get("active", True)),
     )
 
@@ -314,8 +313,8 @@ class GitHubForge(Forge):
             )
         except (NotFoundError, ForbiddenError):
             return CIStatus("unknown", branch)
-        # Běhy, které pouští sám GitHub (graf závislostí, Dependabot…: událost `dynamic`), nejsou
-        # CI projektu – jejich pád je chyba na straně hostingu, ne v repu (#285).
+        # Runs started by GitHub itself (dependency graph, Dependabot…: event `dynamic`) are not
+        # the project's CI – their failure is a problem on the host side, not in the repo (#285).
         runs = [r for r in data.get("workflow_runs") or [] if r.get("event") != "dynamic"]
         if not runs:
             return CIStatus("none", branch)
@@ -362,18 +361,19 @@ class GitHubForge(Forge):
         return _pr(data)
 
     async def _optional(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        """GET, který tokenu bez práva vrátí None místo chyby (403)."""
+        """A GET that returns None instead of an error (403) for a token without permission."""
         try:
             return await self.client.get_json(path, params=params, ttl=0)
         except ForbiddenError:
             return None
 
     async def pr_ci(self, repo: ForgeRepo, pr: PullRequestInfo) -> CIStatus:
-        """Check runs (Actions) i klasické commit statusy posledního commitu PR.
+        """Check runs (Actions) and classic commit statuses of the PR's last commit.
 
-        Fine-grained token check-runs číst nesmí vůbec (jen GitHub App) – pak se stav vezme
-        z běhů Actions (`actions/runs?head_sha=`), které token s právem *Actions* čte (#200).
-        „Neznámý“ je stav až tehdy, když nejde přečíst nic z toho."""
+        A fine-grained token cannot read check-runs at all (only a GitHub App can) – then the
+        state is taken from Actions runs (`actions/runs?head_sha=`), which a token with the
+        *Actions* permission can read (#200). The state is "unknown" only when none of that
+        can be read."""
         sha = pr.head_sha
         if not sha:
             return CIStatus("unknown", pr.head_branch)
@@ -393,9 +393,7 @@ class GitHubForge(Forge):
             items = runs.get("check_runs") or []
         elif actions is not None:
             items = actions.get("workflow_runs") or []
-            note = _(
-                "stav z běhů Actions – check-runs token číst nesmí (fine-grained token je nečte vůbec)"
-            )
+            note = "status from Actions runs – the token may not read check-runs (a fine-grained token never can)"
         else:
             items = []
         if runs is None and actions is None and statuses is None:
@@ -404,9 +402,7 @@ class GitHubForge(Forge):
                 pr.head_branch,
                 "",
                 pr.url,
-                note=_(
-                    "token nesmí číst check-runs, běhy Actions ani commit statusy – přidej mu oprávnění Actions a Commit statuses (čtení)"
-                ),
+                note="the token may not read check-runs, Actions runs or commit statuses – give it the Actions and Commit statuses permissions (read)",
             )
         statuses = statuses or {}
         failed = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
@@ -421,7 +417,7 @@ class GitHubForge(Forge):
         elif (states and all(x in done for x in states)) or legacy == "success":
             state = "success"
         elif not states and not legacy:
-            # bez check-runs i bez Actions nevíme, jestli CI vůbec neběží – ne „žádné CI“
+            # without check-runs and without Actions we do not know whether CI runs at all – not "no CI"
             state = "none" if runs is not None or actions is not None else "unknown"
         else:
             state = "unknown"
@@ -436,7 +432,7 @@ class GitHubForge(Forge):
         )
 
     async def _jobs(self, repo: ForgeRepo, sha: str) -> list[CIJob]:
-        """Joby všech workflow běhů commitu (i s kroky); bez práva na Actions prázdný seznam."""
+        """Jobs of all workflow runs of the commit (with steps); empty without the Actions permission."""
         jobs: list[CIJob] = []
         try:
             runs = await self.client.get_json(
@@ -451,7 +447,7 @@ class GitHubForge(Forge):
                     ttl=0,
                 )
                 jobs += [_job(j, run) for j in data.get("jobs") or []]
-        except HttpError:  # graf je jen doplněk, souhrn CI se kvůli němu nesmí rozbít
+        except HttpError:  # the graph is only an extra, it must not break the CI summary
             return jobs
         return jobs
 
@@ -479,8 +475,8 @@ class GitHubForge(Forge):
                     max_pages=5,
                 )
             except (NotFoundError, ForbiddenError) as err:
-                # „Dependabot alerts are disabled for this repository.“ (403),
-                # „Secret scanning is disabled on this repository.“ (404)
+                # "Dependabot alerts are disabled for this repository." (403),
+                # "Secret scanning is disabled on this repository." (404)
                 if off is not None and _DISABLED.search(err.detail):
                     off.add(kind)
                 continue
@@ -488,10 +484,11 @@ class GitHubForge(Forge):
         return result or None
 
     async def security_settings(self, repo: ForgeRepo, branch: str | None) -> SecuritySettings:
-        """Ochrana větve (klasická i rulesets), funkce, Actions, klíče, webhooky, spolupracovníci.
+        """Branch protection (classic and rulesets), features, Actions, keys, webhooks, collaborators.
 
-        Většina nastavení je jen pro správce repa – bez práv se dotaz vůbec nepošle a část se
-        zapíše do `skipped`. Pravidla z rulesets a tagů vidí každý se čtením repa."""
+        Most settings are for repo admins only – without the rights the request is not sent at
+        all and the part is recorded in `skipped`. Rules from rulesets and tags are visible to
+        anyone who can read the repo."""
         sec = SecuritySettings()
         base = f"/repos/{repo.full_name}"
         admin = repo.admin is True
@@ -516,7 +513,7 @@ class GitHubForge(Forge):
             return sec
         features = repo.features or SecurityFeatures()
         try:
-            await self.client.get_json(f"{base}/vulnerability-alerts")  # 204 = zapnuté
+            await self.client.get_json(f"{base}/vulnerability-alerts")  # 204 = enabled
             features.dependabot_alerts = True
         except NotFoundError:
             features.dependabot_alerts = False
@@ -557,12 +554,12 @@ class GitHubForge(Forge):
         self, sec: SecuritySettings, base: str, branch: str, admin: bool
     ) -> None:
         rules: BranchRules | None = None
-        found = False  # větev má klasickou ochranu nebo na ni míří ruleset
+        found = False  # the branch has classic protection or a ruleset targets it
         if admin:
             try:
                 prot = await self.client.get_json(f"{base}/branches/{branch}/protection")
                 rules, found = _classic_rules(prot), True
-            except NotFoundError:  # bez klasické ochrany – rulesets doplní, co platí
+            except NotFoundError:  # no classic protection – rulesets fill in what applies
                 rules = BranchRules(0, False, False, False, None, False)
             except ForbiddenError:
                 sec.skipped[PART_RULES] = no_admin_reason()
@@ -616,7 +613,7 @@ class GitHubForge(Forge):
         ]
 
     async def resolve_ref(self, owner_repo: str, ref: str) -> str | None:
-        """SHA commitu, na který ukazuje tag/větev akce (pro připnutí v ci-security)."""
+        """SHA of the commit an action's tag/branch points to (for pinning in ci-security)."""
         if not valid_owner_path(owner_repo) or not ref or ref.startswith("-"):
             return None
         try:
@@ -647,7 +644,7 @@ class GitHubForge(Forge):
             else:
                 if not self.config.user and not self.config.org:
                     return ConnectionReport(
-                        False, error=_("bez tokenu je potřeba vyplnit uživatele nebo organizaci")
+                        False, error="without a token, fill in a user or organization"
                     )
                 target = (
                     f"/orgs/{quote(self.config.org)}"
@@ -657,7 +654,7 @@ class GitHubForge(Forge):
                 user = await self.client.get_json(target)
                 login = str(user.get("login", ""))
                 scopes_header = None
-                warnings.append(_("bez tokenu: jen veřejná data a limit 60 dotazů za hodinu"))
+                warnings.append("no token: public data only and a limit of 60 requests per hour")
             repos = await self.list_repos()
         except HttpError as err:
             return ConnectionReport(False, error=str(err))
@@ -667,20 +664,19 @@ class GitHubForge(Forge):
         broad = sorted(set(scopes) & BROAD_SCOPES)
         if broad:
             warnings.append(
-                _(
-                    "token má zbytečně široká práva ({scopes}); pro sken stačí fine-grained "
-                    "token s Metadata, Contents, Actions a Dependabot alerts: read-only "
-                    "(PR a merge z odeslání oprav navíc Contents a Pull requests: read & write)"
-                ).format(scopes=", ".join(broad))
+                "the token has unnecessarily broad permissions ({scopes}); a fine-grained token with Metadata, Contents, Actions and Dependabot alerts: read-only is enough for a scan (PRs and merges from sending fixes additionally need Contents and Pull requests: read & write)".format(
+                    scopes=", ".join(broad)
+                )
             )
         return ConnectionReport(
             True, user=login, repo_count=len(repos), scopes=scopes, warnings=warnings
         )
 
     async def _ci_probe(self, repos: list[ForgeRepo]) -> str | None:
-        """Smí token číst stav CI? Zkusí běhy Actions u prvního soukromého repa (u veřejného
-        projde i bez práva, nic by to neřeklo). Check-runs fine-grained token nečte nikdy –
-        stav CI se pak bere z Actions (#200), takže varovat má smysl jen bez Actions."""
+        """Can the token read the CI state? Tries Actions runs on the first private repo (a public
+        one passes even without permission, which would tell nothing). A fine-grained token never
+        reads check-runs – the CI state then comes from Actions (#200), so a warning makes sense
+        only without Actions."""
         target = next((r for r in repos if r.private and not r.archived), None)
         if target is None:
             return None
@@ -689,15 +685,13 @@ class GitHubForge(Forge):
                 f"/repos/{target.full_name}/actions/runs", params={"per_page": 1}, ttl=0
             )
         except ForbiddenError:
-            return _(
-                "token nesmí číst běhy Actions (např. u {repo}) – stav CI u PR nepůjde zjistit a merge z Odeslání oprav se nenabídne; přidej tokenu oprávnění Actions a Commit statuses: read-only"
-            ).format(repo=target.full_name)
+            return f"the token may not read Actions runs (e.g. for {target.full_name}) – the CI status of PRs cannot be determined and Publishing fixes will not offer a merge; give the token the Actions and Commit statuses permissions: read-only"
         except HttpError:
             return None
         return None
 
     async def public_visibility(self, owner_path: str) -> str:
-        """Neautentizovaný dotaz: 200 → veřejné; 404 → privátní nebo neexistuje (neznámo)."""
+        """Unauthenticated request: 200 → public; 404 → private or does not exist (unknown)."""
         try:
             data = await self.client.get_json(f"/repos/{owner_path}")
         except HttpError:

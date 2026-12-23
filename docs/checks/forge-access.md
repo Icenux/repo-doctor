@@ -1,21 +1,21 @@
-# forge-access – Přístupy k repu: deploy klíče, webhooky, spolupracovníci
+# forge-access – Repo access: deploy keys, webhooks, collaborators
 
-**Kategorie:** Hosting · **Severity:** MED (deploy klíč se zápisem, webhook přes http nebo bez ověření certifikátu), LOW (webhook bez secretu, externí spolupracovníci) · **Automatická oprava:** ne
+**Category:** Hosting · **Severity:** MED (deploy key with write access, webhook over http or without certificate verification), LOW (webhook without a secret, outside collaborators) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-- deploy klíče s právem zápisu (push),
-- aktivní webhooky, které posílají data přes `http`, neověřují certifikát nebo nemají secret (GitHub; Gitea/Forgejo ani GitLab secret přes API neprozradí, ověření certifikátu hlásí jen GitLab),
-- externí spolupracovníci s právem zápisu nebo správy (GitHub – lidé mimo organizaci, u osobního repa všichni přizvaní).
+- deploy keys with write (push) access,
+- active webhooks that send data over `http`, do not verify the certificate or have no secret (GitHub; Gitea/Forgejo and GitLab do not reveal the secret through the API, certificate verification is reported only for GitLab),
+- outside collaborators with write or admin access (GitHub – people outside the organization, for a personal repo everyone invited).
 
-Z adresy webhooku se ukládá a ukazuje jen schéma a host – cesta a parametry můžou obsahovat tajemství. Tato nastavení vidí jen správce repa (GitLab: maintainer); s tokenem bez těchto práv se kontrola přeskočí s důvodem.
+Only the scheme and host of a webhook URL are stored and shown – the path and parameters may contain secrets. Only a repo admin (GitLab: maintainer) can see these settings; with a token without these rights the check is skipped with a reason.
 
-## Proč to vadí
+## Why it matters
 
-Deploy klíč se zápisem je trvalý přístup k pushi, který nepatří žádnému člověku – po úniku (např. ze serveru) jde přepsat kód. Webhook přes `http` nebo bez ověření certifikátu posílá obsah repa a událostí čitelně komukoli po cestě; bez secretu příjemce nepozná podvržený požadavek. Zapomenutý spolupracovník s právem zápisu je přístup navíc, který už nikdo nehlídá.
+A deploy key with write access is a permanent push access that belongs to no person – after a leak (e.g. from a server) the code can be overwritten. A webhook over `http` or without certificate verification sends repo and event content readably to anyone on the way; without a secret the receiver cannot tell a forged request. A forgotten collaborator with write access is an extra access nobody watches any more.
 
-## Postup
+## Steps
 
-1. Nastavení repa → Deploy keys: klíčům, které jen stahují, odeber právo zápisu, nepoužívané smaž.
-2. Webhooks: přepni adresu na `https`, zapni ověření certifikátu a nastav secret.
-3. Collaborators: odeber lidi, kteří přístup už nepotřebují, ostatním dej nejnižší potřebné právo.
+1. Repo settings → Deploy keys: remove write access from keys that only pull, delete unused ones.
+2. Webhooks: switch the URL to `https`, enable certificate verification and set a secret.
+3. Collaborators: remove people who no longer need access, give the others the lowest permission they need.

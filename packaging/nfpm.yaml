@@ -1,19 +1,19 @@
-# Balíčky .deb, .rpm a .pkg.tar.zst (Arch, pacman repozitář Icenux) ze sestavené aplikace (dist/repo-doctor) – volá packaging/package.sh.
-# Balíček kromě aplikace při instalaci přidá společný repozitář Icenux a jeho podpisový klíč
-# (postinst.sh), takže další verze už přicházejí běžnou aktualizací systému.
+# .deb, .rpm and .pkg.tar.zst packages (Arch, shared pacman repository) from the built app (dist/repo-doctor) - called by packaging/package.sh.
+# Besides the app, the package adds the shared package repository and its signing key on install
+# (postinst.sh), so later versions arrive with regular system updates.
 name: repo-doctor
 arch: amd64
 platform: linux
 version: ${VERSION}
-# revize balíčku; s novou verzí aplikace vrať na 1 (stejně jako pkgrel v aur/PKGBUILD.in)
+# package revision; reset to 1 with a new app version (same as pkgrel in aur/PKGBUILD.in)
 release: 2
 section: devel
 priority: optional
 maintainer: repo-doctor contributors <https://github.com/Icenux/repo-doctor>
 description: |-
-  TUI pro audit a údržbu lokálních git repozitářů.
-  Najde bezpečnostní a hygienické problémy (tajemství, zranitelné závislosti, stav gitu,
-  git hostingy), vyrobí přehledný report a bezpečně připraví opravy.
+  TUI for auditing and maintaining local git repositories.
+  Finds security and hygiene problems (secrets, vulnerable dependencies, git state,
+  git hosting), produces a clear report and safely prepares fixes.
 vendor: repo-doctor
 homepage: https://github.com/Icenux/repo-doctor
 license: MIT
@@ -40,7 +40,7 @@ contents:
     dst: /usr/bin/repo-doctor
     type: symlink
 
-  # způsob instalace (repo-doctor podle něj radí, jak aktualizovat)
+  # install method (repo-doctor uses it to advise how to update)
   - src: packaging/files/install-kind.deb
     dst: /usr/lib/repo-doctor/install-kind
     packager: deb
@@ -51,14 +51,14 @@ contents:
     dst: /usr/lib/repo-doctor/install-kind
     packager: archlinux
 
-  # zdroj balíčků Icenux: soubory leží vedle aplikace, na místo je dá packaging/scripts/postinst.sh
+  # Shared package source: the files sit next to the app, packaging/scripts/postinst.sh puts them in place
   - src: packaging/files/icenux.asc
     dst: /usr/lib/repo-doctor/icenux.asc
     packager: deb
   - src: packaging/files/icenux.list
     dst: /usr/lib/repo-doctor/icenux.list
     packager: deb
-  # RPM: klíč Icenux (podpis metadat) + klíč vydání repo-doctoru (podpis .rpm)
+  # RPM: shared repository key (metadata signature) + repo-doctor release key (.rpm signature)
   - src: packaging/files/icenux-rpm.asc
     dst: /usr/lib/repo-doctor/icenux-rpm.asc
     packager: rpm
@@ -77,6 +77,6 @@ contents:
     packager: archlinux
 
 rpm:
-  summary: TUI pro audit a údržbu lokálních git repozitářů
+  summary: TUI for auditing and maintaining local git repositories
   signature:
     key_file: ${NFPM_RPM_KEY_FILE}

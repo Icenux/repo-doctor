@@ -1,13 +1,14 @@
-"""Korpus pro měření přesnosti kontrol (#256).
+"""Corpus for measuring check accuracy (#256).
 
-Každý případ je malé ukázkové repo postavené za běhu v `tmp_path` (bez sítě, nic
-převzatého z cizích projektů). Modeluje jednu podobu, kterou jsme viděli ve skutečných
-veřejných projektech, a výslovně říká, co se má najít (kontrola, závažnost, jistota)
-a co ne. `tests/test_corpus.py` z toho počítá přesnost a úplnost a selže, když klesnou
-pod zaznamenanou úroveň. Tajemství se skládají až za běhu (`tests/factory.py`).
+Each case is a small sample repo built at runtime in `tmp_path` (no network, nothing
+copied from other projects). It models one shape we have seen in real public projects
+and states explicitly what should be found (check, severity, confidence) and what
+should not. `tests/test_corpus.py` computes precision and recall from it and fails when
+they drop below the recorded level. Secrets are assembled at runtime (`tests/factory.py`).
 
-Známé chyby kontrol jsou označené `defect="…"`: do skóre se nepočítají a test je vede
-jako očekávané selhání, dokud je někdo neopraví (pak test řekne, že značku má smazat).
+Known check defects are marked `defect="…"`: they do not count towards the score and the
+test reports them as expected failures until someone fixes them (then the test says the
+marker should be removed).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ CERTAIN, LIKELY, GUESS = Confidence.CERTAIN, Confidence.LIKELY, Confidence.GUESS
 
 @dataclass(frozen=True)
 class Expect:
-    """Popis nálezu; `None` znamená „na tomhle nezáleží“."""
+    """Description of a finding; `None` means "does not matter"."""
 
     check: str
     path: str | None = None
@@ -36,7 +37,7 @@ class Expect:
     confidence: Confidence | None = None
     kind: str | None = None
     key: str | None = None
-    # známá chyba kontroly: očekávání dnes neplatí, má vlastní issue
+    # known check defect: the expectation does not hold today, it has its own issue
     defect: str | None = None
 
     def matches(self, f: Finding) -> bool:
@@ -59,10 +60,11 @@ class Expect:
 
 @dataclass(frozen=True)
 class Case:
-    """Jedno ukázkové repo.
+    """One sample repo.
 
-    `focus` jsou kontroly, jejichž každý nález musí být popsaný v `expect` – cokoli
-    navíc je planý nález. `forbid` jsou nálezy, které se objevit nesmějí (i mimo `focus`).
+    `focus` are checks whose every finding must be described in `expect` – anything
+    extra is a false positive. `forbid` are findings that must not appear (even outside
+    `focus`).
     """
 
     name: str
@@ -75,20 +77,20 @@ class Case:
 
 @dataclass
 class Outcome:
-    """Vyhodnocení jednoho případu (bez známých chyb)."""
+    """Evaluation of one case (without known defects)."""
 
     case: str
     true_pos: list[str] = field(default_factory=list)
     false_pos: list[str] = field(default_factory=list)
     false_neg: list[str] = field(default_factory=list)
-    # známé chyby → zda dnes platí správné chování (= chyba je opravená);
-    # `missing` jsou chybějící nálezy z `expect`, `extra` plané nálezy z `forbid`
+    # known defects → whether the correct behaviour holds today (= the defect is fixed);
+    # `missing` are missing findings from `expect`, `extra` false positives from `forbid`
     missing: dict[Expect, bool] = field(default_factory=dict)
     extra: dict[Expect, bool] = field(default_factory=dict)
 
 
 def _key_matches(pattern: str, key: str) -> bool:
-    """Klíč nálezu přesně, nebo podle začátku (`github-token:*` – za dvojtečkou je otisk)."""
+    """Finding key exactly, or by prefix (`github-token:*` – a fingerprint follows the colon)."""
     if pattern.endswith("*"):
         return key.startswith(pattern[:-1])
     return key == pattern
@@ -103,10 +105,10 @@ def _describe(f: Finding) -> str:
 
 
 def evaluate(case: Case, findings: Iterable[Finding]) -> Outcome:
-    """Porovná nálezy s očekáváním.
+    """Compare findings with the expectations.
 
-    Každé očekávání spotřebuje nejvýš jeden nález (dvě stejná očekávání = dva nálezy),
-    takže zdvojený nález v kontrole z `focus` se počítá jako planý.
+    Each expectation consumes at most one finding (two identical expectations = two
+    findings), so a duplicated finding in a `focus` check counts as a false positive.
     """
     findings = list(findings)
     out = Outcome(case.name)
@@ -126,10 +128,10 @@ def evaluate(case: Case, findings: Iterable[Finding]) -> Outcome:
     for exp in case.forbid:
         hits = [i for i, f in enumerate(findings) if i not in consumed and exp.matches(f)]
         consumed.update(hits)
-        if exp.defect:  # známý planý nález se nepočítá
+        if exp.defect:  # a known false positive does not count
             out.extra[exp] = not hits
         else:
-            out.false_pos.extend(f"{_describe(findings[i])} (zakázáno)" for i in hits)
+            out.false_pos.extend(f"{_describe(findings[i])} (forbidden)" for i in hits)
     out.false_pos.extend(
         _describe(f)
         for i, f in enumerate(findings)
@@ -140,7 +142,7 @@ def evaluate(case: Case, findings: Iterable[Finding]) -> Outcome:
 
 @dataclass
 class Summary:
-    """Souhrn přes případy; „raw“ počítá i známé chyby (skutečný stav kontrol)."""
+    """Summary over cases; "raw" also counts known defects (the actual state of the checks)."""
 
     cases: int = 0
     tp: int = 0
@@ -171,10 +173,10 @@ class Summary:
 
     def __str__(self) -> str:
         return (
-            f"{self.cases} rep: správně {self.tp}, planých {self.fp}, chybějících {self.fn}"
-            f" → přesnost {self.precision:.2f}, úplnost {self.recall:.2f}; se známými chybami"
-            f" ({self.known_fp} planých, {self.known_fn} chybějících) přesnost"
-            f" {self.raw_precision:.2f}, úplnost {self.raw_recall:.2f}"
+            f"{self.cases} repos: correct {self.tp}, false {self.fp}, missing {self.fn}"
+            f" → precision {self.precision:.2f}, recall {self.recall:.2f}; with known defects"
+            f" ({self.known_fp} false, {self.known_fn} missing) precision"
+            f" {self.raw_precision:.2f}, recall {self.raw_recall:.2f}"
         )
 
 
@@ -190,9 +192,9 @@ def summarize(outcomes: Iterable[Outcome]) -> Summary:
     return s
 
 
-# ------------------------------------------------------------------ pomocníci
+# ------------------------------------------------------------------ helpers
 def _home(name: str) -> str:
-    """Cesta do domovské složky skládaná za běhu (doslovná cesta do repa nepatří)."""
+    """Home folder path assembled at runtime (a literal path does not belong in the repo)."""
     return "/" + "home" + "/" + name + "/"
 
 
@@ -204,8 +206,8 @@ def _jar() -> bytes:
     return buf.getvalue()
 
 
-# skript o patnácti a více řádcích kódu bez `set -e` (kratší skripty se nehodnotí)
-_BODY = "".join(f'step{i}() {{\n  echo "krok {i}: $1"\n}}\n' for i in range(6))
+# a script with fifteen or more lines of code without `set -e` (shorter scripts are not rated)
+_BODY = "".join(f'step{i}() {{\n  echo "step {i}: $1"\n}}\n' for i in range(6))
 
 GRADLEW = (
     "#!/bin/sh\n#\n#   Gradle start up script for POSIX generated by Gradle.\n#\n"
@@ -222,7 +224,7 @@ MVNW = (
 CHECKOUT_SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
 
 
-# ------------------------------------------------------------------ případy
+# ------------------------------------------------------------------ cases
 def _env_test_app(rb: RepoBuilder) -> None:
     rb.write("tests/test_apps/.env", "FOO=env\nSPAM=1\n")
     rb.write("tests/test_apps/app.py", "import os\nFOO = os.environ['FOO']\n")
@@ -235,12 +237,12 @@ def _env_real_token(rb: RepoBuilder) -> None:
 def _docs_example_secret(rb: RepoBuilder) -> None:
     rb.write(
         "docs/config.rst",
-        "Nastavení\n=========\n\n.. code-block:: python\n\n"
+        "Configuration\n=============\n\n.. code-block:: python\n\n"
         f"    SECRET_KEY = '{fx.fake_generic_secret(102)}'\n",
     )
     rb.write(
         "docs/quickstart.rst",
-        "Rychlý start\n============\n\n.. code-block:: python\n\n"
+        "Quick start\n===========\n\n.. code-block:: python\n\n"
         "    SECRET_KEY = 'dev'\n    SECRET_KEY = 'change-me'\n",
     )
 
@@ -257,7 +259,7 @@ def _obvious_fakes(rb: RepoBuilder) -> None:
     x = "x"
     rb.write(
         "docs/setup.md",
-        "# Nastavení\n\n```sh\n"
+        "# Setup\n\n```sh\n"
         f"export TS_AUTHKEY=ts{'key'}-auth-{x * 12}-{x * 32}\n"
         f"export TELEGRAM_TOKEN=123456789:A{'A'}{x * 33}\n"
         f"export HF_TOKEN=h{'f'}_YOURTOKENHEREYOURTOKENHEREYOURTOKEN\n"
@@ -332,7 +334,7 @@ def _gradle_monorepo(rb: RepoBuilder) -> None:
         "apache-maven/3.9.9/apache-maven-3.9.9-bin.zip\n",
     )
     rb.write("backend/pom.xml", "<project><artifactId>proj</artifactId></project>\n")
-    # jar mimo místo, kam ho generuje nástroj: výjimka pro wrapper na něj platit nesmí
+    # a jar outside the place where the tool generates it: the wrapper exception must not apply
     rb.write("tools/lib/helper.jar", jar)
     rb.commit("wrappers")
     rb.git("update-index", "--chmod=+x", "android/gradlew", "backend/mvnw")
@@ -379,19 +381,19 @@ def _home_paths(rb: RepoBuilder) -> None:
     rb.write(
         "docs/cli.md",
         "# CLI\n\n```\n"
-        f"$ proj --config {_home('user')}projekty/proj.toml\n"
+        f"$ proj --config {_home('user')}projects/proj.toml\n"
         f"$ proj --config {_home('username')}proj.toml\n"
         "$ proj --config /" + "Users/foo/proj.toml\n"
         "```\n",
     )
     rb.write(
         "src/paths_test.rs",
-        f'#[test]\nfn abs() {{ assert!(matches("{_home("marta")}src/lib.rs")); }}\n',
+        f'#[test]\nfn abs() {{ assert!(matches("{_home("maria")}src/lib.rs")); }}\n',
     )
-    # dva různí lidé se stejným počátečním písmenem v jednom souboru
+    # two different people with the same initial letter in one file
     rb.write(
         "src/walk_test.rs",
-        f'const A: &str = "{_home("karel")}src";\nconst B: &str = "{_home("klara")}src";\n',
+        f'const A: &str = "{_home("kevin")}src";\nconst B: &str = "{_home("kate")}src";\n',
     )
 
 
@@ -416,8 +418,8 @@ def _actions_pinning(rb: RepoBuilder) -> None:
         ".github/workflows/ci.yml",
         "name: ci\non: [push]\npermissions: {}\njobs:\n  ci:\n    runs-on: ubuntu-latest\n"
         "    steps:\n      - uses: actions/checkout@v4\n        with:\n"
-        "          persist-credentials: false\n      - uses: nekdo/setup-tool@v2\n"
-        f"      - uses: nekdo/other-tool@{CHECKOUT_SHA}\n",
+        "          persist-credentials: false\n      - uses: someone/setup-tool@v2\n"
+        f"      - uses: someone/other-tool@{CHECKOUT_SHA}\n",
     )
 
 
@@ -532,16 +534,16 @@ def _git_config_risky(rb: RepoBuilder) -> None:
 CASES: tuple[Case, ...] = (
     Case(
         "env-test-app",
-        "testovací aplikace s .env, ve kterém jsou jen nevinné hodnoty",
+        "test app with a .env that holds only harmless values",
         _env_test_app,
         focus=("env-committed", "secrets-tree", "secrets-history"),
         expect=(Expect("env-committed", "tests/test_apps/.env", L, GUESS),),
     ),
     Case(
         "env-real-token",
-        ".env v kořeni repa s hodnotou ve formátu tokenu poskytovatele",
+        ".env in the repo root with a value in a provider token format",
         _env_real_token,
-        # secrets-history hlásí jen to, co už ve stromu není (jinak by byl nález dvakrát)
+        # secrets-history reports only what is no longer in the tree (otherwise it would be reported twice)
         focus=("env-committed", "secrets-tree", "secrets-history"),
         expect=(
             Expect("env-committed", ".env", H, CERTAIN),
@@ -550,26 +552,26 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "docs-example-secret",
-        "klíč v návodu (.rst) – náhodný řetězec jako ukázka a zástupné hodnoty vedle",
+        "key in a guide (.rst) – a random string as an example, placeholder values next to it",
         _docs_example_secret,
         focus=("secrets-tree",),
-        # #285: obecné tajemství v ukázce je odhad se závažností LOW
+        # #285: a generic secret in an example is a guess with LOW severity
         expect=(Expect("secrets-tree", "docs/config.rst", L, GUESS),),
         forbid=(Expect("secrets-tree", "docs/quickstart.rst"),),
     ),
     Case(
         "tfvars-placeholders",
-        "terraform.tfvars se zástupnými hodnotami v ukázkovém nasazení",
+        "terraform.tfvars with placeholder values in a sample deployment",
         _tfvars_placeholders,
         focus=("env-committed", "secrets-tree"),
         expect=(Expect("env-committed", "terraform/terraform.tfvars", L, GUESS),),
     ),
     Case(
         "obvious-fakes",
-        "návod s vymyšlenými tokeny (xxxx, YOURTOKENHERE) pro Tailscale, Telegram, Hugging Face",
+        "guide with made-up tokens (xxxx, YOURTOKENHERE) for Tailscale, Telegram, Hugging Face",
         _obvious_fakes,
         focus=("secrets-tree", "secrets-history"),
-        # zjevně falešné hodnoty skener skryje (počítají se jen do „skrytých ukázek“)
+        # the scanner hides obviously fake values (they count only towards "hidden examples")
         forbid=(
             Expect("secrets-tree", "docs/setup.md", key="tailscale-key:*"),
             Expect("secrets-tree", "docs/setup.md", key="telegram-bot-token:*"),
@@ -578,53 +580,53 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "wireguard-template",
-        "šablona WireGuard s PrivateKey = <your-private-key>",
+        "WireGuard template with PrivateKey = <your-private-key>",
         _wireguard_template,
         focus=("secrets-tree", "env-committed"),
     ),
     Case(
         "android-debug-keystore",
-        "Android projekt s commitnutým debug.keystore (veřejně známé heslo)",
+        "Android project with a committed debug.keystore (publicly known password)",
         _android_debug_keystore,
         focus=("env-committed", "secrets-tree"),
-        # pořád je v gitu, ale jen jako LOW: heslo je veřejné, nic netají
+        # still in git, but only LOW: the password is public, it hides nothing
         expect=(Expect("env-committed", "android/app/debug.keystore", L, LIKELY),),
         forbid=(Expect("env-committed", "android/app/debug.keystore", H),),
     ),
     Case(
         "npm-library-no-lock",
-        "publikovaná npm knihovna (main, files, bez private) bez package-lock.json",
+        "published npm library (main, files, no private) without package-lock.json",
         _npm_library,
         focus=("deps-lockfile-missing",),
         expect=(Expect("deps-lockfile-missing", "package.json", L),),
     ),
     Case(
         "npm-app-no-lock",
-        "soukromá npm aplikace (private: true, start) bez lockfile",
+        "private npm app (private: true, start) without a lockfile",
         _npm_app,
         focus=("deps-lockfile-missing",),
         expect=(Expect("deps-lockfile-missing", "package.json", M),),
     ),
     Case(
         "python-library-no-lock",
-        "Python knihovna bez spouštěcího bodu a bez lockfile",
+        "Python library without an entry point and without a lockfile",
         _python_library,
         focus=("deps-lockfile-missing",),
         expect=(Expect("deps-lockfile-missing", "pyproject.toml", L),),
     ),
     Case(
         "requirements-no-hashes",
-        "ukázka v examples/ s requirements.txt, verze připnuté bez hashů",
+        "example in examples/ with requirements.txt, versions pinned without hashes",
         _requirements_no_hashes,
         focus=("supply-chain",),
         expect=(Expect("supply-chain", "examples/celery/requirements.txt", L, kind="no-hashes"),),
     ),
     Case(
         "gradle-monorepo",
-        "monorepo s Gradle a Maven wrapperem v podsložkách (gradlew, mvnw, wrapper .jar)",
+        "monorepo with Gradle and Maven wrappers in subfolders (gradlew, mvnw, wrapper .jar)",
         _gradle_monorepo,
         focus=("shell-risks", "supply-chain", "scan-incomplete", "committed-artifacts"),
-        # wrappery na svém místě s *.properties vedle jsou výjimka, jiný jar ne
+        # wrappers in their place with *.properties next to them are an exception, another jar is not
         expect=(
             Expect("supply-chain", "tools/lib/helper.jar", M, kind="binary"),
             Expect("scan-incomplete", severity=M),
@@ -632,45 +634,45 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "make-indirect-tests",
-        "CI spouští `make ci`, cíl přes závislost spouští pytest",
+        "CI runs `make ci`, the target runs pytest through a dependency",
         _make_indirect_tests,
         focus=("tests-not-in-ci",),
     ),
     Case(
         "npm-script-tests",
-        "CI spouští `npm run ci`, skript řetězí další skript s vitest",
+        "CI runs `npm run ci`, the script chains another script with vitest",
         _npm_script_tests,
         focus=("tests-not-in-ci",),
     ),
     Case(
         "tests-not-in-ci",
-        "repo s testy, CI ale spouští jen linter",
+        "repo with tests, but CI runs only a linter",
         _tests_not_in_ci,
         focus=("tests-not-in-ci",),
         expect=(Expect("tests-not-in-ci", ".github/workflows/lint.yml", L),),
     ),
     Case(
         "home-paths",
-        "návod se zástupnými cestami do domovské složky a test se skutečným jménem v cestě",
+        "guide with placeholder home folder paths and a test with a real name in the path",
         _home_paths,
         focus=("personal-data",),
         expect=(
             Expect("personal-data", "src/paths_test.rs", L, key="home:m***:src/paths_test.rs"),
-            # dva lidé se stejným počátečním písmenem: každý má vlastní nález i klíč
+            # two people with the same initial letter: each has their own finding and key
             Expect("personal-data", "src/walk_test.rs", L, key="home:k***:src/walk_test.rs"),
             Expect("personal-data", "src/walk_test.rs", L, key="home:k***#2:src/walk_test.rs"),
         ),
     ),
     Case(
         "shell-scripts",
-        "pomocné skripty v ci/ – jeden bez set -e, druhý s set -euo pipefail",
+        "helper scripts in ci/ – one without set -e, the other with set -euo pipefail",
         _shell_scripts,
         focus=("shell-risks",),
         expect=(Expect("shell-risks", "ci/utils.sh", L),),
     ),
     Case(
         "workflow-run-pr",
-        "workflow_run, který checkoutuje kód PR (head_sha) s právy repa",
+        "workflow_run that checks out PR code (head_sha) with repo permissions",
         _workflow_run_pr,
         focus=("ci-security",),
         expect=(
@@ -681,7 +683,7 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "actions-pinning",
-        "akce vlastní GitHubu podle tagu, cizí akce podle tagu a cizí akce podle SHA",
+        "GitHub-owned action by tag, third-party action by tag and third-party action by SHA",
         _actions_pinning,
         focus=("ci-security",),
         expect=(
@@ -691,7 +693,7 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "gitlab-ci-vars",
-        "GitLab CI: proměnná větve v [[ ]] a v tagu obrazu, název MR v uvozovkách i bez nich",
+        "GitLab CI: branch variable in [[ ]] and in an image tag, MR title quoted and unquoted",
         _gitlab_ci_vars,
         focus=("ci-security",),
         expect=(
@@ -712,7 +714,7 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "git-config-benign",
-        "lokální .git/config s editorem, ovladačem merge=ours a filtrem LFS",
+        "local .git/config with an editor, a merge=ours driver and an LFS filter",
         _git_config_benign,
         focus=("git-config-risks", "gitmodules-gitattributes"),
         forbid=(
@@ -733,7 +735,7 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "dockerfiles",
-        "dva Dockerfile: Go s distroless bez tagu a bez USER, Node s USER",
+        "two Dockerfiles: Go with distroless without a tag and without USER, Node with USER",
         _dockerfiles,
         focus=("docker-hygiene",),
         expect=(
@@ -761,13 +763,13 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "rtl-translations",
-        "překlad do arabštiny se značkami směru textu v .po",
+        "Arabic translation with text direction marks in .po",
         _rtl_translations,
         focus=("trojan-source",),
     ),
     Case(
         "vscode-lookalike",
-        "šablona ve složce foo.vscode/ (není to nastavení VS Code)",
+        "template in the foo.vscode/ folder (not VS Code settings)",
         _vscode_lookalike,
         focus=("autorun-files",),
         forbid=(
@@ -779,42 +781,42 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "devcontainer",
-        "dev container s onCreateCommand",
+        "dev container with onCreateCommand",
         _devcontainer,
         focus=("autorun-files",),
         expect=(Expect("autorun-files", ".devcontainer/devcontainer.json", M),),
     ),
     Case(
         "python-exec-config",
-        "načítání konfigurace přes exec(compile(...)) a eval konstanty",
+        "loading configuration through exec(compile(...)) and eval of a constant",
         _python_exec_config,
         focus=("python-risks",),
         expect=(Expect("python-risks", "src/proj/config.py", M),),
     ),
     Case(
         "crlf-data",
-        "datové CSV s CRLF ve zbytku repa s LF",
+        "data CSV with CRLF in a repo that otherwise uses LF",
         _crlf_data,
         focus=("line-endings",),
         expect=(Expect("line-endings", severity=L),),
     ),
     Case(
         "secret-removed-later",
-        "klíč commitnutý v .env souboru a později smazaný, v repu zůstal jen .example",
+        "key committed in an .env file and deleted later, only .example remains in the repo",
         _secret_removed_later,
         focus=("secrets-tree", "secrets-history", "env-committed"),
         expect=(Expect("secrets-history", "config/prod.env", H),),
     ),
     Case(
         "discord-bot",
-        "bot s tokenem Discordu přímo v kódu, bez slova discord v okolí",
+        "bot with a Discord token directly in the code, without the word discord nearby",
         _discord_bot,
         focus=("secrets-tree", "secrets-history"),
         expect=(Expect("secrets-tree", "bot/main.py", H),),
     ),
     Case(
         "kubeconfig-yaml",
-        "kubeconfig.yaml s tokenem v adresáři nasazení",
+        "kubeconfig.yaml with a token in the deployment folder",
         _kubeconfig_yaml,
         focus=("env-committed", "secrets-tree"),
         expect=(
@@ -828,7 +830,7 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "nested-agent-settings",
-        "monorepo s .claude/settings.json v balíčku (hook při startu sezení)",
+        "monorepo with .claude/settings.json in a package (hook at session start)",
         _nested_agent_settings,
         focus=("autorun-files",),
         expect=(
@@ -840,7 +842,7 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "git-config-risky",
-        "lokální .git/config s core.fsmonitor a core.sshCommand, které spouští skript z repa",
+        "local .git/config with core.fsmonitor and core.sshCommand that run a script from the repo",
         _git_config_risky,
         focus=("git-config-risks",),
         expect=(

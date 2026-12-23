@@ -1,10 +1,10 @@
-"""Aktualizace: kontrola nové verze na GitHub Releases a samoaktualizace instalace z tarballu.
+"""Updates: checking for a new version on GitHub Releases and self-update of a tarball install.
 
-Způsob instalace určuje soubor `install-kind` vedle spustitelného souboru, který tam zapíše
-balíček (`deb`, `rpm`, `pacman`) nebo tarball (`tarball`). Balíčky aktualizuje správce
-balíčků systému (repozitář APT, DNF nebo pacman) – repo-doctor jen poradí příkaz. Instalaci
-z tarballu umí `repo-doctor update` nahradit sám, ale jen po ověření podpisu `SHA256SUMS`
-klíčem zabudovaným v aplikaci (otisk `FINGERPRINT`).
+The install method is given by the `install-kind` file next to the executable, written there by
+the package (`deb`, `rpm`, `pacman`) or the tarball (`tarball`). Packages are updated by the
+system package manager (APT, DNF or pacman repository) – repo-doctor only suggests the command.
+A tarball install can be replaced by `repo-doctor update` itself, but only after verifying the
+signature of `SHA256SUMS` with the key built into the application (fingerprint `FINGERPRINT`).
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ import httpx
 from packaging.version import InvalidVersion, Version
 
 from repo_doctor import __version__, paths
-from repo_doctor.i18n import _
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +38,7 @@ DOWNLOAD_BASE = f"https://github.com/{GITHUB_REPO}/releases/download"
 TARBALL = "repo-doctor-linux-x86_64.tar.gz"
 SUMS = "SHA256SUMS"
 SUMS_SIG = "SHA256SUMS.asc"
-# Otisk podpisového klíče vydání (veřejná část je v data/signing-key.asc).
+# Fingerprint of the release signing key (the public part is in data/signing-key.asc).
 FINGERPRINT = "61CB544785F6CE13358165CDDD0ADC39ACA4DB9A"
 CHECK_INTERVAL_S = 24 * 3600
 MAX_DOWNLOAD = 300 * 1024 * 1024
@@ -48,7 +47,7 @@ OLD_DIR = ".repo-doctor-old"
 
 
 class UpdateError(Exception):
-    """Aktualizace nejde zjistit nebo provést; zpráva je pro uživatele."""
+    """The update cannot be checked or performed; the message is for the user."""
 
 
 class InstallKind(StrEnum):
@@ -56,7 +55,7 @@ class InstallKind(StrEnum):
     RPM = "rpm"
     PACMAN = "pacman"
     TARBALL = "tarball"
-    SOURCE = "source"  # spuštěno z Pythonu (vývoj), ne ze sestavené aplikace
+    SOURCE = "source"  # run from Python (development), not from the built application
 
 
 @dataclass(frozen=True)
@@ -70,7 +69,7 @@ def current_version() -> Version:
 
 
 def app_dir() -> Path:
-    """Složka sestavené aplikace (PyInstaller onedir) – v ní je binárka i `install-kind`."""
+    """Folder of the built application (PyInstaller onedir) – holds the binary and `install-kind`."""
     return Path(sys.executable).resolve().parent
 
 
@@ -87,11 +86,11 @@ def install_kind(base: Path | None = None) -> InstallKind:
 
 def instructions(kind: InstallKind) -> str:
     return {
-        InstallKind.DEB: _("přijde s aktualizací systému (sudo apt update && sudo apt upgrade)"),
-        InstallKind.RPM: _("přijde s aktualizací systému (sudo dnf upgrade)"),
-        InstallKind.PACMAN: _("nainstaluj balíček nového vydání (sudo pacman -U)"),
-        InstallKind.TARBALL: _("spusť repo-doctor update"),
-        InstallKind.SOURCE: _("vývojová instalace – stáhni změny (git pull)"),
+        InstallKind.DEB: "comes with the system update (sudo apt update && sudo apt upgrade)",
+        InstallKind.RPM: "comes with the system update (sudo dnf upgrade)",
+        InstallKind.PACMAN: "install the package of the new release (sudo pacman -U)",
+        InstallKind.TARBALL: "run repo-doctor update",
+        InstallKind.SOURCE: "development install – pull the changes (git pull)",
     }[kind]
 
 
@@ -106,28 +105,26 @@ def _client() -> httpx.Client:
 
 
 def fetch_latest(client: httpx.Client | None = None) -> Release:
-    """Poslední vydaná verze (bez předběžných) podle GitHub API."""
+    """The latest released version (no pre-releases) according to the GitHub API."""
     own = client is None
     http = client or _client()
     try:
         resp = http.get(LATEST_API, headers={"Accept": "application/vnd.github+json"})
         if resp.status_code == 404:
-            raise UpdateError(_("Zatím není vydaná žádná verze."))
+            raise UpdateError("No version has been released yet.")
         resp.raise_for_status()
         tag = str(resp.json().get("tag_name", ""))
         return Release(Version(tag.removeprefix("v")), tag)
     except httpx.HTTPError as err:
-        raise UpdateError(
-            _("GitHub Releases nejsou dostupné: {error}").format(error=type(err).__name__)
-        ) from None
+        raise UpdateError(f"GitHub Releases are not available: {type(err).__name__}") from None
     except (InvalidVersion, ValueError, AttributeError):
-        raise UpdateError(_("GitHub vrátil nečekanou odpověď o vydáních.")) from None
+        raise UpdateError("GitHub returned an unexpected response about releases.") from None
     finally:
         if own:
             http.close()
 
 
-# ---------------------------------------------------------------------- kontrola na pozadí
+# ---------------------------------------------------------------------- background check
 def _cache_file() -> Path:
     return paths.cache_dir() / "update-check.json"
 
@@ -138,7 +135,7 @@ def latest_cached(
     now: Callable[[], float] = time.time,
     cache: Path | None = None,
 ) -> Version | None:
-    """Nejnovější verze – ze sítě nejvýš jednou za `CHECK_INTERVAL_S`, jinak z cache."""
+    """The newest version – from the network at most once per `CHECK_INTERVAL_S`, else from cache."""
     file = cache or _cache_file()
     with contextlib.suppress(OSError, ValueError, InvalidVersion, KeyError, TypeError):
         data = json.loads(file.read_text("utf-8"))
@@ -162,24 +159,22 @@ def notice(
     now: Callable[[], float] = time.time,
     cache: Path | None = None,
 ) -> str | None:
-    """Text upozornění pro TUI, je-li venku novější verze; jinak None (i při chybě sítě)."""
+    """Notice text for the TUI if a newer version is out; otherwise None (also on network errors)."""
     latest = latest_cached(fetch, now=now, cache=cache)
     if latest is None or latest <= current_version():
         return None
     how = instructions(kind or install_kind())
-    return _("Je dostupná verze {latest} (máš {current}) – {how}.").format(
-        latest=latest, current=__version__, how=how
-    )
+    return f"Version {latest} is available (you have {__version__}) – {how}."
 
 
-# ---------------------------------------------------------------------- ověření podpisu
+# ---------------------------------------------------------------------- signature verification
 def verify_signature(
     data: Path, signature: Path, *, key: bytes | None = None, fingerprint: str = FINGERPRINT
 ) -> None:
-    """Ověří odpojený OpenPGP podpis přes gpgv/gpg proti zabudovanému klíči (jen tomu)."""
+    """Verify a detached OpenPGP signature with gpgv/gpg against the built-in key (only that one)."""
     gpg = shutil.which("gpg")
     if gpg is None:
-        raise UpdateError(_("Ověření podpisu potřebuje GnuPG – nainstaluj balíček gnupg."))
+        raise UpdateError("Signature verification needs GnuPG – install the gnupg package.")
     if key is None:
         key = (Path(__file__).resolve().parent / "data" / "signing-key.asc").read_bytes()
     with tempfile.TemporaryDirectory(prefix="repo-doctor-gpg-") as tmp:
@@ -203,7 +198,7 @@ def verify_signature(
         valid = parts[:2] == ["[GNUPG:]", "VALIDSIG"] and want in (parts[2], parts[-1])
         if valid and proc.returncode == 0:
             return
-    raise UpdateError(_("Podpis aktualizace neplatí – stažené soubory nepoužiju."))
+    raise UpdateError("The update signature is invalid – the downloaded files will not be used.")
 
 
 def _gpg_run(cmd: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -212,19 +207,19 @@ def _gpg_run(cmd: list[str], *, check: bool = True) -> subprocess.CompletedProce
             cmd, capture_output=True, text=True, timeout=60, check=False, stdin=subprocess.DEVNULL
         )
     except (OSError, subprocess.SubprocessError) as err:
-        raise UpdateError(f"GnuPG nejde spustit: {type(err).__name__}") from None
+        raise UpdateError(f"GnuPG cannot be run: {type(err).__name__}") from None
     if check and proc.returncode != 0:
-        raise UpdateError(_("GnuPG nezvládl načíst podpisový klíč."))
+        raise UpdateError("GnuPG could not load the signing key.")
     return proc
 
 
-# ---------------------------------------------------------------------- samoaktualizace
+# ---------------------------------------------------------------------- self-update
 def _download(http: httpx.Client, url: str, target: Path) -> None:
     size = 0
     with http.stream("GET", url) as resp:
         if resp.status_code != 200:
             raise UpdateError(
-                _("Stažení {name} selhalo (HTTP {status_code}).").format(
+                "Downloading {name} failed (HTTP {status_code}).".format(
                     name=url.rsplit("/", 1)[-1], status_code=resp.status_code
                 )
             )
@@ -232,7 +227,7 @@ def _download(http: httpx.Client, url: str, target: Path) -> None:
             for chunk in resp.iter_bytes():
                 size += len(chunk)
                 if size > MAX_DOWNLOAD:
-                    raise UpdateError(_("Stahovaný soubor je nečekaně velký – přerušeno."))
+                    raise UpdateError("The downloaded file is unexpectedly large – aborted.")
                 out.write(chunk)
 
 
@@ -241,7 +236,7 @@ def _expected_sha(sums: Path, name: str) -> str:
         parts = line.split()
         if len(parts) == 2 and parts[1].lstrip("*") == name:
             return parts[0].lower()
-    raise UpdateError(_("{name} chybí v podepsaném seznamu kontrolních součtů.").format(name=name))
+    raise UpdateError(f"{name} is missing from the signed list of checksums.")
 
 
 def _sha256(file: Path) -> str:
@@ -260,24 +255,20 @@ def self_update(
     verify: Callable[[Path, Path], None] = verify_signature,
     progress: Callable[[str], None] = lambda _msg: None,
 ) -> None:
-    """Stáhne tarball vydání, ověří podpis a kontrolní součet a vymění složku aplikace.
+    """Download the release tarball, verify signature and checksum, and swap the app folder.
 
-    Výměna je dvojí přejmenování ve stejné nadřazené složce; při chybě se vrací původní stav.
-    Stará verze zůstane v `.repo-doctor-old` (běžící proces z ní může ještě načítat moduly)
-    a smaže se při další aktualizaci. Nová verze platí od dalšího spuštění.
+    The swap is two renames within the same parent folder; on error the original is restored.
+    The old version stays in `.repo-doctor-old` (the running process may still load modules from
+    it) and is deleted on the next update. The new version takes effect on the next start.
     """
     target = target or app_dir()
     if release.version <= current_version():
-        raise UpdateError(
-            _("Verze {version} není novější než {current}.").format(
-                version=release.version, current=__version__
-            )
-        )
+        raise UpdateError(f"Version {release.version} is not newer than {__version__}.")
     if install_kind(target) is not InstallKind.TARBALL:
-        raise UpdateError("Samoaktualizace je jen pro instalaci z tarballu.")
+        raise UpdateError("Self-update is only for a tarball install.")
     parent = target.parent
     if not os.access(parent, os.W_OK) or not os.access(target, os.W_OK):
-        raise UpdateError(f"Do {target} nejde zapisovat.")
+        raise UpdateError(f"{target} is not writable.")
     own = client is None
     http = client or _client()
     base = f"{DOWNLOAD_BASE}/{release.tag}"
@@ -287,32 +278,28 @@ def self_update(
     try:
         with tempfile.TemporaryDirectory(prefix=".repo-doctor-update-", dir=parent) as tmp:
             work = Path(tmp)
-            progress(_("Stahuji seznam kontrolních součtů…"))
+            progress("Downloading the list of checksums…")
             _download(http, f"{base}/{SUMS}", work / SUMS)
             _download(http, f"{base}/{SUMS_SIG}", work / SUMS_SIG)
-            progress(_("Ověřuji podpis…"))
+            progress("Verifying the signature…")
             verify(work / SUMS, work / SUMS_SIG)
             expected = _expected_sha(work / SUMS, TARBALL)
-            progress(f"Stahuji {TARBALL}…")
+            progress(f"Downloading {TARBALL}…")
             _download(http, f"{base}/{TARBALL}", work / TARBALL)
             if _sha256(work / TARBALL) != expected:
-                raise UpdateError(_("Kontrolní součet staženého balíku nesedí."))
-            progress("Rozbaluji…")
+                raise UpdateError("The checksum of the downloaded package does not match.")
+            progress("Unpacking…")
             fresh = _extract(work / TARBALL, work / "new")
-            # Verzi kryje podepsaný součet tarballu – podvržená odpověď API tak nemůže
-            # vrátit starší (i když platně podepsané) vydání.
+            # The version is covered by the signed tarball checksum – a forged API response
+            # therefore cannot roll back to an older (even if validly signed) release.
             packaged = _packaged_version(fresh)
             if packaged != release.version:
                 raise UpdateError(
-                    _("Balík obsahuje verzi {packaged}, ne {version}.").format(
-                        packaged=packaged, version=release.version
-                    )
+                    f"The package contains version {packaged}, not {release.version}."
                 )
             _swap(target, fresh, old)
     except httpx.HTTPError as err:
-        raise UpdateError(
-            _("Stahování selhalo: {error}").format(error=type(err).__name__)
-        ) from None
+        raise UpdateError(f"Download failed: {type(err).__name__}") from None
     finally:
         if own:
             http.close()
@@ -324,13 +311,11 @@ def _extract(archive: Path, dest: Path) -> Path:
         with tarfile.open(archive, "r:gz") as tar:
             tar.extractall(dest, filter="data")
     except (tarfile.TarError, OSError) as err:
-        raise UpdateError(
-            _("Balík nejde rozbalit: {error}").format(error=type(err).__name__)
-        ) from None
+        raise UpdateError(f"The package cannot be unpacked: {type(err).__name__}") from None
     fresh = dest / "repo-doctor"
     binary = fresh / "repo-doctor"
     if not binary.is_file() or install_kind(fresh) is not InstallKind.TARBALL:
-        raise UpdateError(_("Balík nemá očekávaný obsah."))
+        raise UpdateError("The package does not have the expected contents.")
     binary.chmod(0o755)
     return fresh
 

@@ -1,14 +1,11 @@
-"""Průchod TUI na repech bez remote v anglickém rozhraní (#230)."""
+"""TUI walkthrough on repos without a remote (#230)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-from repo_doctor import history, i18n, publish
+from repo_doctor import history, publish
 from repo_doctor.config import Config, ConfigStore, RootConfig
 from repo_doctor.forges.urls import SshConfig
 from repo_doctor.gitwrap import Git
@@ -32,17 +29,8 @@ from tests.tui_helpers import FakeTools, fake_factory, make_app, notes, screen_t
 FIX = "repo-doctor/fixes-2026-12-15"
 
 
-@pytest.fixture
-def english() -> Iterator[None]:
-    i18n.set_language("en")
-    try:
-        yield
-    finally:
-        i18n.set_language("cs")
-
-
 def local_repo(tmp: Path, name: str = "proj", *, merged: bool) -> RepoBuilder:
-    """Repo bez remote s opravnou větví; `merged` = už je ve výchozí větvi (0 commitů navíc)."""
+    """Repo without a remote with a fix branch; `merged` = already in the default branch (0 extra commits)."""
     rb = RepoBuilder.create(tmp / name)
     rb.write("README.md", "# proj\n").commit("init")
     rb.git("checkout", "-q", "-b", FIX)
@@ -62,11 +50,9 @@ def result_for(path: Path, **kw: Any) -> ScanResult:
     return result
 
 
-# ----------------------------------------------------------------------------- 1. jazyk nálezů
-async def test_scan_started_from_tui_in_english_has_english_findings(
-    tmp_path: Path, english: None
-) -> None:
-    root = tmp_path / "projekty"
+# ----------------------------------------------------------------------------- 1. finding language
+async def test_scan_started_from_tui_has_english_findings(tmp_path: Path) -> None:
+    root = tmp_path / "projects"
     leak = RepoBuilder.create(root / "leak")
     leak.write("config/prod.env", f"AWS={fx.fake_aws_key()}\n").commit()
     leak.remove("config/prod.env").write("README.md", "x").commit()
@@ -78,31 +64,30 @@ async def test_scan_started_from_tui_in_english_has_english_findings(
         assert app.result.language == "en"
         history_msgs = [f.message for f in found.findings if f.check_id == "secrets-history"]
         assert history_msgs and all(" in commit " in m for m in history_msgs)
-        assert not any("v commitu" in m for m in history_msgs)
         assert found.skipped["deps-vulnerable"] == "offline mode"
-    # uložený sken nese jazyk – TUI v jiném jazyce ho nepoužije
+    # the saved scan carries its language – a Czech one from an older version is not used
     assert history.load_last_scan(language="en") is not None
-    assert history.load_last_scan(language="cs") is None
+    assert history.load_current_scan() is not None
 
 
 def test_last_scan_in_other_or_unknown_language_is_stale(tmp_path: Path) -> None:
     f = tmp_path / "last.json"
-    history.save_last_scan(ScanResult(language="cs"), f)
-    assert history.load_last_scan(f, language="cs") is not None
-    assert history.load_last_scan(f, language="en") is None
-    assert history.load_last_scan(f) is not None  # bez jazyka (reporty, MCP) jako dřív
-    history.save_last_scan(ScanResult(), f)  # starší cache bez jazyka
-    assert history.load_last_scan(f, language="cs") is None
+    assert ScanResult().language == "en"
+    history.save_last_scan(ScanResult(language="cs"), f)  # written by an older Czech version
+    assert history.load_current_scan(f) is None
+    assert history.load_last_scan(f) is not None  # without a language (reports) as before
+    history.save_last_scan(ScanResult(language=""), f)  # older cache with an unknown language
+    assert history.load_current_scan(f) is None
+    history.save_last_scan(ScanResult(), f)
+    assert history.load_current_scan(f) is not None
 
 
-async def test_tui_drops_cache_in_other_language_and_scans_again(
-    tmp_path: Path, english: None
-) -> None:
+async def test_tui_drops_cache_in_other_language_and_scans_again(tmp_path: Path) -> None:
     cached = sample_result().model_copy(update={"language": "cs"})
     history.save_last_scan(cached)
     fresh = sample_result().repos[:1]
     cfg = tmp_path / "config.toml"
-    cfg.write_text('[[roots]]\npath = "~/projekty"\n')
+    cfg.write_text('[[roots]]\npath = "~/projects"\n')
 
     def make(**kw: Any) -> RepoDoctorApp:
         return RepoDoctorApp(
@@ -120,21 +105,21 @@ async def test_tui_drops_cache_in_other_language_and_scans_again(
     assert app.stale_cache and app.result.repos == []
     async with app.run_test(size=(120, 40)) as pilot:
         await settle(app, pilot)
-        assert [r.name for r in app.result.repos] == [fresh[0].name]  # sken po startu sám
-    # cache ve stejném jazyce se ukáže hned a bez skenu (scan_on_start je vypnutý)
+        assert [r.name for r in app.result.repos] == [fresh[0].name]  # scans by itself after start
+    # an English cache is shown right away without a scan (scan_on_start is off)
     history.save_last_scan(sample_result().model_copy(update={"language": "en"}))
     same = make()
     assert not same.stale_cache and len(same.result.repos) == len(sample_result().repos)
 
 
-# ----------------------------------------------------------------------------- 2. sloučená větev
+# ----------------------------------------------------------------------------- 2. merged branch
 def test_merged_fix_branch_is_not_pending(tmp_path: Path) -> None:
     rb = local_repo(tmp_path, merged=True)
     git = Git(rb.path)
     assert publish.fix_branch_state(git, Config()) is None
     assert publish.pending_fix_branches(git) == []
     st = publish.local_status(git, Config())
-    assert st.branch is None and "už sloučená do main" in st.local_note
+    assert st.branch is None and "already merged into main" in st.local_note
     assert st.no_remote and st.local_only
 
 
@@ -160,32 +145,32 @@ async def test_overview_does_not_count_merged_branch_as_waiting(tmp_path: Path) 
         await settle(app, pilot)
         assert str(rb.path) not in app.fix_branches
         text = screen_text(app)
-        assert "čeká na lokální merge" not in text
-        assert "čeká na merge" not in text
+        assert "waiting for a local merge" not in text
+        assert "waiting for merge" not in text
 
 
-# ----------------------------------------------------------------------------- 3. Odeslání bez remote
+# ----------------------------------------------------------------------------- 3. Publishing without a remote
 def test_publish_view_without_remote_is_local_merge_only() -> None:
     st = PublishStatus(branch=FIX, default="main", no_remote=True, can_merge_local=True)
     cards = pv.cards(st)
     assert [c.state for c in cards] == ["off", "off", "off", "current", "off"]
     assert pv.current(cards) == 3 and cards[3].action == "publish_merge_local"
     blocks = dict(pv.next_step(st, lambda a: {"publish_merge_local": "L"}.get(a, "?")))
-    assert "(L)" in blocks["DALŠÍ KROK"] and "NECHCEŠ ČEKAT" not in blocks
+    assert "(L)" in blocks["NEXT STEP"] and "DON'T WANT TO WAIT" not in blocks
     assert [s for _w, s, _t in pv.timeline(st)] == ["done", "off", "todo"]
     blocked = PublishStatus(
-        branch=FIX, default="main", no_remote=True, merge_local_note="Větev main je jinde."
+        branch=FIX, default="main", no_remote=True, merge_local_note="Branch main is elsewhere."
     )
     assert pv.cards(blocked)[3].state == "fail"
-    assert "Větev main je jinde." in dict(pv.next_step(blocked, str))["DALŠÍ KROK"]
+    assert "Branch main is elsewhere." in dict(pv.next_step(blocked, str))["NEXT STEP"]
 
 
 def test_progress_without_remote_has_no_push_step() -> None:
     labels = [s.label for s in repo_progress(PublishStatus(no_remote=True))]
-    assert labels == ["sken", "léčba", "lokální merge"]
+    assert labels == ["scan", "treatment", "local merge"]
     steps = repo_progress(PublishStatus(branch=FIX, no_remote=True))
     assert [s.state for s in steps] == ["done", "done", "current"]
-    # repo s remote má dál celou cestu
+    # a repo with a remote still has the whole path
     assert len(repo_progress(PublishStatus(branch=FIX, remote="origin", pushed=False))) == 6
 
 
@@ -203,20 +188,22 @@ async def test_publish_page_without_remote_is_consistent(tmp_path: Path) -> None
         assert "publish_merge_local" in keys
         assert not {"publish_auto", "publish_push", "publish_push_default"} & set(keys)
         crumbs = screen.chrome_right(200)
-        assert crumbs is not None and "lokální merge" in crumbs.plain
+        assert crumbs is not None and "local merge" in crumbs.plain
         assert "push" not in crumbs.plain
         text = screen_text(app)
-        assert "NECHCEŠ ČEKAT" not in text and "lokálně (L)" in text
-        await pilot.press("D")  # automatické odeslání bez remote nejde – jen upozornění
+        assert "DON'T WANT TO WAIT" not in text and "merge the fix locally" in text
+        await pilot.press(
+            "D"
+        )  # automatic publishing without a remote is impossible – only a notice
         await settle(app, pilot)
         assert not isinstance(app.screen, ConfirmDialog)
-        assert any("Zbývá lokální merge (L)" in n.message for n in notes(app))
+        assert any("What is left is a local merge (L)" in n.message for n in notes(app))
 
 
-# ----------------------------------------------------------------------------- 4. karta = léčba
+# ----------------------------------------------------------------------------- 4. card = treatment
 async def test_card_follows_rescan_like_treatment(tmp_path: Path) -> None:
-    pinned = F("ci-security", "akce není připnutá", path=".github/workflows/ci.yml")
-    before = repo("proj", "projekty", [pinned.model_copy(update={"fixable": False})])
+    pinned = F("ci-security", "action is not pinned", path=".github/workflows/ci.yml")
+    before = repo("proj", "projects", [pinned.model_copy(update={"fixable": False})])
     after = before.model_copy(update={"findings": [pinned.model_copy(update={"fixable": True})]})
     result = ScanResult(repos=[before])
     app = make_app(tmp_path, result=result, scanner_factory=fake_factory([after], 0.01))
@@ -224,12 +211,12 @@ async def test_card_follows_rescan_like_treatment(tmp_path: Path) -> None:
         await pilot.press("enter")
         await pilot.pause()
         assert isinstance(app.screen, DetailScreen)
-        assert "RUČNĚ · 1" in screen_text(app)
-        app.start_scan(before.path)  # klávesa r na kartě
+        assert "BY HAND · 1" in screen_text(app)
+        app.start_scan(before.path)  # the r key on the card
         await settle(app, pilot)
         assert isinstance(app.screen, DetailScreen)
         text = screen_text(app)
-        assert "OPRAVÍ LÉČBA · 1" in text and "RUČNĚ" not in text
+        assert "TREATMENT FIXES · 1" in text and "BY HAND" not in text
 
 
 async def test_card_ignores_rescan_of_other_repo(tmp_path: Path) -> None:
@@ -251,14 +238,14 @@ async def test_card_ignores_rescan_of_other_repo(tmp_path: Path) -> None:
         assert calls == [1]
 
 
-# ----------------------------------------------------------------------------- 5. rozpad skóre
+# ----------------------------------------------------------------------------- 5. score breakdown
 def test_deductions_add_up_to_the_score() -> None:
     minor = [
         *(F("docker-hygiene", f"d{i}", Severity.MEDIUM) for i in range(3)),
         *(F("deps-unpinned", f"u{i}", Severity.LOW) for i in range(4)),
     ]
     d = deductions(minor)
-    assert d.high == 0 and d.minor_raw == 18 + 6  # strop kontroly: ◆ 18, ● 6
+    assert d.high == 0 and d.minor_raw == 18 + 6  # per-check cap: ◆ 18, ● 6
     assert score(minor) == 100 - d.minor
     high = [*minor, *(F("secrets-tree", f"s{i}", Severity.HIGH) for i in range(3))]
     assert deductions(high).high == 50 and 1 <= score(high) <= 39
@@ -269,20 +256,20 @@ async def test_card_explains_caps_and_band(tmp_path: Path) -> None:
         *(F("secrets-tree", f"s{i}", Severity.HIGH) for i in range(3)),
         *(F("docker-hygiene", f"d{i}", Severity.MEDIUM) for i in range(12)),
     ]
-    r = repo("proj", "projekty", findings)
+    r = repo("proj", "projects", findings)
     r.score = score(findings)
     app = make_app(tmp_path, result=ScanResult(repos=[r]))
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.press("enter")
         await pilot.pause()
-        text = screen_text(app).replace("\n", "")  # úseky různých stylů jsou zvlášť
+        text = screen_text(app).replace("\n", "")  # spans of different styles are separate
         assert "3 ▲ −50" in text and "12 ◆ −18" in text
-        assert "jedna kontrola nejvýš ▲−50 ◆−18" in text
-        assert f"◆● dohromady −{deductions(findings).minor} (nejvýš −60)" in text
-        assert "s ▲ skóre 1–39" in text
+        assert "one check at most ▲−50 ◆−18" in text
+        assert f"◆● together −{deductions(findings).minor} (at most −60)" in text
+        assert "with ▲ the score is 1–39" in text
 
 
-# ----------------------------------------------------------------------------- 6. drobnosti
+# ----------------------------------------------------------------------------- 6. small things
 async def test_offline_scan_of_repo_without_remote_says_no_remote(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "solo")
     rb.write("main.py", "print(1)\n").commit()
@@ -290,29 +277,29 @@ async def test_offline_scan_of_repo_without_remote_says_no_remote(tmp_path: Path
     res = (
         await Scanner(cfg, ScanOptions(offline=True, now=NOW), ssh_config=SshConfig()).run()
     ).repos[0]
-    assert res.skipped["forge-ci-failing"] == "repo nemá remote"
-    assert res.skipped["deps-vulnerable"] == "offline režim"
+    assert res.skipped["forge-ci-failing"] == "the repository has no remote"
+    assert res.skipped["deps-vulnerable"] == "offline mode"
 
 
-async def test_progress_keeps_labels_when_they_fit(tmp_path: Path, english: None) -> None:
+async def test_progress_keeps_labels_when_they_fit(tmp_path: Path) -> None:
     app = make_app(tmp_path)
     async with app.run_test(size=(120, 40)):
         steps = repo_progress(PublishStatus(branch=FIX, remote="origin", pushed=False))
         full = progress_text(app, steps, 80).plain
         assert full.startswith("✓ scan ── ✓ treatment ── ● push")
-        narrower = progress_text(app, steps, 56).plain  # pravý sloupec náhledu
+        narrower = progress_text(app, steps, 56).plain  # right column of the preview
         assert "treatment" in narrower and "merge" in narrower and len(narrower) <= 56
         assert progress_text(app, steps, 20).plain == "✓ ✓ ● ○ ○ ○"
 
 
-# ----------------------------------------------------------------------------- dozvuky #230
-async def test_card_score_rule_wraps_at_100_columns(tmp_path: Path, english: None) -> None:
-    """Na 100 sloupcích se vysvětlení skóre neuřízne – pokračuje na dalším řádku."""
+# ----------------------------------------------------------------------------- #230 follow-ups
+async def test_card_score_rule_wraps_at_100_columns(tmp_path: Path) -> None:
+    """At 100 columns the score explanation is not cut off – it continues on the next line."""
     findings = [
         *(F("secrets-tree", f"s{i}", Severity.HIGH) for i in range(3)),
         *(F("docker-hygiene", f"d{i}", Severity.MEDIUM) for i in range(12)),
     ]
-    r = repo("proj", "projekty", findings)
+    r = repo("proj", "projects", findings)
     r.score = score(findings)
     app = make_app(tmp_path, result=ScanResult(repos=[r]))
     async with app.run_test(size=(100, 30)) as pilot:
@@ -330,21 +317,16 @@ async def test_preview_without_fix_branch_says_nothing_to_publish(tmp_path: Path
     async with app.run_test(size=(160, 48)) as pilot:
         await settle(app, pilot)
         text = screen_text(app)
-        assert "odeslání: není co odeslat" in text
-        assert "zatím žádná větev" not in text
+        assert "publishing: nothing to publish" in text
+        assert "no branch yet" not in text
 
 
-def test_mcp_summary_tells_language_of_finding_texts(tmp_path: Path, english: None) -> None:
+def test_mcp_summary_ignores_scan_in_other_language(tmp_path: Path) -> None:
+    """The MCP server shows no scan saved in Czech by an older version (#230)."""
     from repo_doctor.mcpserver import RepoDoctorTools
 
-    saved = sample_result()
-    saved.language = "cs"
-    tools = RepoDoctorTools(Config(), load=lambda: saved, save=None)
-    out = tools.last_scan_summary()
-    assert out.language == "cs"
-    assert "'cs'" in out.warnings[0] and "`scan`" in out.warnings[0]
-    saved.language = "en"
-    assert not any("Finding texts" in w for w in tools.last_scan_summary().warnings)
-    saved.language = ""  # sken uložený starší verzí: jazyk neznámý, bez varování
-    out = tools.last_scan_summary()
-    assert out.language is None and not any("Finding texts" in w for w in out.warnings)
+    history.save_last_scan(sample_result().model_copy(update={"language": "cs"}))
+    assert not RepoDoctorTools(Config(), save=None).last_scan_summary().available
+    history.save_last_scan(sample_result())
+    out = RepoDoctorTools(Config(), save=None).last_scan_summary()
+    assert out.available and not any("Finding texts" in w for w in out.warnings)

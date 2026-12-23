@@ -1,7 +1,7 @@
-"""Parser URL remote a přiřazení repozitáře k hostingu.
+"""Remote URL parser and matching a repository to a host.
 
-Podporuje `git@host:owner/repo.git`, `ssh://git@host:2222/owner/repo.git`, HTTPS s portem,
-`git://`, lokální cesty a SSH aliasy z `~/.ssh/config` (HostName, Port).
+Supports `git@host:owner/repo.git`, `ssh://git@host:2222/owner/repo.git`, HTTPS with a port,
+`git://`, local paths and SSH aliases from `~/.ssh/config` (HostName, Port).
 """
 
 from __future__ import annotations
@@ -23,9 +23,9 @@ class RemoteURL:
     scheme: str  # ssh | https | http | git | file
     host: str | None
     port: int | None
-    path: str  # owner/repo (bez .git a lomítek), u GitLabu i group/sub/repo
+    path: str  # owner/repo (without .git and slashes), on GitLab also group/sub/repo
     user: str | None = None
-    alias: str | None = None  # původní název hostitele, pokud šlo o SSH alias
+    alias: str | None = None  # original host name if it was an SSH alias
 
     @property
     def owner(self) -> str:
@@ -47,7 +47,7 @@ _SCP = re.compile(r"^(?:(?P<user>[^@/:\s]+)@)?(?P<host>\[[^\]]+\]|[^:/\s]+):(?P<
 
 
 class SshConfig:
-    """Minimální parser ~/.ssh/config: Host (vzory, negace), HostName, Port, Include."""
+    """Minimal ~/.ssh/config parser: Host (patterns, negation), HostName, Port, Include."""
 
     def __init__(self, entries: list[tuple[list[str], dict[str, str]]] | None = None) -> None:
         self.entries = entries or []
@@ -96,7 +96,7 @@ class SshConfig:
                     full = Path(pattern).expanduser()
                     if not full.is_absolute():
                         full = base / full
-                    for inc in sorted(glob.glob(str(full))):  # noqa: PTH207 - absolutní vzor
+                    for inc in sorted(glob.glob(str(full))):  # noqa: PTH207 - absolute pattern
                         cls._parse_file(Path(inc), entries, depth + 1)
             elif key in ("hostname", "port") and (current is not None or not entries):
                 target = current if current is not None else {}
@@ -133,7 +133,7 @@ _KNOWN_HOSTS = {"github.com": "GitHub", "gitlab.com": "GitLab", "codeberg.org": 
 
 
 def host_label(host: str) -> str:
-    """Popisek hostingu bez nastavení: známé služby jménem, jinak první část jména, IP celá (#37, #58)."""
+    """Label for a host without settings: known services by name, else the first name part, an IP in full (#37, #58)."""
     if host.lower() in _KNOWN_HOSTS:
         return _KNOWN_HOSTS[host.lower()]
     try:
@@ -193,7 +193,7 @@ def parse_remote(url: str, ssh_config: SshConfig | None = None) -> RemoteURL | N
 
 
 def forge_web_host(forge: ForgeConfig) -> str:
-    """Hostname, pod kterým se hosting objevuje v URL remote."""
+    """Hostname under which the host appears in remote URLs."""
     base = forge.base_url
     host = (urlsplit(base).hostname or "").lower()
     if host == "api.github.com":

@@ -1,19 +1,19 @@
-# conflict-markers – Zbytky po konfliktu při mergi
+# conflict-markers – Leftover merge-conflict markers
 
-**Kategorie:** Údržba · **Severity:** MED · **Automatická oprava:** ne
+**Category:** Maintenance · **Severity:** MED · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Prochází sledované textové soubory (do velikostního limitu skeneru tajemství) a hledá nevyřešené značky konfliktu: řádek začínající `<<<<<<<`, za ním řádek `=======` a potom řádek začínající `>>>>>>>`. Všechny tři musí být za sebou, takže samotná podtržítka v Markdownu nebo ukázka v dokumentaci se nehlásí. Nálezy jsou omezené na 25 souborů.
+Scans tracked text files (up to the secret scanner's size limit) for unresolved conflict markers: a line starting with `<<<<<<<`, followed by a `=======` line and then a line starting with `>>>>>>>`. All three must appear in order, so a bare `=======` underline in Markdown or an example in documentation is not reported. Findings are capped at 25 files.
 
-## Proč to vadí
+## Why it matters
 
-Zbylé značky rozbijí kompilaci nebo konfiguraci a obvykle znamenají, že se do repa dostal napůl vyřešený merge nebo rebase. U dat a skriptů můžou způsobit tichou chybu až za běhu.
+Leftover markers break builds and configuration and usually mean a half-resolved merge or rebase got committed. In data files and scripts they can cause silent errors at runtime.
 
-## Postup
+## Steps
 
-1. Otevři soubor na uvedeném řádku a vyber správnou verzi (`git mergetool` nebo ručně).
-2. Smaž všechny tři značky, spusť testy a udělej commit.
-3. Pokud je text v souboru záměrný (např. ukázka konfliktu v dokumentaci), přidej nález do allowlistu.
+1. Open the file at the reported line and pick the right version (`git mergetool` or by hand).
+2. Delete all three markers, run the tests and commit.
+3. If the text is intentional (e.g. a conflict example in documentation), add the finding to the allowlist.
 
-Automatická oprava není: vybrat správnou stranu konfliktu umí jen člověk, který kód zná.
+There is no automatic fix: only someone who knows the code can pick the right side of the conflict.

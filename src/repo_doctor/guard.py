@@ -1,9 +1,9 @@
-"""`repo-doctor guard` – kontrola tajemství v commitech, které se chystají k pushi.
+"""`repo-doctor guard` – secret check of the commits that are about to be pushed.
 
-Spouští ho uživatelův vlastní `git push` přes hook `pre-push` (`.git/hooks/pre-push`
-nebo pre-commit, stage `pre-push`). repo-doctor sám hooky při svých voláních gitu
-nikdy nespouští (`core.hooksPath=/dev/null`) – tohle je opačný směr: uživatel ho volá
-z hooku ve svém repu. Skenuje jen nové commity (rychlé), výstup je vždy maskovaný.
+It is run by the user's own `git push` through a `pre-push` hook (`.git/hooks/pre-push`
+or pre-commit, stage `pre-push`). repo-doctor itself never runs hooks when it calls git
+(`core.hooksPath=/dev/null`) – this is the opposite direction: the user calls it from a hook
+in their repo. Only new commits are scanned (fast), the output is always masked.
 """
 
 from __future__ import annotations
@@ -15,25 +15,15 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from repo_doctor import czech
+from repo_doctor import words
 from repo_doctor.config import Config, ConfigError, effective_for_repo, load_repo_overrides
 from repo_doctor.gitwrap import Git, GitError
-from repo_doctor.i18n import N_, _
 from repo_doctor.secrets_scan import SecretMatch, parse_log_patch
 
 ZERO = re.compile(r"^0+$")
-# podle něj léčba pozná svůj hook (cizí nepřepíše)
+# treatment recognises its own hook by this (it does not overwrite foreign ones)
 HOOK_MARKER = "# repo-doctor guard"
-HOOK_SCRIPT = N_("""\
-#!/bin/sh
-# repo-doctor guard – kontrola tajemství před pushem (nainstaloval repo-doctor)
-# Odinstalace: smaž tento soubor. Jednorázové obejití: git push --no-verify
-if command -v repo-doctor >/dev/null 2>&1; then
-    exec repo-doctor guard "$@"
-fi
-echo "repo-doctor guard: repo-doctor není v PATH – kontrola tajemství přeskočena" >&2
-exit 0
-""")
+HOOK_SCRIPT = '#!/bin/sh\n# repo-doctor guard – secret check before a push (installed by repo-doctor)\n# Uninstall: delete this file. One-off bypass: git push --no-verify\nif command -v repo-doctor >/dev/null 2>&1; then\n    exec repo-doctor guard "$@"\nfi\necho "repo-doctor guard: repo-doctor is not in PATH – secret check skipped" >&2\nexit 0\n'
 
 
 @dataclass
@@ -41,7 +31,9 @@ class GuardResult:
     matches: list[SecretMatch] = field(default_factory=list)
     ranges: list[str] = field(default_factory=list)
     allowlisted: int = 0
-    errors: list[str] = field(default_factory=list)  # rozsah nešel projít → push se zastaví
+    errors: list[str] = field(
+        default_factory=list
+    )  # a range could not be walked → the push is stopped
 
     @property
     def blocked(self) -> bool:
@@ -49,7 +41,7 @@ class GuardResult:
 
 
 def push_ranges(lines: Iterable[str], env: dict[str, str] | None = None) -> list[list[str]]:
-    """Rozsahy revizí z hooku pre-push (stdin `lref lsha rref rsha`) nebo z pre-commitu."""
+    """Revision ranges from the pre-push hook (stdin `lref lsha rref rsha`) or from pre-commit."""
     env = dict(os.environ) if env is None else env
     out: list[list[str]] = []
     for line in lines:
@@ -58,7 +50,7 @@ def push_ranges(lines: Iterable[str], env: dict[str, str] | None = None) -> list
             continue
         _, local_sha, _, remote_sha = parts
         if ZERO.match(local_sha):
-            continue  # mazání větve – nic se neposílá
+            continue  # branch deletion – nothing is sent
         if ZERO.match(remote_sha):
             out.append([local_sha, "--not", "--remotes"])
         else:
@@ -81,7 +73,9 @@ def run_guard(
     from repo_doctor.checks.secrets import _to_finding
 
     git = Git(repo)
-    with contextlib.suppress(ConfigError):  # neplatný .repo-doctor.toml nesmí vypnout kontrolu
+    with contextlib.suppress(
+        ConfigError
+    ):  # an invalid .repo-doctor.toml must not disable the check
         config = effective_for_repo(config, load_repo_overrides(repo))
     result = GuardResult()
     seen: set[tuple[str, str]] = set()
@@ -89,7 +83,7 @@ def run_guard(
         if len(rng) == 1 and ".." in rng[0]:
             base, _, tip = rng[0].partition("..")
             if base and not git.ok("cat-file", "-e", f"{base}^{{commit}}"):
-                # remote má commit, který lokálně není (force push, nefetchnuto) → vše nové
+                # the remote has a commit that is not available locally (force push, not fetched) → everything is new
                 rng = [tip, "--not", "--remotes"]
         result.ranges.append(" ".join(rng))
         try:
@@ -126,28 +120,24 @@ def render(result: GuardResult) -> str:
     if result.errors and not result.matches:
         return "\n".join(
             [
-                _("repo-doctor guard: push zastaven – nové commity nešlo zkontrolovat:"),
+                "repo-doctor guard: push stopped – the new commits could not be checked:",
                 *(f"  ! {e}" for e in result.errors[:5]),
                 "",
-                _(
-                    "Zkus git fetch a push znovu. Výjimečně jde kontrolu obejít: git push --no-verify"
-                ),
+                "Try git fetch and push again. As a last resort the check can be bypassed: git push --no-verify",
             ]
         )
-    lines = [_("repo-doctor guard: push zastaven – v nových commitech jsou tajemství:")]
+    lines = ["repo-doctor guard: push stopped – the new commits contain secrets:"]
     for m in result.matches[:20]:
         commit = (m.commit or "")[:8]
         lines.append(f"  ▲ {m.kind}: {m.masked} · {m.path}:{m.line} · commit {commit}")
     if len(result.matches) > 20:
-        lines.append(f"  {czech.more(len(result.matches) - 20)}")
+        lines.append(f"  {words.more(len(result.matches) - 20)}")
     lines += [
         "",
-        _("Co dál:"),
-        _("  1. Tajemství z commitu odstraň (git commit --amend / git rebase -i) a zneplatni ho"),
-        _("     u poskytovatele – i nepushnuté mohlo uniknout jinam."),
-        _(
-            "  2. Falešný poplach? Přidej ho do allowlistu (repo-doctor TUI, karta repa, klávesa a)."
-        ),
-        _("  3. Výjimečně jde kontrolu obejít: git push --no-verify"),
+        "What next:",
+        "  1. Remove the secret from the commit (git commit --amend / git rebase -i) and revoke it",
+        "     with the provider – even an unpushed one may have leaked elsewhere.",
+        "  2. False positive? Add it to the allowlist (repo-doctor TUI, repo card, key a).",
+        "  3. As a last resort the check can be bypassed: git push --no-verify",
     ]
     return "\n".join(lines)

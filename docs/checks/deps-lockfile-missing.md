@@ -1,26 +1,26 @@
-# deps-lockfile-missing – Chybí lockfile
+# deps-lockfile-missing – No lockfile
 
-**Kategorie:** Bezpečnost · **Severity:** MED (u knihovny LOW) · **Automatická oprava:** ne
+**Category:** Security · **Severity:** MED (LOW for a library) · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Manifest deklaruje závislosti (`pyproject.toml`, `package.json`, `Cargo.toml` aplikace, `go.mod`, `Pipfile`, `composer.json` s `"type": "project"`, `Gemfile` bez `*.gemspec` vedle sebe, `pubspec.yaml` s `publish_to: none`), ale vedle něj chybí lockfile (`uv.lock`/`poetry.lock`, `package-lock.json`/`yarn.lock`/`pnpm-lock.yaml`/`bun.lock`, `Cargo.lock`, `go.sum`, `Pipfile.lock`, `composer.lock`, `Gemfile.lock`, `pubspec.lock`).
+A manifest declares dependencies (`pyproject.toml`, `package.json`, an application's `Cargo.toml`, `go.mod`, `Pipfile`, `composer.json` with `"type": "project"`, a `Gemfile` without a `*.gemspec` next to it, `pubspec.yaml` with `publish_to: none`), but there is no lockfile next to it (`uv.lock`/`poetry.lock`, `package-lock.json`/`yarn.lock`/`pnpm-lock.yaml`/`bun.lock`, `Cargo.lock`, `go.sum`, `Pipfile.lock`, `composer.lock`, `Gemfile.lock`, `pubspec.lock`).
 
-Knihovny (Composer s jiným typem než `project`, gem, balíček Dartu) lockfile commitovat nemusí, proto se u nich nehlásí.
+Libraries (Composer with a type other than `project`, gems, Dart packages) do not have to commit a lockfile, so they are not reported.
 
-U npm a Pythonu se knihovna od aplikace pozná jen odhadem, proto se nehlásí vůbec, ale jen jako LOW s vysvětlením. Odhad je záměrně opatrný – v pochybnostech jde o aplikaci (MED):
+For npm and Python a library can only be told from an application by a heuristic, so it is not silenced but reported as LOW with an explanation. The heuristic is deliberately cautious – when in doubt it is an application (MED):
 
-- **npm:** `package.json` má `name` i `version`, nemá `"private": true`, popisuje, co se publikuje (`main`, `exports`, `module`, `types` nebo `files`), a nemá `workspaces` ani skript `start`.
-- **Python:** `pyproject.toml` má `[build-system]` a `[project]` s názvem a nemá spouštěcí bod (`[project.scripts]`, `[project.gui-scripts]`, `[tool.poetry.scripts]`), klasifikátor `Private :: Do Not Upload` ani `[tool.uv] package = false`.
-- V obou případech vedle manifestu neleží soubory nasazení (`Dockerfile`, `Containerfile`, `docker-compose.yml`, `compose.yaml`, `Procfile`, `manage.py`).
+- **npm:** `package.json` has both `name` and `version`, no `"private": true`, describes what gets published (`main`, `exports`, `module`, `types` or `files`), and has neither `workspaces` nor a `start` script.
+- **Python:** `pyproject.toml` has `[build-system]` and `[project]` with a name and no entry point (`[project.scripts]`, `[project.gui-scripts]`, `[tool.poetry.scripts]`), no `Private :: Do Not Upload` classifier and no `[tool.uv] package = false`.
+- In both cases there are no deployment files next to the manifest (`Dockerfile`, `Containerfile`, `docker-compose.yml`, `compose.yaml`, `Procfile`, `manage.py`).
 
-Lockfile knihovny se do publikovaného balíčku nedostane, takže jejím uživatelům verze nepřipne; pro vývoj a CI knihovny je ale pořád užitečný. Gradle, Maven a NuGet mají zamykání volitelné (`gradle.lockfile`, `packages.lock.json`) – chybějící zámek se u nich nehlásí, ale je-li v repu, jeho závislosti se kontrolují.
+A library's lockfile does not end up in the published package, so it pins nothing for the library's users; it is still useful for the library's own development and CI. Gradle, Maven and NuGet make locking optional (`gradle.lockfile`, `packages.lock.json`) – a missing lock is not reported there, but when it is in the repo its dependencies are checked.
 
-## Proč to vadí
+## Why it matters
 
-Bez lockfilu se při každé instalaci můžou stáhnout jiné verze – build není reprodukovatelný a zranitelnosti nejde spolehlivě ověřit.
+Without a lockfile every install may pull different versions – the build is not reproducible and vulnerabilities cannot be checked reliably.
 
-## Postup
+## Steps
 
-1. Vygeneruj lockfile (`uv lock`, `npm install`, `cargo generate-lockfile`, `go mod tidy`, `pipenv lock`, `composer update --lock`, `bundle lock`, `dart pub get`).
-2. Commitni ho a v CI instaluj přesně podle něj (`uv sync --locked`, `npm ci`).
+1. Generate a lockfile (`uv lock`, `npm install`, `cargo generate-lockfile`, `go mod tidy`, `pipenv lock`, `composer update --lock`, `bundle lock`, `dart pub get`).
+2. Commit it and install exactly from it in CI (`uv sync --locked`, `npm ci`).

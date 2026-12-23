@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Podepíše SHA256SUMS vydání (dist/release/SHA256SUMS.asc) klíčem vydání.
-# `repo-doctor update` podle tohoto podpisu ověřuje tarball před samoaktualizací.
+# Signs the release SHA256SUMS (dist/release/SHA256SUMS.asc) with the release key.
+# `repo-doctor update` uses this signature to verify the tarball before a self-update.
 #
-# Volání: GNUPGHOME=<klíčenka s klíčem vydání> packaging/sign.sh
+# Usage: GNUPGHOME=<keyring with the release key> packaging/sign.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fpr=$(sed -n 's/^FINGERPRINT = "\(.*\)"/\1/p' src/repo_doctor/update.py)

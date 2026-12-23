@@ -20,12 +20,12 @@ from tests.factory import fake_aws_key
 
 def test_mask_format() -> None:
     key = fake_aws_key()
-    assert mask(key) == f"{key[:4]}…(20 znaků)"
+    assert mask(key) == f"{key[:4]}…(20 characters)"
     assert key not in mask(key)
 
 
 def test_mask_short_hides_prefix() -> None:
-    assert mask("abc123") == "…(6 znaků)"
+    assert mask("abc123") == "…(6 characters)"
 
 
 def test_token_never_printed() -> None:
@@ -45,7 +45,7 @@ def test_token_never_printed() -> None:
 def test_redact_registered() -> None:
     register_secret("supersecretvalue123")
     assert "supersecretvalue123" not in redact("x supersecretvalue123 y")
-    register_secret("abc")  # příliš krátké, ignoruje se
+    register_secret("abc")  # too short, ignored
     assert redact("abc") == "abc"
 
 
@@ -65,7 +65,7 @@ def test_log_filter(caplog: pytest.LogCaptureFixture) -> None:
     secret = "token-" + "q" * 30
     Token(secret)
     install_log_redaction()
-    install_log_redaction()  # idempotentní
+    install_log_redaction()  # idempotent
     logger = logging.getLogger("repo_doctor.test")
     with caplog.at_level(logging.INFO):
         logger.info("using %s at https://u:%s@h/", secret, secret)
@@ -93,7 +93,7 @@ def test_xdg_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def test_expand_root_relative_is_under_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#144: relativní složka z konfigurace nezávisí na adresáři, odkud se spouští."""
+    """#144: a relative folder from the config does not depend on the directory it is run from."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.chdir("/")
     assert paths.expand_root("projekty") == tmp_path / "projekty"

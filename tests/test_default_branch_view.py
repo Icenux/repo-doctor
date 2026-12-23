@@ -1,4 +1,4 @@
-"""Kontroly nad výchozí větví a závažnost nekompletního skenu (#174)."""
+"""Checks on the default branch and the severity of an incomplete scan (#174)."""
 
 from __future__ import annotations
 
@@ -47,8 +47,8 @@ def _repo(tmp_path: Path) -> RepoBuilder:
 def test_default_branch_workflows_are_checked(tmp_path: Path) -> None:
     rb = _repo(tmp_path)
     found = run("ci-security", rb.path)
-    assert found, "riziko na výchozí větvi se má hlásit i z jiné větve"
-    assert all(f.message.startswith("na výchozí větvi main: ") for f in found)
+    assert found, "a risk on the default branch must be reported from another branch too"
+    assert all(f.message.startswith("on the default branch main: ") for f in found)
     assert all(f.data["branch"] == "main" and not f.fixable for f in found)
     assert all(f.key.startswith("main:") for f in found)
 
@@ -74,9 +74,9 @@ def test_remote_default_branch_has_priority(tmp_path: Path) -> None:
     rb = _repo(tmp_path)
     main = rb.git("rev-parse", "main").strip()
     rb.git("update-ref", "refs/remotes/origin/main", main)
-    rb.remote("origin", "https://git.example.ts.net/nekdo/proj.git")
+    rb.remote("origin", "https://git.example.ts.net/someone/proj.git")
     rb.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-    rb.git("branch", "-f", "main", "fix")  # lokální main už opravený, na remote ne
+    rb.git("branch", "-f", "main", "fix")  # local main is already fixed, the remote one is not
     c = ctx(rb.path)
     assert c.default_branch_view == ("refs/remotes/origin/main", "main")
     assert [w.path for w in load_workflows(c, "refs/remotes/origin/main")] == [
@@ -130,7 +130,7 @@ def test_maintenance_incomplete_stays_low() -> None:
 
 
 def _repo_result(*findings: Finding) -> RepoResult:
-    return RepoResult(path="/x/r", name="r", root="~/projekty", findings=list(findings))
+    return RepoResult(path="/x/r", name="r", root="~/projects", findings=list(findings))
 
 
 def test_triage_marker() -> None:
@@ -152,9 +152,9 @@ def test_triage_row_shows_incomplete_note() -> None:
     assert sec is not None
     repo = _repo_result(sec.incomplete("timeout"))
     wide = repo_row(repo, Columns(width=140, show_activity=False, show_host=False), palette)
-    assert "r neúplný sken" in " ".join(wide.plain.split())
+    assert "r incomplete scan" in " ".join(wide.plain.split())
     narrow = repo_row(repo, Columns(width=40, show_activity=False, show_host=False), palette)
-    assert "neúplný sken" not in narrow.plain  # na úzkém terminálu má přednost název
+    assert "incomplete scan" not in narrow.plain  # on a narrow terminal the name takes precedence
     assert (
         wide.cell_len
         == repo_row(

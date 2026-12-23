@@ -1,9 +1,10 @@
-"""Volitelné systémové nástroje: stav, plán instalace a stažení gitleaks.
+"""Optional system tools: status, install plan and the gitleaks download.
 
-Systémové balíčky instaluje správce balíčků distribuce (`sudo apt-get install …` apod.)
-spuštěný viditelně v terminálu – repo-doctor sám root nikdy nezíská. Kde distribuce gitleaks
-nemá (Debian 12, Ubuntu 22.04), stáhne se oficiální binárka do `~/.local/share/repo-doctor/tools`
-a ověří proti SHA-256 zapsanému tady v kódu (ne proti součtu staženému ze stejného místa).
+System packages are installed by the distribution's package manager (`sudo apt-get install …`
+etc.) run visibly in the terminal – repo-doctor itself never gains root. Where the distribution
+lacks gitleaks (Debian 12, Ubuntu 22.04), the official binary is downloaded to
+`~/.local/share/repo-doctor/tools` and verified against the SHA-256 written here in the code
+(not against a checksum downloaded from the same place).
 """
 
 from __future__ import annotations
@@ -21,25 +22,24 @@ from typing import Literal
 import httpx
 
 from repo_doctor import paths
-from repo_doctor.i18n import _
 
 ManagerName = Literal["apt", "dnf", "pacman", "zypper"]
 Runner = Callable[[list[str]], "subprocess.CompletedProcess[str]"]
 
 
 class ToolsError(Exception):
-    """Instalace nástroje selhala; zpráva je pro uživatele."""
+    """Tool installation failed; the message is for the user."""
 
 
 @dataclass(frozen=True)
 class Download:
-    """Binárka stahovaná mimo správce balíčků – verze a součet jsou připnuté v kódu."""
+    """Binary downloaded outside the package manager – version and checksum are pinned in the code."""
 
     name: str
     version: str
     url: str
     sha256: str
-    member: str  # cesta binárky uvnitř tar.gz
+    member: str  # path of the binary inside the tar.gz
 
 
 GITLEAKS_VERSION = "8.30.1"
@@ -72,21 +72,21 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "gitleaks",
         "gitleaks",
-        _("rychlejší a přesnější sken tajemství"),
+        "faster and more accurate secret scan",
         _same("gitleaks"),
         GITLEAKS,
     ),
     Tool(
         "wl-clipboard",
         "wl-copy",
-        _("kopírování cesty do schránky (Wayland)"),
+        "copying the path to the clipboard (Wayland)",
         _same("wl-clipboard"),
     ),
-    Tool("xdg-utils", "xdg-open", _("otevření repa na webu"), _same("xdg-utils")),
+    Tool("xdg-utils", "xdg-open", "opening the repo on the web", _same("xdg-utils")),
     Tool(
         "libnotify",
         "notify-send",
-        _("upozornění plánovaného skenu na ploše"),
+        "desktop notifications of the scheduled scan",
         {
             "apt": "libnotify-bin",
             "dnf": "libnotify",
@@ -102,7 +102,7 @@ def tools_dir() -> Path:
 
 
 def find(binary: str) -> str | None:
-    """Cesta k nástroji: z PATH, jinak ze složky stažených nástrojů repo-doctoru."""
+    """Path to the tool: from PATH, otherwise from repo-doctor's downloaded tools folder."""
     found = shutil.which(binary)
     if found:
         return found
@@ -111,7 +111,7 @@ def find(binary: str) -> str | None:
 
 
 def downloaded_version(name: str) -> str | None:
-    """Verze binárky stažené repo-doctorem (značka vedle ní), jinak None."""
+    """Version of the binary downloaded by repo-doctor (marker file next to it), otherwise None."""
     try:
         return (tools_dir() / f"{name}.version").read_text("utf-8").strip() or None
     except OSError:
@@ -122,8 +122,8 @@ def downloaded_version(name: str) -> str | None:
 class ToolStatus:
     tool: Tool
     path: str | None
-    downloaded: bool = False  # binárka ze složky repo-doctoru, ne ze systému
-    version: str | None = None  # jen u stažené binárky
+    downloaded: bool = False  # binary from repo-doctor's folder, not from the system
+    version: str | None = None  # only for a downloaded binary
 
     @property
     def installed(self) -> bool:
@@ -131,17 +131,17 @@ class ToolStatus:
 
     @property
     def outdated(self) -> bool:
-        """Stažená binárka je jiná než verze připnutá v repo-doctoru (nebo neznámá)."""
+        """The downloaded binary differs from the version pinned in repo-doctor (or is unknown)."""
         d = self.tool.download
         return self.downloaded and d is not None and self.version != d.version
 
     @property
     def source(self) -> str:
         if self.path is None:
-            return _("chybí")
+            return "missing"
         if self.downloaded:
-            return _("stažený {v}").format(v=self.version or _("(neznámá verze)"))
-        return _("systém")
+            return "downloaded {v}".format(v=self.version or "(unknown version)")
+        return "system"
 
 
 def tool_status(t: Tool) -> ToolStatus:
@@ -164,13 +164,11 @@ def outdated() -> list[Tool]:
 
 
 def remove_download(tool: Tool) -> Path:
-    """Smaže binárku staženou repo-doctorem. Systémové balíčky nechává správci balíčků."""
+    """Delete the binary downloaded by repo-doctor. System packages are left to the package manager."""
     st = tool_status(tool)
     if not st.downloaded or st.path is None:
         raise ToolsError(
-            _("{id} není stažený repo-doctorem – odinstaluj ho správcem balíčků.").format(
-                id=tool.id
-            )
+            f"{tool.id} was not downloaded by repo-doctor – uninstall it with the package manager."
         )
     target = Path(st.path)
     target.unlink(missing_ok=True)
@@ -179,22 +177,22 @@ def remove_download(tool: Tool) -> Path:
 
 
 def keyring_status() -> tuple[bool, str]:
-    """Je k dispozici klíčenka pro tokeny? Klíčenka se neinstaluje – musí běžet v relaci."""
+    """Is a keyring available for tokens? The keyring is not installed – it must run in the session."""
     try:
         import keyring
         from keyring.backends import chainer, fail
 
         backend = keyring.get_keyring()
-    except Exception as err:  # backendy keyringu hází různé výjimky
-        return False, _("klíčenka není dostupná ({name})").format(name=type(err).__name__)
+    except Exception as err:  # keyring backends raise various exceptions
+        return False, f"keyring not available ({type(err).__name__})"
     if isinstance(backend, fail.Keyring) or (
         isinstance(backend, chainer.ChainerBackend) and not backend.backends
     ):
-        return False, _("žádná klíčenka (Secret Service) neběží – tokeny jdou přes env nebo cmd")
+        return False, "no keyring (Secret Service) is running – tokens go through env or cmd"
     return True, getattr(backend, "name", type(backend).__name__)
 
 
-# ---------------------------------------------------------------------- správce balíčků
+# ---------------------------------------------------------------------- package manager
 _FAMILIES: dict[str, ManagerName] = {
     "debian": "apt",
     "ubuntu": "apt",
@@ -232,7 +230,7 @@ class PackageManager:
     runner: Runner = field(default=_run, compare=False, repr=False)
 
     def install_command(self, packages: list[str], *, assume_yes: bool = False) -> list[str]:
-        """Bez `assume_yes` se správce balíčků sám zeptá (a ukáže i závislosti)."""
+        """Without `assume_yes` the package manager asks itself (and shows the dependencies too)."""
         cmd: list[str] = {
             "apt": ["apt-get", "install", *(["-y"] if assume_yes else [])],
             "dnf": ["dnf", "install", *(["-y"] if assume_yes else [])],
@@ -243,7 +241,7 @@ class PackageManager:
         return [*prefix, *cmd, *packages]
 
     def has_package(self, package: str) -> bool:
-        """Má distribuce balíček v repozitářích? (bez roota, jen dotaz)"""
+        """Does the distribution have the package in its repositories? (no root, query only)"""
         query: list[str] = {
             "apt": ["apt-cache", "policy", package],
             "dnf": ["dnf", "-q", "repoquery", "--latest-limit", "1", package],
@@ -281,14 +279,14 @@ def detect_manager(
     return None
 
 
-# ---------------------------------------------------------------------- plán a instalace
+# ---------------------------------------------------------------------- plan and install
 @dataclass
 class InstallPlan:
     manager: PackageManager | None
     packages: list[str] = field(default_factory=list)
     downloads: list[Download] = field(default_factory=list)
-    manual: list[Tool] = field(default_factory=list)  # neznámá distribuce – jen poradit
-    assume_yes: bool = False  # `--yes` v CLI: správce balíčků se už neptá
+    manual: list[Tool] = field(default_factory=list)  # unknown distribution – advice only
+    assume_yes: bool = False  # `--yes` in the CLI: the package manager no longer asks
 
     @property
     def command(self) -> list[str] | None:
@@ -317,48 +315,42 @@ def plan(tools: list[Tool], manager: PackageManager | None) -> InstallPlan:
 
 
 def update_plan(tools: list[Tool]) -> InstallPlan:
-    """Znovu stáhne zastaralé binárky repo-doctoru na připnutou verzi (bez správce balíčků)."""
+    """Re-download outdated repo-doctor binaries at the pinned version (without a package manager)."""
     return InstallPlan(None, downloads=[t.download for t in tools if t.download is not None])
 
 
 def describe(p: InstallPlan) -> list[str]:
-    """Řádky pro náhled před potvrzením (TUI i CLI)."""
+    """Lines for the preview before confirmation (TUI and CLI)."""
     lines: list[str] = []
     if p.command:
-        lines.append(_("Spustí v terminálu: {join}").format(join=" ".join(p.command)))
+        lines.append("Runs in the terminal: {join}".format(join=" ".join(p.command)))
     for d in p.downloads:
         lines.append(
-            _(
-                "Stáhne {name} {version} z GitHubu do {tools_dir} (ověří SHA-256 zapsaný v repo-doctoru)"
-            ).format(name=d.name, version=d.version, tools_dir=tools_dir())
+            f"Downloads {d.name} {d.version} from GitHub to {tools_dir()} (verifies the SHA-256 pinned in repo-doctor)"
         )
     for tool in p.manual:
-        lines.append(
-            _("Nainstaluj ručně: {id} ({purpose})").format(id=tool.id, purpose=tool.purpose)
-        )
+        lines.append(f"Install manually: {tool.id} ({tool.purpose})")
     return lines
 
 
 def run_command(p: InstallPlan, runner: Callable[[list[str]], int] | None = None) -> int:
-    """Spustí instalaci systémových balíčků v aktuálním terminálu (interaktivně, kvůli sudo)."""
+    """Run the system package install in the current terminal (interactively, because of sudo)."""
     if p.command is None:
         return 0
     if p.command[0] == "sudo" and shutil.which("sudo") is None:
-        raise ToolsError(_("Chybí sudo – spusť příkaz jako root: ") + " ".join(p.command[1:]))
+        raise ToolsError("sudo is missing – run the command as root: " + " ".join(p.command[1:]))
     if runner is not None:
         return runner(p.command)
     try:
         return subprocess.run(p.command, check=False).returncode
     except OSError as err:
-        raise ToolsError(
-            _("Příkaz nejde spustit: {name}").format(name=type(err).__name__)
-        ) from None
+        raise ToolsError(f"Cannot run the command: {type(err).__name__}") from None
 
 
 def install_download(
     d: Download, *, client: httpx.Client | None = None, target: Path | None = None
 ) -> Path:
-    """Stáhne binárku, ověří připnutý SHA-256 a z archivu vybalí jen ji."""
+    """Download the binary, verify the pinned SHA-256 and extract only it from the archive."""
     from repo_doctor.update import UpdateError, _client, _download, _sha256
 
     target = target or tools_dir()
@@ -371,7 +363,7 @@ def install_download(
             _download(http, d.url, archive)
             if _sha256(archive) != d.sha256:
                 raise ToolsError(
-                    _("Kontrolní součet {name} nesedí – soubor nepoužiju.").format(name=d.name)
+                    f"The {d.name} checksum does not match – the file will not be used."
                 )
             staged = Path(tmp) / d.name
             try:
@@ -380,21 +372,19 @@ def install_download(
                     source = tar.extractfile(member) if member.isfile() else None
                     if source is None:
                         raise ToolsError(
-                            _("Archiv {name} nemá očekávaný obsah.").format(name=d.name)
+                            f"The {d.name} archive does not have the expected content."
                         )
                     with source, staged.open("wb") as out:
                         shutil.copyfileobj(source, out)
             except (tarfile.TarError, KeyError):
-                raise ToolsError(_("Archiv {name} nejde rozbalit.").format(name=d.name)) from None
+                raise ToolsError(f"Cannot extract the {d.name} archive.") from None
             staged.chmod(0o755)
             final = target / d.name
             staged.replace(final)
             (target / f"{d.name}.version").write_text(d.version + "\n", "utf-8")
     except httpx.HTTPError as err:
-        raise ToolsError(
-            _("Stažení {name} selhalo: {name2}").format(name=d.name, name2=type(err).__name__)
-        ) from None
-    except UpdateError as err:  # HTTP chyba nebo překročená velikost z _download
+        raise ToolsError(f"Downloading {d.name} failed: {type(err).__name__}") from None
+    except UpdateError as err:  # HTTP error or size limit exceeded in _download
         raise ToolsError(str(err)) from None
     finally:
         if own:

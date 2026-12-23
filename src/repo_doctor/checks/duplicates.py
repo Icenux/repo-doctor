@@ -1,9 +1,9 @@
-"""Duplicitní klony stejného repa napříč sledovanými složkami (`duplicate-clone`).
+"""Duplicate clones of the same repo across watched folders (`duplicate-clone`).
 
-Kontrola potřebuje výsledky všech rep najednou, proto ji počítá scanner po skončení skenu
-(`add_duplicate_findings`); třída v registru existuje kvůli dokumentaci, `explain`
-a vypínání. repo-doctor duplikáty nikdy sám nemaže – úklid (přes koš) nabízí jen u klonu
-bez necommitnutých a nepushnutých změn, a jen po potvrzení.
+The check needs the results of all repos at once, so the scanner computes it after the scan
+(`add_duplicate_findings`); the class in the registry exists for the docs, `explain`
+and disabling. repo-doctor never deletes duplicates on its own – cleanup (via the trash) is
+offered only for a clone without uncommitted and unpushed changes, and only after confirmation.
 """
 
 from __future__ import annotations
@@ -13,19 +13,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from repo_doctor.checks.base import Check, RepoContext, register
-from repo_doctor.i18n import N_, _
 from repo_doctor.models import Category, Finding, RepoResult, ScanResult, Severity
 
 DUPLICATE_ID = "duplicate-clone"
-# SSH přes port 443 má u hostingů vlastní hostname, repo je ale stejné
+# SSH over port 443 has its own hostname on hostings, but the repo is the same
 HOST_ALIASES = {"ssh.github.com": "github.com", "altssh.gitlab.com": "gitlab.com"}
 
 
 def remote_key(repo: RepoResult) -> str | None:
-    """Normalizovaná identita remotu: `host/owner/repo` malými písmeny (SSH i HTTPS stejně).
+    """Normalised remote identity: `host/owner/repo` in lowercase (same for SSH and HTTPS).
 
-    Bere `origin`, jinak první remote. Aliasy z `~/.ssh/config` už rozložil scanner
-    (`parse_remote` vrací skutečný HostName), `.git` na konci cesty je odstraněné.
+    Takes `origin`, otherwise the first remote. Aliases from `~/.ssh/config` are already resolved
+    by the scanner (`parse_remote` returns the real HostName), `.git` at the end of the path is
+    removed.
     """
     remotes = sorted(repo.remotes, key=lambda r: (r.name != "origin", r.name))
     for remote in remotes:
@@ -51,10 +51,8 @@ def _activity(repo: RepoResult) -> datetime:
 
 def describe(repo: RepoResult) -> str:
     s = repo.state
-    last = s.last_commit.strftime("%Y-%m-%d") if s.last_commit else _("bez commitu")
-    return _(
-        "{path} · větev {branch} · poslední commit {last} · necommitnuté {uncommitted} · nepushnuté {unpushed}"
-    ).format(
+    last = s.last_commit.strftime("%Y-%m-%d") if s.last_commit else "no commit"
+    return "{path} · branch {branch} · last commit {last} · uncommitted {uncommitted} · unpushed {unpushed}".format(
         path=repo.path,
         branch=s.branch or "—",
         last=last,
@@ -64,7 +62,7 @@ def describe(repo: RepoResult) -> str:
 
 
 def is_safe_to_remove(repo: RepoResult) -> bool:
-    # Bez remotu nejde nepushnuté commity spočítat → kopie bez remotu se ke smazání nenabízí.
+    # Without a remote unpushed commits cannot be counted → a copy without a remote is not offered for deletion.
     return (
         bool(repo.remotes)
         and repo.state.uncommitted == 0
@@ -75,7 +73,7 @@ def is_safe_to_remove(repo: RepoResult) -> bool:
 
 
 def is_linked_worktree(repo: RepoResult) -> bool:
-    """Pracovní strom z `git worktree add` (`.git` je soubor) – není to samostatný klon."""
+    """A worktree from `git worktree add` (`.git` is a file) – not a separate clone."""
     return (Path(repo.path).expanduser() / ".git").is_file()
 
 
@@ -92,34 +90,28 @@ def duplicate_groups(result: ScanResult) -> list[list[RepoResult]]:
 
 
 def add_duplicate_findings(result: ScanResult) -> set[str]:
-    """Doplní nálezy k duplikátům. Vrací cesty rep, kterým přibyl nález."""
+    """Add findings for duplicates. Returns the paths of repos that got a new finding."""
     check = DuplicateClone()
     touched: set[str] = set()
     for group in duplicate_groups(result):
         main = group[0]
         key = remote_key(main)
-        what = (
-            _("stejný remote {key}").format(key=key)
-            if key
-            else _("stejný kořenový commit (bez remote)")
-        )
+        what = f"the same remote {key}" if key else "the same root commit (no remote)"
         for repo in group:
             others = [r for r in group if r is not repo]
             if repo is main:
-                advice = _("hlavní klon (nejnovější aktivita)")
+                advice = "main clone (most recent activity)"
             elif is_safe_to_remove(repo):
-                advice = _("po kontrole ho lze smazat (hlavní je {path})").format(path=main.path)
+                advice = f"can be deleted after a check (the main one is {main.path})"
             elif not repo.remotes:
-                advice = _("bez remote – porovnej historii s {path}, než ho smažeš ručně").format(
-                    path=main.path
+                advice = (
+                    f"no remote – compare the history with {main.path} before deleting it by hand"
                 )
             else:
-                advice = _(
-                    "má necommitnuté nebo nepushnuté změny – nejdřív je přenes do {path}"
-                ).format(path=main.path)
+                advice = f"has uncommitted or unpushed changes – move them to {main.path} first"
             repo.findings.append(
                 check.finding(
-                    _("duplicitní klon: {what} má i {join} · {advice}").format(
+                    "duplicate clone: {join} has {what} too · {advice}".format(
                         what=what, join=", ".join(o.path for o in others), advice=advice
                     ),
                     key=f"{key or main.state.root_commit}",
@@ -137,9 +129,9 @@ def add_duplicate_findings(result: ScanResult) -> set[str]:
 @register
 class DuplicateClone(Check):
     id = DUPLICATE_ID
-    title = N_("Duplicitní klon")
+    title = "Duplicate clone"
     severity = Severity.LOW
     category = Category.GIT
 
     def run(self, repo: RepoContext) -> list[Finding]:
-        return []  # počítá se napříč repy v add_duplicate_findings
+        return []  # computed across repos in add_duplicate_findings

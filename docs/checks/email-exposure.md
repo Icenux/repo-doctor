@@ -1,30 +1,30 @@
-# email-exposure – Osobní e-mail v historii veřejného repa
+# email-exposure – Personal e-mail in a public repo's history
 
-**Kategorie:** Bezpečnost · **Severity:** MEDIUM · **Automatická oprava:** ano (jen lokálně `.git/config`)
+**Category:** Security · **Severity:** MEDIUM · **Automatic fix:** yes (local `.git/config` only)
 
-## Co kontrola hledá
+## What the check looks for
 
-U repozitářů, které jsou na hostingu **veřejné** (stejné zjištění jako u `public-sensitive`), projde e-maily autorů a commiterů v publikované historii (remote-tracking větve i tagy – commit dostupný jen z vydání je taky veřejný; nejvýš 20 000 commitů). Hlásí jen **tvoje** adresy:
+For repositories that are **public** on the hosting (detected the same way as for `public-sensitive`) it goes through author and committer e-mails in the published history (remote-tracking branches and tags – a commit reachable only from a release is public too; at most 20,000 commits). It reports only **your** addresses:
 
-- **jistě tvoje** (MEDIUM): adresa z `git config --global user.email`, adresy z volby `my_emails` v konfiguraci a adresy u běžných poskytovatelů pošty (Gmail, Proton, Seznam…) u commitů s tvým jménem,
-- **nejspíš tvoje** (LOW, jistota „pravděpodobné“, zvláštní nález „Další osobní adresa“): adresa na jiné doméně (pracovní, vlastní), která se v historii objevuje **jen** pod tvými jmény.
+- **certainly yours** (MEDIUM): the address from `git config --global user.email`, addresses from the `my_emails` option in the configuration, and addresses at common mail providers (Gmail, Proton, Seznam…) on commits with your name,
+- **probably yours** (LOW, confidence “likely”, a separate finding “Another personal address”): an address on another domain (work, your own) that appears in the history **only** under your names.
 
-Tvoje jména jsou `user.name`, login z tvé `noreply` adresy hostingu a jména u commitů s tvou adresou nebo `noreply` adresou; jména se porovnávají bez diakritiky, velikosti písmen a oddělovačů (`Jan Novák` = `jan-novak`). Adresa, kterou používá i někdo s jiným jménem (sdílená adresa týmu, cizí přispěvatel), se nehlásí. `noreply` adresy hostingů a roboti (`dependabot[bot]`…) se nehlásí. Není-li adresa nejspíš tvoje, přidej nález do allowlistu. E-mail je ve výstupu vždy maskovaný (`u***@user.abc`).
+Your names are `user.name`, the login from your hosting `noreply` address and the names on commits with your address or `noreply` address; names are compared ignoring diacritics, case and separators (`Jane Doe` = `jane-doe`). An address also used by someone with a different name (a shared team address, another contributor) is not reported. Hosting `noreply` addresses and bots (`dependabot[bot]`…) are not reported. If an address is not yours after all, add the finding to the allowlist. The e-mail is always masked in the output (`u***@user.abc`).
 
-## Proč to vadí
+## Why it matters
 
-Adresa v historii veřejného repa je dostupná komukoli (`git log`, API hostingu) – sbírají ji spammeři a dá se spojit s tvými dalšími účty.
+An address in a public repo's history is available to anyone (`git log`, the hosting API) – spammers collect it and it can be linked to your other accounts.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Zapíše noreply adresu hostingu do `user.email` v `.git/config` tohoto repa; nic necommituje a historii nemění.
+1. Writes the hosting's noreply address to `user.email` in this repo's `.git/config`; it commits nothing and does not change history.
 
-## Co zbývá na tobě
+## What is left to you
 
-1. Starší commity adresu dál obsahují – přepis historie repo-doctor nedělá (postup je níže). Při přepisu zahrň do mapy všechny nahlášené adresy, nejen tu z `user.email`.
+1. Older commits still contain the address – repo-doctor does not rewrite history (the steps are below). When rewriting, put every reported address in the map, not only the one from `user.email`.
 
-## Postup
+## Steps
 
-1. Na hostingu zapni skrývání e-mailu a použij `noreply` adresu: GitHub → Settings → Emails → *Keep my email addresses private* (adresa `ID+login@users.noreply.github.com`), GitLab → Preferences → *Commit email* → private, Gitea/Forgejo → Nastavení → *Skrýt e-mailovou adresu*.
-2. Nastav ji pro nové commity: `git config --global user.email <noreply-adresa>` (všude), nebo jen v tomto repu přes léčbu – repo-doctor zapíše `user.email` do `.git/config`, nic necommituje.
-3. Starou historii jde přepsat (`git filter-repo --mailmap mapa.txt` a force push), ale **rozbije to forky, klony ostatních a odkazy na commity**. repo-doctor to nikdy nedělá sám; zvaž, jestli to za to stojí.
+1. Turn on e-mail privacy on the hosting and use the `noreply` address: GitHub → Settings → Emails → *Keep my email addresses private* (address `ID+login@users.noreply.github.com`), GitLab → Preferences → *Commit email* → private, Gitea/Forgejo → Settings → *Hide email address*.
+2. Use it for new commits: `git config --global user.email <noreply-address>` (everywhere), or only in this repo through the fix – repo-doctor writes `user.email` to `.git/config` and commits nothing.
+3. The old history can be rewritten (`git filter-repo --mailmap map.txt` and a force push), but **it breaks forks, other people's clones and links to commits**. repo-doctor never does this on its own; consider whether it is worth it.

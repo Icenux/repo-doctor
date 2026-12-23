@@ -1,4 +1,4 @@
-"""Další automatické opravy a příkaz `repo-doctor fix` (#196)."""
+"""More automatic fixes and the `repo-doctor fix` command (#196)."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _show(rb: RepoBuilder, branch: str, path: str) -> str:
 
 
 def _clean(rb: RepoBuilder) -> None:
-    """Pracovní strom ani index se nezměnily (opravy jdou jen do nové větve)."""
+    """Neither the working tree nor the index changed (fixes go only into a new branch)."""
     assert rb.git("status", "--porcelain").strip() == ""
 
 
@@ -62,14 +62,16 @@ def test_committed_artifacts_untracked_and_ignored(tmp_path: Path) -> None:
     rb.write(".DS_Store", "x").commit()
     patch = _patch("committed-artifacts", rb.path)
     diff = fixes.render_diff(patch)
-    assert "a dalších" in diff  # dlouhý seznam se v náhledu jen sečte
+    assert (
+        "more files will no longer be tracked" in diff
+    )  # a long list is only counted in the preview
     branch = _apply(rb, patch)
     files = rb.git("ls-tree", "-r", "--name-only", branch).split()
     assert "app.py" in files and not any("node_modules" in f or f.endswith(".pyc") for f in files)
     assert ".DS_Store" not in files
     ignore = _show(rb, branch, ".gitignore")
     assert "node_modules/" in ignore and "__pycache__/" in ignore and ".DS_Store" in ignore
-    assert (rb.path / "web/node_modules/lib0/index.js").exists()  # soubory na disku zůstaly
+    assert (rb.path / "web/node_modules/lib0/index.js").exists()  # the files stayed on disk
     _clean(rb)
 
 
@@ -79,7 +81,7 @@ def test_committed_artifacts_keeps_equivalent_ignore_rule(tmp_path: Path) -> Non
     rb.git("add", "-f", ".")
     rb.commit()
     patch = _patch("committed-artifacts", rb.path)
-    assert [c.path for c in patch.changes] == ["node_modules/x/index.js"]  # .gitignore beze změny
+    assert [c.path for c in patch.changes] == ["node_modules/x/index.js"]  # .gitignore unchanged
 
 
 def test_line_endings_normalized_with_gitattributes(tmp_path: Path) -> None:
@@ -91,10 +93,10 @@ def test_line_endings_normalized_with_gitattributes(tmp_path: Path) -> None:
     attrs = _show(rb, branch, ".gitattributes")
     assert "* text=auto" in attrs and "*.bat text eol=crlf" in attrs
     assert "\r" not in _show(rb, branch, "b.py") and "\r" not in _show(rb, branch, "c.txt")
-    # nativní CRLF: v gitu LF, na disku CRLF podle `eol=crlf` (#259)
+    # native CRLF: LF in git, CRLF on disk according to `eol=crlf` (#259)
     assert _show(rb, branch, "run.bat") == "@echo off\n"
     raw = Git(rb.path).show_file(branch, "bin.dat")
-    assert raw is not None and b"\r" in raw  # binární soubor se nepřevádí
+    assert raw is not None and b"\r" in raw  # a binary file is not converted
 
 
 def test_bind_db_ports() -> None:
@@ -105,7 +107,7 @@ def test_bind_db_ports() -> None:
     out = bind_db_ports(text)
     assert '- "127.0.0.1:5432:5432"' in out
     assert '- "127.0.0.1:6379:6379/tcp"  # cache' in out
-    assert '- "8080:80"' in out  # aplikace beze změny
+    assert '- "8080:80"' in out  # the app is unchanged
 
 
 def test_compose_db_port_fix(tmp_path: Path) -> None:
@@ -127,8 +129,8 @@ def test_compose_long_syntax_gives_reason(tmp_path: Path) -> None:
         "services:\n  db:\n    image: postgres:16.4\n    ports:\n"
         "      - target: 5432\n        published: 5432\n",
     ).commit()
-    # oprava nejde udělat → nález se jako opravitelný neoznačí (#259), důvod je v náhledu
-    # opravy jiné služby a v popisu kontroly
+    # the fix cannot be made → the finding is not marked fixable (#259), the reason is in the
+    # fix preview of another service and in the check description
     (found,) = run("compose-risks", rb.path)
     assert not found.fixable
     check = get_check("compose-risks")
@@ -161,7 +163,7 @@ def test_dependency_bot_dependabot_on_github(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("pyproject.toml", "[project]\nname='x'\n").write("uv.lock", "version = 1\n")
     rb.write("web/package.json", "{}").write(".github/workflows/ci.yml", "on: push\n").commit()
-    rb.remote("origin", "git@github.com:nekdo/proj.git")
+    rb.remote("origin", "git@github.com:someone/proj.git")
     patch = _patch("dependency-bot-missing", rb.path)
     branch = _apply(rb, patch)
     doc = yaml.safe_load(_show(rb, branch, ".github/dependabot.yml"))
@@ -183,7 +185,7 @@ def test_dependabot_yaml_escapes_directory_names() -> None:
 def test_dependency_bot_renovate_elsewhere(tmp_path: Path) -> None:
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("go.mod", "module x\n").commit()
-    rb.remote("origin", "https://git.example.ts.net/nekdo/proj.git")
+    rb.remote("origin", "https://git.example.ts.net/someone/proj.git")
     patch = _patch("dependency-bot-missing", rb.path)
     assert patch.changes[0].path == "renovate.json"
 
@@ -195,7 +197,7 @@ def test_lint_config_templates(tmp_path: Path) -> None:
     patch = _patch("lint-config-missing", rb.path)
     assert {c.path for c in patch.changes} == {"ruff.toml", "biome.json"}
     branch = _apply(rb, patch)
-    assert run("lint-config-missing", rb.path) != []  # pracovní strom se nezměnil
+    assert run("lint-config-missing", rb.path) != []  # the working tree did not change
     rb.git("checkout", "-q", branch)
     assert run("lint-config-missing", rb.path) == []
 
@@ -228,7 +230,7 @@ def test_cli_fix_preview_then_apply(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert rb.git("branch", "--list", "repo-doctor/*").strip() == ""
     assert cli.main(["fix", str(rb.path), "--only", "license-missing", "--apply"]) == 0
     out = capsys.readouterr().out
-    assert "Vytvořena větev repo-doctor/fixes-" in out
+    assert "Created branch repo-doctor/fixes-" in out
     assert rb.git("branch", "--list", "repo-doctor/*").strip() != ""
     _clean(rb)
 
@@ -237,5 +239,5 @@ def test_cli_fix_nothing_to_fix(tmp_path: Path, capsys: pytest.CaptureFixture[st
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write("app.py", "x = 1\n").commit()
     assert cli.main(["fix", str(rb.path), "--only", "conflict-markers"]) == 1
-    assert "Žádná automatická oprava" in capsys.readouterr().out
-    assert cli.main(["fix", str(tmp_path)]) == 2  # není repo
+    assert "No automatic fix" in capsys.readouterr().out
+    assert cli.main(["fix", str(tmp_path)]) == 2  # not a repo

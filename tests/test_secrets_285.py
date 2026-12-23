@@ -1,4 +1,4 @@
-"""Sken tajemství u velkých rep (#285): rozsah gitleaksu v pracovním stromu a společný limit."""
+"""Secret scan in large repos (#285): gitleaks scope in the working tree and a shared time limit."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from tests.helpers import run
 
 
 def _big_repo(tmp_path: Path) -> RepoBuilder:
-    """Repo se sledovaným a nesledovaným souborem a s velkými ignorovanými složkami."""
+    """A repo with a tracked and an untracked file and large ignored folders."""
     rb = RepoBuilder.create(tmp_path / "r")
     rb.write(".gitignore", "node_modules/\nbuild/\n.gradle/\n*.log\n")
     rb.write("src/app.py", f'TOKEN = "{fx.fake_github_token(51)}"\n')
@@ -50,7 +50,7 @@ def _fake_gitleaks(
         source = Path(cmd[cmd.index("--source") + 1])
         seen: dict[str, Path] = {}
         for base, _dirs, files in os.walk(source):
-            for f in files:  # symlinky farmy jako soubory
+            for f in files:  # farm symlinks as files
                 seen[str((Path(base) / f).relative_to(source))] = (Path(base) / f).resolve()
         calls.append(
             {"cmd": cmd, "limit": limit, "source": source, "files": sorted(seen), "targets": seen}
@@ -66,7 +66,7 @@ def _fake_gitleaks(
     return calls
 
 
-# -- secrets-tree: gitleaks dostane jen soubory vestavěného skeneru ----------------------
+# -- secrets-tree: gitleaks gets only the built-in scanner's files -----------------------
 
 
 def test_tree_gitleaks_is_not_given_ignored_folders(
@@ -79,7 +79,7 @@ def test_tree_gitleaks_is_not_given_ignored_folders(
     assert call["source"] != rb.path
     assert call["files"] == [".gitignore", "notes.txt", "src/app.py"]
     assert "--follow-symlinks" in call["cmd"] and "--no-git" in call["cmd"]
-    # symlinky vedou do repa na stejné soubory
+    # the symlinks point to the same files in the repo
     assert call["targets"]["src/app.py"] == (rb.path / "src" / "app.py").resolve()
 
 
@@ -92,10 +92,10 @@ def test_builtin_tree_scanner_has_the_same_scope(tmp_path: Path) -> None:
 def test_tree_findings_of_tracked_files_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Nález gitleaksu ze sledovaného souboru má stejnou cestu, řádek i otisk jako dřív.
+    """A gitleaks finding from a tracked file has the same path, line and fingerprint as before.
 
-    gitleaks s `--follow-symlinks` hlásí `File` jako skutečnou cestu v repu a `SymlinkFile`
-    jako cestu ve farmě; obě se převedou na cestu v repu."""
+    gitleaks with `--follow-symlinks` reports `File` as the real path in the repo and `SymlinkFile`
+    as the path in the farm; both are converted to the path in the repo."""
     rb = RepoBuilder.create(tmp_path / "r")
     token = fx.fake_github_token(61)
     rb.write("cfg/app.ini", f"x = 1\ntoken = {token}\n").commit()
@@ -133,7 +133,7 @@ def test_link_farm_only_regular_files_inside_repo(tmp_path: Path) -> None:
     linked = secrets_scan.link_farm(
         rb.path, farm, ["a.txt", "dir/b.txt", "link.txt", "../outside.txt", "/etc/hostname", "dir"]
     )
-    # konfigurace gitleaksu z repa platí dál, i když je ignorovaná
+    # the repo's gitleaks config still applies, even when it is ignored
     assert linked == ["a.txt", "dir/b.txt", ".gitleaks.toml"]
     assert sorted(p.name for p in farm.rglob("*") if p.is_symlink()) == [
         ".gitleaks.toml",
@@ -153,8 +153,10 @@ def test_history_gitleaks_scans_repo_itself(
     assert call["source"] == rb.path and "--follow-symlinks" not in call["cmd"]
 
 
-@pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks není nainstalovaný")
-def test_real_gitleaks_through_farm(tmp_path: Path) -> None:  # pragma: no cover - jen s gitleaksem
+@pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks is not installed")
+def test_real_gitleaks_through_farm(
+    tmp_path: Path,
+) -> None:  # pragma: no cover - only with gitleaks
     rb = _big_repo(tmp_path)
     files = ["src/app.py", "notes.txt", ".gitignore"]
     found = secrets_scan.run_gitleaks(rb.path, history=False, timeout=60, files=files)
@@ -164,7 +166,7 @@ def test_real_gitleaks_through_farm(tmp_path: Path) -> None:  # pragma: no cover
     assert [(m.path, m.line, m.fingerprint) for m in found] == tracked
 
 
-# -- secrets-history: společný limit, jeden nález na příčinu -----------------------------
+# -- secrets-history: shared time limit, one finding per cause ---------------------------
 
 
 class _Clock:
@@ -188,7 +190,7 @@ def _incomplete(findings: list[Any]) -> list[Any]:
 def test_gitleaks_timeout_leaves_time_for_builtin_scanner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """gitleaks spotřebuje celý svůj podíl a vyprší; vestavěný skener pak historii projde."""
+    """gitleaks uses up its whole share and times out; the built-in scanner then scans the history."""
     rb = _history_repo(tmp_path)
     clock = _Clock()
     monkeypatch.setattr(secrets_check, "time", SimpleNamespace(monotonic=clock.monotonic))
@@ -214,7 +216,7 @@ def test_both_scanners_timing_out_give_one_finding(
     monkeypatch.setattr(secrets_check, "time", SimpleNamespace(monotonic=clock.monotonic))
 
     def spend_all(limit: float) -> None:
-        clock.now += 60  # gitleaks „spotřeboval“ i čas vestavěného skeneru
+        clock.now += 60  # gitleaks "used up" the built-in scanner's time too
 
     _fake_gitleaks(monkeypatch, timeout=True, on_run=spend_all)
     findings = run("secrets-history", rb.path, Config(limits=LimitsConfig(history_timeout_s=60)))
@@ -238,7 +240,7 @@ def test_builtin_timeout_alone_keeps_old_message(
     monkeypatch.setattr(Git, "stream_lines", boom)
     findings = run("secrets-history", rb.path, Config(limits=LimitsConfig(history_timeout_s=8)))
     (inc,) = _incomplete(findings)
-    assert inc.message == "secrets-history: historie neprošla celá za 8 s"
+    assert inc.message == "secrets-history: the history was not fully scanned within 8 s"
 
 
 def test_no_incomplete_when_both_finish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

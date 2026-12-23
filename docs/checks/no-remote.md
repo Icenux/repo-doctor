@@ -1,15 +1,15 @@
-# no-remote – Repo bez remote (bez zálohy)
+# no-remote – Repo without a remote (no backup)
 
-**Kategorie:** Stav gitu · **Severity:** MED od 20 commitů, jinak LOW · **Automatická oprava:** ne
+**Category:** Git state · **Severity:** MED from 20 commits, otherwise LOW · **Automatic fix:** no
 
-## Co kontrola hledá
+## What the check looks for
 
-Repozitář s alespoň jedním commitem nemá žádný remote. Repo s méně než 20 commity (začínající projekt, pokus) se hlásí jako LOW, větší jako MED – čím víc práce, tím větší ztráta při výpadku disku.
+A repository with at least one commit has no remote. A repository with fewer than 20 commits (a new project, an experiment) is reported as LOW, a larger one as MED – the more work, the bigger the loss when the disk fails.
 
-## Proč to vadí
+## Why it matters
 
-Bez remote neexistuje žádná záloha mimo tento disk.
+Without a remote there is no backup outside this disk.
 
-## Postup
+## Steps
 
-1. Vytvoř repo na hostingu a přidej remote: `git remote add origin <url>` a `git push -u origin main`.
+1. Create a repo on a hosting and add the remote: `git remote add origin <url>` and `git push -u origin main`.

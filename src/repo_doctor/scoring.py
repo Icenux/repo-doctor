@@ -1,4 +1,4 @@
-"""Skóre repozitáře (0–100) a triážní pásma."""
+"""Repository score (0–100) and triage bands."""
 
 from __future__ import annotations
 
@@ -8,26 +8,26 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
-from repo_doctor.i18n import _
 from repo_doctor.models import Finding, RepoResult, Severity
 
 PENALTY = {Severity.HIGH: 25, Severity.MEDIUM: 9, Severity.LOW: 3}
-# Každá kontrola může skóre srazit nejvýš o tolik (deset LOW nálezů jedné kontroly ≠ katastrofa).
-# Strop je jeden na kontrolu podle jejího nejzávažnějšího nálezu (#255): nálezy téže kontroly
-# rozdělené mezi MED a LOW tak nesrazí víc, než kdyby byly všechny MED.
+# Each check can lower the score by at most this much (ten LOW findings of one check ≠ disaster).
+# There is one cap per check, by its most severe finding (#255): findings of the same check
+# split between MED and LOW therefore cost no more than if they were all MED.
 PER_CHECK_CAP = {Severity.HIGH: 50, Severity.MEDIUM: 18, Severity.LOW: 6}
-# Do 30 bodů platí 100 − srážka. Níž se skóre jen blíží nule (#37), aby se repa s mnoha
-# vážnými nálezy dál lišila a žádné nemělo 0. Přechod je spojitý a se stejným sklonem.
+# Down to 30 points the score is 100 − deduction. Below that it only approaches zero (#37), so
+# repos with many serious findings still differ and none gets 0. The transition is continuous
+# with the same slope.
 LINEAR_FLOOR = 30
 
 
 def _charges(findings: Iterable[Finding]) -> list[tuple[Finding, int]]:
-    """Srážka každého nálezu se stropem kontroly.
+    """Deduction of each finding, with the check's cap.
 
-    Strop je jeden na kontrolu, podle jejího nejzávažnějšího nálezu (#255); nálezy se
-    strhávají od nejzávažnějšího, méně závažné strop jen doplní. Ze stejně závažných se
-    první strhávají ty, které určují pásmo: HIGH odhad téže kontroly tak strop jen doplní
-    a srážka kontroly zůstane stejná (#252)."""
+    There is one cap per check, by its most severe finding (#255); findings are deducted from
+    the most severe, less severe ones only fill up the cap. Among equally severe ones, those
+    that set the band are deducted first: a guessed HIGH of the same check then only fills up
+    the cap and the check's deduction stays the same (#252)."""
     items = list(findings)
     cap: dict[str, int] = {}
     for f in items:
@@ -43,24 +43,25 @@ def _charges(findings: Iterable[Finding]) -> list[tuple[Finding, int]]:
 
 
 def _high(f: Finding) -> bool:
-    """HIGH nález, který srazí skóre do pásma 1–39 (jistý nebo pravděpodobný, #252)."""
+    """A HIGH finding that drops the score into the 1–39 band (certain or likely, #252)."""
     return f.severity is Severity.HIGH and f.sets_band
 
 
 def _guessed(f: Finding) -> bool:
-    """HIGH nález s jistotou „odhad“: body strhne jako HIGH, pásmo neurčí (#252)."""
+    """A HIGH finding with confidence "guess": deducts points like HIGH, does not set the band (#252)."""
     return f.severity is Severity.HIGH and not f.sets_band
 
 
 def penalty(findings: Iterable[Finding]) -> int:
-    """Celková srážka bodů (součet za kontroly, každá omezená stropem)."""
+    """Total point deduction (sum over checks, each limited by its cap)."""
     return sum(lost for _f, lost in _charges(findings))
 
 
 def breakdown(findings: Iterable[Finding]) -> dict[Severity, tuple[int, int]]:
-    """Rozpad skóre pro kartu repa (#216): severity → (počet nálezů, srážka bodů se stropy).
+    """Score breakdown for the repo card (#216): severity → (finding count, capped deduction).
 
-    HIGH odhady (#252) tu nejsou – srážka za ně se sčítá s MED a LOW, viz `guessed_high`."""
+    Guessed HIGHs (#252) are not here – their deduction adds up with MED and LOW, see
+    `guessed_high`."""
     charges = [(f, lost) for f, lost in _charges(findings) if not _guessed(f)]
     return {
         sev: (
@@ -72,15 +73,16 @@ def breakdown(findings: Iterable[Finding]) -> dict[Severity, tuple[int, int]]:
 
 
 def guessed_high(findings: Iterable[Finding]) -> tuple[int, int]:
-    """HIGH nálezy s jistotou „odhad“: (počet, srážka). Do pásma 1–39 repo nesrazí (#252)."""
+    """HIGH findings with confidence "guess": (count, deduction). They do not drop the repo into the 1–39 band (#252)."""
     guesses = [lost for f, lost in _charges(findings) if _guessed(f)]
     return len(guesses), sum(guesses)
 
 
-# Skóre odděluje vážné problémy od drobností (#197): repo bez HIGH nálezu má 40–100, repo
-# s HIGH nálezem (tajemství, zranitelnost…) 1–39. Srážky za MED a LOW se sčítají se
-# zpomalením (k MINOR_MAX se jen blíží), takže ani mnoho drobností repo nesrazí pod 40.
-# HIGH nález s jistotou „odhad“ (#252) se sčítá s nimi: body strhne, do pásma 1–39 ne.
+# The score separates serious problems from minor ones (#197): a repo without a HIGH finding has
+# 40–100, a repo with a HIGH finding (secret, vulnerability…) 1–39. Deductions for MED and LOW
+# add up with diminishing effect (they only approach MINOR_MAX), so even many minor issues do not
+# drop a repo below 40. A HIGH finding with confidence "guess" (#252) adds up with them: it
+# deducts points but does not drop the repo into the 1–39 band.
 MINOR_MAX = 60
 HIGH_BAND_TOP = 39
 
@@ -92,20 +94,20 @@ def _minor(lost: int) -> int:
 def _curve(lost: int) -> int:
     if lost <= 100 - LINEAR_FLOOR:
         return 100 - lost
-    # hyperbola 900 / (srážka − 40): v bodě 70 dává 30 se sklonem −1, k nule se jen blíží
+    # hyperbola 900 / (deduction − 40): at 70 it gives 30 with slope −1, then only approaches zero
     tail = LINEAR_FLOOR**2 / (lost - (100 - 2 * LINEAR_FLOOR))
     return max(1, round(tail))
 
 
 @dataclass(frozen=True)
 class Deductions:
-    """Z čeho se skóre skládá (#230) – pro kartu repa, aby rozpad odpovídal výpočtu.
+    """What the score is made of (#230) – for the repo card, so the breakdown matches the result.
 
-    `high` je srážka za jisté a pravděpodobné HIGH (se stropy kontrol), `minor_raw` srážka
-    za MED, LOW a HIGH odhady (#252, se stropy kontrol) a `minor` totéž po zpomalení
-    (k MINOR_MAX se jen blíží); `guessed` je část `minor_raw` za HIGH odhady. Bez jistého
-    HIGH je skóre přesně 100 − `minor`; s ním se celková srážka převede do pásma
-    1–HIGH_BAND_TOP."""
+    `high` is the deduction for certain and likely HIGHs (with check caps), `minor_raw` the
+    deduction for MED, LOW and guessed HIGHs (#252, with check caps) and `minor` the same with
+    diminishing effect (it only approaches MINOR_MAX); `guessed` is the part of `minor_raw` for
+    guessed HIGHs. Without a certain HIGH the score is exactly 100 − `minor`; with one, the total
+    deduction is mapped into the 1–HIGH_BAND_TOP band."""
 
     high: int
     minor_raw: int
@@ -129,14 +131,14 @@ def score(findings: Iterable[Finding]) -> int:
     high, minor = d.high, d.minor
     if not high:
         return 100 - minor
-    # s HIGH nálezem: 100 − srážka (nejvýš 75) lineárně do pásma 1–39
+    # with a HIGH finding: 100 − deduction (at most 75) mapped linearly into the 1–39 band
     raw = _curve(high + minor)
     top = 100 - PENALTY[Severity.HIGH]
     return max(1, round(1 + (min(raw, top) - 1) * (HIGH_BAND_TOP - 1) / (top - 1)))
 
 
 class Band(StrEnum):
-    """Skupina v triáži: podle nejzávažnějšího nálezu repa (#73)."""
+    """Triage group: by the repo's most severe finding (#73)."""
 
     HIGH = "high"
     MEDIUM = "medium"
@@ -150,8 +152,8 @@ class Band(StrEnum):
             "high": "HIGH",
             "medium": "MED",
             "low": "LOW",
-            "none": _("BEZ NÁLEZŮ"),
-            "unchecked": _("NELZE ZKONTROLOVAT"),
+            "none": "NO FINDINGS",
+            "unchecked": "CANNOT BE CHECKED",
         }[self.value]
 
     @property
@@ -168,9 +170,9 @@ def is_no_pulse(repo: RepoResult, days: int = 90, now: datetime | None = None) -
 
 
 def band(repo: RepoResult) -> Band:
-    """Skupina podle nejzávažnějšího nálezu; repo bez skóre (nešlo zkontrolovat) je zvlášť.
+    """Group by the most severe finding; a repo without a score (could not be checked) is separate.
 
-    HIGH nález s jistotou „odhad“ se počítá jako MED (#252), aby skupina odpovídala skóre."""
+    A HIGH finding with confidence "guess" counts as MED (#252), so the group matches the score."""
     if repo.score is None:
         return Band.UNCHECKED
     return {
@@ -185,7 +187,7 @@ SPARK = "▁▂▃▄▅▆▇█"
 
 
 def sparkline(values: list[int], width: int | None = None) -> str:
-    """Sparkline z hodnot; při `width` se hodnoty sečtou do `width` košů."""
+    """Sparkline from values; with `width` the values are summed into `width` buckets."""
     if width is not None and values and len(values) != width:
         buckets = [0] * width
         for i, v in enumerate(values):
@@ -200,12 +202,12 @@ def sparkline(values: list[int], width: int | None = None) -> str:
 
 
 def sort_score(score_value: int | None) -> int:
-    """Řazení vzestupně podle skóre; repo bez skóre až na konec."""
+    """Ascending sort by score; a repo without a score goes last."""
     return 101 if score_value is None else score_value
 
 
 def score_label(score_value: int | None) -> str:
-    """Skóre k zobrazení; repo, které nešlo zkontrolovat, má „–“."""
+    """Score for display; a repo that could not be checked shows "–"."""
     return "–" if score_value is None else str(score_value)
 
 

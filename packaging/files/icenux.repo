@@ -1,4 +1,4 @@
-# Repozitář Icenux (přidal ho balíček repo-doctor) – nové verze přijdou s aktualizací systému.
+# Shared package repository (added by the repo-doctor package) - new versions arrive with system updates.
 [icenux]
 name=Icenux
 baseurl=https://icenux.github.io/icenux/rpm

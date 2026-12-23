@@ -1,24 +1,24 @@
-# prepush-guard – Chybí ochrana proti pushnutí tajemství
+# prepush-guard – No protection against pushing secrets
 
-**Kategorie:** Bezpečnost · **Severity:** LOW · **Automatická oprava:** ano (dvě varianty)
+**Category:** Security · **Severity:** LOW · **Automatic fix:** yes (two variants)
 
-## Co kontrola hledá
+## What the check looks for
 
-Repo s remotem nemá žádný hook `pre-push` (v `.git/hooks` ani ve složce `core.hooksPath`), ani hlídač tajemství (`gitleaks`, `repo-doctor guard`, `detect-secrets`, `trufflehog`…) v `.pre-commit-config.yaml` pro stage `pre-push`.
+A repo with a remote has no `pre-push` hook (neither in `.git/hooks` nor in the `core.hooksPath` folder) and no secret guard (`gitleaks`, `repo-doctor guard`, `detect-secrets`, `trufflehog`…) in `.pre-commit-config.yaml` for the `pre-push` stage.
 
-## Proč to vadí
+## Why it matters
 
-Tajemství, které omylem commitneš, se pushem dostane na hosting – a tam ho najdou boti během minut. Kontrola při pushi je poslední chvíle, kdy jde ještě opravit jen lokální commit.
+A secret you commit by mistake reaches the hosting with the push – and bots find it there within minutes. The check at push time is the last moment when fixing a purely local commit is enough.
 
-## Co udělá léčba
+## What the treatment does
 
-1. Nabídne dvě varianty: hook `repo-doctor guard` v `.pre-commit-config.yaml` (platí pro všechny, kdo repo používají), nebo jen lokální `.git/hooks/pre-push` (nic se necommituje).
+1. Offers two variants: a `repo-doctor guard` hook in `.pre-commit-config.yaml` (applies to everyone using the repo), or only a local `.git/hooks/pre-push` (nothing is committed).
 
-## Postup
+## Steps
 
-Léčba nabízí dvě varianty (vybereš jednu):
+The fix offers two variants (you pick one):
 
-1. **Do repa přes pre-commit** (doporučené, sdílené s ostatními) – do `.pre-commit-config.yaml` přidá lokální hook `repo-doctor guard` pro stage `pre-push` (commit do větve oprav). Každý ho pak aktivuje `pre-commit install --hook-type pre-push`; hook potřebuje `repo-doctor` v PATH.
-2. **Jen lokálně** – nainstaluje `.git/hooks/pre-push`, který spustí `repo-doctor guard`. Je to jediný případ, kdy repo-doctor zapisuje do `.git/hooks`, a jen do tvého repa (nikdy do repa cizího vlastníka; existující vlastní hook nepřepíše). Při nastaveném `core.hooksPath` se tato varianta nenabízí.
+1. **In the repo via pre-commit** (recommended, shared with others) – adds a local `repo-doctor guard` hook for the `pre-push` stage to `.pre-commit-config.yaml` (commit to the fixes branch). Everyone then activates it with `pre-commit install --hook-type pre-push`; the hook needs `repo-doctor` in PATH.
+2. **Local only** – installs `.git/hooks/pre-push`, which runs `repo-doctor guard`. This is the only case where repo-doctor writes to `.git/hooks`, and only in your own repo (never in a repo owned by someone else; an existing custom hook is not overwritten). This variant is not offered when `core.hooksPath` is set.
 
-`repo-doctor guard` projde jen commity, které se chystají k pushi (rozsah z hooku), vestavěným skenerem tajemství. Při nálezu push zastaví s maskovaným výpisem; falešný poplach skryješ allowlistem, výjimečně obejdeš `git push --no-verify`.
+`repo-doctor guard` scans only the commits about to be pushed (the range from the hook) with the built-in secret scanner. When it finds something it stops the push with a masked listing; hide a false alarm with the allowlist, or in exceptional cases bypass it with `git push --no-verify`.
