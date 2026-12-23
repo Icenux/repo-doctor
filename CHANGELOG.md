@@ -4,6 +4,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [Unreleased]
 
+### Fixed
+- **Copies of hosting-only repos after a history rewrite:** the cached copy kept tags and branches deleted on the hosting and the old version of moved tags, so the scan kept reporting findings (e.g. `secrets-history`) from the rewritten history. The copy is now synced exactly: deleted tags and branches are removed, moved tags overwritten and only the default branch stays local.
+
 ## [0.5.1] – 2026-12-23
 
 ### Added

@@ -182,7 +182,7 @@ def sync(item: HostingRepo, timeout: float = 600.0) -> None:
     if path.exists() or path.is_symlink():
         git = Git(path, timeout=timeout)
         if _usable(git, item.url, path):
-            git.fetch(timeout=timeout)
+            git.fetch_exact(timeout=timeout)
             _checkout_default(git, item.repo.default_branch)
             return
         _remove(path)  # broken copy or different URL (e.g. changed clone_protocol)
@@ -191,7 +191,7 @@ def sync(item: HostingRepo, timeout: float = 600.0) -> None:
 
 def refresh(git: Git, timeout: float = 600.0) -> None:
     """Bring the cached copy in line with the hosting: fetch, then current branch = its state on the hosting."""
-    git.fetch(timeout=timeout)
+    git.fetch_exact(timeout=timeout)
     _checkout_default(git, git.current_branch())
 
 
@@ -202,6 +202,16 @@ def _checkout_default(git: Git, branch: str | None) -> None:
     if not git.ref_exists(remote_ref):
         return  # empty repo
     git.run("checkout", "--quiet", "--force", "-B", branch, remote_ref, env=_ENV)
+    _drop_other_branches(git, branch)
+
+
+def _drop_other_branches(git: Git, keep: str) -> None:
+    """Only the checked-out branch stays local: an old default branch (renamed on the hosting)
+    would otherwise keep the rewritten history reachable."""
+    out = git.run("for-each-ref", "--format=%(refname)", "refs/heads", check=False)
+    for ref in out.split():
+        if ref != f"refs/heads/{keep}":
+            git.run("update-ref", "-d", "--", ref, check=False)
 
 
 def _mirrors_in(folder: Path) -> list[Path]:
