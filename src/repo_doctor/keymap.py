@@ -87,7 +87,7 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("screen_tools", "8", "global", _("nástroje"), "open_screen('tools')", show=False),
     _a("search", "slash", "global", _("hledat repo"), label="/"),
     _a("scan_all", "R", "global", _("skenovat všechna repa")),
-    _a("scan_repo", "r", "global", _("skenovat vybrané repo")),
+    _a("scan_repo", "r", "global", _("skenovat vybrané repo (stáhne novinky z remote a hostingu)")),
     _a("scan_fetch", "F", "global", _("skenovat vše + git fetch (novinky z remote)"), show=False),
     _a("cancel_scan", "x", "global", _("zrušit běžící sken"), show=False),
     _a("toggle_offline", "O", "global", _("offline režim (bez síťových kontrol)"), show=False),
@@ -121,13 +121,21 @@ ACTIONS: tuple[KeyAction, ...] = (
         show=False,
         also=("detail",),
     ),
+    _a(
+        "ignore_repo",
+        "i",
+        "dashboard",
+        _("ignorovat repo: šedě ve skupině IGNOROVANÁ (jen vzhled, skenuje se dál)"),
+        show=False,
+        also=("detail",),
+    ),
     _a("inbox_read", "N", "dashboard", _("notifikace: označit vše jako přečtené"), show=False),
     # v = přepnout podobu obrazovky, jako na stránce Odeslání oprav (#285: náhled pod seznamem)
     _a(
         "toggle_preview", "v", "dashboard", _("náhled pod seznamem: skrýt / ukázat"), meaning="view"
     ),
     # karta repa
-    _a("allowlist", "a", "detail", _("skrýt nález (allowlist)")),
+    _a("allowlist", "a", "detail", _("skrýt nález (allowlist), skrytý vrátit")),
     _a("open_editor", "o", "detail", _("otevřít v editoru")),
     _a("open_web", "w", "detail", _("otevřít na webu"), meaning="web"),
     _a("copy_path", "y", "detail", _("kopírovat cestu")),

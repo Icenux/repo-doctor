@@ -86,6 +86,8 @@ class ScanOptions:
     now: datetime | None = None
     # při skenu všech složek přidat i repa jen z hostingu (`ForgeConfig.scan_remote`)
     hosting_repos: bool = True
+    # čerstvá data (#300): odpovědi API hostingů se neberou z mezipaměti (sken jednoho repa)
+    fresh: bool = False
 
 
 @dataclass
@@ -126,6 +128,13 @@ class NetServices:
             forges=ForgeManager.from_config(config, cache_dir=cache_dir, transport=transport),
             github_public=gh_public if isinstance(gh_public, GitHubForge) else None,
         )
+
+    def revalidate(self) -> None:
+        """Data hostingů bez mezipaměti (#300): každý dotaz se ověří u hostingu."""
+        for forge in self.forges.forges.values():
+            forge.client.revalidate = True
+        if self.github_public is not None:
+            self.github_public.client.revalidate = True
 
     async def aclose(self) -> None:
         await self.public.aclose()
@@ -197,6 +206,8 @@ class Scanner:
             self._net = await asyncio.to_thread(
                 NetServices.create, self.config, cache_dir=paths.http_cache_dir()
             )
+        if self._net and self.options.fresh:
+            self._net.revalidate()
         self._issues = {}
         if self._net:
             for name, reason in self._net.forges.unavailable.items():
@@ -336,6 +347,11 @@ class Scanner:
                 if f.check_id != DUPLICATE_ID or f.fingerprint(repo.name) not in allowed
             ]
             repo.allowlisted += len(repo.findings) - len(kept)
+            repo.hidden += [
+                f
+                for f in repo.findings
+                if f.check_id == DUPLICATE_ID and f.fingerprint(repo.name) in allowed
+            ]
             repo.findings = kept
             if repo.score is not None:
                 repo.score = score(kept)
@@ -368,9 +384,13 @@ class Scanner:
         git = Git(repo.path, timeout=config.limits.git_timeout_s)
         raw_remotes = git.remotes()
         res.hosting_only = mirrors.identify(repo.path) is not None
-        if self.options.fetch and not self.options.offline and not res.hosting_only:
+        if self.options.fetch and not self.options.offline:
             try:
-                git.fetch()
+                if res.hosting_only:
+                    # kopie z hostingu (#300): srovnat s hostingem, jinak by ukazovala starý stav
+                    mirrors.refresh(git)
+                else:
+                    git.fetch()
             except GitError as err:
                 hint = explain_ssh_error(err.stderr, raw_remotes.get("origin"))
                 res.errors["fetch"] = hint or err.stderr[:200]
@@ -617,6 +637,7 @@ class Scanner:
         allowed = {a.hash for a in ctx.config.allowlist}
         kept = [f for f in findings if f.fingerprint(repo.name) not in allowed]
         res.allowlisted = len(findings) - len(kept)
+        res.hidden = [f for f in findings if f.fingerprint(repo.name) in allowed]
         kept = merge_duplicates(kept)  # až po allowlistu: otisky zůstávají (#195)
         res.hidden_fakes = len(ctx.hidden_fakes)
         res.findings = kept

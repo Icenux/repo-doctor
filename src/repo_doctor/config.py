@@ -172,6 +172,9 @@ class UIConfig(_Model):
     language: Literal["auto", "cs", "en"] = "auto"
     # náhled vybraného repa pod seznamem na Dashboardu (#285); přepíná ho klávesa v
     show_preview: bool = True
+    # ignorovaná repa (#299, cesty jako ve výsledku skenu): na Dashboardu šedě ve skupině
+    # IGNOROVANÁ. Jen vzhled – skenují se dál (vynechat ze skenu = `ignore_repos`)
+    ignored_repos: list[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod

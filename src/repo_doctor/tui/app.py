@@ -17,6 +17,7 @@ from textual.worker import Worker, WorkerState
 
 from repo_doctor import gitwrap, history, netpolicy, paths
 from repo_doctor.config import Config, ConfigError, ConfigStore, RootConfig
+from repo_doctor.czech import plural
 from repo_doctor.gitwrap import configure_ssh
 from repo_doctor.i18n import _, language
 from repo_doctor.keymap import (
@@ -458,8 +459,12 @@ class RepoDoctorApp(App[int]):
                 severity="warning",
             )
             return
-        # fetch mění jen remote-tracking refy (stejně jako CLI `scan --fetch`)
-        options = ScanOptions(offline=self.offline, now=None, fetch=fetch)
+        # fetch mění jen remote-tracking refy (stejně jako CLI `scan --fetch`); sken jednoho
+        # repa je důkladný (#300): fetch, kopie z hostingu srovnaná s hostingem, API bez mezipaměti
+        single = repo_path is not None
+        options = ScanOptions(
+            offline=self.offline, now=None, fetch=fetch or single, fresh=single and not self.offline
+        )
         self.scanner = self._make_scanner(options)
         self.scan_done, self.scan_total, self.scan_current = 0, 0, ""
         self._seen: set[str] = set()
@@ -507,6 +512,8 @@ class RepoDoctorApp(App[int]):
                 )
         else:
             self.result.warnings = result.warnings or self.result.warnings
+        if not full and not cancelled:
+            self._single_scan_notes(result)
         self.result.offline = self.offline
         self.scan_current = ""
         self._refresh_views()
@@ -536,7 +543,7 @@ class RepoDoctorApp(App[int]):
                     timeout=15,
                 )
             failed = [r.name for r in result.repos if "fetch" in r.errors]
-            if fetch and failed:
+            if (fetch or not full) and failed:
                 self.notify(
                     _("Fetch selhal u {len} rep ({join}{v}) – důvod je v kartě repa.").format(
                         len=len(failed),
@@ -545,6 +552,34 @@ class RepoDoctorApp(App[int]):
                     ),
                     severity="warning",
                     timeout=10,
+                )
+
+    def _single_scan_notes(self, result: ScanResult) -> None:
+        """Po skenu jednoho repa (#300): proč nálezy nemusí odpovídat stavu na hostingu."""
+        for repo in result.repos:
+            if self.offline:
+                self.notify(
+                    _(
+                        "{name}: sken proběhl offline – bez stažení novinek a dat z hostingu. "
+                        "{key} vypne offline režim."
+                    ).format(name=repo.name, key=self.key("toggle_offline")),
+                    severity="warning",
+                    timeout=10,
+                )
+            elif repo.state.behind and not repo.hosting_only:
+                self.notify(
+                    plural(
+                        repo.state.behind,
+                        _("{name}: lokální větev je o {n} commit pozadu za remotem"),
+                        _("{name}: lokální větev je o {n} commity pozadu za remotem"),
+                        _("{name}: lokální větev je o {n} commitů pozadu za remotem"),
+                    ).format(name=repo.name, n=repo.state.behind)
+                    + _(
+                        " – nálezy jsou z lokálního stavu. Dohnat ho jde na obrazovce "
+                        "Synchronizace ({key})."
+                    ).format(key=self.key("screen_sync")),
+                    severity="warning",
+                    timeout=15,
                 )
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
@@ -647,6 +682,30 @@ class RepoDoctorApp(App[int]):
             self.notify(_("Není vybrané žádné repo."), severity="warning")
             return
         self.start_scan(self.selected_path)
+
+    def toggle_ignored(self, repo: RepoResult) -> None:
+        """Ignorovat repo / zrušit ignorování (#299): jen vzhled Dashboardu, uloží se do `[ui]`."""
+        ignored = list(self.config.ui.ignored_repos)
+        now_ignored = repo.path not in ignored
+        if now_ignored:
+            ignored.append(repo.path)
+        else:
+            ignored.remove(repo.path)
+        try:
+            config = self.store.set_value("ui", "ignored_repos", sorted(ignored) or None)
+        except ConfigError as err:
+            self.notify(str(err), severity="error")
+            return
+        self.config_changed(config)
+        key = self.key("ignore_repo")
+        self.notify(
+            _(
+                "{name} ignorováno – na Dashboardu šedě ve skupině IGNOROVANÁ, skenuje se dál. "
+                "{key} ignorování zruší."
+            ).format(name=repo.name, key=key)
+            if now_ignored
+            else _("{name} už není ignorováno.").format(name=repo.name)
+        )
 
     def action_cancel_scan(self) -> None:
         self.cancel_scan()

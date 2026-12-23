@@ -197,6 +197,12 @@ def sync(item: HostingRepo, timeout: float = 600.0) -> None:
     Git.clone(item.url, path, timeout=timeout, env=_ENV)
 
 
+def refresh(git: Git, timeout: float = 600.0) -> None:
+    """Kopii v mezipaměti srovná s hostingem: fetch a aktuální větev = její stav na hostingu."""
+    git.fetch(timeout=timeout)
+    _checkout_default(git, git.current_branch())
+
+
 def _checkout_default(git: Git, branch: str | None) -> None:
     if not branch or not git.check_branch_name(branch):
         return

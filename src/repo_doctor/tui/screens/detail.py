@@ -20,6 +20,7 @@ from repo_doctor import history
 from repo_doctor.allowstats import kind_label
 from repo_doctor.checkdocs import left_steps
 from repo_doctor.checkdocs import load as load_doc
+from repo_doctor.checks.secrets import merge_duplicates
 from repo_doctor.cleanup import human
 from repo_doctor.config import ALLOW_KINDS, AllowEntry, AllowKind, ConfigError
 from repo_doctor.czech import commits, files, more, places, plural
@@ -36,6 +37,7 @@ from repo_doctor.scoring import (
     deductions,
     gauge,
     guessed_high,
+    score,
     score_label,
 )
 from repo_doctor.tui.bindings import bindings
@@ -69,6 +71,7 @@ ACTION_GROUPS = (
     ("forge", "⚙", N_("NASTAVENÍ HOSTINGU"), "open_web", N_("otevře web")),
     ("review", "·", N_("K POSOUZENÍ"), "allowlist", N_("skryje")),
 )
+HIDDEN_KEY = "hidden"  # skupina nálezů skrytých allowlistem (#301), vždy poslední a sbalená
 DETAIL_MIN_HEIGHT = 40  # od této výšky terminálu jsou pod hlavičkou i řádky KÓD, HISTORIE…
 
 
@@ -108,6 +111,7 @@ def label_width(*extra: str) -> int:
         _("ukázka"),
         _("token"),
         _("oprava"),
+        _("skryto"),
         *extra,
     )
     return max(8, *(len(label) + 1 for label in labels))
@@ -492,9 +496,11 @@ def detail_items(repo: RepoResult, app: RepoDoctorApp) -> list[tuple[str, list[T
     return result
 
 
-def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
+def diagnosis(
+    finding: Finding | None, app: RepoDoctorApp, *, hidden_reason: str | None = None
+) -> Text:
     """Diagnóza (#216): nález, místo a oprava; proč to vadí, co udělá léčba, co zbývá na tobě
-    a akce k vybranému nálezu."""
+    a akce k vybranému nálezu. `hidden_reason` = nález je skrytý allowlistem (#301)."""
     p = app.palette
     muted = Style(color=p.muted)
     head = Style(color=p.accent, bold=True)
@@ -518,6 +524,14 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
         t.append("\n")
 
     doc = load_doc(finding.check_id)
+    if hidden_reason is not None:
+        row(
+            _("skryto"),
+            Text(
+                _("{reason} · do skóre se nepočítá").format(reason=hidden_reason),
+                style=Style(color=p.muted),
+            ),
+        )
     row(_("nález"), finding.message)
     row(_("jistota"), confidence_text(finding, p))
     where = finding.location.render()
@@ -572,7 +586,7 @@ def diagnosis(finding: Finding | None, app: RepoDoctorApp) -> Text:
     if doc and doc.note:
         t.append("\n" + doc.note + "\n", style=Style(color=p.med))
     t.append("\n")
-    t.append_text(finding_actions(finding, app))
+    t.append_text(finding_actions(finding, app, hidden=hidden_reason is not None))
     return t
 
 
@@ -597,19 +611,22 @@ def confidence_text(finding: Finding, p: Palette) -> Text:
     return t
 
 
-def finding_actions(finding: Finding, app: RepoDoctorApp) -> Text:
-    """Akce k vybranému nálezu přímo pod diagnózou (#216)."""
+def finding_actions(finding: Finding, app: RepoDoctorApp, *, hidden: bool = False) -> Text:
+    """Akce k vybranému nálezu přímo pod diagnózou (#216); u skrytého nálezu vrácení (#301)."""
     p = app.palette
     actions: list[tuple[str, str]] = []
-    if finding.fixable:
+    if hidden:
+        actions.append(("allowlist", _("vrátit mezi nálezy")))
+    elif finding.fixable:
         actions.append(("open_fix", _("opravit léčbou")))
     if finding.location.path:
         name = finding.location.path.rsplit("/", 1)[-1]
         actions.append(("open_editor", _("otevřít {file}").format(file=name)))
     elif finding.category is Category.FORGE:
         actions.append(("open_web", _("otevřít na webu")))
-    actions.append(("allowlist", _("skrýt (allowlist)")))
-    if finding.check_id in SECRET_CHECKS:
+    if not hidden:
+        actions.append(("allowlist", _("skrýt (allowlist)")))
+    if finding.check_id in SECRET_CHECKS and not hidden:
         actions.append(("verify_token", _("ověřit, jestli platí")))
     if finding.location.path:
         actions.append(("copy_path", _("kopírovat cestu")))
@@ -687,6 +704,7 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         keep = self.current.fingerprint(repo.name) if self.current else None
         keep_group = self.current_group.key if self.current_group else None
         collapsed = {n.data for n in tree.root.children if not n.is_expanded and n.children}
+        expanded = {n.data for n in tree.root.children if n.is_expanded}
         opened = {  # rozbalené skupiny stejných nálezů (#255) zůstanou rozbalené
             c.data.key
             for n in tree.root.children
@@ -707,7 +725,9 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         )
         desc_w = inner - id_w - mark_w + 1 - (2 if self.by_action else 4)  # „ ✓“
 
-        def leaf_text(f: Finding | FindingGroup, head: str, desc: str, width: int) -> Text:
+        def leaf_text(
+            f: Finding | FindingGroup, head: str, desc: str, width: int, *, dim: bool = False
+        ) -> Text:
             mark = f.severity.symbol + ("?" if f.band_severity is not f.severity else "")
             leaf = Text(f"{mark:<{mark_w}} ", style=Style(color=p.severity(f.severity)))
             leaf.append(head, style=Style(color=p.text))
@@ -716,14 +736,36 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
                 text.truncate(width, overflow="ellipsis")
                 leaf.append_text(text)
             fixable = f.all_fixable if isinstance(f, FindingGroup) else f.fixable
-            if not self.by_action and fixable:
+            if not self.by_action and fixable and not dim:
                 leaf.append(" ✓", style=Style(color=p.ok))
+            if dim:  # skrytý nález (#301): celý šedě
+                leaf.stylize(Style(color=p.dim))
             return leaf
 
         for key, mark, title, items, hint in self._groups(repo):
             label = Text(f"{mark} {_(title)} · {len(items)}", style=Style(color=p.text, bold=True))
             if hint:
                 label.append(f"   {hint}", style=Style(color=p.muted))
+            if key == HIDDEN_KEY:
+                # skryté nálezy (#301): sbalené, dokud je uživatel nerozbalí
+                label.stylize(Style(color=p.muted))
+                node = tree.root.add(label, data=key, expand=key in expanded)
+                for f in items:
+                    n = node.add_leaf(
+                        leaf_text(f, id_cell(f.check_id, id_w), short_desc(f), desc_w, dim=True),
+                        data=f,
+                    )
+                    # právě skrytý nález skupinu nerozbalí; kurzor jde na další nález
+                    if node.is_expanded and keep is not None and f.fingerprint(repo.name) == keep:
+                        kept = n
+                if not items:  # uložený sken ze starší verze skryté nálezy nemá
+                    node.add_leaf(
+                        Text(
+                            _("zobrazí se po skenu repa ({key})").format(key=app.key("scan_repo")),
+                            style=Style(color=p.muted),
+                        )
+                    )
+                continue
             node = tree.root.add(label, data=key, expand=bool(items) and key not in collapsed)
             for item in group(items):
                 if isinstance(item, FindingGroup):
@@ -760,7 +802,10 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             _("{key} seskupit jinak\n").format(key=app.key("group_cycle")),
             style=Style(color=p.muted),
         )
-        hint_text.append(_("a allowlist · skryje nález"), style=Style(color=p.muted))
+        hint_text.append(
+            _("{key} skryje / vrátí nález").format(key=app.key("allowlist")),
+            style=Style(color=p.muted),
+        )
         self.query_one("#findings-hint", Static).update(hint_text)
         target = kept or first
         if target is not None:
@@ -778,6 +823,10 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             self._select(None)
         self._show()
 
+    def _hidden_reason(self) -> str | None:
+        entry = self._hidden_entry(self.current)
+        return entry.reason if entry is not None else None
+
     def _select(self, data: object) -> None:
         """Vybraný nález, nebo skupina stejných nálezů (#255) – pak `current` není žádný."""
         self.current = data if isinstance(data, Finding) else None
@@ -790,8 +839,9 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         def order(items: list[Finding]) -> list[Finding]:
             return sorted(items, key=lambda f: (-f.severity.rank, f.check_id))
 
+        out: list[tuple[str, str, str, list[Finding], str]]
         if not self.by_action:
-            return [
+            out = [
                 (
                     cat.value,
                     "",
@@ -801,14 +851,30 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
                 )
                 for cat in CATEGORY_ORDER
             ]
-        out = []
-        for key, mark, title, action, desc in ACTION_GROUPS:
-            items = order([f for f in repo.findings if action_group(f) == key])
-            if not items:
-                continue
-            hint = app.key(action) + (f" {_(desc)}" if desc else "")
-            out.append((key, mark, title, items, hint))
+        else:
+            out = []
+            for key, mark, title, action, desc in ACTION_GROUPS:
+                items = order([f for f in repo.findings if action_group(f) == key])
+                if not items:
+                    continue
+                hint = app.key(action) + (f" {_(desc)}" if desc else "")
+                out.append((key, mark, title, items, hint))
+        if repo.hidden or repo.allowlisted:
+            # skryté allowlistem (#301): vždy poslední, `a` nález vrátí
+            hint = _("{key} vrátí").format(key=app.key("allowlist"))
+            out.append((HIDDEN_KEY, "⊘", N_("SKRYTÉ (ALLOWLIST)"), order(repo.hidden), hint))
         return out
+
+    def _hidden_entry(self, finding: Finding | None) -> AllowEntry | None:
+        """Záznam allowlistu, který vybraný nález skrývá (#301); None = nález není skrytý."""
+        repo = self.repo
+        if repo is None or finding is None:
+            return None
+        fp = finding.fingerprint(repo.name)
+        if not any(h.fingerprint(repo.name) == fp for h in repo.hidden):
+            return None
+        entry = next((a for a in self.rd.config.allowlist if a.hash == fp), None)
+        return entry or AllowEntry(hash=fp, reason="?")
 
     def _keys(self) -> list[str | tuple[str, str]]:
         """Patička (#216): počet oprav u léčby a soubor právě vybraného nálezu."""
@@ -825,10 +891,13 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         if path:
             keys.append(("open_editor", _("otevřít {file}").format(file=path.rsplit("/", 1)[-1])))
         keys += [
-            ("allowlist", _("skrýt nález")),
+            (
+                "allowlist",
+                _("vrátit nález") if self._hidden_entry(self.current) else _("skrýt nález"),
+            ),
             *([] if hosting_only else [("publish_open", _("odeslání oprav"))]),
             ("group_cycle", _("seskupit jinak")),
-            "scan_repo",
+            ("scan_repo", _("sken repa")),
             "open_web",
             "copy_path",
         ]
@@ -867,7 +936,9 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         g = self.current_group
         shown = self.current or (g.first if g else None)
         self.query_one("#diag", Static).update(
-            group_diagnosis(g, self.rd) if g else diagnosis(self.current, self.rd)
+            group_diagnosis(g, self.rd)
+            if g
+            else diagnosis(self.current, self.rd, hidden_reason=self._hidden_reason())
         )
         self.query_one("#diagnosis").border_title = (
             _(" DIAGNÓZA · {id} ").format(id=shown.check_id) if shown else _(" DIAGNÓZA ")
@@ -905,6 +976,9 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             self.notify(_("Vyber nález."), severity="warning")
             return
         fp = finding.fingerprint(repo.name)
+        if self._hidden_entry(finding) is not None:
+            self._unhide(repo, finding, fp)
+            return
 
         def save(reason: str | None, kind: AllowKind | None = None) -> None:
             if not reason:
@@ -918,8 +992,11 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             except ConfigError as err:
                 self.notify(str(err), severity="error")
                 return
+            repo.hidden += [f for f in repo.findings if f.fingerprint(repo.name) == fp]
             repo.findings = [f for f in repo.findings if f.fingerprint(repo.name) != fp]
             repo.allowlisted += 1
+            if repo.score is not None:
+                repo.score = score(repo.findings)
             # MCP server (jiný proces) čte poslední sken z disku, ať vidí i tuhle výjimku
             if not self.rd.roots_override:  # jednorázové složky: poslední sken se nemění
                 with contextlib.suppress(OSError):
@@ -944,6 +1021,35 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
                 )
 
         self.app.push_screen(AllowReasonDialog(finding.check_id), chosen)
+
+    def _unhide(self, repo: RepoResult, finding: Finding, fp: str) -> None:
+        """Vrátí skrytý nález mezi nálezy (#301): odebere záznam z allowlistu."""
+        try:
+            config = self.rd.store.remove_allow(fp)
+        except ConfigError as err:
+            self.notify(str(err), severity="error")
+            return
+        back = [f for f in repo.hidden if f.fingerprint(repo.name) == fp]
+        repo.hidden = [f for f in repo.hidden if f.fingerprint(repo.name) != fp]
+        repo.findings = merge_duplicates([*repo.findings, *back])
+        repo.allowlisted = max(0, repo.allowlisted - len(back))
+        if repo.score is not None:
+            repo.score = score(repo.findings)
+        if not self.rd.roots_override:
+            with contextlib.suppress(OSError):
+                history.save_last_scan(self.rd.result)
+        self.rd.config_changed(config)
+        self.notify(
+            _("{check_id} vrácen mezi nálezy (odebrán z allowlistu).").format(
+                check_id=finding.check_id
+            )
+        )
+        self.render_all()
+
+    def action_ignore_repo(self) -> None:
+        repo = self.repo
+        if repo is not None:
+            self.rd.toggle_ignored(repo)
 
     def action_verify_token(self) -> None:
         from repo_doctor.tui.screens import liveness  # jen na výslovnou akci (#258)

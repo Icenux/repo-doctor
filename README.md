@@ -319,7 +319,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `8` | tools |
 | `/` | search repo |
 | `R` | scan all repos |
-| `r` | scan selected repo |
+| `r` | scan selected repo (fetches news from the remote and the hosting) |
 | `F` | scan all + git fetch (news from remotes) |
 | `x` | cancel running scan |
 | `O` | offline mode (no network checks) |
@@ -354,6 +354,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `alt+4` | category filter (cycles) |
 | `P` | problem repos only |
 | `alt+g` | group: triage / folder / hosting / remote; on the repo card by action / category |
+| `i` | ignore repo: greyed out in the IGNORED group (display only, still scanned) |
 | `N` | notifications: mark all as read |
 | `v` | preview below the list: hide / show |
 | `p` | publishing fixes: push, PR, merge and CI state |
@@ -363,7 +364,8 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | Key | Action |
 |---|---|
 | `f` | treatment (fixes) |
-| `a` | hide finding (allowlist) |
+| `i` | ignore repo: greyed out in the IGNORED group (display only, still scanned) |
+| `a` | hide finding (allowlist), restore a hidden one |
 | `o` | open in editor |
 | `w` | open on the web |
 | `y` | copy path |
@@ -647,6 +649,7 @@ scan_on_start = false     # true = scan right after the TUI starts
 language = "auto"         # auto (by LANG) | cs | en; one-off --lang or REPO_DOCTOR_LANG
 editor = "nvim"            # the o key on the repo card; unset: $VISUAL / $EDITOR / vi
 show_preview = true       # preview below the Dashboard list; the v key toggles it and saves it here
+ignored_repos = []        # repos the i key ignored: greyed out in the IGNORED group, still scanned (unlike ignore_repos)
 ```
 
 A `.repo-doctor.toml` in the repository root overrides `checks`, `limits`, `allowlist`,
