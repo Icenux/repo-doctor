@@ -137,14 +137,20 @@ def build_groups(
     groups: dict[str, Group] = {}
     if state.group_by == "triage":
         for b in Band:
-            note = _("cizí vlastník – viz nález") if b is Band.UNCHECKED else ""
-            groups[b.value] = Group(b.value, b.label, [], note, b)
+            groups[b.value] = Group(b.value, b.label, [], "", b)
             if b is Band.NONE:
                 groups[IGNORED_KEY] = Group(
                     IGNORED_KEY, _("IGNOROVANÁ"), [], _("jen vzhled, skenují se dál"), ignored=True
                 )
         for r in repos:
             groups[IGNORED_KEY if r.path in ignored else band(r).value].repos.append(r)
+        unchecked = groups[Band.UNCHECKED.value]
+        if unchecked.repos:
+            unchecked.note = (
+                _("cizí vlastník – viz nález")
+                if all(r.untrusted_owner for r in unchecked.repos)
+                else _("důvod je na kartě repa")
+            )
         return [g for g in groups.values() if g.repos]
     for r in repos:
         if state.group_by == "remote":

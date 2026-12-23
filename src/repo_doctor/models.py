@@ -227,6 +227,9 @@ class RepoResult(BaseModel):
     untrusted_owner: bool = False  # git odmítl repo kvůli safe.directory
     # repo jen na hostingu: `path` je kopie v mezipaměti, léčba ani jiné zápisy se nenabízejí
     hosting_only: bool = False
+    # kopii repa z hostingu nešlo před skenem aktualizovat: repo se nekontrolovalo (skóre None),
+    # aby výsledek nebyl ze starého commitu; text = proč
+    stale_copy: str | None = None
     duration_ms: int = 0
 
     def counts(self) -> dict[Severity, int]:

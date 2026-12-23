@@ -75,6 +75,8 @@ def remote_parts(state: RepoState) -> list[str]:
 def git_state(repo: RepoResult) -> str:
     if repo.untrusted_owner:
         return "safe.dir ✗"
+    if repo.stale_copy is not None:
+        return _("kopie ✗")
     if repo.hosting_only:
         return _("jen na hostingu")
     parts = []

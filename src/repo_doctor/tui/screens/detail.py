@@ -198,6 +198,16 @@ def card_header(repo: RepoResult, app: RepoDoctorApp, width: int) -> Text:
             style=text,
         )
         return t
+    if repo.stale_copy is not None:
+        t.append(_("    nelze zkontrolovat"), style=Style(color=p.med, bold=True))
+        t.append(
+            _(
+                "\n{reason}. Starý commit se nekontroluje – výsledek by neodpovídal stavu na "
+                "hostingu. Sken repa ({key}) to zkusí znovu."
+            ).format(reason=repo.stale_copy, key=app.key("scan_repo")),
+            style=text,
+        )
+        return t
     parts = [(sev, "", n, lost) for sev, (n, lost) in breakdown(repo.findings).items() if n]
     guesses, guess_lost = guessed_high(repo.findings)
     if guesses:  # HIGH odhady (#252) hned za jistými HIGH
