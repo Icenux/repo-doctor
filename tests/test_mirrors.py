@@ -250,3 +250,66 @@ async def test_tui_shows_hosting_issues(tmp_path: Path) -> None:
         text = screen_text(app)
         assert "1 problem during the scan" in text
         assert "Problems from the last scan" in text and "has no access" in text
+
+
+@respx.mock
+async def test_rewritten_history_on_hosting_drops_old_tags_and_branches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allow_file: None
+) -> None:
+    """After a force push the copy matches the hosting: deleted tags and branches and the
+    old version of a moved tag are gone, so the old commits are no longer scanned."""
+    monkeypatch.setattr("repo_doctor.checks.secrets.gitleaks_available", lambda: False)
+    cfg, _, project = setup(tmp_path, monkeypatch)
+    seed = RepoBuilder(tmp_path / "project-seed")
+    seed.git("tag", "old", "HEAD~1")  # the commit with the secret
+    seed.git("tag", "-a", "-m", "release", "moved", "HEAD~1")
+    seed.git("branch", "wip", "HEAD~1")
+    seed.git("push", "-q", "origin", "old", "moved", "wip")
+    leaked = seed.git("rev-parse", "HEAD~1").strip()
+    result, _ = await scan(cfg)
+    hosted = next(r for r in result.repos if r.name == "project")
+    assert "secrets-history" in {f.check_id for f in hosted.findings}
+
+    # the history is rewritten on the hosting: a new root without the secret
+    seed.git("checkout", "-q", "--orphan", "clean")
+    seed.git("rm", "-rq", "--cached", ".")
+    seed.write("README.md", "# clean\n").commit("clean start")
+    seed.git("tag", "-f", "-a", "-m", "release", "moved")
+    seed.git("push", "-q", "--force", "origin", "clean:main", "+moved")
+    seed.git("push", "-q", "origin", "--delete", "old", "wip")
+
+    result, _ = await scan(cfg)
+    hosted = next(r for r in result.repos if r.name == "project")
+    assert "secrets-history" not in {f.check_id for f in hosted.findings}
+    copy = Git(mirrors.mirror_path("githost", "someone/project"))
+    refs = set(copy.run("for-each-ref", "--format=%(refname)").split())
+    assert refs == {"refs/heads/main", "refs/remotes/origin/main", "refs/tags/moved"} | (
+        {"refs/remotes/origin/HEAD"} & refs
+    )
+    hosting = git(tmp_path, "--git-dir", str(project), "rev-parse", "moved^{commit}").strip()
+    assert copy.run("rev-parse", "moved^{commit}").strip() == hosting
+    # the old commits are gone from the copy, not only unreachable
+    assert not copy.ok("cat-file", "-e", leaked)
+    assert not copy.run("reflog", "--all", check=False).strip()
+
+
+@respx.mock
+async def test_ordinary_fetch_keeps_objects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allow_file: None
+) -> None:
+    """New commits on top of the old ones are not a rewrite: no gc on every scan."""
+    cfg, _, _ = setup(tmp_path, monkeypatch)
+    await scan(cfg)
+    called: list[tuple[str, ...]] = []
+    orig = Git.run
+
+    def spy(self: Git, *args: str, **kw: Any) -> str:
+        called.append(args)
+        return orig(self, *args, **kw)
+
+    monkeypatch.setattr(Git, "run", spy)
+    seed = RepoBuilder(tmp_path / "project-seed")
+    seed.write("NEW.md", "x").commit("news")
+    seed.git("push", "-q", "origin", "HEAD:main")
+    await scan(cfg)
+    assert not [a for a in called if a[:1] == ("gc",)]

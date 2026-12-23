@@ -1250,6 +1250,31 @@ class Git:
             env=env or None,
         )
 
+    def fetch_exact(self, remote: str = "origin", timeout: float = 120.0) -> None:
+        """Make branches and tags of `remote` match it exactly (only for repo-doctor's own copies).
+
+        Branches and tags deleted there are removed, rewritten branches and moved tags are
+        overwritten – after a history rewrite on the hosting no old commit stays reachable."""
+        if remote.startswith("-") or remote not in self.remotes():
+            raise GitError(["fetch"], 1, f"no remote {remote}")
+        opts, env = network_options(self.fetch_urls())
+        self.run(
+            *opts,
+            "fetch",
+            "--quiet",
+            "--no-write-fetch-head",
+            "--prune",
+            "--no-tags",  # tags come only from the explicit refspec below (pruned with it)
+            "--no-recurse-submodules",
+            UPLOAD_PACK,
+            "--",
+            remote,
+            f"+refs/heads/*:refs/remotes/{remote}/*",
+            "+refs/tags/*:refs/tags/*",
+            timeout=timeout,
+            env=env or None,
+        )
+
     @staticmethod
     def _run_detached(
         args: list[str],
