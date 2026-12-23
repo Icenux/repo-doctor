@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from repo_doctor.scanner import ScanEvent, Scanner, ScanOptions
 from repo_doctor.scoring import Band
 from repo_doctor.tui.screens.dashboard import DashboardScreen
 from repo_doctor.tui.screens.detail import HIDDEN_KEY, DetailScreen
+from repo_doctor.tui.screens.dialogs import ConfirmDialog
 from repo_doctor.tui.triage_model import IGNORED_KEY, TriageState, build_groups
 from tests.factory import RepoBuilder, git
 from tests.sample import NOW, F, repo, sample_result
@@ -95,7 +97,7 @@ async def test_repo_scan_fetches_and_wants_fresh_hosting_data(tmp_path: Path) ->
     assert not full.fetch and not full.fresh
 
 
-async def test_repo_scan_offline_says_so(tmp_path: Path) -> None:
+async def test_repo_scan_offline_still_downloads_current_version(tmp_path: Path) -> None:
     seen: list[ScanOptions] = []
     result = sample_result()
 
@@ -110,27 +112,79 @@ async def test_repo_scan_offline_says_so(tmp_path: Path) -> None:
         await pilot.press("r")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        assert seen[0].offline and not seen[0].fresh
-        assert any("offline" in str(n.message if hasattr(n, "message") else n) for n in notes(app))
+        opt = seen[0]
+        assert opt.offline and opt.fetch and opt.git_online and not opt.fresh
+        assert any("aktuální verze stažena" in _text(n) for n in notes(app))
 
 
-async def test_repo_scan_behind_remote_points_to_sync(tmp_path: Path) -> None:
-    result = sample_result()
-    behind = result.repos[0].model_copy(deep=True)
-    behind.state.behind = 3
+def _text(n: Any) -> str:
+    return str(getattr(n, "message", getattr(n, "text", n)))
+
+
+def _behind_clone(tmp_path: Path) -> tuple[RepoBuilder, Path]:
+    origin = RepoBuilder.create(tmp_path / "origin")
+    origin.write("a.txt", "1\n").commit()
+    clone = tmp_path / "projekty" / "klon"
+    clone.parent.mkdir()
+    git(tmp_path, "clone", "-q", str(origin.path), str(clone))
+    origin.write("LICENSE", "MIT\n").commit()
+    _allow_protocols("file")
+    git(clone, "fetch", "-q")
+    return origin, clone
+
+
+async def test_repo_scan_behind_offers_catch_up_and_rescans(tmp_path: Path) -> None:
+    _, clone = _behind_clone(tmp_path)
+    behind = repo("klon", "projekty", [F("license-missing", "chybí LICENSE")])
+    behind.path = str(clone)
+    behind.state.behind = 1
+    scans: list[ScanOptions] = []
 
     def factory(config: Config, options: ScanOptions, on_event: Any) -> FakeScanner:
-        return FakeScanner([behind], on_event, delay=0)
+        scans.append(options)
+        fresh = behind.model_copy(deep=True)
+        if len(scans) > 1:  # po dohnání: aktuální verze, LICENSE už je
+            fresh.findings, fresh.state.behind = [], 0
+        return FakeScanner([fresh], on_event, delay=0)
 
-    app = make_app(tmp_path, result=result, scanner_factory=factory)
+    app = make_app(tmp_path, result=ScanResult(repos=[behind]), scanner_factory=factory)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause()
         app.selected_path = behind.path
         await pilot.press("r")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        texts = [str(getattr(n, "message", getattr(n, "text", n))) for n in notes(app)]
-        assert any("3 commity pozadu" in t and "Synchronizace" in t for t in texts), texts
+        assert isinstance(app.screen, ConfirmDialog)
+        assert "1 commit pozadu" in screen_text(app)
+        await pilot.press("l", "enter")  # výchozí je Zrušit, potvrdit
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+    assert (clone / "LICENSE").read_text() == "MIT\n"  # pracovní strom dohnán
+    assert len(scans) == 2 and app.repo(behind.path).findings == []  # type: ignore[union-attr]
+
+
+async def test_repo_scan_behind_cancel_keeps_tree(tmp_path: Path) -> None:
+    _, clone = _behind_clone(tmp_path)
+    behind = repo("klon", "projekty", [])
+    behind.path = str(clone)
+    behind.state.behind = 1
+
+    def factory(config: Config, options: ScanOptions, on_event: Any) -> FakeScanner:
+        return FakeScanner([behind.model_copy(deep=True)], on_event, delay=0)
+
+    app = make_app(tmp_path, result=ScanResult(repos=[behind]), scanner_factory=factory)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause()
+        app.selected_path = behind.path
+        await pilot.press("r")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.press("enter")  # Zrušit
+        await pilot.pause()
+        assert any("nedoháněno" in _text(n) for n in notes(app))
+    assert not (clone / "LICENSE").exists()
 
 
 @respx.mock
@@ -239,3 +293,79 @@ async def test_card_old_scan_without_hidden_findings_asks_for_rescan(tmp_path: P
         node.expand()
         await pilot.pause()
         assert "po skenu repa (r)" in screen_text(app)
+
+
+# ----------------------------------------------------------------------------- kopie z hostingu
+def _mirror(tmp_path: Path) -> tuple[RepoBuilder, Path]:
+    origin = RepoBuilder.create(tmp_path / "origin")
+    origin.write("README.md", "x\n").commit()
+    path = mirrors.mirror_path("github", "nekdo/proj")
+    path.parent.mkdir(parents=True)
+    git(tmp_path, "clone", "-q", str(origin.path), str(path))
+    origin.write("LICENSE", "MIT\n").commit()  # oprava mergnutá na hostingu
+    _allow_protocols("file")
+    return origin, path.resolve()
+
+
+async def _scan_copy(path: Path, **kw: Any) -> Any:
+    from repo_doctor.discovery import DiscoveredRepo
+
+    cfg = Config()
+    opts = ScanOptions(now=NOW, only=["license-missing"], fetch=True, **kw)
+    target = [DiscoveredRepo(path=path, root="github:", display=str(path))]
+    return (await Scanner(cfg, opts, ssh_config=SshConfig()).run([], target)).repos[0]
+
+
+async def test_hosting_copy_is_refreshed_before_check_even_offline(tmp_path: Path) -> None:
+    _, path = _mirror(tmp_path)
+    res = await _scan_copy(path, offline=True, git_online=True)
+    assert res.hosting_only and res.stale_copy is None
+    assert res.findings == [] and res.score == 100  # kontroluje se aktuální verze s LICENSE
+
+
+async def test_hosting_copy_that_cannot_be_refreshed_is_not_checked(tmp_path: Path) -> None:
+    origin, path = _mirror(tmp_path)
+    shutil.rmtree(origin.path)  # hosting nedostupný
+    res = await _scan_copy(path)
+    assert res.stale_copy and "aktualizovat" in res.stale_copy
+    assert res.score is None and res.findings == []  # starý commit se nevydává za aktuální
+
+
+# ----------------------------------------------------------------------------- config.toml
+def test_store_sees_external_edit_and_does_not_overwrite_it(tmp_path: Path) -> None:
+    from repo_doctor.config import ConfigStore
+
+    path = tmp_path / "config.toml"
+    path.write_text('[[roots]]\npath = "~/projekty"\n')
+    store = ConfigStore(path)
+    store.load()
+    assert store.reload_if_changed() is None
+    path.write_text('[[roots]]\npath = "~/jinde"\n')  # editor mimo aplikaci
+    assert store.changed_on_disk
+    store.set_value("ui", "show_preview", False)  # zápis z aplikace
+    text = path.read_text()
+    assert "~/jinde" in text and "show_preview = false" in text
+    assert store.reload_if_changed() is None
+
+
+async def test_app_reloads_config_changed_outside(tmp_path: Path) -> None:
+    app = make_app(tmp_path)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause()
+        cfg = tmp_path / "config.toml"
+        cfg.write_text(cfg.read_text() + "\n[ui]\nshow_preview = false\n")
+        app.reload_config_from_disk()
+        await pilot.pause()
+        assert app.config.ui.show_preview is False
+        assert any("načteno znovu" in _text(n) for n in notes(app))
+        cfg.write_text("[ui\n")  # rozbitý soubor
+        app.reload_config_from_disk()
+        app.reload_config_from_disk()
+        await pilot.pause()
+        assert app.config.ui.show_preview is False  # platí dosavadní
+        errors = [
+            n
+            for n in notes(app)
+            if "neplatný" in _text(n) or "neplatn" in str(getattr(n, "title", ""))
+        ]
+        assert len(errors) == 1

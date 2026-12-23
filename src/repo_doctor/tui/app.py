@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -9,6 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from rich.style import Style
+from rich.text import Text
 from textual import events
 from textual.app import App, SystemCommand
 from textual.binding import Binding
@@ -59,6 +62,7 @@ class StatusMessage:
 
 ScannerFactory = Callable[[Config, ScanOptions, Callable[[ScanEvent], None]], Scanner]
 TERMINAL_WORKER_STATES = {WorkerState.SUCCESS, WorkerState.ERROR, WorkerState.CANCELLED}
+CONFIG_WATCH_INTERVAL = 2.0  # s mezi kontrolami, jestli se config.toml nezměnil zvenku
 
 
 class RepoDoctorApp(App[int]):
@@ -114,6 +118,7 @@ class RepoDoctorApp(App[int]):
         configure_ssh(batch_mode=self.config.ssh_batch_mode)
         netpolicy.configure(self.config.allow_http_hosts)
         self.roots_override = roots_override
+        self._config_reload_error: str | None = None
         self.offline = offline
         self.auto_scan = auto_scan
         self.clock = clock or (lambda: datetime.now(UTC))
@@ -324,6 +329,8 @@ class RepoDoctorApp(App[int]):
             )
         from repo_doctor.tui.screens.dashboard import DashboardScreen
 
+        # config.toml upravený zvenku (editor, MCP server) se načte bez restartu
+        self.set_interval(CONFIG_WATCH_INTERVAL, self.reload_config_from_disk)
         self._dashboard = DashboardScreen()
         self.push_screen(self._dashboard)
         self.load_fix_branches()
@@ -435,7 +442,34 @@ class RepoDoctorApp(App[int]):
             net = NetServices.create(self.config, transport=self.forge_transport)
         return Scanner(self.config, options, on_event=self._on_scan_event, net=net)
 
+    def reload_config_from_disk(self) -> None:
+        """Načte config.toml znovu, když ho mezitím změnil někdo jiný než aplikace.
+
+        Neplatný soubor ohlásí jednou a dál platí dosavadní konfigurace."""
+        try:
+            config = self.store.reload_if_changed()
+        except ConfigError as err:
+            if str(err) != self._config_reload_error:
+                self._config_reload_error = str(err)
+                self.notify(
+                    str(err),
+                    title=_("config.toml je neplatný – platí dosavadní nastavení"),
+                    severity="error",
+                    timeout=20,
+                )
+            return
+        if config is None:
+            return
+        self._config_reload_error = None
+        keys_changed = config.keys != self.config.keys
+        self.config_changed(config)
+        self.notify(
+            _("config.toml se změnil – nastavení načteno znovu.")
+            + (_(" Změněné zkratky platí po restartu.") if keys_changed else "")
+        )
+
     def start_scan(self, repo_path: str | None = None, *, fetch: bool = False) -> None:
+        self.reload_config_from_disk()  # sken vždy s aktuální konfigurací
         if self.scanning:
             self.notify(
                 _("Sken už běží ({key} ho zruší).").format(key=self.key("cancel_scan")),
@@ -463,7 +497,11 @@ class RepoDoctorApp(App[int]):
         # repa je důkladný (#300): fetch, kopie z hostingu srovnaná s hostingem, API bez mezipaměti
         single = repo_path is not None
         options = ScanOptions(
-            offline=self.offline, now=None, fetch=fetch or single, fresh=single and not self.offline
+            offline=self.offline,
+            now=None,
+            fetch=fetch or single,
+            fresh=single and not self.offline,
+            git_online=single,  # aktuální verzi repa stáhne vždy, i v offline režimu
         )
         self.scanner = self._make_scanner(options)
         self.scan_done, self.scan_total, self.scan_current = 0, 0, ""
@@ -513,7 +551,7 @@ class RepoDoctorApp(App[int]):
         else:
             self.result.warnings = result.warnings or self.result.warnings
         if not full and not cancelled:
-            self._single_scan_notes(result)
+            await self._single_scan_notes(result)
         self.result.offline = self.offline
         self.scan_current = ""
         self._refresh_views()
@@ -554,33 +592,98 @@ class RepoDoctorApp(App[int]):
                     timeout=10,
                 )
 
-    def _single_scan_notes(self, result: ScanResult) -> None:
-        """Po skenu jednoho repa (#300): proč nálezy nemusí odpovídat stavu na hostingu."""
+    async def _single_scan_notes(self, result: ScanResult) -> None:
+        """Po skenu jednoho repa (#300): kontrolovat se má aktuální verze repa.
+
+        Kopii z hostingu sken stáhl sám (selže-li to, karta řekne proč). Lokální klon pozadu za
+        remotem nabídne dohnat fast-forwardem a pak ho zkontroluje znovu."""
         for repo in result.repos:
+            if repo.stale_copy is not None:
+                self.notify(
+                    _("{name}: aktuální verzi nejde stáhnout – {reason}.").format(
+                        name=repo.name, reason=repo.stale_copy
+                    ),
+                    severity="error",
+                    timeout=15,
+                )
+                continue
             if self.offline:
                 self.notify(
                     _(
-                        "{name}: sken proběhl offline – bez stažení novinek a dat z hostingu. "
-                        "{key} vypne offline režim."
+                        "{name}: aktuální verze stažena, síťové kontroly (zranitelnosti, "
+                        "hosting) jsou v offline režimu vypnuté – {key} ho vypne."
                     ).format(name=repo.name, key=self.key("toggle_offline")),
-                    severity="warning",
                     timeout=10,
                 )
-            elif repo.state.behind and not repo.hosting_only:
+            if repo.state.behind and not repo.hosting_only:
+                await self._offer_catch_up(repo)
+
+    async def _offer_catch_up(self, repo: RepoResult) -> None:
+        """Lokální větev je pozadu za remotem: nabídne dohnání a nový sken (výchozí Zrušit)."""
+        from repo_doctor import czech, sync
+        from repo_doctor.tui.screens.dialogs import ConfirmDialog
+
+        st = await asyncio.to_thread(sync.status, Path(repo.path))
+        behind = repo.state.behind or 0
+        lag = plural(
+            behind,
+            _("{name}: lokální větev je o {n} commit pozadu za remotem"),
+            _("{name}: lokální větev je o {n} commity pozadu za remotem"),
+            _("{name}: lokální větev je o {n} commitů pozadu za remotem"),
+        ).format(name=repo.name, n=behind)
+        if not st.can_fast_forward:
+            self.notify(
+                lag
+                + _(" a sama dohnat nejde ({reason}). Nálezy jsou z lokálního stavu.").format(
+                    reason=st.reason or st.state
+                ),
+                severity="warning",
+                timeout=15,
+            )
+            return
+        p = self.palette
+        body = Text(lag + ".\n\n", style=Style(color=p.text))
+        body.append(
+            _("Dohnat {branch} ← {upstream} ({files}) a zkontrolovat aktuální verzi?\n").format(
+                branch=st.branch, upstream=st.upstream, files=czech.files(len(st.files))
+            ),
+            style=Style(color=p.text),
+        )
+        if st.kept:
+            body.append(f"{sync.kept_note(st.kept)}\n", style=Style(color=p.med))
+        body.append(
+            _(
+                "\nJen fast-forward (git merge --ff-only): žádný merge commit, rebase, reset "
+                "ani push. Hooky se nespouští.\n"
+            ),
+            style=Style(color=p.muted),
+        )
+
+        def done(ok: bool | None) -> None:
+            if ok:
+                self.run_worker(self._catch_up(repo.path), group="sync-apply", exclusive=True)
+            else:
                 self.notify(
-                    plural(
-                        repo.state.behind,
-                        _("{name}: lokální větev je o {n} commit pozadu za remotem"),
-                        _("{name}: lokální větev je o {n} commity pozadu za remotem"),
-                        _("{name}: lokální větev je o {n} commitů pozadu za remotem"),
-                    ).format(name=repo.name, n=repo.state.behind)
-                    + _(
-                        " – nálezy jsou z lokálního stavu. Dohnat ho jde na obrazovce "
-                        "Synchronizace ({key})."
-                    ).format(key=self.key("screen_sync")),
+                    _("{name}: nedoháněno – nálezy jsou z lokálního stavu.").format(name=repo.name),
                     severity="warning",
-                    timeout=15,
                 )
+
+        self.push_screen(
+            ConfirmDialog(_("Dohnat a skenovat"), body, confirm_label=_("Dohnat")), done
+        )
+
+    async def _catch_up(self, path: str) -> None:
+        from repo_doctor import sync
+
+        result = await asyncio.to_thread(sync.fast_forward, [Path(path)])
+        if result.skipped:
+            self.notify(
+                _("Dohnat nešlo: {reason}").format(reason=result.skipped[0][1]), severity="error"
+            )
+            return
+        for _path, files in result.restored:
+            self.notify(sync.restored_note(files), severity="warning")
+        self.start_scan(path)
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         # `_scan` překresluje ještě za běhu workeru (`scanning` je tehdy True) – po jeho skutečném

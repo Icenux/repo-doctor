@@ -87,7 +87,12 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("screen_tools", "8", "global", _("nástroje"), "open_screen('tools')", show=False),
     _a("search", "slash", "global", _("hledat repo"), label="/"),
     _a("scan_all", "R", "global", _("skenovat všechna repa")),
-    _a("scan_repo", "r", "global", _("skenovat vybrané repo (stáhne novinky z remote a hostingu)")),
+    _a(
+        "scan_repo",
+        "r",
+        "global",
+        _("skenovat aktuální verzi vybraného repa (stáhne ji, pozadu nabídne dohnat)"),
+    ),
     _a("scan_fetch", "F", "global", _("skenovat vše + git fetch (novinky z remote)"), show=False),
     _a("cancel_scan", "x", "global", _("zrušit běžící sken"), show=False),
     _a("toggle_offline", "O", "global", _("offline režim (bez síťových kontrol)"), show=False),

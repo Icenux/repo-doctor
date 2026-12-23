@@ -445,24 +445,51 @@ class ConfigStore:
         self.path = path or paths.config_file()
         self.doc: TOMLDocument = tomlkit.document()
         self.config = Config()
+        # podoba souboru při posledním načtení / zápisu: změnu zvenku (editor, MCP server)
+        # aplikace pozná, načte ji a při zápisu ji nepřepíše starou kopií z paměti
+        self._stamp: tuple[int, int, int] | None = None
+
+    def _disk_stamp(self) -> tuple[int, int, int] | None:
+        try:
+            st = self.path.stat()
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+    @property
+    def changed_on_disk(self) -> bool:
+        """Soubor se od posledního načtení nebo zápisu změnil (nebo vznikl či zmizel)."""
+        return self._disk_stamp() != self._stamp
+
+    def reload_if_changed(self) -> Config | None:
+        """Načte soubor znovu, pokud ho mezitím změnil někdo jiný; jinak None.
+
+        Neplatný soubor vyhodí ConfigError a dosavadní konfigurace v paměti zůstane."""
+        if not self.changed_on_disk:
+            return None
+        return self.load()
 
     @property
     def exists(self) -> bool:
         return self.path.is_file()
 
     def load(self) -> Config:
+        stamp = self._disk_stamp()
         if not self.exists:
             self.doc = tomlkit.parse(_(DEFAULT_HEADER))
             self.config = Config()
+            self._stamp = stamp
             return self.config
         try:
             text = self.path.read_text("utf-8")
-            self.doc = tomlkit.parse(text)
+            doc = tomlkit.parse(text)
         except (OSError, tomlkit.exceptions.TOMLKitError) as err:
             raise ConfigError(
                 _("Nelze načíst {path}: {err}").format(path=self.path, err=err)
             ) from err
-        self.config = parse_config(self.doc.unwrap(), str(self.path))
+        self.config = parse_config(doc.unwrap(), str(self.path))
+        self.doc = doc
+        self._stamp = stamp
         return self.config
 
     # -- zápis -------------------------------------------------------------
@@ -481,6 +508,7 @@ class ConfigStore:
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+        self._stamp = self._disk_stamp()
         self.config = config
         return config
 
@@ -501,6 +529,9 @@ class ConfigStore:
         return item
 
     def _transaction(self, mutate: Any) -> Config:
+        if self.changed_on_disk:
+            # soubor mezitím upravil někdo jiný: měnit se bude jeho verze, ne stará kopie
+            self.load()
         backup = tomlkit.dumps(self.doc)
         try:
             mutate()

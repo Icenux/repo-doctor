@@ -319,7 +319,7 @@ An invalid or conflicting mapping is reported at startup with a clear error
 | `8` | tools |
 | `/` | search repo |
 | `R` | scan all repos |
-| `r` | scan selected repo (fetches news from the remote and the hosting) |
+| `r` | scan the current version of the selected repo (downloads it, offers to catch up when behind) |
 | `F` | scan all + git fetch (news from remotes) |
 | `x` | cancel running scan |
 | `O` | offline mode (no network checks) |

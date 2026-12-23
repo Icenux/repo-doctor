@@ -88,6 +88,9 @@ class ScanOptions:
     hosting_repos: bool = True
     # čerstvá data (#300): odpovědi API hostingů se neberou z mezipaměti (sken jednoho repa)
     fresh: bool = False
+    # git smí stáhnout aktuální verzi repa (fetch, kopie z hostingu) i v offline režimu;
+    # offline pak vypíná jen síťové kontroly (OSV, API hostingů). Sken jednoho repa v TUI (#300)
+    git_online: bool = False
 
 
 @dataclass
@@ -165,6 +168,8 @@ class Scanner:
         self._cancelled = False
         # hosting → důvod → repa; na konci skenu z toho vznikne `ScanResult.hosting_issues`
         self._issues: dict[str, dict[str, list[str]]] = {}
+        # kopie rep z hostingu aktualizované v tomto skenu (jen ty se kontrolují)
+        self._fresh_mirrors: set[Path] = set()
         self._tasks: list[asyncio.Task[RepoResult | None]] = []
 
     # ------------------------------------------------------------------ API
@@ -310,6 +315,7 @@ class Scanner:
                         item.repo.full_name,
                     )
                     return
+                self._fresh_mirrors.add(item.path.resolve())
                 ready.append(item.discovered())
 
         await asyncio.gather(*(one(item) for item in plan.repos))
@@ -374,6 +380,38 @@ class Scanner:
             res.findings = [UnsafeOwnership().for_path(str(repo.path))]
         return res
 
+    @property
+    def _git_allowed(self) -> bool:
+        return not self.options.offline or self.options.git_online
+
+    @staticmethod
+    def _fetch_error(res: RepoResult, err: GitError, origin: str | None) -> None:
+        hint = explain_ssh_error(err.stderr, origin)
+        res.errors["fetch"] = hint or err.stderr[:200]
+        if hint:
+            res.errors["fetch_detail"] = err.stderr[:300]
+
+    def _refresh_copy(
+        self, git: Git, repo: DiscoveredRepo, res: RepoResult, origin: str | None
+    ) -> None:
+        """Kopie repa z hostingu se kontroluje jen aktuální (#300): v tomto skenu už stažená,
+        nebo ji teď srovná s hostingem. Jinak `stale_copy` a repo se nekontroluje."""
+        path = repo.path.resolve()
+        if path in self._fresh_mirrors:
+            return
+        if not self._git_allowed:
+            res.stale_copy = _("offline režim – kopii z hostingu nejde aktualizovat")
+            return
+        try:
+            mirrors.refresh(git)
+        except GitError as err:
+            self._fetch_error(res, err, origin)
+            res.stale_copy = _("kopii z hostingu nejde aktualizovat: {reason}").format(
+                reason=res.errors["fetch"]
+            )
+            return
+        self._fresh_mirrors.add(path)
+
     def _context(self, repo: DiscoveredRepo, now: datetime) -> tuple[RepoContext, RepoResult]:
         config = self.config
         res = RepoResult(path=repo.display, name=repo.name, root=repo.root)
@@ -384,18 +422,13 @@ class Scanner:
         git = Git(repo.path, timeout=config.limits.git_timeout_s)
         raw_remotes = git.remotes()
         res.hosting_only = mirrors.identify(repo.path) is not None
-        if self.options.fetch and not self.options.offline:
+        if res.hosting_only:
+            self._refresh_copy(git, repo, res, raw_remotes.get("origin"))
+        elif self.options.fetch and self._git_allowed:
             try:
-                if res.hosting_only:
-                    # kopie z hostingu (#300): srovnat s hostingem, jinak by ukazovala starý stav
-                    mirrors.refresh(git)
-                else:
-                    git.fetch()
+                git.fetch()
             except GitError as err:
-                hint = explain_ssh_error(err.stderr, raw_remotes.get("origin"))
-                res.errors["fetch"] = hint or err.stderr[:200]
-                if hint:
-                    res.errors["fetch_detail"] = err.stderr[:300]
+                self._fetch_error(res, err, raw_remotes.get("origin"))
         remotes: list[RemoteInfo] = []
         forge_name: str | None = None
         owner_path: str | None = None
@@ -616,6 +649,11 @@ class Scanner:
             res.duration_ms = int((time.monotonic() - started) * 1000)
             return res
         ctx, res = await asyncio.to_thread(self._context, repo, now)
+        if res.stale_copy is not None:
+            # starý commit se nekontroluje: výsledek by se tvářil jako aktuální stav
+            res.score = None
+            res.duration_ms = int((time.monotonic() - started) * 1000)
+            return res
         await self._network(ctx, res)
         res.details = await asyncio.to_thread(self._details, ctx, now)
         findings = []
