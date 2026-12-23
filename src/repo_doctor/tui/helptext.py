@@ -159,6 +159,10 @@ PAGES: dict[str, Page] = {
                 "v levém panelu počítá stejně, ukáže tedy stejná repa jako skupina HIGH."
             ),
             N_(
+                "i ignoruje vybrané repo: zešedne a v triáži je ve skupině Ignorovaná pod "
+                "Bez nálezů. Jde jen o vzhled, repo se dál skenuje; znovu i ignorování zruší."
+            ),
+            N_(
                 "Blok Běží a čeká nahoře v levém panelu ukazuje běžící opravy, selhaná CI, "
                 "větve a PR čekající na další krok a nepřečtené výsledky léčby; ⏎ otevře "
                 "Odeslání oprav daného repa, N označí vše jako přečtené. V užším terminálu "
@@ -180,6 +184,10 @@ PAGES: dict[str, Page] = {
             N_("j/k vybírají nález; vpravo je proč to vadí, co udělá léčba a co zbývá na tobě."),
             N_(
                 "a skryje nález do allowlistu, o otevře soubor v editoru, w repo na webu, y zkopíruje cestu."
+            ),
+            N_(
+                "Skryté nálezy jsou šedě ve sbalené skupině Skryté (allowlist) na konci seznamu; "
+                "a vybraný skrytý nález vrátí mezi nálezy."
             ),
             N_("p otevře stránku Odeslání oprav: push, PR/MR, merge a stav CI opravné větve."),
         ),

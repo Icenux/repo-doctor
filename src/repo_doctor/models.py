@@ -216,6 +216,8 @@ class RepoResult(BaseModel):
     state: RepoState = Field(default_factory=RepoState)
     findings: list[Finding] = Field(default_factory=list)
     allowlisted: int = 0
+    # nálezy skryté allowlistem (#301): karta repa je ukáže ve sbalené skupině, do skóre nejdou
+    hidden: list[Finding] = Field(default_factory=list)
     hidden_fakes: int = 0  # zjevně vymyšlené hodnoty od gitleaksu, které se nehlásí
     skipped: dict[str, str] = Field(default_factory=dict)  # check_id → důvod
     errors: dict[str, str] = Field(default_factory=dict)

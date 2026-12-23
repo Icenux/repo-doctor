@@ -4,7 +4,12 @@ Formát podle [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/), verze po
 
 ## [Nevydáno]
 
+### Přidáno
+- **Ignorovaná repa na Dashboardu (#299):** klávesa `i` (na Dashboardu i na kartě repa) repo ignoruje: řádek zešedne a v triáži se přesune do skupiny IGNOROVANÁ pod BEZ NÁLEZŮ. Jde jen o vzhled – repo se dál skenuje a nálezy ukazuje. Znovu `i` ignorování zruší. Seznam se ukládá do `[ui] ignored_repos`; vynechání ze skenu zůstává na `ignore_repos`.
+- **Skryté nálezy na kartě repa (#301):** nálezy skryté allowlistem jsou na kartě ve sbalené skupině SKRYTÉ (ALLOWLIST) na konci seznamu, šedě a s důvodem skrytí v diagnóze. Klávesa `a` skrytý nález vrátí mezi nálezy (odebere ho z allowlistu) a skóre se přepočítá. U uloženého skenu ze starší verze se skryté nálezy ukážou po skenu repa (`r`).
+
 ### Opraveno
+- **Sken repa (`r`) ukazuje aktuální stav (#300):** sken vybraného repa nejdřív stáhne novinky z remotu (`git fetch`), kopii repa jen na hostingu srovná s hostingem a data z API hostingů (PR, CI, alerty) bere čerstvá místo z mezipaměti. Když je lokální větev po fetch pozadu za remotem, hláška řekne, že nálezy jsou z lokálního stavu a kde ho dohnat (Synchronizace). V offline režimu hláška upozorní, že sken proběhl bez sítě a jak offline režim vypnout.
 - **`shell-risks` poznává `gradlew` z novějšího Gradle:** Gradle 9 píše do hlavičky `gradlew start up script for POSIX` (dřív `Gradle start up script`) a třídu `GradleWrapperMain` už nevolá, takže vygenerovaný spouštěč se hodnotil jako ručně psaný skript bez `set -e`. Rizikové vzory se v něm hledají dál.
 
 ## [0.5.0] – 2026-12-18

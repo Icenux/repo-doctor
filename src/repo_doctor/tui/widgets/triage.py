@@ -203,6 +203,24 @@ def repo_row(
     now: datetime | None = None,
     stale_days: int = 90,
     step: Text | None = None,
+    ignored: bool = False,
+) -> Text:
+    """Řádek repa; ignorované repo (#299) je celé šedé."""
+    row = _repo_row(repo, cols, p, forge_labels, now=now, stale_days=stale_days, step=step)
+    if ignored:
+        row.stylize(Style(color=p.dim, bold=False))
+    return row
+
+
+def _repo_row(
+    repo: RepoResult,
+    cols: Columns,
+    p: Palette,
+    forge_labels: Mapping[str, str] | None,
+    *,
+    now: datetime | None,
+    stale_days: int,
+    step: Text | None,
 ) -> Text:
     repo_band = band(repo)
     color = getattr(p, BAND_COLOR[repo_band])  # barva skóre = barva skupiny (#73)
@@ -254,7 +272,9 @@ def repo_row(
 
 
 def group_header(group: Group, width: int, p: Palette, *, collapsed: bool, toggle_key: str) -> Text:
-    color = getattr(p, BAND_COLOR[group.band]) if group.band else p.accent
+    color = (
+        p.dim if group.ignored else getattr(p, BAND_COLOR[group.band]) if group.band else p.accent
+    )
     label = f"── {group.label} · {len(group.repos)}"
     if group.note:
         label += f" {group.note}"

@@ -181,6 +181,9 @@ class HttpClient:
         self.namespace = namespace
         self.cache = cache or ResponseCache()
         self.ttl = ttl
+        # True = odpověď z mezipaměti se nevrací bez dotazu (ETag ji levně ověří), ukládá se dál;
+        # sken jednoho repa chce čerstvý stav hostingu (#300)
+        self.revalidate = False
         self.max_rate_wait = max_rate_wait
         self._sleep = sleep
         self._sem = asyncio.Semaphore(max_concurrency)
@@ -335,7 +338,7 @@ class HttpClient:
         ttl = self.ttl if ttl is None else ttl
         cached = self.cache.get(key)
         now = time.time()
-        if cached and ttl > 0 and now - cached.ts < ttl:
+        if cached and ttl > 0 and not self.revalidate and now - cached.ts < ttl:
             return cached.body, cached.link_next
         headers: dict[str, str] = {}
         if content is not None:

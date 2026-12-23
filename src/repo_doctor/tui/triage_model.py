@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -54,6 +54,10 @@ class Group:
     repos: list[RepoResult]
     note: str = ""
     band: Band | None = None
+    ignored: bool = False  # skupina ignorovaných rep (#299): šedě
+
+
+IGNORED_KEY = "ignored"
 
 
 @dataclass
@@ -124,7 +128,10 @@ def build_groups(
     result: ScanResult,
     state: TriageState,
     forge_labels: Mapping[str, str] | None = None,
+    ignored: Collection[str] = (),
 ) -> list[Group]:
+    """Skupiny Dashboardu. Ignorovaná repa (`ignored`, cesty) jsou v triáži ve vlastní skupině
+    pod BEZ NÁLEZŮ (#299); v ostatních seskupeních zůstávají na svém místě (jen šedě)."""
     repos = [r for r in result.repos if matches(r, state.filters)]
     repos.sort(key=lambda r: sort_key(r, state.sort), reverse=state.reverse)
     groups: dict[str, Group] = {}
@@ -132,8 +139,12 @@ def build_groups(
         for b in Band:
             note = _("cizí vlastník – viz nález") if b is Band.UNCHECKED else ""
             groups[b.value] = Group(b.value, b.label, [], note, b)
+            if b is Band.NONE:
+                groups[IGNORED_KEY] = Group(
+                    IGNORED_KEY, _("IGNOROVANÁ"), [], _("jen vzhled, skenují se dál"), ignored=True
+                )
         for r in repos:
-            groups[band(r).value].repos.append(r)
+            groups[IGNORED_KEY if r.path in ignored else band(r).value].repos.append(r)
         return [g for g in groups.values() if g.repos]
     for r in repos:
         if state.group_by == "remote":

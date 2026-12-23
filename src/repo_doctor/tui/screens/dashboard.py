@@ -315,7 +315,8 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
         labels = app.config.forge_labels()
         now = app.now()
         stale_days = app.config.limits.no_pulse_days
-        groups = build_groups(app.result, self.state, labels)
+        ignored = set(app.config.ui.ignored_repos)
+        groups = build_groups(app.result, self.state, labels, ignored)
         options: list[Option] = []
         self._row_paths, self._row_groups = [], []
         key = app.keymap_ids.get("collapse_band", "z")
@@ -336,7 +337,16 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
                     step = self._step_text(r, cols.next_w) if cols.show_next else None
                     options.append(
                         Option(
-                            repo_row(r, cols, p, labels, now=now, stale_days=stale_days, step=step),
+                            repo_row(
+                                r,
+                                cols,
+                                p,
+                                labels,
+                                now=now,
+                                stale_days=stale_days,
+                                step=step,
+                                ignored=r.path in ignored,
+                            ),
                             id=f"r:{r.path}",
                         )
                     )
@@ -810,6 +820,13 @@ class DashboardScreen(ChromeMixin, NavMixin, Screen[Any]):
             self.notify(_("Nejdřív vyber repo."), severity="warning")
             return
         self.rd.open_fix(repo.path)
+
+    def action_ignore_repo(self) -> None:
+        repo = self.rd.selected_repo
+        if repo is None:
+            self.notify(_("Nejdřív vyber repo."), severity="warning")
+            return
+        self.rd.toggle_ignored(repo)
 
     def action_sort_cycle(self) -> None:
         i = SORT_COLUMNS.index(self.state.sort)
