@@ -19,6 +19,7 @@ class Palette:
     text: str
     muted: str
     dim: str  # muted (zeros)
+    ignored: str  # ignored repos on the Dashboard (#299): grey, outside the green scale
     border: str
     accent: str
     high: str
@@ -48,6 +49,7 @@ PALETTE = Palette(
     text=BASE_GREEN,
     muted="#008a00",
     dim="#004d00",
+    ignored="#8a8a8a",
     border="#006600",
     accent=BASE_GREEN,
     high="#ff5f6d",

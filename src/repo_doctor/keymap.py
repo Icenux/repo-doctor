@@ -16,6 +16,7 @@ CONTEXTS: dict[str, str] = {
     "dashboard": "Dashboard (triage)",
     "detail": "Repo card",
     "allow": "Hiding a finding",
+    "hidden": "Hidden findings",
     "publish": "Publishing fixes",
     "fix": "Treatment",
     "folders": "Folders",
@@ -136,7 +137,8 @@ ACTIONS: tuple[KeyAction, ...] = (
     # v = switch the screen layout, as on the Publishing fixes page (#285: preview below the list)
     _a("toggle_preview", "v", "dashboard", "preview below the list: hide / show", meaning="view"),
     # repo card
-    _a("allowlist", "a", "detail", "hide finding (allowlist), restore a hidden one"),
+    _a("allowlist", "a", "detail", "hide finding (allowlist)"),
+    _a("show_hidden", "h", "detail", "hidden findings (allowlist): what, when and why"),
     _a("open_editor", "o", "detail", "open in editor"),
     _a("open_web", "w", "detail", "open on the web", meaning="web"),
     _a("copy_path", "y", "detail", "copy path"),
@@ -154,6 +156,8 @@ ACTIONS: tuple[KeyAction, ...] = (
     _a("allow_accepted_risk", "a", "allow", "accepted risk", "choose('accepted_risk')"),
     _a("allow_test_data", "t", "allow", "test data", "choose('test_data')"),
     _a("allow_custom", "v", "allow", "own reason (text)", "choose('custom')"),
+    # hidden findings of a repo: what, when and why (allowlist)
+    _a("restore_hidden", "a", "hidden", "restore the finding (remove it from the allowlist)"),
     # publishing fixes (push, PR/MR, merge, CI state)
     _a("publish_push", "P", "publish", "push the fix branch"),
     _a("publish_pr", "C", "publish", "create a PR/MR from the fix branch"),

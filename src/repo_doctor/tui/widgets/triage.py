@@ -204,10 +204,10 @@ def repo_row(
     step: Text | None = None,
     ignored: bool = False,
 ) -> Text:
-    """Repo row; an ignored repo (#299) is fully greyed out."""
+    """Repo row; an ignored repo (#299) is fully grey (not the green dim, which reads as a colour)."""
     row = _repo_row(repo, cols, p, forge_labels, now=now, stale_days=stale_days, step=step)
     if ignored:
-        row.stylize(Style(color=p.dim, bold=False))
+        row.stylize(Style(color=p.ignored, bold=False))
     return row
 
 
@@ -272,7 +272,11 @@ def _repo_row(
 
 def group_header(group: Group, width: int, p: Palette, *, collapsed: bool, toggle_key: str) -> Text:
     color = (
-        p.dim if group.ignored else getattr(p, BAND_COLOR[group.band]) if group.band else p.accent
+        p.ignored
+        if group.ignored
+        else getattr(p, BAND_COLOR[group.band])
+        if group.band
+        else p.accent
     )
     label = f"── {group.label} · {len(group.repos)}"
     if group.note:
@@ -281,7 +285,8 @@ def group_header(group: Group, width: int, p: Palette, *, collapsed: bool, toggl
         label += f" collapsed · {toggle_key} expands"
     label += " "
     t = Text(label, style=Style(color=color, bold=True))
-    t.append("─" * max(0, width - len(label) - 1), style=Style(color=p.border))
+    line = p.ignored if group.ignored else p.border
+    t.append("─" * max(0, width - len(label) - 1), style=Style(color=line))
     return t
 
 

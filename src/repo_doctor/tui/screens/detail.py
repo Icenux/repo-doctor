@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import subprocess
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,6 +13,7 @@ from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.events import Resize
 from textual.widgets import Static, Tree
 
@@ -20,7 +21,6 @@ from repo_doctor import history
 from repo_doctor.allowstats import kind_label
 from repo_doctor.checkdocs import left_steps
 from repo_doctor.checkdocs import load as load_doc
-from repo_doctor.checks.secrets import merge_duplicates
 from repo_doctor.cleanup import human
 from repo_doctor.config import ALLOW_KINDS, AllowEntry, AllowKind, ConfigError
 from repo_doctor.grouping import FindingGroup, group
@@ -42,6 +42,7 @@ from repo_doctor.tui.bindings import bindings
 from repo_doctor.tui.next_step import fixes_text
 from repo_doctor.tui.screens.base import BaseScreen, RepoChromeMixin, notify_from_thread
 from repo_doctor.tui.screens.dialogs import AllowReasonDialog, InputDialog
+from repo_doctor.tui.screens.hidden import HiddenScreen, hidden_count, restore
 from repo_doctor.tui.suspend import suspended
 from repo_doctor.tui.util import (
     editor_command,
@@ -70,7 +71,6 @@ ACTION_GROUPS = (
     ("forge", "⚙", "HOSTING SETTINGS", "open_web", "opens the web"),
     ("review", "·", "TO REVIEW", "allowlist", "hides"),
 )
-HIDDEN_KEY = "hidden"  # group of findings hidden by the allowlist (#301), always last and collapsed
 DETAIL_MIN_HEIGHT = 40  # from this terminal height the header also has the CODE, HISTORY… lines
 
 
@@ -709,7 +709,6 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         keep = self.current.fingerprint(repo.name) if self.current else None
         keep_group = self.current_group.key if self.current_group else None
         collapsed = {n.data for n in tree.root.children if not n.is_expanded and n.children}
-        expanded = {n.data for n in tree.root.children if n.is_expanded}
         opened = {  # expanded groups of identical findings (#255) stay expanded
             c.data.key
             for n in tree.root.children
@@ -720,6 +719,11 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
         panel = self.query_one("#findings-panel")
         how = "by what to do" if self.by_action else "by category"
         panel.border_title = f" FINDINGS · {len(repo.findings)} · {how} "
+        n_hidden = hidden_count(repo)
+        if n_hidden:
+            panel.border_title += "· ⊘ {n} hidden ({key}) ".format(
+                n=n_hidden, key=app.key("show_hidden")
+            )
         first = None
         kept = None
         inner = max(24, (panel.size.width or self.app.size.width * 2 // 5) - 8)
@@ -751,26 +755,6 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             label = Text(f"{mark} {title} · {len(items)}", style=Style(color=p.text, bold=True))
             if hint:
                 label.append(f"   {hint}", style=Style(color=p.muted))
-            if key == HIDDEN_KEY:
-                # hidden findings (#301): collapsed until the user expands them
-                label.stylize(Style(color=p.muted))
-                node = tree.root.add(label, data=key, expand=key in expanded)
-                for f in items:
-                    n = node.add_leaf(
-                        leaf_text(f, id_cell(f.check_id, id_w), short_desc(f), desc_w, dim=True),
-                        data=f,
-                    )
-                    # a just-hidden finding does not expand the group; the cursor goes to the next finding
-                    if node.is_expanded and keep is not None and f.fingerprint(repo.name) == keep:
-                        kept = n
-                if not items:  # a saved scan from an older version has no hidden findings
-                    node.add_leaf(
-                        Text(
-                            "shown after a repo scan ({key})".format(key=app.key("scan_repo")),
-                            style=Style(color=p.muted),
-                        )
-                    )
-                continue
             node = tree.root.add(label, data=key, expand=bool(items) and key not in collapsed)
             for item in group(items):
                 if isinstance(item, FindingGroup):
@@ -810,9 +794,16 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             style=Style(color=p.muted),
         )
         hint_text.append(
-            "{key} hides / restores finding".format(key=app.key("allowlist")),
+            "{key} hides finding".format(key=app.key("allowlist")),
             style=Style(color=p.muted),
         )
+        if n_hidden:
+            hint_text.append(
+                "\n{key} hidden findings ({n}): what, when and why".format(
+                    key=app.key("show_hidden"), n=n_hidden
+                ),
+                style=Style(color=p.med),
+            )
         self.query_one("#findings-hint", Static).update(hint_text)
         target = kept or first
         if target is not None:
@@ -868,10 +859,6 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
                     continue
                 hint = app.key(action) + (f" {desc}" if desc else "")
                 out.append((key, mark, title, items, hint))
-        if repo.hidden or repo.allowlisted:
-            # hidden by the allowlist (#301): always last, `a` restores the finding
-            hint = "{key} restores".format(key=app.key("allowlist"))
-            out.append((HIDDEN_KEY, "⊘", "HIDDEN (ALLOWLIST)", order(repo.hidden), hint))
         return out
 
     def _hidden_entry(self, finding: Finding | None) -> AllowEntry | None:
@@ -909,7 +896,18 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             ),
             *([] if hosting_only else [("publish_open", "publishing fixes")]),
             ("group_cycle", "group differently"),
+            *(
+                [("show_hidden", f"hidden ({hidden_count(repo)})")]
+                if repo is not None and hidden_count(repo)
+                else []
+            ),
             ("scan_repo", "scan repo"),
+            (
+                "ignore_repo",
+                "unignore repo"
+                if repo is not None and repo.path in self.rd.config.ui.ignored_repos
+                else "ignore repo",
+            ),
             "open_web",
             "copy_path",
         ]
@@ -997,7 +995,12 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
             try:
                 config = self.rd.store.add_allow(
                     AllowEntry(
-                        hash=fp, reason=reason, check=finding.check_id, repo=repo.name, kind=kind
+                        hash=fp,
+                        reason=reason,
+                        check=finding.check_id,
+                        repo=repo.name,
+                        kind=kind,
+                        added=date.today(),
                     )
                 )
             except ConfigError as err:
@@ -1033,28 +1036,25 @@ class DetailScreen(RepoChromeMixin, BaseScreen):
 
     def _unhide(self, repo: RepoResult, finding: Finding, fp: str) -> None:
         """Returns a hidden finding to the findings (#301): removes the entry from the allowlist."""
-        try:
-            config = self.rd.store.remove_allow(fp)
-        except ConfigError as err:
-            self.notify(str(err), severity="error")
-            return
-        back = [f for f in repo.hidden if f.fingerprint(repo.name) == fp]
-        repo.hidden = [f for f in repo.hidden if f.fingerprint(repo.name) != fp]
-        repo.findings = merge_duplicates([*repo.findings, *back])
-        repo.allowlisted = max(0, repo.allowlisted - len(back))
-        if repo.score is not None:
-            repo.score = score(repo.findings)
-        if not self.rd.roots_override:
-            with contextlib.suppress(OSError):
-                history.save_last_scan(self.rd.result)
-        self.rd.config_changed(config)
-        self.notify(f"{finding.check_id} restored to findings (removed from the allowlist).")
+        if restore(self.rd, repo, fp):
+            self.notify(f"{finding.check_id} restored to findings (removed from the allowlist).")
+            self.render_all()
+
+    def on_config_changed(self) -> None:
+        """A finding restored on the hidden findings screen comes back to the card."""
         self.render_all()
+
+    def action_show_hidden(self) -> None:
+        """Hidden findings on their own screen: what, when and why."""
+        if self.repo is not None:
+            self.app.push_screen(HiddenScreen(self.repo.path))
 
     def action_ignore_repo(self) -> None:
         repo = self.repo
         if repo is not None:
             self.rd.toggle_ignored(repo)
+            with contextlib.suppress(NoMatches):
+                self.query_one(KeyBar).set_items(self._keys())
 
     def action_verify_token(self) -> None:
         from repo_doctor.tui.screens import liveness  # only on an explicit action (#258)
