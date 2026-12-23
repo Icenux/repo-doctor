@@ -4,6 +4,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [Unreleased]
 
+### Fixed
+- **A short network hiccup no longer marks a hosting as unavailable:** requests to hosting APIs that fail with a connection error, a timeout or 502/503/504 are retried twice (after 0.5 s and 2 s). Before, one failed connection among the many parallel requests of a scan showed the repo as "unavailable: ConnectError" or "timeout" in the summary, although the hosting was fine. Requests that change something (POST, PATCH…) are repeated only when they surely did not reach the server (the connection was not established).
+
 ## [0.5.1] – 2026-12-23
 
 ### Added

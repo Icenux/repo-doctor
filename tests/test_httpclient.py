@@ -130,6 +130,62 @@ async def test_unavailable() -> None:
 
 
 @respx.mock
+async def test_transient_failures_are_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A short network hiccup must not mark the hosting as unavailable (connect errors,
+    timeouts and 502/503/504 are retried twice with a pause)."""
+    import repo_doctor.httpclient as hc
+
+    monkeypatch.setattr(hc, "RETRY_DELAYS", (0.5, 2.0))
+    waits: list[float] = []
+
+    async def sleep(s: float) -> None:
+        waits.append(s)
+
+    respx.get("https://api.test/a").mock(
+        side_effect=[
+            httpx.ConnectError("dns"),
+            httpx.ReadTimeout("slow"),
+            httpx.Response(200, json=1),
+        ]
+    )
+    respx.get("https://api.test/b").mock(
+        side_effect=[httpx.Response(503), httpx.Response(200, json=2)]
+    )
+    async with HttpClient(sleep=sleep) as c:
+        assert await c.get_json("https://api.test/a") == 1
+        assert await c.get_json("https://api.test/b") == 2
+    assert waits == [0.5, 2.0, 0.5]
+
+
+@respx.mock
+async def test_retries_give_up_after_two() -> None:
+    route = respx.get("https://down.test/").mock(side_effect=httpx.ConnectError("boom"))
+    gone = respx.get("https://gone.test/").mock(return_value=httpx.Response(502))
+    async with HttpClient(sleep=_nosleep) as c:
+        with pytest.raises(UnavailableError, match="ConnectError"):
+            await c.get_json("https://down.test/")
+        with pytest.raises(UnavailableError):
+            await c.get_json("https://gone.test/")
+    assert route.call_count == 3
+    assert gone.call_count == 3
+
+
+@respx.mock
+async def test_post_retried_only_when_not_sent() -> None:
+    """A POST may have reached the server after a read timeout – it is not repeated then."""
+    sent = respx.post("https://api.test/p").mock(side_effect=httpx.ReadTimeout("slow"))
+    unsent = respx.post("https://api.test/q").mock(
+        side_effect=[httpx.ConnectError("dns"), httpx.Response(200, json={"ok": 1})]
+    )
+    async with HttpClient(sleep=_nosleep) as c:
+        with pytest.raises(UnavailableError, match="timeout"):
+            await c.post_json("https://api.test/p", {})
+        assert await c.post_json("https://api.test/q", {}) == {"ok": 1}
+    assert sent.call_count == 1
+    assert unsent.call_count == 2
+
+
+@respx.mock
 async def test_rate_limit_retry_then_ok() -> None:
     waits: list[float] = []
 
