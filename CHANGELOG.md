@@ -4,9 +4,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [Unreleased]
 
-### Fixed
-- **Copies of hosting-only repos after a history rewrite (#310):** the cached copy kept tags and branches deleted on the hosting and the old version of moved tags, so the scan kept reporting findings (`email-exposure`, `secrets-history`) from the rewritten history forever. The copy is now synced exactly: deleted tags and branches are removed, moved tags overwritten, only the default branch stays local, and after a rewrite the old commits are dropped from the copy (reflog and unreferenced objects).
-
 ## [0.5.1] – 2026-12-23
 
 ### Added
@@ -20,6 +17,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 - **Language choice:** the `--lang` option, the `REPO_DOCTOR_LANG` variable and the language choice in Settings are gone; `[ui] language` in `config.toml` is ignored.
 
 ### Fixed
+- **Copies of hosting-only repos after a history rewrite (#310):** the cached copy kept tags and branches deleted on the hosting and the old version of moved tags, so the scan kept reporting findings (`email-exposure`, `secrets-history`) from the rewritten history forever. The copy is now synced exactly: deleted tags and branches are removed, moved tags overwritten, only the default branch stays local, and after a rewrite the old commits are dropped from the copy (reflog and unreferenced objects).
 - **Ignored repos are grey on the Dashboard (#299):** the row and the IGNORED group header used the dark green of the palette, which did not read as grey; they now use a real grey.
 - **The ignore key is in the bar:** the Dashboard bar shows `i ignore / unignore` and the repo card bar `i ignore repo` / `unignore repo`, so the action can be found without the help.
 - **A short network hiccup no longer marks a hosting as unavailable:** requests to hosting APIs that fail with a connection error, a timeout or 502/503/504 are retried twice (after 0.5 s and 2 s). Before, one failed connection among the many parallel requests of a scan showed the repo as "unavailable: ConnectError" or "timeout" in the summary, although the hosting was fine. Requests that change something (POST, PATCH…) are repeated only when they surely did not reach the server (the connection was not established).
