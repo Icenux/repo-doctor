@@ -4,6 +4,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [Unreleased]
 
+## [0.5.2] – 2026-12-28
+
+### Changed
+- **Bundled dependencies updated:** the packages are built with the newest pinned versions (among others `httpx2` 2.18.3, `typer` 0.30.2 and `sse-starlette` 5.0.0). The app itself is unchanged.
+
 ## [0.5.1] – 2026-12-23
 
 ### Added
