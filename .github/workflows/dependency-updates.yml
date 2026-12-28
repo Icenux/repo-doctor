@@ -1,7 +1,9 @@
 name: Weekly dependency update
-# Every Monday regenerates the locks (requirements-dev.txt, requirements-build.txt) to the newest matching versions,
+# Regenerates the locks (requirements-dev.txt, requirements-build.txt) to the newest matching versions,
 # verifies them (ruff, mypy, pytest) and opens the PR `chore/weekly-dependency-update`. Nothing new = nothing is created.
-# GitHub Actions are watched by Dependabot (.github/dependabot.yml, also on Mondays).
+# GitHub Actions are watched by Dependabot (.github/dependabot.yml, Monday 06:00 Europe/Prague).
+# Started from outside at the same time (Monday 06:00) through the API (workflow_dispatch). There is no `schedule`
+# here on purpose: GitHub ran the scheduled job 7 to 17 hours late.
 #
 # Two jobs: `update` runs code from the dependencies (pip-compile, pytest), so it has no secrets and no write access;
 # `pr` only takes the finished locks from the artifact, pushes and opens the PR, and runs no dependency code.
@@ -14,8 +16,6 @@ name: Weekly dependency update
 # Variables, value = GitHub username). When it is not set, the PR stays unassigned.
 # Manual run: Actions → "Weekly dependency update" → Run workflow.
 on:
-  schedule:
-    - cron: "0 5 * * 1" # Monday 05:00 UTC
   workflow_dispatch:
 permissions:
   contents: read
